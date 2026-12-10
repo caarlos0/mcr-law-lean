@@ -42,7 +42,7 @@ RE_SEGUINTE_REDACAO = re.compile(r"seguinte\s+reda[çc][ãa]o\s*:", re.IGNORECAS
 RE_PLURAL_REDACAO = re.compile(r"(?:passam\s+a\s+vigorar|artigos?\s+\d+[^\n]{0,40})\s+[^\n]{0,80}seguinte\s+reda[çc][ãa]o\s*:", re.IGNORECASE)
 # Signature block marking the end of the law's enacting articles (before attached Estatutos/Protocolos)
 RE_SIGNATURE_END = re.compile(
-    r"(?im)^\s*(?:Gabinete\s+do\s+Prefeito|Pa[çc]o\s+Municipal|Sala\s+das\s+Sess[õo]es)\b"
+    r"(?im)^\s*['\".,;:|\-`]*\s*(?:Gabinete\s+do\s+Prefeito|Pa[çc]o\s+Municipal|Sala\s+das\s+Sess[õo]es)\b"
 )
 
 # Header marker in consolidated PDFs (e.g. Leis.org exports stored in SAPL)

@@ -302,10 +302,11 @@ Art. 2º, Par. 1º, Alínea I da Lei 4.320/64
 Esta-
 do do Paraná. Esta do do Paraná. Rê de de Iluminação. 13 de de embro de 2019. 23 de de - sembro.
 | Receita | Do do | = no no o
-Gabinete do Prefeito, em 10 de maio de 2020.
+' Gabinete do Prefeito, em 10 de maio de 2020.
 Art. 18 - O Conselho reunir-se-á anualmente.
 § 1º Primeiro.
 Parágrafo único. Único.
+31 cectereraere cera cera ererenen NCZ$ 7.689,00
 """
         parsed = parse_norma_text(text)
         self.assertEqual(parsed.artigos_ordem, [100, 200])
