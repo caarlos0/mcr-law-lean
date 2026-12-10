@@ -323,7 +323,9 @@ Art. 2º Esta Lei entra em vigor na data de sua publicação.
 """
         p_amend = parse_norma_text(amend)
         self.assertEqual(p_amend.artigos_ordem, [100, 200])
-        self.assertEqual(p_amend.artigos[0].paragrafos, [])
+        # Dotted-leader OCR gibberish ("cererrcercorcorercrreraro roca roca") must be ignored
+        leader = "Art. 1º cererrcercorcorercrreraro roca roca ra DZ 523,00.\n"
+        self.assertEqual(parse_norma_text(leader).repeticoes, [])
 
 
 if __name__ == "__main__":

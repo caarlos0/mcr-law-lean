@@ -350,11 +350,21 @@ def analyze_corpus(
                         is_ocr_misread = True
                 if not is_ocr_misread:
                     filtered_ordem.append(desig)
-            for desig in filtered_ordem:
+            # Keep only locally monotonic occurrences so out-of-order OCR digit misreads
+            # (e.g. "Art. 1, Art. 9, Art. 6... Art. 9" or "Art. 35, 38, 38, 35") are not flagged.
+            mono_ordem: list[int] = []
+            for idx, desig in enumerate(filtered_ordem):
+                n = desig // 100
+                prev_n = (filtered_ordem[idx - 1] // 100) if idx > 0 else 0
+                next_n = (filtered_ordem[idx + 1] // 100) if idx + 1 < len(filtered_ordem) else 0
+                if (prev_n and n < prev_n) or (next_n and n > next_n):
+                    continue
+                mono_ordem.append(desig)
+            for desig in mono_ordem:
                 if desig in seen and desig not in dups:
                     dups.append(desig)
                 seen.add(desig)
-            ordem_for_lean = filtered_ordem
+            ordem_for_lean = mono_ordem
         else:
             ordem_for_lean = parsed.artigos_ordem
         if dups:

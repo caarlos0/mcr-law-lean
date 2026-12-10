@@ -448,11 +448,13 @@ def parse_norma_text(text: str) -> ParsedNorma:
         before_w1 = articles_text[max(0, s1 - 6) : s1]
         if re.search(r"-\s*$", before_w1):
             continue
-        # Skip OCR table/garbage lines containing table symbols or stray single-letter echoes ("= no no o")
+        # Skip OCR table/garbage lines containing table symbols or dotted-leader gibberish
         line_lo = articles_text.rfind("\n", 0, s1) + 1
         line_hi = articles_text.find("\n", e2)
         line_txt = articles_text[line_lo : (line_hi if line_hi != -1 else len(articles_text))]
         if any(ch in line_txt for ch in ("|", "=", "[", "]", "...")):
+            continue
+        if any(len(tok) > 24 for tok in line_txt.split()) or re.search(r"([a-z]{2,4})\1{2,}", line_txt.lower()):
             continue
         l1, l2 = w1.lower(), w2.lower()
         if l1 == l2 and (len(l1) >= 4 or l1 in REPEAT_CANDIDATES):
