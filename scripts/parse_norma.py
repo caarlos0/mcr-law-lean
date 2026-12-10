@@ -34,10 +34,12 @@ RE_ARTIGO_REF_LINE = re.compile(
     r"^\s*Art(?:igo)?\.?\s*\d+[º°o]?\s*,\s*(?:Par\.?|§|inciso|al[íi]nea)(?=\s|\d|$)",
     re.IGNORECASE,
 )
-# Enacting formula ("sanciono a seguinte Lei"); appearing 2+ times indicates a double-scanned PDF
+# Enacting / closing formulas; appearing 2+ times indicates a double-scanned or dual-copy PDF
 RE_ENACTING_FORMULA = re.compile(r"\b(?:sanciono|promulgo)\s+a\s+seguinte\s+l[ei][it]\b", re.IGNORECASE)
+RE_VIGOR_CLAUSE = re.compile(r"\besta\s+lei\s+entra(?:r[áa])?\s+em\s+vigor\b", re.IGNORECASE)
 # Marker introducing quoted amended text of another law
 RE_SEGUINTE_REDACAO = re.compile(r"seguinte\s+reda[çc][ãa]o\s*:", re.IGNORECASE)
+RE_PLURAL_REDACAO = re.compile(r"(?:passam\s+a\s+vigorar|artigos?\s+\d+[^\n]{0,40})\s+[^\n]{0,80}seguinte\s+reda[çc][ãa]o\s*:", re.IGNORECASE)
 # Signature block marking the end of the law's enacting articles (before attached Estatutos/Protocolos)
 RE_SIGNATURE_END = re.compile(
     r"(?im)^\s*(?:Gabinete\s+do\s+Prefeito|Pa[çc]o\s+Municipal|Sala\s+das\s+Sess[õo]es)\b"
@@ -283,9 +285,13 @@ def parse_norma_text(text: str) -> ParsedNorma:
     # 1. Articles and paragraphs (stop at signature block so attached Estatutos/Protocolos are not merged)
     sig_match = RE_SIGNATURE_END.search(body_text)
     articles_text = body_text[: sig_match.start()] if sig_match else body_text
-    parsed.has_duplicate_scan = len(RE_ENACTING_FORMULA.findall(articles_text)) >= 2
+    parsed.has_duplicate_scan = (
+        len(RE_ENACTING_FORMULA.findall(articles_text)) >= 2
+        or len(RE_VIGOR_CLAUSE.findall(articles_text)) >= 2
+    )
     matches = list(RE_ARTIGO_HEAD.finditer(articles_text))
     seen_artigos: dict[int, ParsedArtigo] = {}
+    in_plural_amend = False
     for idx, m in enumerate(matches):
         # Skip if preceded by an opening quote on the same line (amended text block)
         line_start = articles_text.rfind("\n", 0, m.start()) + 1
@@ -303,6 +309,15 @@ def parse_norma_text(text: str) -> ParsedNorma:
             continue
         if RE_SEGUINTE_REDACAO.search(articles_text[max(0, line_start - 60) : line_start]):
             continue
+        end = matches[idx + 1].start() if idx + 1 < len(matches) else len(articles_text)
+        body = articles_text[m.start() : end]
+        if in_plural_amend:
+            if RE_VIGOR_CLAUSE.search(body[:160]) or RE_SEGUINTE_REDACAO.search(body):
+                in_plural_amend = False
+            else:
+                continue
+        if RE_PLURAL_REDACAO.search(body):
+            in_plural_amend = True
 
         raw_match = m.group(0)
         num = int(m.group(1))
@@ -311,9 +326,6 @@ def parse_norma_text(text: str) -> ParsedNorma:
         suf = m.group(2)
         desig = encode_artigo(num, suf)
         parsed.artigos_ordem.append(desig)
-
-        end = matches[idx + 1].start() if idx + 1 < len(matches) else len(articles_text)
-        body = articles_text[m.start() : end]
         head_window = body[:180]
         revogado = bool(RE_REVOGADO_INLINE.search(head_window))
 
@@ -434,26 +446,29 @@ def parse_norma_text(text: str) -> ParsedNorma:
                 )
             )
 
-    # 5. Adjacent repeated words (in enacting prose only, excluding hyphenated wraps and OCR tables)
-    words = [(m.group(0), m.start(), m.end()) for m in RE_WORD.finditer(articles_text)]
+    # 5. Adjacent repeated words (in enacting articles only, excluding preamble, hyphenated wraps, and OCR tables)
+    prose_start = matches[0].start() if matches else 0
+    prose_text = articles_text[prose_start:]
+    words = [(m.group(0), m.start(), m.end()) for m in RE_WORD.finditer(prose_text)]
     for i in range(len(words) - 1):
         w1, s1, e1 = words[i]
         w2, s2, e2 = words[i + 1]
-        between = articles_text[e1:s2]
+        between = prose_text[e1:s2]
         if between != " ":
             continue
         # Skip uppercase headers/tables, title-case columns, or OCR "Do do"
         if w1.isupper() or w2.isupper() or w1[0].isupper() or w2[0].isupper():
             continue
         # Skip hyphenated line wraps ("Esta-\ndo do Paraná")
-        before_w1 = articles_text[max(0, s1 - 6) : s1]
+        before_w1 = prose_text[max(0, s1 - 6) : s1]
         if re.search(r"-\s*$", before_w1):
             continue
         # Skip OCR table/garbage/header lines and doubled-syllable separator artifacts ("erre erre", "nana nana")
-        line_lo = articles_text.rfind("\n", 0, s1) + 1
-        line_hi = articles_text.find("\n", e2)
-        line_txt = articles_text[line_lo : (line_hi if line_hi != -1 else len(articles_text))]
-        if any(ch in line_txt for ch in ("|", "=", "[", "]", "...")):
+        line_lo = prose_text.rfind("\n", 0, s1) + 1
+        line_hi = prose_text.find("\n", e2)
+        line_txt = prose_text[line_lo : (line_hi if line_hi != -1 else len(prose_text))]
+        win_txt = prose_text[max(0, s1 - 120) : min(len(prose_text), e2 + 120)]
+        if "|" in win_txt or any(ch in line_txt for ch in ("=", "[", "]", "...")):
             continue
         if any(tok in line_txt for tok in ("R$", "Cr$", "Cz$", "NCz$", "SOMA", "TOTAL", "DATA:", "ESTADO DO PARANÁ", "PREFEITURA")):
             continue
@@ -464,7 +479,7 @@ def parse_norma_text(text: str) -> ParsedNorma:
             continue
         if l1 == l2 and (len(l1) >= 4 or l1 in REPEAT_CANDIDATES):
             parsed.repeticoes.append(
-                ParsedRepeticao(palavra=l1, snippet=_snippet(articles_text, s1, e2))
+                ParsedRepeticao(palavra=l1, snippet=_snippet(prose_text, s1, e2))
             )
 
     # 6. Explicit amendment clauses targeting Lei Complementar
