@@ -1,8 +1,13 @@
 import BrLaw.Model
 import BrLaw.Texto
 import BrLaw.Historico
+import BrLaw.Regras
 import BrLaw.Achados.Mcr001
 import BrLaw.Achados.Mcr002
 import BrLaw.Achados.Mcr003
 import BrLaw.Achados.Mcr004
 import BrLaw.Achados.Mcr005
+import BrLaw.Achados.Mcr006
+import BrLaw.Achados.Mcr007
+import BrLaw.Achados.Mcr008
+import BrLaw.Achados.Mcr009

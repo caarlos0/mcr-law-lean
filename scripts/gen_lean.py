@@ -46,6 +46,7 @@ def _render_module(mod: str, items: list[dict]) -> tuple[str, int]:
         "import BrLaw.Model",
         "import BrLaw.Texto",
         "import BrLaw.Historico",
+        "import BrLaw.Regras",
         "",
         "/-!",
         f"# BrLaw.Achados.{mod}",
@@ -106,6 +107,48 @@ def _render_module(mod: str, items: list[dict]) -> tuple[str, int]:
                 f"⟨1, {rem['artigo']}, {rem['paragrafo']}, {rem['inciso']}⟩ = .{esp} := by decide +kernel"
             )
             count += 1
+        elif cat == "hierarquia_normativa":
+            lines.append(
+                f"theorem {thm} : BrLaw.Regras.podeAlterar .{payload['origem']} .{payload['alvo']} = false := by decide +kernel"
+            )
+            count += 1
+        elif cat == "paragrafo_unico_com_numerado":
+            ps = ", ".join(str(x) for x in payload["paragrafos"])
+            lines.append(
+                f"theorem {thm} : BrLaw.Regras.conflitoParagrafoUnico [{ps}] = true := by decide +kernel"
+            )
+            count += 1
+        elif cat == "revogacao_duplicada":
+            lines.append(
+                f"theorem {thm} : BrLaw.Regras.revogacaoDuplicada "
+                f"{payload['primeira']} {payload['segunda']} = true := by decide +kernel"
+            )
+            count += 1
+        elif cat == "remissao_futura":
+            lines.append(
+                f"theorem {thm} : BrLaw.Regras.remissaoFutura "
+                f"{payload['data_origem']} {payload['data_alvo']} = true := by decide +kernel"
+            )
+            count += 1
+        elif cat == "credito_adicional_soma_incorreta":
+            ps = ", ".join(str(x) for x in payload["parcelas"])
+            lines.append(
+                f"theorem {thm} : BrLaw.Regras.somaConfere "
+                f"{payload['declarado']} [{ps}] = false := by decide +kernel"
+            )
+            count += 1
+        elif cat == "publicacao_anterior_sancao":
+            lines.append(
+                f"theorem {thm} : BrLaw.Regras.publicacaoAnteriorSancao "
+                f"{payload['data_sancao']} {payload['data_publicacao']} = true := by decide +kernel"
+            )
+            count += 1
+        elif cat == "clausula_revogacao_generica":
+            lines.append(
+                f"theorem {thm} : BrLaw.Regras.clausulaRevogacaoGenericaProibida "
+                f"{payload['data_norma']} = true := by decide +kernel"
+            )
+            count += 1
 
         lines.append("")
 
@@ -148,6 +191,7 @@ def generate_lean(
         "import BrLaw.Model",
         "import BrLaw.Texto",
         "import BrLaw.Historico",
+        "import BrLaw.Regras",
     ]
     for mod in modules:
         root_lines.append(f"import BrLaw.Achados.{mod}")

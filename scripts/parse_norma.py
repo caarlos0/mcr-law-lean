@@ -35,7 +35,9 @@ RE_SELF_REVOGADA = re.compile(
 )
 
 RE_CONSOLIDATED_HISTORY = re.compile(
-    r"Leis\.org\s*-|\(\s*Reda[çc][ãa]o\s+(?:dada|acrescida)\s+pela\b",
+    r"Leis\.org\s*-|Download:\s*Anexo\s*-|"
+    r"\(\s*(?:Reda[çc][ãa]o\s+(?:dada|acrescida)\s+pela|Vide\b|Par[áa]grafo\s+[Úú]nico\s+transformado|"
+    r"(?:Revogad|Alterad|Acrescid|Inclu[íi]d)[oa]s?\s+pel[oa]s?\s+(?:Lei|Emenda))\b",
     re.IGNORECASE,
 )
 
@@ -84,6 +86,36 @@ RE_REMISSAO = re.compile(
     re.IGNORECASE,
 )
 
+# Explicit active amendment clause targeting a Lei Complementar (for hierarchy checking)
+RE_ALTERA_NORMA = re.compile(
+    r"\b(?:altera(?:m)?|d[áa]\s+nova\s+reda[çc][ãa]o|acrescenta(?:m)?|modifica(?:m)?)\b"
+    r"(?![^.;\n]{0,120}?\bpel[oa]\s+Lei\s+Complementar)[^.;\n]{0,120}?"
+    r"\b(Lei\s+Complementar)\s+(?:n[º°o\.]*\s*)?(\d{1,5}(?:\.\d{3})?)"
+    r"(?:\s*/\s*(\d{2,4})|\s*,?\s*de\s+\d{1,2}\s+de\s+[a-zçáéíóúâêôãõ]+\s+de\s+(\d{4}))",
+    re.IGNORECASE,
+)
+
+# Generic repeal clause prohibited after LC 107/2001 (2001-04-27)
+RE_REVOGACAO_GENERICA = re.compile(
+    r"\brevog(?:am-se|adas?)\s+as\s+disposi[çc][õo]es\s+em\s+contr[áa]rio\b"
+    r"(?!\s*,?\s*(?:em\s+especial|especialmente|notadamente|a\s+lei))",
+    re.IGNORECASE,
+)
+
+# Budget credit opening (Lei 4.320/1964, art. 43)
+RE_CREDITO_HEAD = re.compile(
+    r"cr[ée]dito\s+adicional\s+(?:suplementar|especial)[^.;\n]{0,120}?"
+    r"R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2})",
+    re.IGNORECASE,
+)
+RE_DOTACAO_LEAF = re.compile(
+    r"(?m)^[ \t\f]*([34]\.\d\.\d{2}\.(?:[1-9]\d|\d[1-9])(?:\.\d{2,4})?)\b[^\n]*$"
+)
+RE_BRL_VAL = re.compile(r"R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2})")
+RE_TOTAL_LINE = re.compile(
+    r"(?im)^\s*T\s*O\s*T\s*A\s*L\b[^\n]*R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2})"
+)
+
 # Written Portuguese dates: "31 de abril de 2022"
 RE_DATA_PT = re.compile(
     r"\b(at[ée]\s+(?:o\s+dia\s+)?)?(\d{1,2})(?:\s*[º°])?\s+de\s+([A-Za-zçÇáéíóúâêôãõ]+)\s+de\s+(\d{4})\b",
@@ -128,6 +160,10 @@ def _norm_year(y1: str | None, y2: str | None) -> int | None:
     if val < 100:
         return 1900 + val if val >= 50 else 2000 + val
     return val
+
+
+def _brl_to_centavos(val: str) -> int:
+    return int(val.replace(".", "").replace(",", ""))
 
 
 def _snippet(text: str, start: int, end: int, radius: int = 80) -> str:
@@ -180,11 +216,29 @@ class ParsedRepeticao:
 
 
 @dataclass
+class ParsedAlteracao:
+    target_tipo: str
+    target_numero: str
+    target_ano: int
+    snippet: str
+
+
+@dataclass
+class ParsedCredito:
+    declarado: int  # centavos
+    parcelas: list[int]  # centavos
+    snippet: str
+
+
+@dataclass
 class ParsedNorma:
     artigos: list[ParsedArtigo] = field(default_factory=list)
     artigos_ordem: list[int] = field(default_factory=list)
     remissoes: list[ParsedRemissao] = field(default_factory=list)
     revogacoes: list[ParsedRevogacao] = field(default_factory=list)
+    alteracoes: list[ParsedAlteracao] = field(default_factory=list)
+    creditos_orcamentarios: list[ParsedCredito] = field(default_factory=list)
+    clausula_revogacao_generica: str | None = None
     datas: list[ParsedData] = field(default_factory=list)
     repeticoes: list[ParsedRepeticao] = field(default_factory=list)
     anexos_opacos: bool = False
@@ -357,6 +411,64 @@ def parse_norma_text(text: str) -> ParsedNorma:
                     continue
             parsed.repeticoes.append(
                 ParsedRepeticao(palavra=l1, snippet=_snippet(body_text, s1, e2))
+            )
+
+    # 6. Explicit amendment clauses targeting Lei Complementar
+    for m in RE_ALTERA_NORMA.finditer(body_text):
+        pre = body_text[max(0, m.start() - 25) : m.start()].lower()
+        post = body_text[m.end() : min(len(body_text), m.end() + 25)].lower()
+        if "federal" in pre or "estadual" in pre or "federal" in post or "estadual" in post:
+            continue
+        ano = _norm_year(m.group(3), m.group(4))
+        if ano is None:
+            continue
+        parsed.alteracoes.append(
+            ParsedAlteracao(
+                target_tipo=_norm_tipo(m.group(1)),
+                target_numero=_norm_num(m.group(2)),
+                target_ano=ano,
+                snippet=_snippet(body_text, m.start(), m.end()),
+            )
+        )
+
+    # 7. Generic repeal clause ("revogam-se as disposições em contrário")
+    gm = RE_REVOGACAO_GENERICA.search(body_text[-1500:])
+    if gm:
+        base_off = max(0, len(body_text) - 1500)
+        parsed.clausula_revogacao_generica = _snippet(body_text, base_off + gm.start(), base_off + gm.end())
+
+    # 8. Budget credit arithmetic (Lei 4.320/1964, art. 43): leaf dotações vs declared total
+    for cm in RE_CREDITO_HEAD.finditer(body_text):
+        declarado = _brl_to_centavos(cm.group(1))
+        if declarado <= 0:
+            continue
+        # Restrict block to next article heading (or 6000 chars)
+        next_art = RE_ARTIGO_HEAD.search(body_text, cm.end())
+        block_end = min(next_art.start() if next_art else len(body_text), cm.end() + 6000)
+        block = body_text[cm.end() : block_end]
+        # Require a matching TOTAL line so we know the full table was extracted cleanly
+        tm = RE_TOTAL_LINE.search(block)
+        if not tm or _brl_to_centavos(tm.group(1)) != declarado:
+            continue
+        table = block[: tm.start()]
+        leaves = list(RE_DOTACAO_LEAF.finditer(table))
+        if len(leaves) < 2:
+            continue
+        parcelas: list[int] = []
+        clean_block = True
+        for lm in leaves:
+            vals = RE_BRL_VAL.findall(lm.group(0))
+            if len(vals) != 1:
+                clean_block = False
+                break
+            parcelas.append(_brl_to_centavos(vals[0]))
+        if clean_block and len(parcelas) >= 2:
+            parsed.creditos_orcamentarios.append(
+                ParsedCredito(
+                    declarado=declarado,
+                    parcelas=parcelas,
+                    snippet=_snippet(body_text, cm.start(), cm.end()),
+                )
             )
 
     return parsed

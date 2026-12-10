@@ -181,6 +181,114 @@ Art. 3º Esta lei entra em vigor na data de sua publicação.
             self.assertNotIn("BrLaw", html)
             self.assertIn("remissao_norma_revogada", html)
 
+    def test_new_rules_hierarchy_structure_graph_budget_timeline(self) -> None:
+        lc_base = NormaMeta(
+            urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:2010-05-10;10",
+            source_id=10,
+            tipo_id=2,
+            tipo_sigla="LC",
+            tipo_descricao="Lei Complementar",
+            numero="10",
+            ano=2010,
+            data="2010-05-10",
+            data_publicacao="2010-05-11",
+            ementa="Base LC",
+            url_norma="https://sapl.marechalcandidorondon.pr.leg.br/norma/10",
+            url_pdf=None,
+        )
+        lc_rep1 = NormaMeta(
+            urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:2015-03-01;20",
+            source_id=20,
+            tipo_id=2,
+            tipo_sigla="LC",
+            tipo_descricao="Lei Complementar",
+            numero="20",
+            ano=2015,
+            data="2015-03-01",
+            data_publicacao="2015-03-02",
+            ementa="First repealer",
+            url_norma="https://sapl.marechalcandidorondon.pr.leg.br/norma/20",
+            url_pdf=None,
+        )
+        lo_bad = NormaMeta(
+            urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2018-06-15;5000",
+            source_id=5000,
+            tipo_id=1,
+            tipo_sigla="LO",
+            tipo_descricao="Lei Ordinária",
+            numero="5000",
+            ano=2018,
+            data="2018-06-15",
+            data_publicacao="2018-06-10",
+            ementa="LO with multiple defects",
+            url_norma="https://sapl.marechalcandidorondon.pr.leg.br/norma/5000",
+            url_pdf=None,
+        )
+        lo_future = NormaMeta(
+            urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2022-01-20;5400",
+            source_id=5400,
+            tipo_id=1,
+            tipo_sigla="LO",
+            tipo_descricao="Lei Ordinária",
+            numero="5400",
+            ano=2022,
+            data="2022-01-20",
+            data_publicacao="2022-01-21",
+            ementa="Future law",
+            url_norma="https://sapl.marechalcandidorondon.pr.leg.br/norma/5400",
+            url_pdf=None,
+        )
+
+        text_base = "Art. 1º Base.\n"
+        text_rep1 = "Art. 1º Fica revogada a Lei Complementar nº 10/2010.\n"
+        text_bad = """
+Art. 1º Fica aberto crédito adicional suplementar no valor de R$ 100.000,00:
+3.3.90.30.0000 - Material de Consumo R$ 40.000,00
+3.3.90.39.0000 - Serviços R$ 50.000,00
+TOTAL R$ 100.000,00
+Parágrafo único. Detalhe único.
+§ 1º Primeiro parágrafo conflitante.
+Art. 2º Aplica-se a Lei nº 5400/2022.
+Art. 3º Fica revogada a Lei Complementar nº 10/2010.
+Art. 4º Revogam-se as disposições em contrário.
+"""
+        text_future = "Art. 1º Norma futura.\n"
+
+        parsed = {
+            lc_base.urn: parse_norma_text(text_base),
+            lc_rep1.urn: parse_norma_text(text_rep1),
+            lo_bad.urn: parse_norma_text(text_bad),
+            lo_future.urn: parse_norma_text(text_future),
+        }
+
+        achados, summary = analyze_corpus([lc_base, lc_rep1, lo_bad, lo_future], parsed)
+        cats = {a.categoria for a in achados}
+        for expected in (
+            "hierarquia_normativa",
+            "paragrafo_unico_com_numerado",
+            "revogacao_duplicada",
+            "remissao_futura",
+            "credito_adicional_soma_incorreta",
+            "publicacao_anterior_sancao",
+            "clausula_revogacao_generica",
+        ):
+            self.assertIn(expected, cats, f"Missing category {expected}")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out_dir = root / "resultados"
+            write_results(achados, summary, out_dir)
+            n = generate_lean(out_dir / "achados.json", root, module_name="Mcr")
+            self.assertEqual(n, len(achados))
+            lean_code = (root / "BrLaw" / "Achados" / "Mcr.lean").read_text(encoding="utf-8")
+            self.assertIn("BrLaw.Regras.podeAlterar", lean_code)
+            self.assertIn("BrLaw.Regras.conflitoParagrafoUnico", lean_code)
+            self.assertIn("BrLaw.Regras.revogacaoDuplicada", lean_code)
+            self.assertIn("BrLaw.Regras.remissaoFutura", lean_code)
+            self.assertIn("BrLaw.Regras.somaConfere", lean_code)
+            self.assertIn("BrLaw.Regras.publicacaoAnteriorSancao", lean_code)
+            self.assertIn("BrLaw.Regras.clausulaRevogacaoGenericaProibida", lean_code)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -73,6 +73,7 @@ def analyze_corpus(
 
     # 1. Propagate explicit repeals across the corpus
     revogada_norma: dict[str, list[str]] = {}
+    revogada_norma_eventos: dict[str, list[tuple[int, NormaMeta, str]]] = {}
     revogado_artigo: dict[tuple[str, int], list[str]] = {}
 
     for meta in catalog:
@@ -81,12 +82,14 @@ def analyze_corpus(
             continue
         if parsed.self_revogada:
             revogada_norma.setdefault(meta.urn, []).append("cabecalho_oficial")
+        meta_date = _iso_to_int(meta.data) or 0
         for rev in parsed.revogacoes:
             target = by_key.get(_norm_key(rev.target_tipo, rev.target_numero, rev.target_ano))
             if not target or target.urn == meta.urn:
                 continue
             if rev.artigo == 0:
                 revogada_norma.setdefault(target.urn, []).append(meta.urn)
+                revogada_norma_eventos.setdefault(target.urn, []).append((meta_date, meta, rev.snippet))
             else:
                 revogado_artigo.setdefault((target.urn, rev.artigo), []).append(meta.urn)
 
@@ -98,11 +101,228 @@ def analyze_corpus(
         seq += 1
         return f"MCR-{seq:05d}", f"{prefix}_{seq:05d}"
 
+    def _hierarquia_lean(tipo_sigla: str) -> str | None:
+        t = tipo_sigla.upper()
+        if t == "LO":
+            return "leiOrdinaria"
+        if t == "LC":
+            return "leiComplementar"
+        if t in ("LOM", "ELO"):
+            return "leiOrganica"
+        return None
+
+    def _fmt_brl(centavos: int) -> str:
+        reais, cents = divmod(centavos, 100)
+        return f"R$ {reais:_},{cents:02d}".replace("_", ".")
+
+    # 1b. Double repeals: a norm repealed in whole by two laws on strictly different dates
+    for target_urn, events in revogada_norma_eventos.items():
+        by_repealer: dict[str, tuple[int, NormaMeta, str]] = {}
+        for ev_date, ev_meta, ev_snip in events:
+            if ev_date > 0 and ev_meta.urn not in by_repealer:
+                by_repealer[ev_meta.urn] = (ev_date, ev_meta, ev_snip)
+        ordered = sorted(by_repealer.values(), key=lambda x: (x[0], x[1].urn))
+        if len(ordered) >= 2:
+            first_date, first_meta, _ = ordered[0]
+            target_meta = next((m for m in catalog if m.urn == target_urn), None)
+            if target_meta is None:
+                continue
+            label_alvo = f"{target_meta.tipo_sigla} {target_meta.numero}/{target_meta.ano}"
+            label_first = f"{first_meta.tipo_sigla} {first_meta.numero}/{first_meta.ano}"
+            for sec_date, sec_meta, sec_snip in ordered[1:]:
+                if first_date < sec_date:
+                    aid, thm = next_id("rev_dup")
+                    label_sec = f"{sec_meta.tipo_sigla} {sec_meta.numero}/{sec_meta.ano}"
+                    achados.append(
+                        Achado(
+                            id=aid,
+                            categoria="revogacao_duplicada",
+                            grau="certo",
+                            urn_origem=sec_meta.urn,
+                            norma_origem=label_sec,
+                            url_origem=sec_meta.url_norma,
+                            urn_alvo=target_meta.urn,
+                            norma_alvo=label_alvo,
+                            url_alvo=target_meta.url_norma,
+                            artigo=0,
+                            paragrafo=0,
+                            detalhe=f"{label_alvo} já revogada por {label_first} ({first_date}) e revogada novamente em {sec_date}",
+                            trecho=sec_snip,
+                            teorema=thm,
+                            payload={"primeira": first_date, "segunda": sec_date},
+                        )
+                    )
+
     for meta in catalog:
         parsed = parsed_by_urn.get(meta.urn)
         if not parsed:
             continue
         label_origem = f"{meta.tipo_sigla} {meta.numero}/{meta.ano}"
+        data_sancao_int = _iso_to_int(meta.data)
+        data_pub_int = _iso_to_int(meta.data_publicacao)
+
+        # 1c. Publication date earlier than enactment/sanction date
+        if data_sancao_int and data_pub_int and data_pub_int < data_sancao_int:
+            aid, thm = next_id("pub_ant")
+            achados.append(
+                Achado(
+                    id=aid,
+                    categoria="publicacao_anterior_sancao",
+                    grau="certo",
+                    urn_origem=meta.urn,
+                    norma_origem=label_origem,
+                    url_origem=meta.url_norma,
+                    urn_alvo=meta.urn,
+                    norma_alvo=label_origem,
+                    url_alvo=meta.url_norma,
+                    artigo=0,
+                    paragrafo=0,
+                    detalhe=f"Publicação ({data_pub_int}) anterior à sanção ({data_sancao_int})",
+                    trecho=meta.ementa[:160],
+                    teorema=thm,
+                    payload={"data_sancao": data_sancao_int, "data_publicacao": data_pub_int},
+                )
+            )
+
+        # 1d. Generic repeal clause post-LC 107/2001 (2001-04-27)
+        if parsed.clausula_revogacao_generica and data_sancao_int and data_sancao_int >= 20010427:
+            aid, thm = next_id("rev_gen")
+            achados.append(
+                Achado(
+                    id=aid,
+                    categoria="clausula_revogacao_generica",
+                    grau="certo",
+                    urn_origem=meta.urn,
+                    norma_origem=label_origem,
+                    url_origem=meta.url_norma,
+                    urn_alvo=meta.urn,
+                    norma_alvo=label_origem,
+                    url_alvo=meta.url_norma,
+                    artigo=0,
+                    paragrafo=0,
+                    detalhe=f"Cláusula genérica de revogação vedada após LC 107/2001 ({data_sancao_int})",
+                    trecho=parsed.clausula_revogacao_generica,
+                    teorema=thm,
+                    payload={"data_norma": data_sancao_int},
+                )
+            )
+
+        # 1e. Norm hierarchy violation: Lei Ordinária repealing or amending Lei Complementar / Lei Orgânica
+        h_orig = _hierarquia_lean(meta.tipo_sigla)
+        if h_orig == "leiOrdinaria":
+            seen_hier: set[str] = set()
+            for rev in parsed.revogacoes:
+                target = by_key.get(_norm_key(rev.target_tipo, rev.target_numero, rev.target_ano))
+                if not target or target.urn in seen_hier:
+                    continue
+                h_alvo = _hierarquia_lean(target.tipo_sigla)
+                if h_alvo in ("leiComplementar", "leiOrganica"):
+                    seen_hier.add(target.urn)
+                    aid, thm = next_id("hier")
+                    label_alvo = f"{target.tipo_sigla} {target.numero}/{target.ano}"
+                    achados.append(
+                        Achado(
+                            id=aid,
+                            categoria="hierarquia_normativa",
+                            grau="certo",
+                            urn_origem=meta.urn,
+                            norma_origem=label_origem,
+                            url_origem=meta.url_norma,
+                            urn_alvo=target.urn,
+                            norma_alvo=label_alvo,
+                            url_alvo=target.url_norma,
+                            artigo=rev.artigo,
+                            paragrafo=0,
+                            detalhe=f"{label_origem} tenta revogar norma de hierarquia superior ({label_alvo})",
+                            trecho=rev.snippet,
+                            teorema=thm,
+                            payload={"origem": h_orig, "alvo": h_alvo},
+                        )
+                    )
+            for alt in parsed.alteracoes:
+                target = by_key.get(_norm_key(alt.target_tipo, alt.target_numero, alt.target_ano))
+                if not target or target.urn in seen_hier:
+                    continue
+                h_alvo = _hierarquia_lean(target.tipo_sigla)
+                if h_alvo in ("leiComplementar", "leiOrganica"):
+                    seen_hier.add(target.urn)
+                    aid, thm = next_id("hier")
+                    label_alvo = f"{target.tipo_sigla} {target.numero}/{target.ano}"
+                    achados.append(
+                        Achado(
+                            id=aid,
+                            categoria="hierarquia_normativa",
+                            grau="certo",
+                            urn_origem=meta.urn,
+                            norma_origem=label_origem,
+                            url_origem=meta.url_norma,
+                            urn_alvo=target.urn,
+                            norma_alvo=label_alvo,
+                            url_alvo=target.url_norma,
+                            artigo=0,
+                            paragrafo=0,
+                            detalhe=f"{label_origem} tenta alterar norma de hierarquia superior ({label_alvo})",
+                            trecho=alt.snippet,
+                            teorema=thm,
+                            payload={"origem": h_orig, "alvo": h_alvo},
+                        )
+                    )
+
+        # 1f. LC 95/1998 art. 10, II: Parágrafo único + numbered § in the same article
+        if not parsed.has_consolidated_history:
+            for art in parsed.artigos:
+                if art.revogado:
+                    continue
+                active_pars = sorted({p for p in art.paragrafos if p not in art.paragrafos_revogados})
+                if 1 in active_pars and any(p >= 100 for p in active_pars):
+                    aid, thm = next_id("par_conf")
+                    achados.append(
+                        Achado(
+                            id=aid,
+                            categoria="paragrafo_unico_com_numerado",
+                            grau="certo",
+                            urn_origem=meta.urn,
+                            norma_origem=label_origem,
+                            url_origem=meta.url_norma,
+                            urn_alvo=meta.urn,
+                            norma_alvo=label_origem,
+                            url_alvo=meta.url_norma,
+                            artigo=art.desig,
+                            paragrafo=1,
+                            detalhe=f"{decode_artigo(art.desig)} declara Parágrafo único e parágrafo numerado (LC 95/1998, art. 10, II)",
+                            trecho=meta.ementa[:160],
+                            teorema=thm,
+                            payload={"paragrafos": active_pars},
+                        )
+                    )
+
+        # 1g. Budget credit arithmetic (Lei 4.320/1964, art. 43)
+        for cred in parsed.creditos_orcamentarios:
+            soma = sum(cred.parcelas)
+            if soma != cred.declarado:
+                aid, thm = next_id("cred_soma")
+                achados.append(
+                    Achado(
+                        id=aid,
+                        categoria="credito_adicional_soma_incorreta",
+                        grau="provavel",
+                        urn_origem=meta.urn,
+                        norma_origem=label_origem,
+                        url_origem=meta.url_norma,
+                        urn_alvo=meta.urn,
+                        norma_alvo=label_origem,
+                        url_alvo=meta.url_norma,
+                        artigo=0,
+                        paragrafo=0,
+                        detalhe=(
+                            f"Soma das dotações ({_fmt_brl(soma)}) diverge do crédito "
+                            f"declarado ({_fmt_brl(cred.declarado)})"
+                        ),
+                        trecho=cred.snippet,
+                        teorema=thm,
+                        payload={"declarado": cred.declarado, "parcelas": cred.parcelas},
+                    )
+                )
 
         # Skip broken-reference checks if the citing norm itself was repealed
         citing_repealed = meta.urn in revogada_norma
@@ -224,6 +444,42 @@ def analyze_corpus(
             seen_rem_keys.add(rem_dedup)
             label_alvo = f"{target.tipo_sigla} {target.numero}/{target.ano}"
             target_parsed = parsed_by_urn.get(target.urn)
+
+            # Forward citation: unamended law cites a norm enacted in a later year
+            target_date_int = _iso_to_int(target.data)
+            snip_low = rem.snippet.lower()
+            is_editorial_note = any(
+                k in snip_low
+                for k in ("(revogad", "(alterad", "(acrescid", "(incluíd", "(incluid", "(redação", "(redacao")
+            )
+            if (
+                not parsed.has_consolidated_history
+                and not is_editorial_note
+                and target.ano > meta.ano
+                and data_sancao_int
+                and target_date_int
+                and data_sancao_int < target_date_int
+            ):
+                aid, thm = next_id("rem_fut")
+                achados.append(
+                    Achado(
+                        id=aid,
+                        categoria="remissao_futura",
+                        grau="provavel",
+                        urn_origem=meta.urn,
+                        norma_origem=label_origem,
+                        url_origem=meta.url_norma,
+                        urn_alvo=target.urn,
+                        norma_alvo=label_alvo,
+                        url_alvo=target.url_norma,
+                        artigo=rem.artigo,
+                        paragrafo=rem.paragrafo,
+                        detalhe=f"Norma de {data_sancao_int} cita norma posterior {label_alvo} ({target_date_int})",
+                        trecho=rem.snippet,
+                        teorema=thm,
+                        payload={"data_origem": data_sancao_int, "data_alvo": target_date_int},
+                    )
+                )
 
             if target.urn in revogada_norma:
                 aid, thm = next_id("rem_norma_rev")

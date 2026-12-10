@@ -1,0 +1,77 @@
+import BrLaw.Model
+import BrLaw.Historico
+
+/-!
+# BrLaw.Regras: verificações formais de hierarquia, técnica legislativa, grafo e orçamento
+
+Regras adicionais verificáveis pelo kernel do Lean (`decide +kernel`):
+* hierarquia normativa (CF/88 art. 59; Lei Orgânica): Lei Ordinária não pode alterar ou revogar
+  Lei Complementar nem a Lei Orgânica;
+* conflito estrutural da LC 95/1998 (art. 10, II): o mesmo artigo não pode ter `Parágrafo único`
+  e parágrafos numerados (`§ 1º`, `§ 2º`, ...);
+* revogação duplicada: norma já revogada integralmente em data anterior revogada de novo;
+* remissão futura: norma não consolidada cita norma promulgada em ano posterior;
+* aritmética orçamentária (Lei Federal 4.320/1964, art. 43): soma exata em centavos das parcelas
+  de crédito adicional deve igualar o valor total declarado;
+* linha do tempo de publicação: data de publicação anterior à data de sanção;
+* cláusula genérica de revogação ("Revogam-se as disposições em contrário") vedada após a
+  LC 107/2001 (27/04/2001), que alterou o art. 9º da LC 95/1998.
+-/
+namespace BrLaw.Regras
+
+/-- Grau hierárquico de espécies normativas municipais. -/
+inductive Hierarquia where
+  | leiOrdinaria
+  | leiComplementar
+  | leiOrganica
+deriving Repr, DecidableEq
+
+def Hierarquia.nivel : Hierarquia → Nat
+  | .leiOrdinaria => 1
+  | .leiComplementar => 2
+  | .leiOrganica => 3
+
+/-- Uma norma só pode alterar ou revogar outra de hierarquia igual ou inferior. -/
+def podeAlterar (origem alvo : Hierarquia) : Bool :=
+  origem.nivel ≥ alvo.nivel
+
+/-- Conflito da LC 95/1998, art. 10, II: `Parágrafo único` (1) coexistindo com `§ nº` (≥ 100). -/
+def conflitoParagrafoUnico (ps : List Desig) : Bool :=
+  ps.contains 1 && ps.any (fun p => p ≥ 100)
+
+/-- Revogação duplicada: a mesma norma sofre segunda revogação integral em data posterior. -/
+def revogacaoDuplicada (primeira segunda : Dia) : Bool :=
+  primeira != 0 && segunda != 0 && primeira < segunda
+
+/-- Remissão futura: norma promulgada em `dataOrigem` cita norma promulgada depois (`dataAlvo`). -/
+def remissaoFutura (dataOrigem dataAlvo : Dia) : Bool :=
+  dataOrigem != 0 && dataAlvo != 0 && dataOrigem < dataAlvo
+
+/-- Aritmética em centavos (Lei 4.320/1964, art. 43): soma das parcelas igual ao total declarado. -/
+def somaConfere (declarado : Nat) (parcelas : List Nat) : Bool :=
+  parcelas.foldl (· + ·) 0 == declarado
+
+/-- Publicação registrada antes da sanção da norma. -/
+def publicacaoAnteriorSancao (dataSancao dataPublicacao : Dia) : Bool :=
+  dataSancao != 0 && dataPublicacao != 0 && dataPublicacao < dataSancao
+
+/-- Data de entrada em vigor da LC 107/2001 (27/04/2001), que vedou cláusula genérica (LC 95/1998, art. 9º). -/
+def inicioVedacaoRevogacaoGenerica : Dia := 20010427
+
+/-- Norma promulgada a partir de 27/04/2001 não pode usar "revogam-se as disposições em contrário". -/
+def clausulaRevogacaoGenericaProibida (dataNorma : Dia) : Bool :=
+  dataNorma ≥ inicioVedacaoRevogacaoGenerica
+
+example : podeAlterar .leiOrdinaria .leiComplementar = false := by decide
+example : podeAlterar .leiComplementar .leiOrdinaria = true := by decide
+example : conflitoParagrafoUnico [1, 100, 200] = true := by decide
+example : conflitoParagrafoUnico [100, 200] = false := by decide
+example : revogacaoDuplicada 20100510 20150801 = true := by decide
+example : remissaoFutura 20100510 20150801 = true := by decide
+example : somaConfere 100000 [40000, 50000] = false := by decide
+example : somaConfere 100000 [40000, 60000] = true := by decide
+example : publicacaoAnteriorSancao 20200510 20200501 = true := by decide
+example : clausulaRevogacaoGenericaProibida 20050101 = true := by decide
+example : clausulaRevogacaoGenericaProibida 19950101 = false := by decide
+
+end BrLaw.Regras

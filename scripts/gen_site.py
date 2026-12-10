@@ -7,11 +7,18 @@ import re
 from pathlib import Path
 
 CATEGORY_META = {
+    "hierarquia_normativa": ("Hierarquia normativa", "high"),
+    "credito_adicional_soma_incorreta": ("Soma orçamentária", "high"),
     "remissao_artigo_inexistente": ("Artigo inexistente", "high"),
     "remissao_artigo_revogado": ("Artigo revogado", "high"),
-    "remissao_norma_revogada": ("Norma revogada", "med"),
     "data_impossivel": ("Data impossível", "high"),
+    "publicacao_anterior_sancao": ("Publicação < sanção", "high"),
+    "paragrafo_unico_com_numerado": ("Parágrafo único + §", "med"),
+    "revogacao_duplicada": ("Revogação duplicada", "med"),
+    "remissao_futura": ("Remissão futura", "med"),
+    "remissao_norma_revogada": ("Norma revogada", "med"),
     "prazo_vencido_na_publicacao": ("Prazo vencido", "med"),
+    "clausula_revogacao_generica": ("Revogação genérica", "low"),
     "numeracao_duplicada": ("Numeração duplicada", "low"),
     "palavra_repetida": ("Palavra repetida", "low"),
 }
