@@ -436,7 +436,7 @@ def parse_norma_text(text: str) -> ParsedNorma:
         clause_ctx = body_text[clause_start:clause_end].lower()
         is_repeal = (
             any(s <= m.start() < e or s < m.end() <= e for s, e in repeal_spans)
-            or any(k in clause_ctx for k in ("revogad", "revoga ", "revoga-se", "revogam", "revogando"))
+            or bool(re.search(r"\brevo[gcçq][a-zçãõ\-]{1,}", clause_ctx))
         )
         parsed.remissoes.append(
             ParsedRemissao(

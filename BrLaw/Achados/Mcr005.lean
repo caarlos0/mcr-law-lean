@@ -11,241 +11,236 @@ Cada achado possui um teorema verificado pelo kernel (`decide +kernel`).
 -/
 namespace BrLaw.Achados.Mcr005
 
--- MCR-00321 | LO 2661/1992 | Remissão à norma revogada LO 1494/1984
+-- MCR-00321 | LO 2655/1992 | Remissão à norma revogada LO 1494/1984
 def rem_norma_rev_00321_alvo : BrLaw.Norma :=
   { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
 theorem rem_norma_rev_00321 : BrLaw.avaliar rem_norma_rev_00321_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
 
--- MCR-00322 | LO 2655/1992 | Remissão à norma revogada LO 1494/1984
+-- MCR-00322 | LO 2635/1992 | Remissão à norma revogada LO 1494/1984
 def rem_norma_rev_00322_alvo : BrLaw.Norma :=
   { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
 theorem rem_norma_rev_00322 : BrLaw.avaliar rem_norma_rev_00322_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
 
--- MCR-00323 | LO 2635/1992 | Remissão à norma revogada LO 1494/1984
+-- MCR-00323 | LO 2609/1992 | Remissão à norma revogada LO 1494/1984
 def rem_norma_rev_00323_alvo : BrLaw.Norma :=
   { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
 theorem rem_norma_rev_00323 : BrLaw.avaliar rem_norma_rev_00323_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
 
--- MCR-00324 | LO 2609/1992 | Remissão à norma revogada LO 1494/1984
+-- MCR-00324 | LO 2601/1992 | Remissão à norma revogada LO 1494/1984
 def rem_norma_rev_00324_alvo : BrLaw.Norma :=
   { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00324 : BrLaw.avaliar rem_norma_rev_00324_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+theorem rem_norma_rev_00324 : BrLaw.avaliar rem_norma_rev_00324_alvo ⟨1, 4200, 0, 0⟩ = .normaRevogada := by decide +kernel
 
--- MCR-00325 | LO 2601/1992 | Remissão à norma revogada LO 1494/1984
+-- MCR-00325 | LO 2599/1992 | Remissão à norma revogada LO 1494/1984
 def rem_norma_rev_00325_alvo : BrLaw.Norma :=
   { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
 theorem rem_norma_rev_00325 : BrLaw.avaliar rem_norma_rev_00325_alvo ⟨1, 4200, 0, 0⟩ = .normaRevogada := by decide +kernel
 
--- MCR-00326 | LO 2599/1992 | Remissão à norma revogada LO 1494/1984
+-- MCR-00326 | LO 2593/1992 | Remissão à norma revogada LO 1494/1984
 def rem_norma_rev_00326_alvo : BrLaw.Norma :=
   { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
 theorem rem_norma_rev_00326 : BrLaw.avaliar rem_norma_rev_00326_alvo ⟨1, 4200, 0, 0⟩ = .normaRevogada := by decide +kernel
 
--- MCR-00327 | LO 2593/1992 | Remissão à norma revogada LO 1494/1984
+-- MCR-00327 | LO 2585/1992 | Remissão à norma revogada LO 1494/1984
 def rem_norma_rev_00327_alvo : BrLaw.Norma :=
   { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
 theorem rem_norma_rev_00327 : BrLaw.avaliar rem_norma_rev_00327_alvo ⟨1, 4200, 0, 0⟩ = .normaRevogada := by decide +kernel
 
--- MCR-00328 | LO 2585/1992 | Remissão à norma revogada LO 1494/1984
+-- MCR-00328 | LO 2562/1991 | Remissão à norma revogada LO 1494/1984
 def rem_norma_rev_00328_alvo : BrLaw.Norma :=
   { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00328 : BrLaw.avaliar rem_norma_rev_00328_alvo ⟨1, 4200, 0, 0⟩ = .normaRevogada := by decide +kernel
+theorem rem_norma_rev_00328 : BrLaw.avaliar rem_norma_rev_00328_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
 
--- MCR-00329 | LO 2562/1991 | Remissão à norma revogada LO 1494/1984
+-- MCR-00329 | LO 2559/1991 | Remissão à norma revogada LO 1494/1984
 def rem_norma_rev_00329_alvo : BrLaw.Norma :=
   { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
 theorem rem_norma_rev_00329 : BrLaw.avaliar rem_norma_rev_00329_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
 
--- MCR-00330 | LO 2559/1991 | Remissão à norma revogada LO 1494/1984
+-- MCR-00330 | LO 2523/1991 | Remissão à norma revogada LO 1494/1984
 def rem_norma_rev_00330_alvo : BrLaw.Norma :=
   { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00330 : BrLaw.avaliar rem_norma_rev_00330_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+theorem rem_norma_rev_00330 : BrLaw.avaliar rem_norma_rev_00330_alvo ⟨1, 4200, 0, 0⟩ = .normaRevogada := by decide +kernel
 
--- MCR-00331 | LO 2523/1991 | Remissão à norma revogada LO 1494/1984
+-- MCR-00331 | LO 2507/1991 | Remissão à norma revogada LO 1494/1984
 def rem_norma_rev_00331_alvo : BrLaw.Norma :=
   { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
 theorem rem_norma_rev_00331 : BrLaw.avaliar rem_norma_rev_00331_alvo ⟨1, 4200, 0, 0⟩ = .normaRevogada := by decide +kernel
 
--- MCR-00332 | LO 2507/1991 | Remissão à norma revogada LO 1494/1984
+-- MCR-00332 | LO 2506/1991 | Remissão à norma revogada LO 1494/1984
 def rem_norma_rev_00332_alvo : BrLaw.Norma :=
   { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
 theorem rem_norma_rev_00332 : BrLaw.avaliar rem_norma_rev_00332_alvo ⟨1, 4200, 0, 0⟩ = .normaRevogada := by decide +kernel
 
--- MCR-00333 | LO 2506/1991 | Remissão à norma revogada LO 1494/1984
+-- MCR-00333 | LO 2497/1991 | Remissão à norma revogada LO 1494/1984
 def rem_norma_rev_00333_alvo : BrLaw.Norma :=
   { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00333 : BrLaw.avaliar rem_norma_rev_00333_alvo ⟨1, 4200, 0, 0⟩ = .normaRevogada := by decide +kernel
+theorem rem_norma_rev_00333 : BrLaw.avaliar rem_norma_rev_00333_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
 
--- MCR-00334 | LO 2497/1991 | Remissão à norma revogada LO 1494/1984
+-- MCR-00334 | LO 2415/1991 | Remissão à norma revogada LO 1494/1984
 def rem_norma_rev_00334_alvo : BrLaw.Norma :=
   { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
 theorem rem_norma_rev_00334 : BrLaw.avaliar rem_norma_rev_00334_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
 
--- MCR-00335 | LO 2415/1991 | Remissão à norma revogada LO 1494/1984
+-- MCR-00335 | LO 2314/1990 | Remissão à norma revogada LO 1494/1984
 def rem_norma_rev_00335_alvo : BrLaw.Norma :=
   { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
 theorem rem_norma_rev_00335 : BrLaw.avaliar rem_norma_rev_00335_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
 
--- MCR-00336 | LO 2314/1990 | Remissão à norma revogada LO 1494/1984
+-- MCR-00336 | LO 2206/1990 | Remissão à norma revogada LO 1494/1984
 def rem_norma_rev_00336_alvo : BrLaw.Norma :=
   { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
 theorem rem_norma_rev_00336 : BrLaw.avaliar rem_norma_rev_00336_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
 
--- MCR-00337 | LO 2206/1990 | Remissão à norma revogada LO 1494/1984
+-- MCR-00337 | LO 2204/1990 | Remissão à norma revogada LO 1494/1984
 def rem_norma_rev_00337_alvo : BrLaw.Norma :=
   { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
 theorem rem_norma_rev_00337 : BrLaw.avaliar rem_norma_rev_00337_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
 
--- MCR-00338 | LO 2204/1990 | Remissão à norma revogada LO 1494/1984
-def rem_norma_rev_00338_alvo : BrLaw.Norma :=
+-- MCR-00338 | LO 2157/1989 | Data inexistente: 31/11/1989
+theorem data_imp_00338 : BrLaw.Texto.dataValida 31 11 1989 = false := by decide +kernel
+
+-- MCR-00339 | LO 2152/1989 | Artigo duplicado: Art. 3
+theorem dup_00339 : (BrLaw.duplicados [100, 200, 300, 300]).contains 300 = true := by decide +kernel
+
+-- MCR-00340 | LO 2166/1989 | Remissão à norma revogada LO 1494/1984
+def rem_norma_rev_00340_alvo : BrLaw.Norma :=
   { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00338 : BrLaw.avaliar rem_norma_rev_00338_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+theorem rem_norma_rev_00340 : BrLaw.avaliar rem_norma_rev_00340_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
 
--- MCR-00339 | LO 2157/1989 | Data inexistente: 31/11/1989
-theorem data_imp_00339 : BrLaw.Texto.dataValida 31 11 1989 = false := by decide +kernel
-
--- MCR-00340 | LO 2152/1989 | Artigo duplicado: Art. 3
-theorem dup_00340 : (BrLaw.duplicados [100, 200, 300, 300]).contains 300 = true := by decide +kernel
-
--- MCR-00341 | LO 2166/1989 | Remissão à norma revogada LO 1494/1984
+-- MCR-00341 | LO 2057/1989 | Remissão à norma revogada LO 1495/1984
 def rem_norma_rev_00341_alvo : BrLaw.Norma :=
   { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
 theorem rem_norma_rev_00341 : BrLaw.avaliar rem_norma_rev_00341_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
 
--- MCR-00342 | LO 2057/1989 | Remissão à norma revogada LO 1495/1984
+-- MCR-00342 | LO 2002/1989 | Remissão à norma revogada LO 1494/1984
 def rem_norma_rev_00342_alvo : BrLaw.Norma :=
   { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
 theorem rem_norma_rev_00342 : BrLaw.avaliar rem_norma_rev_00342_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
 
--- MCR-00343 | LO 2002/1989 | Remissão à norma revogada LO 1494/1984
+-- MCR-00343 | LO 1799/1988 | Remissão à norma revogada LO 1495/1984
 def rem_norma_rev_00343_alvo : BrLaw.Norma :=
   { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00343 : BrLaw.avaliar rem_norma_rev_00343_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+theorem rem_norma_rev_00343 : BrLaw.avaliar rem_norma_rev_00343_alvo ⟨1, 1500, 0, 0⟩ = .normaRevogada := by decide +kernel
 
--- MCR-00344 | LO 1799/1988 | Remissão à norma revogada LO 1495/1984
+-- MCR-00344 | LO 1723/1987 | Remissão à norma revogada LO 1494/1984
 def rem_norma_rev_00344_alvo : BrLaw.Norma :=
   { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00344 : BrLaw.avaliar rem_norma_rev_00344_alvo ⟨1, 1500, 0, 0⟩ = .normaRevogada := by decide +kernel
+theorem rem_norma_rev_00344 : BrLaw.avaliar rem_norma_rev_00344_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
 
--- MCR-00345 | LO 1723/1987 | Remissão à norma revogada LO 1494/1984
+-- MCR-00345 | LO 1661/1986 | Remissão à norma revogada LO 1494/1984
 def rem_norma_rev_00345_alvo : BrLaw.Norma :=
   { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
 theorem rem_norma_rev_00345 : BrLaw.avaliar rem_norma_rev_00345_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
 
--- MCR-00346 | LO 1661/1986 | Remissão à norma revogada LO 1494/1984
+-- MCR-00346 | LO 1651/1986 | Remissão à norma revogada LO 1495/1984
 def rem_norma_rev_00346_alvo : BrLaw.Norma :=
   { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00346 : BrLaw.avaliar rem_norma_rev_00346_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+theorem rem_norma_rev_00346 : BrLaw.avaliar rem_norma_rev_00346_alvo ⟨1, 1500, 0, 0⟩ = .normaRevogada := by decide +kernel
 
 -- MCR-00347 | LO 1651/1986 | Remissão à norma revogada LO 1495/1984
 def rem_norma_rev_00347_alvo : BrLaw.Norma :=
   { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00347 : BrLaw.avaliar rem_norma_rev_00347_alvo ⟨1, 1500, 0, 0⟩ = .normaRevogada := by decide +kernel
+theorem rem_norma_rev_00347 : BrLaw.avaliar rem_norma_rev_00347_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
 
--- MCR-00348 | LO 1651/1986 | Remissão à norma revogada LO 1495/1984
+-- MCR-00348 | LO 1622/1986 | Remissão à norma revogada LO 1495/1984
 def rem_norma_rev_00348_alvo : BrLaw.Norma :=
   { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
 theorem rem_norma_rev_00348 : BrLaw.avaliar rem_norma_rev_00348_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
 
--- MCR-00349 | LO 1622/1986 | Remissão à norma revogada LO 1495/1984
+-- MCR-00349 | LO 1126/1975 | Remissão à norma revogada LO 1121/1974
 def rem_norma_rev_00349_alvo : BrLaw.Norma :=
   { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
 theorem rem_norma_rev_00349 : BrLaw.avaliar rem_norma_rev_00349_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
 
--- MCR-00350 | LO 1126/1975 | Remissão à norma revogada LO 1121/1974
-def rem_norma_rev_00350_alvo : BrLaw.Norma :=
+-- MCR-00350 | LC 129/2021 | Cláusula genérica de revogação vedada após LC 107/2001 (20210629)
+theorem rev_gen_00350 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20210629 = true := by decide +kernel
+
+-- MCR-00351 | LC 124/2020 | Cláusula genérica de revogação vedada após LC 107/2001 (20201208)
+theorem rev_gen_00351 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20201208 = true := by decide +kernel
+
+-- MCR-00352 | LC 118/2019 | Cláusula genérica de revogação vedada após LC 107/2001 (20181219)
+theorem rev_gen_00352 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20181219 = true := by decide +kernel
+
+-- MCR-00353 | LC 117/2018 | Remissão à norma revogada LC 59/2008
+def rem_norma_rev_00353_alvo : BrLaw.Norma :=
   { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00350 : BrLaw.avaliar rem_norma_rev_00350_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+theorem rem_norma_rev_00353 : BrLaw.avaliar rem_norma_rev_00353_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
 
--- MCR-00351 | LC 129/2021 | Cláusula genérica de revogação vedada após LC 107/2001 (20210629)
-theorem rev_gen_00351 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20210629 = true := by decide +kernel
-
--- MCR-00352 | LC 124/2020 | Cláusula genérica de revogação vedada após LC 107/2001 (20201208)
-theorem rev_gen_00352 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20201208 = true := by decide +kernel
-
--- MCR-00353 | LC 118/2019 | Cláusula genérica de revogação vedada após LC 107/2001 (20181219)
-theorem rev_gen_00353 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20181219 = true := by decide +kernel
-
--- MCR-00354 | LC 117/2018 | Remissão à norma revogada LC 59/2008
+-- MCR-00354 | LC 111/2017 | Remissão à norma revogada LC 59/2008
 def rem_norma_rev_00354_alvo : BrLaw.Norma :=
   { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
 theorem rem_norma_rev_00354 : BrLaw.avaliar rem_norma_rev_00354_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
 
--- MCR-00355 | LC 111/2017 | Remissão à norma revogada LC 59/2008
-def rem_norma_rev_00355_alvo : BrLaw.Norma :=
+-- MCR-00355 | LC 108/2017 | Cláusula genérica de revogação vedada após LC 107/2001 (20170927)
+theorem rev_gen_00355 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20170927 = true := by decide +kernel
+
+-- MCR-00356 | LC 107/2017 | Cláusula genérica de revogação vedada após LC 107/2001 (20170913)
+theorem rev_gen_00356 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20170913 = true := by decide +kernel
+
+-- MCR-00357 | LC 101/2015 | Cláusula genérica de revogação vedada após LC 107/2001 (20151223)
+theorem rev_gen_00357 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20151223 = true := by decide +kernel
+
+-- MCR-00358 | LC 93/2014 | Cláusula genérica de revogação vedada após LC 107/2001 (20141218)
+theorem rev_gen_00358 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20141218 = true := by decide +kernel
+
+-- MCR-00359 | LC 87/2013 | Cláusula genérica de revogação vedada após LC 107/2001 (20130627)
+theorem rev_gen_00359 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20130627 = true := by decide +kernel
+
+-- MCR-00360 | LC 56/2008 | Cláusula genérica de revogação vedada após LC 107/2001 (20081121)
+theorem rev_gen_00360 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20081121 = true := by decide +kernel
+
+-- MCR-00361 | LC 50/2007 | Cláusula genérica de revogação vedada após LC 107/2001 (20071008)
+theorem rev_gen_00361 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20071008 = true := by decide +kernel
+
+-- MCR-00362 | LC 45/2006 | Remissão à norma revogada LC 11/1996
+def rem_norma_rev_00362_alvo : BrLaw.Norma :=
   { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00355 : BrLaw.avaliar rem_norma_rev_00355_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
-
--- MCR-00356 | LC 108/2017 | Cláusula genérica de revogação vedada após LC 107/2001 (20170927)
-theorem rev_gen_00356 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20170927 = true := by decide +kernel
-
--- MCR-00357 | LC 107/2017 | Cláusula genérica de revogação vedada após LC 107/2001 (20170913)
-theorem rev_gen_00357 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20170913 = true := by decide +kernel
-
--- MCR-00358 | LC 101/2015 | Cláusula genérica de revogação vedada após LC 107/2001 (20151223)
-theorem rev_gen_00358 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20151223 = true := by decide +kernel
-
--- MCR-00359 | LC 93/2014 | Cláusula genérica de revogação vedada após LC 107/2001 (20141218)
-theorem rev_gen_00359 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20141218 = true := by decide +kernel
-
--- MCR-00360 | LC 87/2013 | Cláusula genérica de revogação vedada após LC 107/2001 (20130627)
-theorem rev_gen_00360 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20130627 = true := by decide +kernel
-
--- MCR-00361 | LC 56/2008 | Cláusula genérica de revogação vedada após LC 107/2001 (20081121)
-theorem rev_gen_00361 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20081121 = true := by decide +kernel
-
--- MCR-00362 | LC 50/2007 | Cláusula genérica de revogação vedada após LC 107/2001 (20071008)
-theorem rev_gen_00362 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20071008 = true := by decide +kernel
+theorem rem_norma_rev_00362 : BrLaw.avaliar rem_norma_rev_00362_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
 
 -- MCR-00363 | LC 45/2006 | Remissão à norma revogada LC 11/1996
 def rem_norma_rev_00363_alvo : BrLaw.Norma :=
   { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00363 : BrLaw.avaliar rem_norma_rev_00363_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+theorem rem_norma_rev_00363 : BrLaw.avaliar rem_norma_rev_00363_alvo ⟨1, 18200, 0, 0⟩ = .normaRevogada := by decide +kernel
 
--- MCR-00364 | LC 45/2006 | Remissão à norma revogada LC 11/1996
-def rem_norma_rev_00364_alvo : BrLaw.Norma :=
+-- MCR-00364 | LC 42/2005 | Cláusula genérica de revogação vedada após LC 107/2001 (20051208)
+theorem rev_gen_00364 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20051208 = true := by decide +kernel
+
+-- MCR-00365 | LC 41/2005 | Remissão à norma revogada LC 11/1996
+def rem_norma_rev_00365_alvo : BrLaw.Norma :=
   { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00364 : BrLaw.avaliar rem_norma_rev_00364_alvo ⟨1, 18200, 0, 0⟩ = .normaRevogada := by decide +kernel
+theorem rem_norma_rev_00365 : BrLaw.avaliar rem_norma_rev_00365_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
 
--- MCR-00365 | LC 42/2005 | Cláusula genérica de revogação vedada após LC 107/2001 (20051208)
-theorem rev_gen_00365 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20051208 = true := by decide +kernel
+-- MCR-00366 | LC 39/2004 | Cláusula genérica de revogação vedada após LC 107/2001 (20040730)
+theorem rev_gen_00366 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20040730 = true := by decide +kernel
 
--- MCR-00366 | LC 41/2005 | Remissão à norma revogada LC 11/1996
-def rem_norma_rev_00366_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00366 : BrLaw.avaliar rem_norma_rev_00366_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00367 | LC 36/2003 | Cláusula genérica de revogação vedada após LC 107/2001 (20031222)
+theorem rev_gen_00367 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20031222 = true := by decide +kernel
 
--- MCR-00367 | LC 39/2004 | Cláusula genérica de revogação vedada após LC 107/2001 (20040730)
-theorem rev_gen_00367 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20040730 = true := by decide +kernel
+-- MCR-00368 | LC 33/2003 | Cláusula genérica de revogação vedada após LC 107/2001 (20030829)
+theorem rev_gen_00368 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20030829 = true := by decide +kernel
 
--- MCR-00368 | LC 36/2003 | Cláusula genérica de revogação vedada após LC 107/2001 (20031222)
-theorem rev_gen_00368 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20031222 = true := by decide +kernel
-
--- MCR-00369 | LC 33/2003 | Cláusula genérica de revogação vedada após LC 107/2001 (20030829)
+-- MCR-00369 | LC 32/2003 | Cláusula genérica de revogação vedada após LC 107/2001 (20030829)
 theorem rev_gen_00369 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20030829 = true := by decide +kernel
 
--- MCR-00370 | LC 32/2003 | Cláusula genérica de revogação vedada após LC 107/2001 (20030829)
-theorem rev_gen_00370 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20030829 = true := by decide +kernel
-
--- MCR-00371 | LC 31/2003 | Remissão à norma revogada LO 3045/1996
-def rem_norma_rev_00371_alvo : BrLaw.Norma :=
+-- MCR-00370 | LC 31/2003 | Remissão à norma revogada LO 3045/1996
+def rem_norma_rev_00370_alvo : BrLaw.Norma :=
   { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00371 : BrLaw.avaliar rem_norma_rev_00371_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+theorem rem_norma_rev_00370 : BrLaw.avaliar rem_norma_rev_00370_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
 
--- MCR-00372 | LC 30/2003 | Cláusula genérica de revogação vedada após LC 107/2001 (20030714)
-theorem rev_gen_00372 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20030714 = true := by decide +kernel
+-- MCR-00371 | LC 30/2003 | Cláusula genérica de revogação vedada após LC 107/2001 (20030714)
+theorem rev_gen_00371 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20030714 = true := by decide +kernel
 
--- MCR-00373 | LC 29/2003 | Cláusula genérica de revogação vedada após LC 107/2001 (20030711)
-theorem rev_gen_00373 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20030711 = true := by decide +kernel
+-- MCR-00372 | LC 29/2003 | Cláusula genérica de revogação vedada após LC 107/2001 (20030711)
+theorem rev_gen_00372 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20030711 = true := by decide +kernel
 
--- MCR-00374 | LC 29/2003 | Remissão à norma revogada LC 11/1996
+-- MCR-00373 | LC 29/2003 | Remissão à norma revogada LC 11/1996
+def rem_norma_rev_00373_alvo : BrLaw.Norma :=
+  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
+theorem rem_norma_rev_00373 : BrLaw.avaliar rem_norma_rev_00373_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+
+-- MCR-00374 | LC 12/1997 | Remissão à norma revogada LC 10/1996
 def rem_norma_rev_00374_alvo : BrLaw.Norma :=
   { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00374 : BrLaw.avaliar rem_norma_rev_00374_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
-
--- MCR-00375 | LC 12/1997 | Remissão à norma revogada LC 10/1996
-def rem_norma_rev_00375_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00375 : BrLaw.avaliar rem_norma_rev_00375_alvo ⟨1, 10700, 0, 0⟩ = .normaRevogada := by decide +kernel
+theorem rem_norma_rev_00374 : BrLaw.avaliar rem_norma_rev_00374_alvo ⟨1, 10700, 0, 0⟩ = .normaRevogada := by decide +kernel
 
 end BrLaw.Achados.Mcr005
