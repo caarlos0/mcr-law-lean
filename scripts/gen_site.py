@@ -7,20 +7,76 @@ import re
 from pathlib import Path
 
 CATEGORY_META = {
-    "hierarquia_normativa": ("Hierarquia normativa", "high"),
-    "credito_adicional_soma_incorreta": ("Soma orçamentária", "high"),
-    "remissao_artigo_inexistente": ("Artigo inexistente", "high"),
-    "remissao_artigo_revogado": ("Artigo revogado", "high"),
-    "data_impossivel": ("Data impossível", "high"),
-    "publicacao_anterior_sancao": ("Publicação < sanção", "high"),
-    "paragrafo_unico_com_numerado": ("Parágrafo único + §", "med"),
-    "revogacao_duplicada": ("Revogação duplicada", "med"),
-    "remissao_futura": ("Remissão futura", "med"),
-    "remissao_norma_revogada": ("Norma revogada", "med"),
-    "prazo_vencido_na_publicacao": ("Prazo vencido", "med"),
-    "clausula_revogacao_generica": ("Revogação genérica", "low"),
-    "numeracao_duplicada": ("Numeração duplicada", "low"),
-    "palavra_repetida": ("Palavra repetida", "low"),
+    "hierarquia_normativa": (
+        "Hierarquia normativa",
+        "high",
+        "Lei de hierarquia menor tenta alterar ou revogar norma superior (como Lei Ordinária alterando Lei Complementar).",
+    ),
+    "credito_adicional_soma_incorreta": (
+        "Soma orçamentária",
+        "high",
+        "Total declarado de crédito adicional não bate com a soma das dotações listadas na lei.",
+    ),
+    "remissao_artigo_inexistente": (
+        "Artigo inexistente",
+        "high",
+        "Artigo cita um número de artigo que não existe na própria lei.",
+    ),
+    "remissao_artigo_revogado": (
+        "Artigo revogado",
+        "high",
+        "Lei em vigor cita um artigo que já foi revogado.",
+    ),
+    "data_impossivel": (
+        "Data impossível",
+        "high",
+        "Texto registra uma data que não existe no calendário (como 31 de novembro).",
+    ),
+    "publicacao_anterior_sancao": (
+        "Publicação < sanção",
+        "high",
+        "Catálogo oficial registra data de publicação anterior à data de assinatura (sanção).",
+    ),
+    "paragrafo_unico_com_numerado": (
+        "Parágrafo único + §",
+        "med",
+        "Mesmo artigo declara 'Parágrafo único' junto com parágrafos numerados (viola a LC 95/1998, art. 10).",
+    ),
+    "revogacao_duplicada": (
+        "Revogação duplicada",
+        "med",
+        "Revoga uma lei que outra norma anterior já havia revogado.",
+    ),
+    "remissao_futura": (
+        "Remissão futura",
+        "med",
+        "Lei cita outra norma sancionada em data posterior à sua própria publicação.",
+    ),
+    "remissao_norma_revogada": (
+        "Norma revogada",
+        "med",
+        "Lei em vigor cita outra lei que já perdeu validade, gerando dúvida sobre qual regra vale.",
+    ),
+    "prazo_vencido_na_publicacao": (
+        "Prazo vencido",
+        "med",
+        "Lei entra em vigor fixando um prazo que já tinha expirado antes da publicação.",
+    ),
+    "clausula_revogacao_generica": (
+        "Revogação genérica",
+        "low",
+        "Usa 'revogam-se as disposições em contrário' sem indicar qual lei acabou (proibido pela LC 107/2001).",
+    ),
+    "numeracao_duplicada": (
+        "Numeração duplicada",
+        "low",
+        "Repete o mesmo número de artigo mais de uma vez dentro da mesma lei.",
+    ),
+    "palavra_repetida": (
+        "Palavra repetida",
+        "low",
+        "Repete a mesma palavra em sequência por erro de digitação no texto oficial.",
+    ),
 }
 
 RE_NORMA_LABEL = re.compile(r"^([A-Z]+)\s+.+?/(\d{4})$")
@@ -356,6 +412,21 @@ def generate_site(resultados_dir: Path, out_path: Path) -> int:
       font-size: 12px;
     }}
     .cat-pct {{ color: var(--text-muted); font-size: 11px; }}
+    .cat-desc {{
+      grid-column: 1 / -1;
+      font-size: 11.5px;
+      color: var(--text-muted);
+      line-height: 1.35;
+      margin-top: -4px;
+    }}
+    .cat-callout {{
+      padding: 8px 14px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-subtle);
+      font-size: 12px;
+      color: var(--text-secondary);
+    }}
+    .cat-callout strong {{ color: var(--text); font-weight: 600; }}
     .year-svg {{ width: 100%; height: 176px; display: block; }}
     .toolbar {{
       padding: 8px 14px;
@@ -552,6 +623,7 @@ def generate_site(resultados_dir: Path, out_path: Path) -> int:
             <span class="panel-meta" id="match-count"></span>
           </div>
           <div class="toolbar" id="active-filters" style="display:none"></div>
+          <div class="cat-callout" id="cat-callout" style="display:none"></div>
           <div class="table-scroll">
             <table>
               <thead>
@@ -597,6 +669,7 @@ def generate_site(resultados_dir: Path, out_path: Path) -> int:
 
     function catLabel(c) {{ return (categories[c] && categories[c][0]) || c; }}
     function catSev(c) {{ return (categories[c] && categories[c][1]) || "low"; }}
+    function catDesc(c) {{ return (categories[c] && categories[c][2]) || ""; }}
 
     function renderStats() {{
       const total = resumo.normas_no_catalogo || 0;
@@ -641,7 +714,7 @@ def generate_site(resultados_dir: Path, out_path: Path) -> int:
            <span>Todos</span><span class="nav-count">${{rows.length}}</span>
          </button>` +
         catEntries.map(([c, n]) => `
-          <button class="nav-item ${{state.cat === c ? "active" : ""}}" data-cat="${{esc(c)}}">
+          <button class="nav-item ${{state.cat === c ? "active" : ""}}" data-cat="${{esc(c)}}" title="${{esc(catDesc(c))}}">
             <span>${{esc(catLabel(c))}}</span><span class="nav-count">${{n}}</span>
           </button>
         `).join("");
@@ -690,6 +763,7 @@ def generate_site(resultados_dir: Path, out_path: Path) -> int:
           <div class="cat-track"><div class="cat-fill" style="width:${{(n / max) * 100}}%"></div></div>
           <span class="cat-num">${{n.toLocaleString("pt-BR")}}</span>
           <span class="cat-pct">${{((n / total) * 100).toFixed(0)}}%</span>
+          ${{catDesc(cat) ? `<div class="cat-desc">${{esc(catDesc(cat))}}</div>` : ""}}
         </div>
       `).join("");
 
@@ -824,6 +898,15 @@ def generate_site(resultados_dir: Path, out_path: Path) -> int:
     }}
 
     function renderFilterBar() {{
+      const callout = document.getElementById("cat-callout");
+      if (state.cat && catDesc(state.cat)) {{
+        callout.style.display = "block";
+        callout.innerHTML = `<strong>${{esc(catLabel(state.cat))}}:</strong> ${{esc(catDesc(state.cat))}}`;
+      }} else {{
+        callout.style.display = "none";
+        callout.innerHTML = "";
+      }}
+
       const bar = document.getElementById("active-filters");
       const chips = [];
       if (state.cat) chips.push(["cat", `Categoria: ${{catLabel(state.cat)}}`]);
@@ -872,7 +955,7 @@ def generate_site(resultados_dir: Path, out_path: Path) -> int:
         <tr>
           <td class="num" style="white-space:nowrap;color:var(--text-muted)">${{esc(r.id)}}</td>
           <td>
-            <span class="tag">
+            <span class="tag" title="${{esc(catDesc(r.categoria))}}">
               <span class="sev-dot sev-${{catSev(r.categoria)}}"></span>
               ${{esc(catLabel(r.categoria))}}
             </span>
