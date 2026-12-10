@@ -412,21 +412,13 @@ def generate_site(resultados_dir: Path, out_path: Path) -> int:
       font-size: 12px;
     }}
     .cat-pct {{ color: var(--text-muted); font-size: 11px; }}
-    .cat-desc {{
-      grid-column: 1 / -1;
-      font-size: 11.5px;
-      color: var(--text-muted);
-      line-height: 1.35;
-      margin-top: -4px;
+    .glossary {{
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 10px 18px;
     }}
-    .cat-callout {{
-      padding: 8px 14px;
-      border-bottom: 1px solid var(--border);
-      background: var(--surface-subtle);
-      font-size: 12px;
-      color: var(--text-secondary);
-    }}
-    .cat-callout strong {{ color: var(--text); font-weight: 600; }}
+    .glossary-item {{ font-size: 12px; color: var(--text-secondary); line-height: 1.4; }}
+    .glossary-item strong {{ color: var(--text); font-weight: 600; }}
     .year-svg {{ width: 100%; height: 176px; display: block; }}
     .toolbar {{
       padding: 8px 14px;
@@ -623,7 +615,6 @@ def generate_site(resultados_dir: Path, out_path: Path) -> int:
             <span class="panel-meta" id="match-count"></span>
           </div>
           <div class="toolbar" id="active-filters" style="display:none"></div>
-          <div class="cat-callout" id="cat-callout" style="display:none"></div>
           <div class="table-scroll">
             <table>
               <thead>
@@ -648,6 +639,14 @@ def generate_site(resultados_dir: Path, out_path: Path) -> int:
             </div>
           </div>
         </section>
+
+        <footer class="panel">
+          <div class="panel-head">
+            <span class="panel-title">O que significa cada categoria</span>
+            <span class="panel-meta">LC 95/1998 · LC 107/2001</span>
+          </div>
+          <div class="panel-body glossary" id="glossary"></div>
+        </footer>
       </main>
     </div>
   </div>
@@ -758,12 +757,11 @@ def generate_site(resultados_dir: Path, out_path: Path) -> int:
 
       const el = document.getElementById("cat-chart");
       el.innerHTML = entries.map(([cat, n]) => `
-        <div class="cat-row ${{state.cat === cat ? "active" : ""}}" data-cat="${{esc(cat)}}">
+        <div class="cat-row ${{state.cat === cat ? "active" : ""}}" data-cat="${{esc(cat)}}" title="${{esc(catDesc(cat))}}">
           <span class="cat-name">${{esc(catLabel(cat))}}</span>
           <div class="cat-track"><div class="cat-fill" style="width:${{(n / max) * 100}}%"></div></div>
           <span class="cat-num">${{n.toLocaleString("pt-BR")}}</span>
           <span class="cat-pct">${{((n / total) * 100).toFixed(0)}}%</span>
-          ${{catDesc(cat) ? `<div class="cat-desc">${{esc(catDesc(cat))}}</div>` : ""}}
         </div>
       `).join("");
 
@@ -897,16 +895,18 @@ def generate_site(resultados_dir: Path, out_path: Path) -> int:
       }});
     }}
 
-    function renderFilterBar() {{
-      const callout = document.getElementById("cat-callout");
-      if (state.cat && catDesc(state.cat)) {{
-        callout.style.display = "block";
-        callout.innerHTML = `<strong>${{esc(catLabel(state.cat))}}:</strong> ${{esc(catDesc(state.cat))}}`;
-      }} else {{
-        callout.style.display = "none";
-        callout.innerHTML = "";
-      }}
+    function renderGlossary() {{
+      const counts = {{}};
+      for (const r of rows) counts[r.categoria] = (counts[r.categoria] || 0) + 1;
+      const entries = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+      document.getElementById("glossary").innerHTML = entries.map(([cat]) => `
+        <div class="glossary-item">
+          <strong>${{esc(catLabel(cat))}}:</strong> ${{esc(catDesc(cat))}}
+        </div>
+      `).join("");
+    }}
 
+    function renderFilterBar() {{
       const bar = document.getElementById("active-filters");
       const chips = [];
       if (state.cat) chips.push(["cat", `Categoria: ${{catLabel(state.cat)}}`]);
@@ -993,6 +993,7 @@ def generate_site(resultados_dir: Path, out_path: Path) -> int:
     renderStats();
     renderLawsByYearChart();
     renderExtractionChart();
+    renderGlossary();
     render();
     window.addEventListener("resize", () => {{
       renderYearChart();
