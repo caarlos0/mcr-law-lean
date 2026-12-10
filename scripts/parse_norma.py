@@ -400,11 +400,11 @@ def parse_norma_text(text: str) -> ParsedNorma:
             )
         )
 
-    # 3. Cross-references (skip title/preamble before first Art., federal/state laws, and editorial notes)
-    rem_start = matches[0].start() if matches else 0
-    for m in RE_REMISSAO.finditer(body_text, rem_start):
-        pre = body_text[max(0, m.start() - 35) : m.start()].lower()
-        post = body_text[m.end() : min(len(body_text), m.end() + 25)].lower()
+    # 3. Cross-references (enacting articles only: skip title/preamble, vetoes without Art., and attached annexes)
+    rem_iter = RE_REMISSAO.finditer(articles_text, matches[0].start()) if matches else ()
+    for m in rem_iter:
+        pre = articles_text[max(0, m.start() - 35) : m.start()].lower()
+        post = articles_text[m.end() : min(len(articles_text), m.end() + 25)].lower()
         if "federal" in pre or "estadual" in pre or "federal" in post or "estadual" in post:
             continue
         if re.search(
@@ -426,14 +426,14 @@ def parse_norma_text(text: str) -> ParsedNorma:
             par_desig = encode_paragrafo(int(m.group(6)), m.group(7))
 
         clause_start = max(0, m.start() - 400)
-        last_art = list(RE_ARTIGO_HEAD.finditer(body_text[clause_start : m.start()]))
+        last_art = list(RE_ARTIGO_HEAD.finditer(articles_text[clause_start : m.start()]))
         if last_art:
             clause_start += last_art[-1].start()
-        clause_end = min(len(body_text), m.end() + 100)
-        next_art = RE_ARTIGO_HEAD.search(body_text[m.end() : clause_end])
+        clause_end = min(len(articles_text), m.end() + 100)
+        next_art = RE_ARTIGO_HEAD.search(articles_text[m.end() : clause_end])
         if next_art:
             clause_end = m.end() + next_art.start()
-        clause_ctx = body_text[clause_start:clause_end].lower()
+        clause_ctx = articles_text[clause_start:clause_end].lower()
         is_repeal = (
             any(s <= m.start() < e or s < m.end() <= e for s, e in repeal_spans)
             or bool(re.search(r"\b[rfk]evo[gcçq][a-zçãõ\-]{1,}", clause_ctx))
@@ -446,7 +446,7 @@ def parse_norma_text(text: str) -> ParsedNorma:
                 target_ano=ano,
                 artigo=art_desig,
                 paragrafo=par_desig,
-                snippet=_snippet(body_text, m.start(), m.end()),
+                snippet=_snippet(articles_text, m.start(), m.end()),
                 is_repeal_clause=is_repeal,
             )
         )
