@@ -1,8 +1,8 @@
-# mcr-law-lean (`BrLaw`)
+# mcr-law-lean
 
-Formal verification in Lean 4 of municipal laws of Marechal Cândido Rondon (PR, Brazil), designed with LexML URNs and LC 95/1998 structure to scale to Paraná and Brazil.
+Lean 4 formal verification for the municipal laws of Marechal Cândido Rondon (PR, Brazil). Uses LexML URNs and LC 95/1998 rules so the same core extends to Paraná and Brazil.
 
-Inspired by [`dg996/dvns-law`](https://github.com/dg996/dvns-law) and [`lexifina/lean-us-law`](https://github.com/lexifina/lean-us-law).
+Adapts the approach of [`dg996/dvns-law`](https://github.com/dg996/dvns-law) and [`lexifina/lean-us-law`](https://github.com/lexifina/lean-us-law).
 
 ## Requirements
 
@@ -17,31 +17,31 @@ elan-init -y
 
 ## Quick start
 
-1. Verify the Lean 4 core and examples:
+1. Build the Lean 4 core and proofs:
 
 ```bash
 lake build
 ```
 
-2. Fetch, analyze, and generate Lean theorems for all 153 Leis Complementares of Marechal Cândido Rondon via the official Câmara Municipal SAPL API:
+2. Fetch, analyze, and generate Lean theorems for the 153 Leis Complementares of Marechal Cândido Rondon from the Câmara Municipal SAPL API:
 
 ```bash
 python3 -m scripts.run_mcr --tipos 2
 ```
 
-For all Leis Ordinárias, Leis Complementares, Lei Orgânica, and Emendas:
+For Leis Ordinárias, Leis Complementares, Lei Orgânica, and Emendas:
 
 ```bash
 python3 -m scripts.run_mcr --tipos 1,2,3,11
 ```
 
-If `pdftotext` is not installed, run via `uv`:
+Without `pdftotext`, run via `uv`:
 
 ```bash
 uv run python -m scripts.run_mcr --tipos 2
 ```
 
-3. Verify every generated theorem with the Lean 4 kernel:
+3. Check the generated theorems with the Lean 4 kernel:
 
 ```bash
 lake build
@@ -51,10 +51,11 @@ lake build
 
 The pipeline writes:
 
-- `resultados/achados.json` and `resultados/achados.csv`: detected faults with official SAPL links and snippets
+- `resultados/achados.json` and `resultados/achados.csv`: findings with SAPL links and source snippets
 - `resultados/resumo.json`: coverage and counts by category
-- `BrLaw/Achados/Mcr.lean`: one `decide +kernel` theorem per finding
+- `BrLaw/Achados/Mcr001.lean`..`Mcr005.lean`: one `decide +kernel` theorem per finding (357 total)
+- `docs/index.html`: static data dashboard
 
 ## Scaling to Paraná and Brazil
 
-All norms use LexML URNs (`urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:2025-12-16;167`). Adding Paraná (`legislacao.pr.gov.br`) or federal laws (Planalto / LexML) only requires a new source adapter under `scripts/sources/` that emits `NormaMeta` and plain text.
+Norms use LexML URNs (`urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:2025-12-16;167`). To add Paraná (`legislacao.pr.gov.br`) or federal laws (Planalto / LexML), write a source adapter under `scripts/sources/` that emits `NormaMeta` and plain text.
