@@ -400,12 +400,17 @@ def parse_norma_text(text: str) -> ParsedNorma:
             )
         )
 
-    # 3. Cross-references (skip title/preamble before first Art. and federal/state laws)
+    # 3. Cross-references (skip title/preamble before first Art., federal/state laws, and editorial notes)
     rem_start = matches[0].start() if matches else 0
     for m in RE_REMISSAO.finditer(body_text, rem_start):
-        pre = body_text[max(0, m.start() - 25) : m.start()].lower()
+        pre = body_text[max(0, m.start() - 35) : m.start()].lower()
         post = body_text[m.end() : min(len(body_text), m.end() + 25)].lower()
         if "federal" in pre or "estadual" in pre or "federal" in post or "estadual" in post:
+            continue
+        if re.search(
+            r"\(\s*(?:reda[çc][ãa]o\s+dada|acrescid[oa]|inclu[íi]d[oa]|alterad[oa]|vide)\b",
+            pre,
+        ):
             continue
         ano = _norm_year(m.group(11), m.group(12))
         if ano is None:
