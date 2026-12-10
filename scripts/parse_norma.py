@@ -35,11 +35,17 @@ RE_ARTIGO_REF_LINE = re.compile(
     re.IGNORECASE,
 )
 # Enacting / closing formulas; appearing 2+ times indicates a double-scanned or dual-copy PDF
-RE_ENACTING_FORMULA = re.compile(r"\b(?:sanciono|promulgo)\s+a\s+seguinte\s+l[ei][it]\b", re.IGNORECASE)
+RE_ENACTING_FORMULA = re.compile(
+    r"\b(?:sanciono|promulg[ao])\s+as?\s+seguintes?\s+(?:projeto\s+de\s+)?(?:l[ei][it]|emendas?|resolu)\b",
+    re.IGNORECASE,
+)
 RE_VIGOR_CLAUSE = re.compile(r"\besta\s+lei\s+entra(?:r[áa])?\s+em\s+vigor\b", re.IGNORECASE)
 # Marker introducing quoted amended text of another law
 RE_SEGUINTE_REDACAO = re.compile(r"seguinte\s+reda[çc][ãa]o\s*:", re.IGNORECASE)
-RE_PLURAL_REDACAO = re.compile(r"(?:passam\s+a\s+vigorar|artigos?\s+\d+[^\n]{0,40})\s+[^\n]{0,80}seguinte\s+reda[çc][ãa]o\s*:", re.IGNORECASE)
+RE_PLURAL_REDACAO = re.compile(
+    r"(?:\bpassam\s+a\s+vigorar|\bartigos\s+\d+[^:]{0,120})[^:]{0,120}seguinte\s+reda[çc][ãa]o\s*:",
+    re.IGNORECASE,
+)
 # Signature block marking the end of the law's enacting articles (before attached Estatutos/Protocolos)
 RE_SIGNATURE_END = re.compile(
     r"(?im)^\s*['\".,;:|\-`]*\s*(?:Gabinete\s+do\s+Prefeito|Pa[çc]o\s+Municipal|Sala\s+das\s+Sess[õo]es)\b"
@@ -413,7 +419,19 @@ def parse_norma_text(text: str) -> ParsedNorma:
         elif m.group(6):
             par_desig = encode_paragrafo(int(m.group(6)), m.group(7))
 
-        is_repeal = any(s <= m.start() < e or s < m.end() <= e for s, e in repeal_spans)
+        clause_start = max(0, m.start() - 400)
+        last_art = list(RE_ARTIGO_HEAD.finditer(body_text[clause_start : m.start()]))
+        if last_art:
+            clause_start += last_art[-1].start()
+        clause_end = min(len(body_text), m.end() + 100)
+        next_art = RE_ARTIGO_HEAD.search(body_text[m.end() : clause_end])
+        if next_art:
+            clause_end = m.end() + next_art.start()
+        clause_ctx = body_text[clause_start:clause_end].lower()
+        is_repeal = (
+            any(s <= m.start() < e or s < m.end() <= e for s, e in repeal_spans)
+            or any(k in clause_ctx for k in ("revogad", "revoga ", "revoga-se", "revogam", "revogando"))
+        )
         parsed.remissoes.append(
             ParsedRemissao(
                 target_tipo=_norm_tipo(m.group(9)),
