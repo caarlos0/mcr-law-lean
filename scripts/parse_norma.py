@@ -269,13 +269,14 @@ class ParsedNorma:
 def parse_norma_text(text: str) -> ParsedNorma:
     """Parse a law's extracted text into structured articles, references, repeals, and text facts."""
     parsed = ParsedNorma()
-    anexo_match = re.search(r"(?im)^\s*ANEXO\b", text)
+    # Trim text at an uppercase ANEXO heading (avoid mid-sentence lowercase wraps like "anexo I da presente lei")
+    anexo_match = re.search(r"(?m)^\s*ANEXO(?:\s+[IVXLCDM\d]+|\s*[-–—:]|\s*$)", text)
     parsed.anexos_opacos = bool(anexo_match)
     body_text = text[: anexo_match.start()] if anexo_match else text
 
     # Check header (first 800 chars) for explicit consolidated repeal notice
     parsed.self_revogada = bool(RE_SELF_REVOGADA.search(body_text[:800]))
-    parsed.has_consolidated_history = bool(RE_CONSOLIDATED_HISTORY.search(body_text))
+    parsed.has_consolidated_history = bool(RE_CONSOLIDATED_HISTORY.search(text))
     tail_norm = _strip_accents(body_text[-1500:])
     parsed.has_closing_clause = any(k in tail_norm for k in ("vigor", "publica", "revog"))
 
@@ -448,15 +449,19 @@ def parse_norma_text(text: str) -> ParsedNorma:
         before_w1 = articles_text[max(0, s1 - 6) : s1]
         if re.search(r"-\s*$", before_w1):
             continue
-        # Skip OCR table/garbage lines containing table symbols or dotted-leader gibberish
+        # Skip OCR table/garbage/header lines and doubled-syllable separator artifacts ("erre erre", "nana nana")
         line_lo = articles_text.rfind("\n", 0, s1) + 1
         line_hi = articles_text.find("\n", e2)
         line_txt = articles_text[line_lo : (line_hi if line_hi != -1 else len(articles_text))]
         if any(ch in line_txt for ch in ("|", "=", "[", "]", "...")):
             continue
+        if any(tok in line_txt for tok in ("R$", "Cr$", "Cz$", "NCz$", "SOMA", "TOTAL", "DATA:", "ESTADO DO PARANÁ", "PREFEITURA")):
+            continue
         if any(len(tok) > 24 for tok in line_txt.split()) or re.search(r"([a-z]{2,4})\1{2,}", line_txt.lower()):
             continue
         l1, l2 = w1.lower(), w2.lower()
+        if len(set(l1)) <= 2:
+            continue
         if l1 == l2 and (len(l1) >= 4 or l1 in REPEAT_CANDIDATES):
             parsed.repeticoes.append(
                 ParsedRepeticao(palavra=l1, snippet=_snippet(articles_text, s1, e2))

@@ -360,9 +360,12 @@ def analyze_corpus(
                 if (prev_n and n < prev_n) or (next_n and n > next_n):
                     continue
                 mono_ordem.append(desig)
+            all_desigs = set(parsed.artigos_ordem)
             for desig in mono_ordem:
+                n = desig // 100
                 if desig in seen and desig not in dups:
-                    dups.append(desig)
+                    if n <= 1 or ((n - 1) * 100) in all_desigs:
+                        dups.append(desig)
                 seen.add(desig)
             ordem_for_lean = mono_ordem
         else:
