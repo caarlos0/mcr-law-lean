@@ -132,7 +132,8 @@ Parágrafo único. Em fun¢do do cargo vigente até 15 de dezembro de 1998.
             site_rows = generate_site(out_dir, root / "docs" / "index.html")
             self.assertEqual(site_rows, len(achados))
             html = (root / "docs" / "index.html").read_text(encoding="utf-8")
-            self.assertIn("brlaw-data", html)
+            self.assertIn("law-data", html)
+            self.assertNotIn("BrLaw", html)
             self.assertIn("remissao_norma_revogada", html)
 
 
