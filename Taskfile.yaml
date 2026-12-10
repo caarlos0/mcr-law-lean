@@ -1,0 +1,55 @@
+version: "3"
+
+vars:
+  TIPOS: "1,2,3,11"
+  CF_PROJECT: "mcr-law-lean"
+
+tasks:
+  default:
+    desc: List available tasks
+    cmds:
+      - task --list
+
+  test:
+    desc: Run Python unit tests
+    cmds:
+      - uv run python -m unittest discover -s tests -v
+
+  build:
+    desc: Build Lean 4 core and verify all generated theorems
+    cmds:
+      - lake build
+
+  fetch:
+    desc: Fetch SAPL catalog, download PDFs, extract text, analyze, and generate Lean + site
+    cmds:
+      - uv run python -m scripts.run_mcr --tipos {{.TIPOS}} {{.CLI_ARGS}}
+
+  analyze:
+    desc: Re-analyze cached texts and regenerate Lean theorems and dashboard
+    cmds:
+      - uv run python -m scripts.run_mcr --tipos {{.TIPOS}} --skip-fetch --skip-download --no-ocr {{.CLI_ARGS}}
+
+  reocr:
+    desc: Re-OCR cached texts that fail quality checks and regenerate outputs
+    cmds:
+      - uv run python -m scripts.run_mcr --tipos {{.TIPOS}} --skip-fetch --skip-download --reocr-bad {{.CLI_ARGS}}
+
+  site:
+    desc: Generate the static dashboard (docs/index.html)
+    cmds:
+      - uv run python -m scripts.gen_site
+
+  deploy:
+    desc: Generate the dashboard and deploy docs/ to Cloudflare Pages
+    deps:
+      - site
+    cmds:
+      - npx wrangler pages deploy docs --project-name={{.CF_PROJECT}}
+
+  check:
+    desc: Run tests, re-analyze cached corpus, and verify Lean proofs
+    cmds:
+      - task: test
+      - task: analyze
+      - task: build
