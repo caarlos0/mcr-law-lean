@@ -327,10 +327,10 @@ def analyze_corpus(
         # Skip broken-reference checks if the citing norm itself was repealed
         citing_repealed = meta.urn in revogada_norma
 
-        # 2. Duplicate article numbering (skip consolidated texts and OCR "º" -> 0/2/8/9 misreads)
+        # 2. Duplicate article numbering (skip consolidated texts, double-scanned PDFs, and OCR misreads)
         seen: set[int] = set()
         dups: list[int] = []
-        if not parsed.has_consolidated_history:
+        if not parsed.has_consolidated_history and not parsed.has_duplicate_scan:
             ordem = parsed.artigos_ordem
             filtered_ordem: list[int] = []
             for idx, desig in enumerate(ordem):

@@ -29,29 +29,15 @@ RE_ARTIGO_HEAD = re.compile(
     r"(?m)^\s*Art(?:igo)?\.?\s*(\d{1,4})(?:\s+O(?=\.))?(?:\s*[º°o])?(?:-([A-Z])(?![A-Za-zÀ-ÖØ-öø-ÿ]))?[\.,\s\-–—]"
 )
 
-# Words that OCR frequently splits before a 2-letter suffix ("Esta do do", "Rê de de")
-SPLIT_STEM_WORDS = {
-    "estado", "rede", "rêde", "cidade", "saude", "saúde", "unidade", "atividade",
-    "autoridade", "entidade", "finalidade", "localidade", "modalidade", "necessidade",
-    "propriedade", "quantidade", "responsabilidade", "sociedade", "utilidade", "validade",
-    "qualidade", "faculdade", "dificuldade", "habilidade", "capacidade", "comunidade",
-    "contabilidade", "escolaridade", "estabilidade", "eventualidade", "funcionalidade",
-    "gratuidade", "identidade", "igualdade", "imobilidade", "incapacidade", "indemnidade",
-    "integridade", "irretroatividade", "legalidade", "liberdade", "maioridade", "maternidade",
-    "mensalidade", "mortalidade", "natalidade", "naturalidade", "normalidade", "nulidade",
-    "obrigatoriedade", "oportunidade", "paridade", "paternidade", "penalidade", "periodicidade",
-    "personalidade", "possibilidade", "posterioridade", "precariedade", "prioridade", "probidade",
-    "produtividade", "profundidade", "proporcionalidade", "publicidade", "realidade", "regularidade",
-    "rentabilidade", "seguridade", "simplicidade", "solidariedade", "tempestividade", "titularidade",
-    "totalidade", "tranquilidade", "universalidade", "velocidade", "veracidade", "viabilidade",
-    "vontade", "metade", "idade", "sede", "parede", "mercedes",
-}
-
 # Inline citation starting a table/page header line, e.g. "Art. 2º, Par. 1º, Alínea I da Lei 4.320/64"
 RE_ARTIGO_REF_LINE = re.compile(
     r"^\s*Art(?:igo)?\.?\s*\d+[º°o]?\s*,\s*(?:Par\.?|§|inciso|al[íi]nea)(?=\s|\d|$)",
     re.IGNORECASE,
 )
+# Enacting formula ("sanciono a seguinte Lei"); appearing 2+ times indicates a double-scanned PDF
+RE_ENACTING_FORMULA = re.compile(r"\b(?:sanciono|promulgo)\s+a\s+seguinte\s+l[ei][it]\b", re.IGNORECASE)
+# Marker introducing quoted amended text of another law
+RE_SEGUINTE_REDACAO = re.compile(r"seguinte\s+reda[çc][ãa]o\s*:", re.IGNORECASE)
 # Signature block marking the end of the law's enacting articles (before attached Estatutos/Protocolos)
 RE_SIGNATURE_END = re.compile(
     r"(?im)^\s*(?:Gabinete\s+do\s+Prefeito|Pa[çc]o\s+Municipal|Sala\s+das\s+Sess[õo]es)\b"
@@ -161,9 +147,11 @@ RE_PRAZO_VERB = re.compile(
 
 # Whitespace-bounded alphabetic tokens (avoids OCR-split words like "fun¢do do" or "ESTA.DO DO")
 RE_WORD = re.compile(r"(?<!\S)[A-Za-zÀ-ÖØ-öø-ÿ]+(?!\S)")
+# Short words (>=3 chars) worth flagging when repeated adjacently in prose.
+# 2-letter prepositions are excluded because OCR word splits overwhelm genuine typos.
 REPEAT_CANDIDATES = {
-    "de", "da", "do", "das", "dos", "em", "na", "no", "nas", "nos",
-    "para", "por", "com", "sem", "que", "como", "pelo", "pela", "ao", "aos",
+    "que", "com", "por", "dos", "das", "nos", "nas", "aos",
+    "uma", "uns", "sem", "sob", "mas", "nem", "não", "nao", "seu", "sua",
 }
 
 
@@ -274,6 +262,7 @@ class ParsedNorma:
     anexos_opacos: bool = False
     self_revogada: bool = False
     has_consolidated_history: bool = False
+    has_duplicate_scan: bool = False
     has_closing_clause: bool = False
 
 
@@ -293,6 +282,7 @@ def parse_norma_text(text: str) -> ParsedNorma:
     # 1. Articles and paragraphs (stop at signature block so attached Estatutos/Protocolos are not merged)
     sig_match = RE_SIGNATURE_END.search(body_text)
     articles_text = body_text[: sig_match.start()] if sig_match else body_text
+    parsed.has_duplicate_scan = len(RE_ENACTING_FORMULA.findall(articles_text)) >= 2
     matches = list(RE_ARTIGO_HEAD.finditer(articles_text))
     seen_artigos: dict[int, ParsedArtigo] = {}
     for idx, m in enumerate(matches):
@@ -306,8 +296,11 @@ def parse_norma_text(text: str) -> ParsedNorma:
         if '"' in prefix or "“" in prefix:
             continue
         # Skip mid-sentence line wraps (previous non-empty line ends with preposition/article)
+        # and unquoted amended articles immediately following "seguinte redação:"
         prev_line = articles_text[max(0, line_start - 40) : line_start].rstrip()
         if re.search(r"\b(?:do|da|no|na|ao|pelo|pela|o|a|e|,)\s*$", prev_line, re.IGNORECASE):
+            continue
+        if RE_SEGUINTE_REDACAO.search(articles_text[max(0, line_start - 60) : line_start]):
             continue
 
         raw_match = m.group(0)
@@ -329,16 +322,19 @@ def parse_norma_text(text: str) -> ParsedNorma:
             seen_artigos[desig] = art
             parsed.artigos.append(art)
 
-        for pm in RE_PARAGRAFO_HEAD.finditer(body):
-            p_line_start = body.rfind("\n", 0, pm.start()) + 1
-            p_prefix = body[p_line_start : pm.start()]
+        # Truncate before "seguinte redação:" so paragraphs of quoted amended articles are not attributed here
+        red_m = RE_SEGUINTE_REDACAO.search(body)
+        own_body = body[: red_m.start()] if red_m else body
+        for pm in RE_PARAGRAFO_HEAD.finditer(own_body):
+            p_line_start = own_body.rfind("\n", 0, pm.start()) + 1
+            p_prefix = own_body[p_line_start : pm.start()]
             if '"' in p_prefix or "“" in p_prefix:
                 continue
-            p_prev_line = body[max(0, p_line_start - 40) : p_line_start].rstrip()
+            p_prev_line = own_body[max(0, p_line_start - 40) : p_line_start].rstrip()
             if re.search(r"\b(?:do|da|no|na|ao|pelo|pela|o|a|e|,)\s*$", p_prev_line, re.IGNORECASE):
                 continue
             if pm.group(1):
-                p_after = body[pm.end() : pm.end() + 16].lstrip()
+                p_after = own_body[pm.end() : pm.end() + 16].lstrip()
                 if re.match(r"^(?:d[oa]s?|dest[ea]s?)\b", p_after, re.IGNORECASE):
                     continue
                 pdesig = encode_paragrafo(unico=True)
@@ -346,7 +342,7 @@ def parse_norma_text(text: str) -> ParsedNorma:
                 pdesig = encode_paragrafo(int(pm.group(2)), pm.group(3))
             if pdesig not in art.paragrafos:
                 art.paragrafos.append(pdesig)
-            p_win = body[pm.start() : pm.start() + 140]
+            p_win = own_body[pm.start() : pm.start() + 140]
             if RE_REVOGADO_INLINE.search(p_win) and pdesig not in art.paragrafos_revogados:
                 art.paragrafos_revogados.append(pdesig)
 
@@ -460,20 +456,6 @@ def parse_norma_text(text: str) -> ParsedNorma:
             continue
         l1, l2 = w1.lower(), w2.lower()
         if l1 == l2 and (len(l1) >= 4 or l1 in REPEAT_CANDIDATES):
-            # Skip OCR baseline-shifted dates ("de [17] de março") and split "dezembro" ("de de embro" / "de de - sembro")
-            if l1 == "de":
-                after_w2 = articles_text[e2 : e2 + 12].lstrip()
-                if after_w2.startswith("-"):
-                    continue
-                if i + 2 < len(words):
-                    nxt = _strip_accents(words[i + 2][0])
-                    if nxt in MONTHS_PT or nxt in ("margo", "embro", "zembro", "sembro"):
-                        continue
-            # Skip OCR word splits before 2-letter prepositions ("Esta do do", "Rê de de")
-            if len(l1) <= 2 and i > 0:
-                prev_w = words[i - 1][0].lower()
-                if (prev_w + l1) in SPLIT_STEM_WORDS or (_strip_accents(prev_w + l1)) in SPLIT_STEM_WORDS:
-                    continue
             parsed.repeticoes.append(
                 ParsedRepeticao(palavra=l1, snippet=_snippet(articles_text, s1, e2))
             )

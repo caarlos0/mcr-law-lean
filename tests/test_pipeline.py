@@ -118,7 +118,7 @@ Art. 3º Esta lei entra em vigor na data de sua publicação.
         text_active = """
 Art. 1º Aplica-se o disposto no art. 1º da Lei Complementar nº 10/2010.
 Art. 2º O relatório será entregue até 31 de abril de 2024 e deverá apresentar até 10 de maio de 2024.
-Art. 2º O conselho de de fiscalização acompanhará o art. 99 da Lei Complementar nº 20/2020.
+Art. 2º O conselho que que fiscalizará acompanhará o art. 99 da Lei Complementar nº 20/2020.
 Parágrafo único. Em fun¢do do cargo vigente até 15 de dezembro de 1998.
 """
 
@@ -312,6 +312,18 @@ Parágrafo único. Único.
         self.assertEqual(parsed.repeticoes, [])
         self.assertEqual(parsed.artigos[0].paragrafos, [100])
         self.assertEqual(parsed.artigos[-1].paragrafos, [])
+
+        # Unquoted/multi-line amendment block ("seguinte redação:") must not trigger duplicate article or paragraph conflict
+        amend = """
+Art. 1º O art. 1º da Lei nº 3.887/2008 passa a vigorar com a seguinte redação:
+Art. 1º Novo texto.
+Parágrafo único. Único do alvo.
+§ 1º Primeiro do alvo.
+Art. 2º Esta Lei entra em vigor na data de sua publicação.
+"""
+        p_amend = parse_norma_text(amend)
+        self.assertEqual(p_amend.artigos_ordem, [100, 200])
+        self.assertEqual(p_amend.artigos[0].paragrafos, [])
 
 
 if __name__ == "__main__":
