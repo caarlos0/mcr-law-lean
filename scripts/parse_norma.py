@@ -436,7 +436,8 @@ def parse_norma_text(text: str) -> ParsedNorma:
         clause_ctx = body_text[clause_start:clause_end].lower()
         is_repeal = (
             any(s <= m.start() < e or s < m.end() <= e for s, e in repeal_spans)
-            or bool(re.search(r"\brevo[gcçq][a-zçãõ\-]{1,}", clause_ctx))
+            or bool(re.search(r"\b[rfk]evo[gcçq][a-zçãõ\-]{1,}", clause_ctx))
+            or bool(re.search(r"disposi[çc][õo]es\s+em\s+contr[áa]rio", clause_ctx))
         )
         parsed.remissoes.append(
             ParsedRemissao(

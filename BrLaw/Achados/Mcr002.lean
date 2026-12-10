@@ -193,112 +193,106 @@ theorem rev_gen_00127 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20070419 
 -- MCR-00128 | LO 3749/2007 | Cláusula genérica de revogação vedada após LC 107/2001 (20070419)
 theorem rev_gen_00128 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20070419 = true := by decide +kernel
 
--- MCR-00129 | LO 3748/2007 | Remissão à norma revogada LO 3064/1996
-def rem_norma_rev_00129_alvo : BrLaw.Norma :=
+-- MCR-00129 | LO 3739/2007 | Cláusula genérica de revogação vedada após LC 107/2001 (20070316)
+theorem rev_gen_00129 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20070316 = true := by decide +kernel
+
+-- MCR-00130 | LO 3847/2007 | Cláusula genérica de revogação vedada após LC 107/2001 (20070215)
+theorem rev_gen_00130 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20070215 = true := by decide +kernel
+
+-- MCR-00131 | LO 3732/2007 | Remissão à norma revogada LO 3159/1998
+def rem_norma_rev_00131_alvo : BrLaw.Norma :=
   { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00129 : BrLaw.avaliar rem_norma_rev_00129_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+theorem rem_norma_rev_00131 : BrLaw.avaliar rem_norma_rev_00131_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
 
--- MCR-00130 | LO 3739/2007 | Cláusula genérica de revogação vedada após LC 107/2001 (20070316)
-theorem rev_gen_00130 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20070316 = true := by decide +kernel
+-- MCR-00132 | LO 3730/2006 | Cláusula genérica de revogação vedada após LC 107/2001 (20061228)
+theorem rev_gen_00132 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20061228 = true := by decide +kernel
 
--- MCR-00131 | LO 3847/2007 | Cláusula genérica de revogação vedada após LC 107/2001 (20070215)
-theorem rev_gen_00131 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20070215 = true := by decide +kernel
+-- MCR-00133 | LO 3706/2006 | Cláusula genérica de revogação vedada após LC 107/2001 (20061011)
+theorem rev_gen_00133 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20061011 = true := by decide +kernel
 
--- MCR-00132 | LO 3732/2007 | Remissão à norma revogada LO 3159/1998
-def rem_norma_rev_00132_alvo : BrLaw.Norma :=
+-- MCR-00134 | LO 3685/2006 | Cláusula genérica de revogação vedada após LC 107/2001 (20060620)
+theorem rev_gen_00134 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20060620 = true := by decide +kernel
+
+-- MCR-00135 | LO 3679/2006 | Artigo duplicado: Art. 8
+theorem dup_00135 : (BrLaw.duplicados [200, 300, 400, 600, 700, 800, 800]).contains 800 = true := by decide +kernel
+
+-- MCR-00136 | LO 3675/2006 | Cláusula genérica de revogação vedada após LC 107/2001 (20060525)
+theorem rev_gen_00136 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20060525 = true := by decide +kernel
+
+-- MCR-00137 | LO 3672/2006 | Cláusula genérica de revogação vedada após LC 107/2001 (20060427)
+theorem rev_gen_00137 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20060427 = true := by decide +kernel
+
+-- MCR-00138 | LO 3661/2006 | Cláusula genérica de revogação vedada após LC 107/2001 (20060216)
+theorem rev_gen_00138 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20060216 = true := by decide +kernel
+
+-- MCR-00139 | LO 3658/2005 | Cláusula genérica de revogação vedada após LC 107/2001 (20051227)
+theorem rev_gen_00139 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20051227 = true := by decide +kernel
+
+-- MCR-00140 | LO 3657/2005 | Cláusula genérica de revogação vedada após LC 107/2001 (20051227)
+theorem rev_gen_00140 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20051227 = true := by decide +kernel
+
+-- MCR-00141 | LO 3644/2005 | Cláusula genérica de revogação vedada após LC 107/2001 (20051212)
+theorem rev_gen_00141 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20051212 = true := by decide +kernel
+
+-- MCR-00142 | LO 3638/2005 | Cláusula genérica de revogação vedada após LC 107/2001 (20050921)
+theorem rev_gen_00142 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20050921 = true := by decide +kernel
+
+-- MCR-00143 | LO 3636/2005 | Cláusula genérica de revogação vedada após LC 107/2001 (20050908)
+theorem rev_gen_00143 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20050908 = true := by decide +kernel
+
+-- MCR-00144 | LO 3634/2005 | Cláusula genérica de revogação vedada após LC 107/2001 (20050831)
+theorem rev_gen_00144 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20050831 = true := by decide +kernel
+
+-- MCR-00145 | LO 3614/2005 | Cláusula genérica de revogação vedada após LC 107/2001 (20050524)
+theorem rev_gen_00145 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20050524 = true := by decide +kernel
+
+-- MCR-00146 | LO 3614/2005 | Remissão à norma revogada LO 3159/1998
+def rem_norma_rev_00146_alvo : BrLaw.Norma :=
   { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00132 : BrLaw.avaliar rem_norma_rev_00132_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+theorem rem_norma_rev_00146 : BrLaw.avaliar rem_norma_rev_00146_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
 
--- MCR-00133 | LO 3730/2006 | Cláusula genérica de revogação vedada após LC 107/2001 (20061228)
-theorem rev_gen_00133 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20061228 = true := by decide +kernel
+-- MCR-00147 | LO 3599/2005 | Cláusula genérica de revogação vedada após LC 107/2001 (20050328)
+theorem rev_gen_00147 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20050328 = true := by decide +kernel
 
--- MCR-00134 | LO 3726/2006 | Remissão à norma revogada LO 2439/1991
-def rem_norma_rev_00134_alvo : BrLaw.Norma :=
+-- MCR-00148 | LO 3593/2005 | Remissão à norma revogada LO 3395/2002
+def rem_norma_rev_00148_alvo : BrLaw.Norma :=
   { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00134 : BrLaw.avaliar rem_norma_rev_00134_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+theorem rem_norma_rev_00148 : BrLaw.avaliar rem_norma_rev_00148_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
 
--- MCR-00135 | LO 3706/2006 | Cláusula genérica de revogação vedada após LC 107/2001 (20061011)
-theorem rev_gen_00135 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20061011 = true := by decide +kernel
+-- MCR-00149 | LO 3586/2004 | Cláusula genérica de revogação vedada após LC 107/2001 (20041222)
+theorem rev_gen_00149 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20041222 = true := by decide +kernel
 
--- MCR-00136 | LO 3685/2006 | Cláusula genérica de revogação vedada após LC 107/2001 (20060620)
-theorem rev_gen_00136 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20060620 = true := by decide +kernel
+-- MCR-00150 | LO 3585/2004 | Cláusula genérica de revogação vedada após LC 107/2001 (20041221)
+theorem rev_gen_00150 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20041221 = true := by decide +kernel
 
--- MCR-00137 | LO 3679/2006 | Artigo duplicado: Art. 8
-theorem dup_00137 : (BrLaw.duplicados [200, 300, 400, 600, 700, 800, 800]).contains 800 = true := by decide +kernel
+-- MCR-00151 | LO 3581/2004 | Cláusula genérica de revogação vedada após LC 107/2001 (20041209)
+theorem rev_gen_00151 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20041209 = true := by decide +kernel
 
--- MCR-00138 | LO 3675/2006 | Cláusula genérica de revogação vedada após LC 107/2001 (20060525)
-theorem rev_gen_00138 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20060525 = true := by decide +kernel
+-- MCR-00152 | LO 3575/2004 | Cláusula genérica de revogação vedada após LC 107/2001 (20040827)
+theorem rev_gen_00152 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20040827 = true := by decide +kernel
 
--- MCR-00139 | LO 3674/2006 | Remissão à norma revogada LO 3166/1998
-def rem_norma_rev_00139_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00139 : BrLaw.avaliar rem_norma_rev_00139_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00153 | LO 3569/2004 | Cláusula genérica de revogação vedada após LC 107/2001 (20040812)
+theorem rev_gen_00153 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20040812 = true := by decide +kernel
 
--- MCR-00140 | LO 3672/2006 | Cláusula genérica de revogação vedada após LC 107/2001 (20060427)
-theorem rev_gen_00140 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20060427 = true := by decide +kernel
+-- MCR-00154 | LO 3566/2004 | Cláusula genérica de revogação vedada após LC 107/2001 (20040730)
+theorem rev_gen_00154 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20040730 = true := by decide +kernel
 
--- MCR-00141 | LO 3661/2006 | Cláusula genérica de revogação vedada após LC 107/2001 (20060216)
-theorem rev_gen_00141 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20060216 = true := by decide +kernel
+-- MCR-00155 | LO 3565/2004 | Cláusula genérica de revogação vedada após LC 107/2001 (20040730)
+theorem rev_gen_00155 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20040730 = true := by decide +kernel
 
--- MCR-00142 | LO 3658/2005 | Cláusula genérica de revogação vedada após LC 107/2001 (20051227)
-theorem rev_gen_00142 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20051227 = true := by decide +kernel
+-- MCR-00156 | LO 3559/2004 | Cláusula genérica de revogação vedada após LC 107/2001 (20040701)
+theorem rev_gen_00156 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20040701 = true := by decide +kernel
 
--- MCR-00143 | LO 3657/2005 | Cláusula genérica de revogação vedada após LC 107/2001 (20051227)
-theorem rev_gen_00143 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20051227 = true := by decide +kernel
+-- MCR-00157 | LO 3554/2004 | Cláusula genérica de revogação vedada após LC 107/2001 (20040617)
+theorem rev_gen_00157 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20040617 = true := by decide +kernel
 
--- MCR-00144 | LO 3644/2005 | Cláusula genérica de revogação vedada após LC 107/2001 (20051212)
-theorem rev_gen_00144 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20051212 = true := by decide +kernel
+-- MCR-00158 | LO 3552/2004 | Cláusula genérica de revogação vedada após LC 107/2001 (20040617)
+theorem rev_gen_00158 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20040617 = true := by decide +kernel
 
--- MCR-00145 | LO 3638/2005 | Cláusula genérica de revogação vedada após LC 107/2001 (20050921)
-theorem rev_gen_00145 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20050921 = true := by decide +kernel
+-- MCR-00159 | LO 3545/2004 | Cláusula genérica de revogação vedada após LC 107/2001 (20040507)
+theorem rev_gen_00159 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20040507 = true := by decide +kernel
 
--- MCR-00146 | LO 3636/2005 | Cláusula genérica de revogação vedada após LC 107/2001 (20050908)
-theorem rev_gen_00146 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20050908 = true := by decide +kernel
-
--- MCR-00147 | LO 3634/2005 | Cláusula genérica de revogação vedada após LC 107/2001 (20050831)
-theorem rev_gen_00147 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20050831 = true := by decide +kernel
-
--- MCR-00148 | LO 3614/2005 | Cláusula genérica de revogação vedada após LC 107/2001 (20050524)
-theorem rev_gen_00148 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20050524 = true := by decide +kernel
-
--- MCR-00149 | LO 3614/2005 | Remissão à norma revogada LO 3159/1998
-def rem_norma_rev_00149_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00149 : BrLaw.avaliar rem_norma_rev_00149_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
-
--- MCR-00150 | LO 3599/2005 | Cláusula genérica de revogação vedada após LC 107/2001 (20050328)
-theorem rev_gen_00150 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20050328 = true := by decide +kernel
-
--- MCR-00151 | LO 3593/2005 | Remissão à norma revogada LO 3395/2002
-def rem_norma_rev_00151_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00151 : BrLaw.avaliar rem_norma_rev_00151_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
-
--- MCR-00152 | LO 3586/2004 | Cláusula genérica de revogação vedada após LC 107/2001 (20041222)
-theorem rev_gen_00152 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20041222 = true := by decide +kernel
-
--- MCR-00153 | LO 3585/2004 | Cláusula genérica de revogação vedada após LC 107/2001 (20041221)
-theorem rev_gen_00153 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20041221 = true := by decide +kernel
-
--- MCR-00154 | LO 3581/2004 | Cláusula genérica de revogação vedada após LC 107/2001 (20041209)
-theorem rev_gen_00154 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20041209 = true := by decide +kernel
-
--- MCR-00155 | LO 3575/2004 | Cláusula genérica de revogação vedada após LC 107/2001 (20040827)
-theorem rev_gen_00155 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20040827 = true := by decide +kernel
-
--- MCR-00156 | LO 3569/2004 | Cláusula genérica de revogação vedada após LC 107/2001 (20040812)
-theorem rev_gen_00156 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20040812 = true := by decide +kernel
-
--- MCR-00157 | LO 3566/2004 | Cláusula genérica de revogação vedada após LC 107/2001 (20040730)
-theorem rev_gen_00157 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20040730 = true := by decide +kernel
-
--- MCR-00158 | LO 3565/2004 | Cláusula genérica de revogação vedada após LC 107/2001 (20040730)
-theorem rev_gen_00158 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20040730 = true := by decide +kernel
-
--- MCR-00159 | LO 3559/2004 | Cláusula genérica de revogação vedada após LC 107/2001 (20040701)
-theorem rev_gen_00159 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20040701 = true := by decide +kernel
-
--- MCR-00160 | LO 3554/2004 | Cláusula genérica de revogação vedada após LC 107/2001 (20040617)
-theorem rev_gen_00160 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20040617 = true := by decide +kernel
+-- MCR-00160 | LO 3544/2004 | Cláusula genérica de revogação vedada após LC 107/2001 (20040506)
+theorem rev_gen_00160 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20040506 = true := by decide +kernel
 
 end BrLaw.Achados.Mcr002
