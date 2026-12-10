@@ -526,6 +526,26 @@ def generate_site(resultados_dir: Path, out_path: Path) -> int:
           </div>
         </section>
 
+        <section class="grid-2">
+          <div class="panel">
+            <div class="panel-head">
+              <span class="panel-title">Extração de texto</span>
+              <span class="panel-meta" id="extraction-meta"></span>
+            </div>
+            <div class="panel-body" id="extraction-chart"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <span class="panel-title">Leis publicadas por ano</span>
+              <span class="panel-meta" id="laws-year-meta"></span>
+            </div>
+            <div class="panel-body">
+              <svg class="year-svg" id="laws-year-chart" role="img" aria-label="Leis publicadas por ano"></svg>
+            </div>
+          </div>
+        </section>
+
         <section class="panel">
           <div class="panel-head">
             <span class="panel-title">Achados verificados</span>
@@ -683,21 +703,20 @@ def generate_site(resultados_dir: Path, out_path: Path) -> int:
       }});
     }}
 
-    function renderYearChart() {{
-      const counts = {{}};
-      for (const r of rows) {{
-        if (r.ano > 0) counts[r.ano] = (counts[r.ano] || 0) + 1;
-      }}
-      const years = Object.keys(counts).map(Number).sort((a, b) => a - b);
-      const svg = document.getElementById("year-chart");
+    function renderBarChart(svgId, metaId, counts, opts = {{}}) {{
+      const years = Object.keys(counts).map(Number).filter(y => y > 0).sort((a, b) => a - b);
+      const svg = document.getElementById(svgId);
       if (!years.length) {{
         svg.innerHTML = "";
         return;
       }}
-      document.getElementById("year-meta").textContent = `${{years[0]}}–${{years[years.length - 1]}}`;
+      const unit = opts.unit || "achados";
+      const clickable = !!opts.clickable;
+      const fill = opts.fill || "var(--accent)";
+      document.getElementById(metaId).textContent = `${{years[0]}}–${{years[years.length - 1]}}`;
 
       const W = Math.max(480, Math.round(svg.getBoundingClientRect().width || svg.parentElement.clientWidth || 560));
-      const H = 176, padL = 32, padR = 8, padT = 10, padB = 24;
+      const H = 176, padL = 36, padR = 8, padT = 10, padB = 24;
       const innerW = W - padL - padR;
       const innerH = H - padT - padB;
       const max = Math.max(...years.map(y => counts[y]), 1);
@@ -717,9 +736,10 @@ def generate_site(resultados_dir: Path, out_path: Path) -> int:
         const h = (n / max) * innerH;
         const x = padL + i * step + (step - barW) / 2;
         const top = padT + innerH - h;
-        const active = state.ano === y;
-        const opacity = state.ano && !active ? "0.28" : "0.9";
-        parts.push(`<rect x="${{x.toFixed(1)}}" y="${{top.toFixed(1)}}" width="${{barW.toFixed(1)}}" height="${{Math.max(1, h).toFixed(1)}}" rx="1.5" fill="var(--accent)" fill-opacity="${{opacity}}" data-ano="${{y}}" style="cursor:pointer"><title>${{y}}: ${{n}} achados</title></rect>`);
+        const active = clickable && state.ano === y;
+        const opacity = clickable && state.ano && !active ? "0.28" : "0.9";
+        const cursor = clickable ? "cursor:pointer" : "cursor:default";
+        parts.push(`<rect x="${{x.toFixed(1)}}" y="${{top.toFixed(1)}}" width="${{barW.toFixed(1)}}" height="${{Math.max(1, h).toFixed(1)}}" rx="1.5" fill="${{fill}}" fill-opacity="${{opacity}}" data-ano="${{y}}" style="${{cursor}}"><title>${{y}}: ${{n.toLocaleString("pt-BR")}} ${{unit}}</title></rect>`);
         if (i % labelEvery === 0 || i === years.length - 1) {{
           parts.push(`<text x="${{(x + barW / 2).toFixed(1)}}" y="${{H - 6}}" text-anchor="middle" font-family="ui-monospace,monospace" font-size="10" fill="currentColor" fill-opacity="0.55">${{y}}</text>`);
         }}
@@ -727,14 +747,66 @@ def generate_site(resultados_dir: Path, out_path: Path) -> int:
 
       svg.setAttribute("viewBox", `0 0 ${{W}} ${{H}}`);
       svg.innerHTML = parts.join("");
-      svg.querySelectorAll("rect[data-ano]").forEach(rect => {{
-        rect.addEventListener("click", () => {{
-          const y = Number(rect.dataset.ano);
-          state.ano = state.ano === y ? 0 : y;
-          state.page = 1;
-          render();
+      if (clickable) {{
+        svg.querySelectorAll("rect[data-ano]").forEach(rect => {{
+          rect.addEventListener("click", () => {{
+            const y = Number(rect.dataset.ano);
+            state.ano = state.ano === y ? 0 : y;
+            state.page = 1;
+            render();
+          }});
         }});
+      }}
+    }}
+
+    function renderYearChart() {{
+      const counts = {{}};
+      for (const r of rows) {{
+        if (r.ano > 0) counts[r.ano] = (counts[r.ano] || 0) + 1;
+      }}
+      renderBarChart("year-chart", "year-meta", counts, {{ clickable: true, unit: "achados" }});
+    }}
+
+    function renderLawsByYearChart() {{
+      const counts = resumo.normas_por_ano || {{}};
+      renderBarChart("laws-year-chart", "laws-year-meta", counts, {{
+        clickable: false,
+        unit: "leis",
+        fill: "var(--pos)",
       }});
+    }}
+
+    function renderExtractionChart() {{
+      const total = resumo.normas_no_catalogo || 0;
+      const comTexto = resumo.normas_com_texto || 0;
+      const ext = resumo.extracao || {{}};
+      const semTexto = (ext.cached_none || 0) + (ext.none || 0);
+      const placeholder = ext.placeholder || 0;
+      const noPdf = ext.no_pdf || 0;
+      const semUrl = ext.sem_url_pdf || 0;
+      const downloadFalhou = Math.max(0, noPdf - semUrl);
+
+      const items = [
+        ["Texto extraído", comTexto, "var(--pos)"],
+        ["PDF sem texto / ilegível", semTexto, "var(--neg)"],
+        ["PDF indisponível no SAPL", downloadFalhou, "var(--neg)"],
+        ["Stub de migração", placeholder, "var(--text-muted)"],
+        ["Sem link de PDF", semUrl, "var(--text-muted)"],
+      ].filter(([, n]) => n > 0);
+
+      const faltam = Math.max(0, total - comTexto);
+      document.getElementById("extraction-meta").textContent =
+        `${{comTexto.toLocaleString("pt-BR")}} / ${{total.toLocaleString("pt-BR")}} (${{faltam.toLocaleString("pt-BR")}} sem texto)`;
+
+      const max = total || 1;
+      document.getElementById("extraction-chart").innerHTML = items.map(([label, n, color]) => `
+        <div class="cat-row" style="cursor:default">
+          <span class="cat-name">${{esc(label)}}</span>
+          <div class="cat-track"><div class="cat-fill" style="width:${{Math.max(0.8, (n / max) * 100)}}%;background:${{color}}"></div></div>
+          <span class="cat-num">${{n.toLocaleString("pt-BR")}}</span>
+          <span class="cat-pct">${{((n / max) * 100).toFixed(1)}}%</span>
+        </div>
+      `).join("");
     }}
 
     function filteredRows() {{
@@ -836,8 +908,13 @@ def generate_site(resultados_dir: Path, out_path: Path) -> int:
     }}
 
     renderStats();
+    renderLawsByYearChart();
+    renderExtractionChart();
     render();
-    window.addEventListener("resize", renderYearChart);
+    window.addEventListener("resize", () => {{
+      renderYearChart();
+      renderLawsByYearChart();
+    }});
 
     const searchInput = document.getElementById("q");
     searchInput.addEventListener("input", e => {{

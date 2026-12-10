@@ -157,7 +157,13 @@ def main() -> None:
 
     print("[3/4] Analyzing corpus...", flush=True)
     achados, summary = analyze_corpus(catalog, parsed_by_urn)
+    counts["sem_url_pdf"] = sum(1 for m in catalog if not m.url_pdf)
     summary["extracao"] = counts
+    por_ano: dict[int, int] = {}
+    for m in catalog:
+        if m.ano:
+            por_ano[m.ano] = por_ano.get(m.ano, 0) + 1
+    summary["normas_por_ano"] = {str(y): por_ano[y] for y in sorted(por_ano)}
     write_results(achados, summary, out_dir)
     print("      Summary:", json.dumps(summary, ensure_ascii=False), flush=True)
 
