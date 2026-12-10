@@ -68,7 +68,7 @@ def generate_site(resultados_dir: Path, out_path: Path) -> int:
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Legislação Municipal — Marechal Cândido Rondon (PR)</title>
+  <title>Legislação Municipal: Marechal Cândido Rondon (PR)</title>
   <style>
     :root {{
       --bg: #fafafa;
@@ -591,8 +591,8 @@ def generate_site(resultados_dir: Path, out_path: Path) -> int:
       const tiles = [
         ["Normas no catálogo", total.toLocaleString("pt-BR"), "SAPL", "neu", "LO, LC, LOM e Emendas"],
         ["Textos extraídos", comTexto.toLocaleString("pt-BR"), `${{pct.toFixed(1)}}%`, pctClass, ocr ? `${{ocr.toLocaleString("pt-BR")}} via OCR` : "Extração nativa + cache"],
-        ["Normas revogadas", rev.toLocaleString("pt-BR"), `${{comTexto ? ((rev / comTexto) * 100).toFixed(1) : "0.0"}}%`, "neu", "Revogação expressa detectada"],
-        ["Teoremas verificados", ach.toLocaleString("pt-BR"), highCount ? `${{highCount}} críticos` : "0 críticos", highCount ? "neg" : "pos", "Provados no kernel Lean 4"],
+        ["Normas revogadas", rev.toLocaleString("pt-BR"), `${{comTexto ? ((rev / comTexto) * 100).toFixed(1) : "0.0"}}%`, "neu", "Revogação expressa"],
+        ["Teoremas verificados", ach.toLocaleString("pt-BR"), highCount ? `${{highCount}} críticos` : "0 críticos", highCount ? "neg" : "pos", "Kernel Lean 4 (decide +kernel)"],
       ];
 
       document.getElementById("stats").innerHTML = tiles.map(([label, val, delta, cls, sub]) => `
@@ -696,13 +696,14 @@ def generate_site(resultados_dir: Path, out_path: Path) -> int:
       }}
       document.getElementById("year-meta").textContent = `${{years[0]}}–${{years[years.length - 1]}}`;
 
-      const W = 560, H = 176, padL = 32, padR = 8, padT = 10, padB = 24;
+      const W = Math.max(480, Math.round(svg.getBoundingClientRect().width || svg.parentElement.clientWidth || 560));
+      const H = 176, padL = 32, padR = 8, padT = 10, padB = 24;
       const innerW = W - padL - padR;
       const innerH = H - padT - padB;
       const max = Math.max(...years.map(y => counts[y]), 1);
       const step = innerW / years.length;
-      const barW = Math.max(3, Math.min(18, step - 2));
-      const labelEvery = Math.max(1, Math.ceil(years.length / 8));
+      const barW = Math.max(3, Math.min(28, step - 3));
+      const labelEvery = Math.max(1, Math.ceil(years.length / Math.max(8, Math.floor(innerW / 70))));
 
       let parts = [];
       for (let g = 0; g <= 2; g++) {{
@@ -836,6 +837,7 @@ def generate_site(resultados_dir: Path, out_path: Path) -> int:
 
     renderStats();
     render();
+    window.addEventListener("resize", renderYearChart);
 
     const searchInput = document.getElementById("q");
     searchInput.addEventListener("input", e => {{
