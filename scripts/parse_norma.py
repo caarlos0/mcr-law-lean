@@ -400,8 +400,9 @@ def parse_norma_text(text: str) -> ParsedNorma:
             )
         )
 
-    # 3. Cross-references (skip federal/state laws explicitly named)
-    for m in RE_REMISSAO.finditer(body_text):
+    # 3. Cross-references (skip title/preamble before first Art. and federal/state laws)
+    rem_start = matches[0].start() if matches else 0
+    for m in RE_REMISSAO.finditer(body_text, rem_start):
         pre = body_text[max(0, m.start() - 25) : m.start()].lower()
         post = body_text[m.end() : min(len(body_text), m.end() + 25)].lower()
         if "federal" in pre or "estadual" in pre or "federal" in post or "estadual" in post:

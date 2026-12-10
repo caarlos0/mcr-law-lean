@@ -2,12 +2,12 @@
   "normas_no_catalogo": 5543,
   "normas_com_texto": 5002,
   "normas_revogadas_detectadas": 168,
-  "total_achados": 403,
+  "total_achados": 377,
   "por_categoria": {
     "revogacao_duplicada": 1,
     "publicacao_anterior_sancao": 11,
     "clausula_revogacao_generica": 233,
-    "remissao_norma_revogada": 148,
+    "remissao_norma_revogada": 122,
     "paragrafo_unico_com_numerado": 3,
     "numeracao_duplicada": 6,
     "data_impossivel": 1
