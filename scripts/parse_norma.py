@@ -288,6 +288,7 @@ def parse_norma_text(text: str) -> ParsedNorma:
     parsed.has_duplicate_scan = (
         len(RE_ENACTING_FORMULA.findall(articles_text)) >= 2
         or len(RE_VIGOR_CLAUSE.findall(articles_text)) >= 2
+        or len(re.findall(r"seguinte\s+LEI\s*:", articles_text)) >= 2
     )
     matches = list(RE_ARTIGO_HEAD.finditer(articles_text))
     seen_artigos: dict[int, ParsedArtigo] = {}
