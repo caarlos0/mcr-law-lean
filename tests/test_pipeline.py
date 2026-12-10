@@ -101,17 +101,42 @@ Art. 2º O conselho de de fiscalização acompanhará o art. 99 da Lei Complemen
 Parágrafo único. Em fun¢do do cargo vigente até 15 de dezembro de 1998.
 """
 
+        # Target with an interior OCR gap (Art. 1, Art. 3 -> Art. 2 garbled to "Art. r")
+        lc_ocr_gap = NormaMeta(
+            urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:2019-08-16;40",
+            source_id=40,
+            tipo_id=2,
+            tipo_sigla="LC",
+            tipo_descricao="Lei Complementar",
+            numero="40",
+            ano=2019,
+            data="2019-08-16",
+            data_publicacao="2019-08-20",
+            ementa="Norma com OCR ruim",
+            url_norma="https://sapl.marechalcandidorondon.pr.leg.br/norma/40",
+            url_pdf=None,
+        )
+        text_ocr_gap = """
+Art. 1º Disposição inicial.
+Art. r Disposição com OCR corrompido.
+Art. 3º Esta lei entra em vigor na data de sua publicação.
+"""
+        text_active += "\nArt. 3º Altera o art. 2º da Lei Complementar nº 40/2019.\n"
+
         parsed = {
             lc_old.urn: parse_norma_text(text_old),
             lc_repealer.urn: parse_norma_text(text_repealer),
             lc_active.urn: parse_norma_text(text_active),
+            lc_ocr_gap.urn: parse_norma_text(text_ocr_gap),
         }
 
-        achados, summary = analyze_corpus([lc_old, lc_repealer, lc_active], parsed)
+        achados, summary = analyze_corpus([lc_old, lc_repealer, lc_active, lc_ocr_gap], parsed)
         cats = {a.categoria for a in achados}
 
         self.assertIn("remissao_norma_revogada", cats)
         self.assertIn("remissao_artigo_inexistente", cats)
+        missing_targets = [a.norma_alvo for a in achados if a.categoria == "remissao_artigo_inexistente"]
+        self.assertEqual(missing_targets, ["LC 20/2020"])
         self.assertIn("numeracao_duplicada", cats)
         self.assertIn("data_impossivel", cats)
         self.assertIn("prazo_vencido_na_publicacao", cats)

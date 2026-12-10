@@ -275,8 +275,19 @@ def analyze_corpus(
             ]
 
             max_art = max(art_map) if art_map else 0
-            truncated_target = rem.artigo > max_art and not target_parsed.has_closing_clause
-            if target_art is None and not target_parsed.anexos_opacos and not truncated_target:
+            max_art_num = max_art // 100
+            # Require high article-extraction coverage and exclude interior base-article
+            # gaps (which come from SAPL's embedded OCR dropping e.g. "Art. 7°" -> "Art. r").
+            well_parsed = max_art_num > 0 and len(art_map) >= max(1, int(max_art_num * 0.6))
+            is_out_of_bounds = rem.artigo > max_art
+            is_missing_suffix = (rem.artigo % 100) != 0 and ((rem.artigo // 100) * 100) in art_map
+            if (
+                target_art is None
+                and not target_parsed.anexos_opacos
+                and target_parsed.has_closing_clause
+                and well_parsed
+                and (is_out_of_bounds or is_missing_suffix)
+            ):
                 aid, thm = next_id("rem_art_inex")
                 achados.append(
                     Achado(
