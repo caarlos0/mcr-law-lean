@@ -447,8 +447,7 @@ def parse_norma_text(text: str) -> ParsedNorma:
             )
 
     # 5. Adjacent repeated words (in enacting articles only, excluding preamble, hyphenated wraps, and OCR tables)
-    prose_start = matches[0].start() if matches else 0
-    prose_text = articles_text[prose_start:]
+    prose_text = articles_text[matches[0].start() :] if matches else ""
     words = [(m.group(0), m.start(), m.end()) for m in RE_WORD.finditer(prose_text)]
     for i in range(len(words) - 1):
         w1, s1, e1 = words[i]

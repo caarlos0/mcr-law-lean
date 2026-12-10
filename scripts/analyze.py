@@ -517,7 +517,7 @@ def analyze_corpus(
                 )
 
             if target.urn in revogada_norma:
-                if any(k in snip_low for k in ("revogad", "revoga ", "revogam-se", "revogando-se")):
+                if any(k in snip_low for k in ("revogad", "revoga ", "revoga-se", "revogam-se", "revogando-se")):
                     continue
                 aid, thm = next_id("rem_norma_rev")
                 achados.append(
