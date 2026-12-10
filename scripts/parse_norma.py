@@ -24,8 +24,14 @@ MONTHS_PT = {
 }
 
 # Article heading at line start: "Art. 1º", "Art. 14-A.", "Artigo 10.", or OCR "Art. 11 O." / "Art. 24,"
+# Suffix letters must be attached without spaces ("14-A"), never "18 - O Conselho".
 RE_ARTIGO_HEAD = re.compile(
-    r"(?m)^\s*Art(?:igo)?\.?\s*(\d{1,4})(?:\s+O(?=\.))?(?:\s*[º°o])?(?:\s*-\s*([A-Z]))?[\.,\s\-–—]"
+    r"(?m)^\s*Art(?:igo)?\.?\s*(\d{1,4})(?:\s+O(?=\.))?(?:\s*[º°o])?(?:-([A-Z])(?![A-Za-zÀ-ÖØ-öø-ÿ]))?[\.,\s\-–—]"
+)
+
+# Signature block marking the end of the law's enacting articles (before attached Estatutos/Protocolos)
+RE_SIGNATURE_END = re.compile(
+    r"(?im)^\s*(?:Gabinete\s+do\s+Prefeito|Pa[çc]o\s+Municipal|Sala\s+das\s+Sess[õo]es)\b"
 )
 
 # Header marker in consolidated PDFs (e.g. Leis.org exports stored in SAPL)
@@ -51,11 +57,12 @@ RE_REVOGADO_INLINE = re.compile(r"\(\s*(?:revogad[oa]|vetad[oa]|suprimid[oa])\b"
 
 # Explicit norm-level repeal clause:
 # "Fica revogada a Lei Complementar nº 12/2001"
+# "Fica revogada, na íntegra, a Lei Municipal nº 5.471/2023"
 # "revogadas as disposições em contrário, especialmente a Lei Complementar nº 10 de 23 de julho de 1996"
 RE_REVOGA_NORMA = re.compile(
     r"\b(?:ficam?\s+revogad[ao]s?|revogam?-se|revogando-se|revoga|"
-    r"(?:revogadas?|revogando(?:-se)?)\s+as\s+disposi[çc][õo]es\s+em\s+contr[áa]rio\s*,?\s*(?:em\s+especial|especialmente))\s+"
-    r"(?:integralmente\s+|em\s+seu\s+inteiro\s+teor\s+)?"
+    r"(?:revogadas?|revogando(?:-se)?)\s+as\s+disposi[çc][õo]es\s+em\s+contr[áa]rio\s*,?\s*(?:em\s+especial|especialmente))\s*"
+    r"(?:,?\s*(?:na\s+[íi]ntegra|integralmente|em\s+seu\s+inteiro\s+teor|em\s+sua\s+totalidade|totalmente)\s*,?\s*)?"
     r"(?:a\s+|o\s+)?(Lei\s+Complementar|Lei\s+Municipal|Lei\s+Ordin[áa]ria|Lei)\s+"
     r"(?:n[º°o\.]*\s*)?(\d{1,5}(?:\.\d{3})?)"
     r"(?:\s*/\s*(\d{2,4})|\s*,?\s*de\s+\d{1,2}\s+de\s+[a-zçáéíóúâêôãõ]+\s+de\s+(\d{4}))",
@@ -260,17 +267,19 @@ def parse_norma_text(text: str) -> ParsedNorma:
     tail_norm = _strip_accents(body_text[-1500:])
     parsed.has_closing_clause = any(k in tail_norm for k in ("vigor", "publica", "revog"))
 
-    # 1. Articles and paragraphs (scan body only, skip quoted amendment blocks)
-    matches = list(RE_ARTIGO_HEAD.finditer(body_text))
+    # 1. Articles and paragraphs (stop at signature block so attached Estatutos/Protocolos are not merged)
+    sig_match = RE_SIGNATURE_END.search(body_text)
+    articles_text = body_text[: sig_match.start()] if sig_match else body_text
+    matches = list(RE_ARTIGO_HEAD.finditer(articles_text))
     seen_artigos: dict[int, ParsedArtigo] = {}
     for idx, m in enumerate(matches):
         # Skip if preceded by an opening quote on the same line (amended text block)
-        line_start = body_text.rfind("\n", 0, m.start()) + 1
-        prefix = body_text[line_start : m.start()]
+        line_start = articles_text.rfind("\n", 0, m.start()) + 1
+        prefix = articles_text[line_start : m.start()]
         if '"' in prefix or "“" in prefix:
             continue
         # Skip mid-sentence line wraps (previous non-empty line ends with preposition/article)
-        prev_line = body_text[max(0, line_start - 40) : line_start].rstrip()
+        prev_line = articles_text[max(0, line_start - 40) : line_start].rstrip()
         if re.search(r"\b(?:do|da|no|na|ao|pelo|pela|o|a|e|,)\s*$", prev_line, re.IGNORECASE):
             continue
 
@@ -282,8 +291,8 @@ def parse_norma_text(text: str) -> ParsedNorma:
         desig = encode_artigo(num, suf)
         parsed.artigos_ordem.append(desig)
 
-        end = matches[idx + 1].start() if idx + 1 < len(matches) else len(body_text)
-        body = body_text[m.start() : end]
+        end = matches[idx + 1].start() if idx + 1 < len(matches) else len(articles_text)
+        body = articles_text[m.start() : end]
         head_window = body[:180]
         revogado = bool(RE_REVOGADO_INLINE.search(head_window))
 
@@ -391,16 +400,26 @@ def parse_norma_text(text: str) -> ParsedNorma:
                 )
             )
 
-    # 5. Adjacent repeated words (in body text, lowercase prose only, not table headers)
-    words = [(m.group(0), m.start(), m.end()) for m in RE_WORD.finditer(body_text)]
+    # 5. Adjacent repeated words (in enacting prose only, excluding hyphenated wraps and OCR tables)
+    words = [(m.group(0), m.start(), m.end()) for m in RE_WORD.finditer(articles_text)]
     for i in range(len(words) - 1):
         w1, s1, e1 = words[i]
         w2, s2, e2 = words[i + 1]
-        between = body_text[e1:s2]
+        between = articles_text[e1:s2]
         if between != " ":
             continue
-        # Skip uppercase headers/tables (e.g. "LARGURA LARGURA") and title-case column headers
-        if w1.isupper() or w2.isupper() or (w1[0].isupper() and w2[0].isupper()):
+        # Skip uppercase headers/tables, title-case columns, or OCR "Do do"
+        if w1.isupper() or w2.isupper() or w1[0].isupper() or w2[0].isupper():
+            continue
+        # Skip hyphenated line wraps ("Esta-\ndo do Paraná")
+        before_w1 = articles_text[max(0, s1 - 6) : s1]
+        if re.search(r"-\s*$", before_w1):
+            continue
+        # Skip OCR table/garbage lines containing table symbols or stray single-letter echoes ("= no no o")
+        line_lo = articles_text.rfind("\n", 0, s1) + 1
+        line_hi = articles_text.find("\n", e2)
+        line_txt = articles_text[line_lo : (line_hi if line_hi != -1 else len(articles_text))]
+        if any(ch in line_txt for ch in ("|", "=", "[", "]", "...")):
             continue
         l1, l2 = w1.lower(), w2.lower()
         if l1 == l2 and (len(l1) >= 4 or l1 in REPEAT_CANDIDATES):
@@ -410,7 +429,7 @@ def parse_norma_text(text: str) -> ParsedNorma:
                 if nxt in MONTHS_PT or nxt == "margo":
                     continue
             parsed.repeticoes.append(
-                ParsedRepeticao(palavra=l1, snippet=_snippet(body_text, s1, e2))
+                ParsedRepeticao(palavra=l1, snippet=_snippet(articles_text, s1, e2))
             )
 
     # 6. Explicit amendment clauses targeting Lei Complementar

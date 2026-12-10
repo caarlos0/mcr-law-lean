@@ -327,14 +327,32 @@ def analyze_corpus(
         # Skip broken-reference checks if the citing norm itself was repealed
         citing_repealed = meta.urn in revogada_norma
 
-        # 2. Duplicate article numbering (skip consolidated texts that show historical redactions)
+        # 2. Duplicate article numbering (skip consolidated texts and OCR "º" -> 0/2/8/9 misreads)
         seen: set[int] = set()
         dups: list[int] = []
         if not parsed.has_consolidated_history:
-            for desig in parsed.artigos_ordem:
+            ordem = parsed.artigos_ordem
+            filtered_ordem: list[int] = []
+            for idx, desig in enumerate(ordem):
+                n = desig // 100
+                is_ocr_ordinal = False
+                if (desig % 100) == 0 and n >= 10 and (n % 10) in (0, 2, 8, 9):
+                    base = n // 10
+                    prev_n = (ordem[idx - 1] // 100) if idx > 0 else 0
+                    next_n = (ordem[idx + 1] // 100) if idx + 1 < len(ordem) else 0
+                    if (prev_n and base == prev_n + 1) or (next_n and base == next_n - 1):
+                        is_ocr_ordinal = True
+                    elif idx == 0 and base in (1, 4) and next_n and next_n <= 5:
+                        is_ocr_ordinal = True
+                if not is_ocr_ordinal:
+                    filtered_ordem.append(desig)
+            for desig in filtered_ordem:
                 if desig in seen and desig not in dups:
                     dups.append(desig)
                 seen.add(desig)
+            ordem_for_lean = filtered_ordem
+        else:
+            ordem_for_lean = parsed.artigos_ordem
         if dups:
             aid, thm = next_id("dup")
             achados.append(
@@ -353,7 +371,7 @@ def analyze_corpus(
                     detalhe=f"Artigo duplicado: {', '.join(decode_artigo(d) for d in dups)}",
                     trecho=meta.ementa[:160],
                     teorema=thm,
-                    payload={"artigos_ordem": parsed.artigos_ordem, "duplicados": dups},
+                    payload={"artigos_ordem": ordem_for_lean, "duplicados": dups},
                 )
             )
 
@@ -482,6 +500,8 @@ def analyze_corpus(
                 )
 
             if target.urn in revogada_norma:
+                if any(k in snip_low for k in ("revogad", "revoga ", "revogam-se", "revogando-se")):
+                    continue
                 aid, thm = next_id("rem_norma_rev")
                 achados.append(
                     Achado(
@@ -532,16 +552,26 @@ def analyze_corpus(
 
             max_art = max(art_map) if art_map else 0
             max_art_num = max_art // 100
-            # Require high article-extraction coverage and exclude interior base-article
-            # gaps (which come from SAPL's embedded OCR dropping e.g. "Art. 7°" -> "Art. r").
-            well_parsed = max_art_num > 0 and len(art_map) >= max(1, int(max_art_num * 0.6))
+            # Require at least 3 parsed articles and high coverage, exclude interior OCR gaps,
+            # and exclude OCR ordinal misreads ("Art. 9º" -> "Art. 92", "art. 1º" -> "art. 19").
+            well_parsed = max_art_num >= 3 and len(art_map) >= max(3, int(max_art_num * 0.6))
             is_out_of_bounds = rem.artigo > max_art
             is_missing_suffix = (rem.artigo % 100) != 0 and ((rem.artigo // 100) * 100) in art_map
+            rem_num = rem.artigo // 100
+            is_ocr_ref_ordinal = (
+                (rem.artigo % 100) == 0
+                and rem_num >= 10
+                and (rem_num % 10) in (0, 2, 8, 9)
+                and ((rem_num // 10) * 100) in art_map
+                and f"{rem_num}º" not in rem.snippet
+                and f"{rem_num}°" not in rem.snippet
+            )
             if (
                 target_art is None
                 and not target_parsed.anexos_opacos
                 and target_parsed.has_closing_clause
                 and well_parsed
+                and not is_ocr_ref_ordinal
                 and (is_out_of_bounds or is_missing_suffix)
             ):
                 aid, thm = next_id("rem_art_inex")

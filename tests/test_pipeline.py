@@ -111,8 +111,9 @@ Parágrafo único. Detalhe.
 Art. 2º (Revogado)
 """
         text_repealer = """
-Art. 1º Fica revogada a Lei Complementar nº 10/2010.
-Art. 2º Esta lei entra em vigor na data de sua publicação.
+Art. 1º Fica revogada, na íntegra, a Lei Complementar nº 10/2010.
+Art. 2º Disposição complementar.
+Art. 3º Esta lei entra em vigor na data de sua publicação.
 """
         text_active = """
 Art. 1º Aplica-se o disposto no art. 1º da Lei Complementar nº 10/2010.
@@ -288,6 +289,24 @@ Art. 4º Revogam-se as disposições em contrário.
             self.assertIn("BrLaw.Regras.somaConfere", lean_code)
             self.assertIn("BrLaw.Regras.publicacaoAnteriorSancao", lean_code)
             self.assertIn("BrLaw.Regras.clausulaRevogacaoGenericaProibida", lean_code)
+
+    def test_audit_false_positive_guards(self) -> None:
+        # Attached Estatuto after Gabinete do Prefeito, hyphenated wrap, OCR table, "Art. 18 - O"
+        text = """
+Art. 1º Fica declarada de utilidade pública.
+Art. 2º Esta Lei entra em vigor na data de sua publicação.
+Esta-
+do do Paraná.
+| Receita | Do do | = no no o
+Gabinete do Prefeito, em 10 de maio de 2020.
+Art. 18 - O Conselho reunir-se-á anualmente.
+§ 1º Primeiro.
+Parágrafo único. Único.
+"""
+        parsed = parse_norma_text(text)
+        self.assertEqual(parsed.artigos_ordem, [100, 200])
+        self.assertEqual(parsed.repeticoes, [])
+        self.assertEqual(parsed.artigos[-1].paragrafos, [])
 
 
 if __name__ == "__main__":
