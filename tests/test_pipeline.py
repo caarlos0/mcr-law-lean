@@ -8,7 +8,7 @@ from pathlib import Path
 
 from scripts.analyze import analyze_corpus, write_results
 from scripts.desig import decode_artigo, decode_paragrafo, encode_artigo, encode_inciso, encode_paragrafo
-from scripts.extract_text import looks_like_bad_ocr
+from scripts.extract_text import is_placeholder_text, looks_like_bad_ocr
 from scripts.gen_lean import generate_lean
 from scripts.gen_site import generate_site
 from scripts.parse_norma import parse_norma_text
@@ -53,6 +53,11 @@ class TestUrnAndDesig(unittest.TestCase):
                 "Art. 1º Um.\nArt. 2º Dois.\nArt. 3º Três.\nArt. 4º Quatro.\nArt. 5º Cinco."
             )
         )
+
+    def test_placeholder_detection(self) -> None:
+        self.assertTrue(is_placeholder_text("Lei proveniente do(a) PROJETO DE LEI 44/2009"))
+        self.assertTrue(is_placeholder_text("<html><body>ALTERA LEI COMPLEMENTAR N 26/2002<br /></body></html>"))
+        self.assertFalse(is_placeholder_text("Art. 1º Fica autorizada a abertura de crédito suplementar."))
 
 
 class TestParseAnalyzeAndGenLean(unittest.TestCase):

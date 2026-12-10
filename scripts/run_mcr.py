@@ -14,7 +14,7 @@ import json
 from pathlib import Path
 
 from scripts.analyze import analyze_corpus, write_results
-from scripts.extract_text import extract_pdf_text, looks_like_bad_ocr
+from scripts.extract_text import extract_pdf_text, is_placeholder_text, looks_like_bad_ocr
 from scripts.gen_lean import generate_lean
 from scripts.gen_site import generate_site
 from scripts.parse_norma import ParsedNorma, parse_norma_text
@@ -43,9 +43,13 @@ def _process_one(
 
     if txt_path.exists():
         cached_text = txt_path.read_text(encoding="utf-8")
+        if is_placeholder_text(cached_text):
+            return meta.urn, None, "placeholder"
         if not (reocr_bad and ocr and pdf_path.exists() and looks_like_bad_ocr(cached_text)):
             return meta.urn, cached_text, "cached"
         text, method = extract_pdf_text(pdf_path, ocr=True, ocr_max_pages=ocr_max_pages)
+        if method == "placeholder":
+            return meta.urn, None, "placeholder"
         if text:
             txt_path.write_text(text, encoding="utf-8")
             return meta.urn, text, "reocr" if method == "ocr" else "cached"
@@ -61,6 +65,8 @@ def _process_one(
         return meta.urn, None, "cached_none"
 
     text, method = extract_pdf_text(pdf_path, ocr=ocr, ocr_max_pages=ocr_max_pages)
+    if method == "placeholder":
+        return meta.urn, None, "placeholder"
     if text:
         txt_path.parent.mkdir(parents=True, exist_ok=True)
         txt_path.write_text(text, encoding="utf-8")
@@ -109,7 +115,17 @@ def main() -> None:
     use_ocr = not args.no_ocr
     print(f"[2/4] Downloading PDFs and extracting text (workers={args.workers}, ocr={use_ocr})...", flush=True)
     parsed_by_urn: dict[str, ParsedNorma] = {}
-    counts = {"cached": 0, "pdftotext": 0, "pypdf": 0, "ocr": 0, "reocr": 0, "none": 0, "no_pdf": 0, "cached_none": 0}
+    counts = {
+        "cached": 0,
+        "pdftotext": 0,
+        "pypdf": 0,
+        "ocr": 0,
+        "reocr": 0,
+        "placeholder": 0,
+        "none": 0,
+        "no_pdf": 0,
+        "cached_none": 0,
+    }
 
     with ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
         futures = [

@@ -11435,34 +11435,6 @@
     "id": "MCR-00386",
     "categoria": "remissao_norma_revogada",
     "grau": "provavel",
-    "urn_origem": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:2011-03-29;78",
-    "norma_origem": "LC 78/2011",
-    "url_origem": "https://sapl.marechalcandidorondon.pr.leg.br/norma/1166",
-    "urn_alvo": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:2008-12-01;57",
-    "norma_alvo": "LC 57/2008",
-    "url_alvo": "https://sapl.marechalcandidorondon.pr.leg.br/norma/15869",
-    "artigo": 0,
-    "paragrafo": 0,
-    "detalhe": "Remissão à norma revogada LC 57/2008",
-    "trecho": "<html><body> ACRESCENTA ARTIGOS A LEI COMPLEMENTAR N 57/2008<br />&nbsp;</body></html>",
-    "teorema": "rem_norma_rev_00386",
-    "payload": {
-      "revogada": true,
-      "artigos": [],
-      "verificavel": true,
-      "anexos_opacos": false,
-      "remissao": {
-        "artigo": 0,
-        "paragrafo": 0,
-        "inciso": 0
-      },
-      "esperado": "normaRevogada"
-    }
-  },
-  {
-    "id": "MCR-00387",
-    "categoria": "remissao_norma_revogada",
-    "grau": "provavel",
     "urn_origem": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:2007-09-14;49",
     "norma_origem": "LC 49/2007",
     "url_origem": "https://sapl.marechalcandidorondon.pr.leg.br/norma/15742",
@@ -11473,7 +11445,7 @@
     "paragrafo": 0,
     "detalhe": "Remissão à norma revogada LC 10/1996",
     "trecho": "LEI COMPLEMENTAR Nº 49, DE 14 DE SETEMBRO DE 2007. ACRESCENTA PARÁGRAFO AO ARTIGO 37 DA LEI COMPLEMENTAR Nº 10, DE 23 DE JULHO DE 1996. O PRESIDENTE DA CÂMARA MUNICIPAL DE MARECHAL CÂNDIDO RONDON, Estado do Paraná,",
-    "teorema": "rem_norma_rev_00387",
+    "teorema": "rem_norma_rev_00386",
     "payload": {
       "revogada": true,
       "artigos": [],
@@ -11481,6 +11453,34 @@
       "anexos_opacos": false,
       "remissao": {
         "artigo": 3700,
+        "paragrafo": 0,
+        "inciso": 0
+      },
+      "esperado": "normaRevogada"
+    }
+  },
+  {
+    "id": "MCR-00387",
+    "categoria": "remissao_norma_revogada",
+    "grau": "provavel",
+    "urn_origem": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:2006-10-23;45",
+    "norma_origem": "LC 45/2006",
+    "url_origem": "https://sapl.marechalcandidorondon.pr.leg.br/norma/15670",
+    "urn_alvo": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:1996-07-23;11",
+    "norma_alvo": "LC 11/1996",
+    "url_alvo": "https://sapl.marechalcandidorondon.pr.leg.br/norma/13887",
+    "artigo": 0,
+    "paragrafo": 0,
+    "detalhe": "Remissão à norma revogada LC 11/1996",
+    "trecho": "LEI COMPLEMENTAR Nº 45, DE 23 DE OUTUBRO DE 2006. ACRESCENTA DISPOSITIVOS NA LEI COMPLEMENTAR Nº 11, DE 23 DE JULHO DE 1996, QUE DISCIPLINA O PODER DE POLÍCIA ADMINISTRATIVA DO MUNICÍPIO DE MARECHAL CÂND",
+    "teorema": "rem_norma_rev_00387",
+    "payload": {
+      "revogada": true,
+      "artigos": [],
+      "verificavel": true,
+      "anexos_opacos": false,
+      "remissao": {
+        "artigo": 0,
         "paragrafo": 0,
         "inciso": 0
       },
@@ -11497,39 +11497,11 @@
     "urn_alvo": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:1996-07-23;11",
     "norma_alvo": "LC 11/1996",
     "url_alvo": "https://sapl.marechalcandidorondon.pr.leg.br/norma/13887",
-    "artigo": 0,
-    "paragrafo": 0,
-    "detalhe": "Remissão à norma revogada LC 11/1996",
-    "trecho": "LEI COMPLEMENTAR Nº 45, DE 23 DE OUTUBRO DE 2006. ACRESCENTA DISPOSITIVOS NA LEI COMPLEMENTAR Nº 11, DE 23 DE JULHO DE 1996, QUE DISCIPLINA O PODER DE POLÍCIA ADMINISTRATIVA DO MUNICÍPIO DE MARECHAL CÂND",
-    "teorema": "rem_norma_rev_00388",
-    "payload": {
-      "revogada": true,
-      "artigos": [],
-      "verificavel": true,
-      "anexos_opacos": false,
-      "remissao": {
-        "artigo": 0,
-        "paragrafo": 0,
-        "inciso": 0
-      },
-      "esperado": "normaRevogada"
-    }
-  },
-  {
-    "id": "MCR-00389",
-    "categoria": "remissao_norma_revogada",
-    "grau": "provavel",
-    "urn_origem": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:2006-10-23;45",
-    "norma_origem": "LC 45/2006",
-    "url_origem": "https://sapl.marechalcandidorondon.pr.leg.br/norma/15670",
-    "urn_alvo": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:1996-07-23;11",
-    "norma_alvo": "LC 11/1996",
-    "url_alvo": "https://sapl.marechalcandidorondon.pr.leg.br/norma/13887",
     "artigo": 18200,
     "paragrafo": 0,
     "detalhe": "Remissão à norma revogada LC 11/1996",
     "trecho": "o Rondon, Estado do Paraná, aprovou e eu, Prefeito, sanciono a seguinte LEI: O Art. 182, da Lei Complementar nº 11, de 23 de julho de 1996, que disciplina o Poder de Polícia Administrativa de Marechal Cândido Rondon, f",
-    "teorema": "rem_norma_rev_00389",
+    "teorema": "rem_norma_rev_00388",
     "payload": {
       "revogada": true,
       "artigos": [],
@@ -11544,7 +11516,7 @@
     }
   },
   {
-    "id": "MCR-00390",
+    "id": "MCR-00389",
     "categoria": "remissao_norma_revogada",
     "grau": "provavel",
     "urn_origem": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:2005-10-20;41",
@@ -11557,6 +11529,34 @@
     "paragrafo": 0,
     "detalhe": "Remissão à norma revogada LC 11/1996",
     "trecho": "TAR Nº 41, DE 20 DE OUTUBRO DE 2005. DISPÕE SOBRE ALTERAÇÕES DE DISPOSITIVOS DA LEI COMPLEMENTAR Nº 11, DE 23 DE JULHO DE 1996. A Câmara Municipal de Marechal Cândido Rondon, Estado do Paraná, aprovou e eu,",
+    "teorema": "rem_norma_rev_00389",
+    "payload": {
+      "revogada": true,
+      "artigos": [],
+      "verificavel": true,
+      "anexos_opacos": false,
+      "remissao": {
+        "artigo": 0,
+        "paragrafo": 0,
+        "inciso": 0
+      },
+      "esperado": "normaRevogada"
+    }
+  },
+  {
+    "id": "MCR-00390",
+    "categoria": "remissao_norma_revogada",
+    "grau": "provavel",
+    "urn_origem": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:2003-12-22;36",
+    "norma_origem": "LC 36/2003",
+    "url_origem": "https://sapl.marechalcandidorondon.pr.leg.br/norma/15502",
+    "urn_alvo": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2002-03-20;3381",
+    "norma_alvo": "LO 3381/2002",
+    "url_alvo": "https://sapl.marechalcandidorondon.pr.leg.br/norma/15237",
+    "artigo": 0,
+    "paragrafo": 0,
+    "detalhe": "Remissão à norma revogada LO 3381/2002",
+    "trecho": "r de 01 de janeiro de 2004. Revogam-se as disposições em contrário, bem como a Lei nº 3381, de 20 de março de 2002. Gabinete do Prefeito do Município de Marechal Cândido Rondon, Estado do Paraná",
     "teorema": "rem_norma_rev_00390",
     "payload": {
       "revogada": true,
@@ -11575,16 +11575,16 @@
     "id": "MCR-00391",
     "categoria": "remissao_norma_revogada",
     "grau": "provavel",
-    "urn_origem": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:2003-12-22;36",
-    "norma_origem": "LC 36/2003",
-    "url_origem": "https://sapl.marechalcandidorondon.pr.leg.br/norma/15502",
-    "urn_alvo": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2002-03-20;3381",
-    "norma_alvo": "LO 3381/2002",
-    "url_alvo": "https://sapl.marechalcandidorondon.pr.leg.br/norma/15237",
+    "urn_origem": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:2003-08-19;31",
+    "norma_origem": "LC 31/2003",
+    "url_origem": "https://sapl.marechalcandidorondon.pr.leg.br/norma/15501",
+    "urn_alvo": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:1996-06-18;3045",
+    "norma_alvo": "LO 3045/1996",
+    "url_alvo": "https://sapl.marechalcandidorondon.pr.leg.br/norma/14477",
     "artigo": 0,
     "paragrafo": 0,
-    "detalhe": "Remissão à norma revogada LO 3381/2002",
-    "trecho": "r de 01 de janeiro de 2004. Revogam-se as disposições em contrário, bem como a Lei nº 3381, de 20 de março de 2002. Gabinete do Prefeito do Município de Marechal Cândido Rondon, Estado do Paraná",
+    "detalhe": "Remissão à norma revogada LO 3045/1996",
+    "trecho": "nº 2860, de 15 de dezembro de 1993; - Lei nº 2862, de 15 de dezembro de 1993; - Lei nº 3045, de 18 de junho de 1996. Esta Lei entrará em vigor na data de sua publicação. Gabinete do Prefeito do",
     "teorema": "rem_norma_rev_00391",
     "payload": {
       "revogada": true,
@@ -11603,16 +11603,16 @@
     "id": "MCR-00392",
     "categoria": "remissao_norma_revogada",
     "grau": "provavel",
-    "urn_origem": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:2003-08-19;31",
-    "norma_origem": "LC 31/2003",
-    "url_origem": "https://sapl.marechalcandidorondon.pr.leg.br/norma/15501",
-    "urn_alvo": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:1996-06-18;3045",
-    "norma_alvo": "LO 3045/1996",
-    "url_alvo": "https://sapl.marechalcandidorondon.pr.leg.br/norma/14477",
+    "urn_origem": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:2003-07-11;29",
+    "norma_origem": "LC 29/2003",
+    "url_origem": "https://sapl.marechalcandidorondon.pr.leg.br/norma/15504",
+    "urn_alvo": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:1996-07-23;11",
+    "norma_alvo": "LC 11/1996",
+    "url_alvo": "https://sapl.marechalcandidorondon.pr.leg.br/norma/13887",
     "artigo": 0,
     "paragrafo": 0,
-    "detalhe": "Remissão à norma revogada LO 3045/1996",
-    "trecho": "nº 2860, de 15 de dezembro de 1993; - Lei nº 2862, de 15 de dezembro de 1993; - Lei nº 3045, de 18 de junho de 1996. Esta Lei entrará em vigor na data de sua publicação. Gabinete do Prefeito do",
+    "detalhe": "Remissão à norma revogada LC 11/1996",
+    "trecho": "o Anexo 4, da Lei Complementar citada no desta Lei. O Artigo 209, \"caput\", da Lei Complementar nº 11, de 23 de julho de 1996, passa a vigorar com a seguinte redação: \"Art. 209 Somente será permitida a ins",
     "teorema": "rem_norma_rev_00392",
     "payload": {
       "revogada": true,
@@ -11631,34 +11631,6 @@
     "id": "MCR-00393",
     "categoria": "remissao_norma_revogada",
     "grau": "provavel",
-    "urn_origem": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:2003-07-11;29",
-    "norma_origem": "LC 29/2003",
-    "url_origem": "https://sapl.marechalcandidorondon.pr.leg.br/norma/15504",
-    "urn_alvo": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:1996-07-23;11",
-    "norma_alvo": "LC 11/1996",
-    "url_alvo": "https://sapl.marechalcandidorondon.pr.leg.br/norma/13887",
-    "artigo": 0,
-    "paragrafo": 0,
-    "detalhe": "Remissão à norma revogada LC 11/1996",
-    "trecho": "o Anexo 4, da Lei Complementar citada no desta Lei. O Artigo 209, \"caput\", da Lei Complementar nº 11, de 23 de julho de 1996, passa a vigorar com a seguinte redação: \"Art. 209 Somente será permitida a ins",
-    "teorema": "rem_norma_rev_00393",
-    "payload": {
-      "revogada": true,
-      "artigos": [],
-      "verificavel": true,
-      "anexos_opacos": false,
-      "remissao": {
-        "artigo": 0,
-        "paragrafo": 0,
-        "inciso": 0
-      },
-      "esperado": "normaRevogada"
-    }
-  },
-  {
-    "id": "MCR-00394",
-    "categoria": "remissao_norma_revogada",
-    "grau": "provavel",
     "urn_origem": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:1997-06-10;12",
     "norma_origem": "LC 12/1997",
     "url_origem": "https://sapl.marechalcandidorondon.pr.leg.br/norma/14539",
@@ -11669,7 +11641,7 @@
     "paragrafo": 0,
     "detalhe": "Remissão à norma revogada LC 10/1996",
     "trecho": "LEI COMPLEMENTAR Nº 12, DE 10 DE JUNHO DE 1997. ACRESCENTA INCISO V AO ARTIGO 107, DA LEI COMPLEMENTAR Nº 10, DE 23 DE JULHO DE 1996. A CÂMARA MUNICIPAL DE MARECHAL CÂNDIDO RONDON, ESTADO DO PARANÁ, APROVOU E EU",
-    "teorema": "rem_norma_rev_00394",
+    "teorema": "rem_norma_rev_00393",
     "payload": {
       "revogada": true,
       "artigos": [],
@@ -11684,7 +11656,7 @@
     }
   },
   {
-    "id": "MCR-00395",
+    "id": "MCR-00394",
     "categoria": "numeracao_duplicada",
     "grau": "provavel",
     "urn_origem": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:1996-07-23;8",
@@ -11697,7 +11669,7 @@
     "paragrafo": 0,
     "detalhe": "Artigo duplicado: Art. 23",
     "trecho": "Dispoe sobre normas de uso e ocupação do solo para as zonas urbanas do municipio de Marechal Cândido Rondon nos termos da lei complementar do plano diretor.",
-    "teorema": "dup_00395",
+    "teorema": "dup_00394",
     "payload": {
       "artigos_ordem": [
         100,
@@ -11732,7 +11704,7 @@
     }
   },
   {
-    "id": "MCR-00396",
+    "id": "MCR-00395",
     "categoria": "numeracao_duplicada",
     "grau": "provavel",
     "urn_origem": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:1996-07-23;7",
@@ -11745,7 +11717,7 @@
     "paragrafo": 0,
     "detalhe": "Artigo duplicado: Art. 18",
     "trecho": "Dispõe sobre o parcelamento do solo urbano do município de Marechal Cândido Rondon, nos termos da lei complementar do plano diretor e da outras providencias.",
-    "teorema": "dup_00396",
+    "teorema": "dup_00395",
     "payload": {
       "artigos_ordem": [
         100,
@@ -11791,7 +11763,7 @@
     }
   },
   {
-    "id": "MCR-00397",
+    "id": "MCR-00396",
     "categoria": "numeracao_duplicada",
     "grau": "provavel",
     "urn_origem": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:1996-07-23;11",
@@ -11804,7 +11776,7 @@
     "paragrafo": 0,
     "detalhe": "Artigo duplicado: Art. 104, Art. 106",
     "trecho": "Disciplina o Poder de Polícia Administrativa do Município de Marechal Cândido Rondon.",
-    "teorema": "dup_00397",
+    "teorema": "dup_00396",
     "payload": {
       "artigos_ordem": [
         100,
@@ -11949,7 +11921,7 @@
     }
   },
   {
-    "id": "MCR-00398",
+    "id": "MCR-00397",
     "categoria": "numeracao_duplicada",
     "grau": "provavel",
     "urn_origem": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:1996-06-23;5",
@@ -11962,7 +11934,7 @@
     "paragrafo": 0,
     "detalhe": "Artigo duplicado: Art. 4",
     "trecho": "Institui o plano diretor, estabelece diretrizes para as ações de planejamento do municipio de Marechal Cândido Rondon e da outras providencias.",
-    "teorema": "dup_00398",
+    "teorema": "dup_00397",
     "payload": {
       "artigos_ordem": [
         100,
@@ -11995,7 +11967,7 @@
     }
   },
   {
-    "id": "MCR-00399",
+    "id": "MCR-00398",
     "categoria": "palavra_repetida",
     "grau": "certo",
     "urn_origem": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:1993-10-06;1",
@@ -12008,7 +11980,7 @@
     "paragrafo": 0,
     "detalhe": "Palavra repetida: \"nana nana\"",
     "trecho": "qpuragees 0 sim igor ande entrar em am meccício vo prado estabelecidos Aeee aaa nana nana an ooo emaamamaaaam nm --— e | | a | - R , MADRE . .. A = | O Ro Prefeitura Mu",
-    "teorema": "rep_00399",
+    "teorema": "rep_00398",
     "payload": {
       "palavras": [
         "nana",
@@ -12017,7 +11989,7 @@
     }
   },
   {
-    "id": "MCR-00400",
+    "id": "MCR-00399",
     "categoria": "numeracao_duplicada",
     "grau": "provavel",
     "urn_origem": "urn:lex:br;parana;marechal.candido.rondon:municipal:emenda.lei.organica:2004-06-14;8",
@@ -12030,7 +12002,7 @@
     "paragrafo": 0,
     "detalhe": "Artigo duplicado: Art. 17, Art. 18, Art. 3, Art. 4, Art. 5, Art. 6, Art. 8, Art. 9, Art. 13, Art. 14, Art. 15, Art. 16, Art. 19, Art. 20, Art. 564, Art. 22, Art. 23, Art. 24, Art. 26, Art. 28, Art. 29, Art. 30, Art. 31, Art. 35, Art. 36, Art. 37, Art. 38",
     "trecho": "Dispõe sobre alterações na Lei Orgânica Municipal.",
-    "teorema": "dup_00400",
+    "teorema": "dup_00399",
     "payload": {
       "artigos_ordem": [
         200,

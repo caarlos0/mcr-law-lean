@@ -10,6 +10,20 @@ from pathlib import Path
 
 RE_BAD_ART_HEAD = re.compile(r"(?m)^\s*Art(?:igo)?\.?\s+[a-z]\b")
 RE_BASE_ART = re.compile(r"(?m)^\s*Art(?:igo)?\.?\s*(\d{1,3})(?:\s*[º°o])?[\.,\s\-–—]")
+RE_PLACEHOLDER_LEI = re.compile(r"^\s*Lei\s+proveniente\s+do\(a\)\s+", re.IGNORECASE)
+RE_PLACEHOLDER_HTML = re.compile(r"^\s*<html\b", re.IGNORECASE)
+
+
+def is_placeholder_text(text: str) -> bool:
+    """Detect SAPL migration placeholder PDFs containing only a stub or ementa."""
+    stripped = text.strip()
+    if not stripped:
+        return False
+    if RE_PLACEHOLDER_LEI.match(stripped) and len(stripped) < 300 and not RE_BASE_ART.search(stripped):
+        return True
+    if RE_PLACEHOLDER_HTML.match(stripped) and len(stripped) < 500 and not RE_BASE_ART.search(stripped):
+        return True
+    return False
 
 
 def looks_like_bad_ocr(text: str) -> bool:
@@ -111,6 +125,8 @@ def extract_pdf_text(
 
     if text and len(text.strip()) >= 40:
         cleaned = text.strip()
+        if is_placeholder_text(cleaned):
+            return None, "placeholder"
         if ocr and looks_like_bad_ocr(cleaned):
             ocr_text = _ocr_pdf(pdf_path, lang=ocr_lang, max_pages=ocr_max_pages)
             if ocr_text:

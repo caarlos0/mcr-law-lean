@@ -1,23 +1,24 @@
 {
   "normas_no_catalogo": 5543,
-  "normas_com_texto": 5102,
+  "normas_com_texto": 5002,
   "normas_revogadas_detectadas": 168,
-  "total_achados": 400,
+  "total_achados": 399,
   "por_categoria": {
     "numeracao_duplicada": 60,
-    "remissao_norma_revogada": 176,
+    "remissao_norma_revogada": 175,
     "palavra_repetida": 153,
     "remissao_artigo_inexistente": 10,
     "data_impossivel": 1
   },
   "extracao": {
-    "cached": 4119,
+    "cached": 5002,
     "pdftotext": 0,
     "pypdf": 0,
     "ocr": 0,
-    "reocr": 983,
-    "none": 214,
+    "reocr": 0,
+    "placeholder": 100,
+    "none": 0,
     "no_pdf": 227,
-    "cached_none": 0
+    "cached_none": 214
   }
 }
