@@ -9,6 +9,7 @@ from pathlib import Path
 from scripts.analyze import analyze_corpus, write_results
 from scripts.desig import decode_artigo, decode_paragrafo, encode_artigo, encode_inciso, encode_paragrafo
 from scripts.gen_lean import generate_lean
+from scripts.gen_site import generate_site
 from scripts.parse_norma import parse_norma_text
 from scripts.sources.sapl import NormaMeta
 from scripts.urn import build_urn
@@ -127,6 +128,12 @@ Parágrafo único. Em fun¢do do cargo vigente até 15 de dezembro de 1998.
             self.assertIn("decide +kernel", lean_code)
             self.assertIn(".normaRevogada", lean_code)
             self.assertIn(".artigoInexistente", lean_code)
+
+            site_rows = generate_site(out_dir, root / "docs" / "index.html")
+            self.assertEqual(site_rows, len(achados))
+            html = (root / "docs" / "index.html").read_text(encoding="utf-8")
+            self.assertIn("brlaw-data", html)
+            self.assertIn("remissao_norma_revogada", html)
 
 
 if __name__ == "__main__":

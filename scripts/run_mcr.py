@@ -16,6 +16,7 @@ from pathlib import Path
 from scripts.analyze import analyze_corpus, write_results
 from scripts.extract_text import extract_pdf_text
 from scripts.gen_lean import generate_lean
+from scripts.gen_site import generate_site
 from scripts.parse_norma import ParsedNorma, parse_norma_text
 from scripts.sources.sapl import (
     MCR_CONFIG,
@@ -134,9 +135,13 @@ def main() -> None:
     write_results(achados, summary, out_dir)
     print("      Summary:", json.dumps(summary, ensure_ascii=False), flush=True)
 
-    print("[4/4] Generating Lean 4 theorems...", flush=True)
+    print("[4/5] Generating Lean 4 theorems...", flush=True)
     n_theorems = generate_lean(out_dir / "achados.json", repo_root, module_name="Mcr")
-    print(f"      Generated {n_theorems} Lean theorems in BrLaw/Achados/Mcr.lean", flush=True)
+    print(f"      Generated {n_theorems} Lean theorems in BrLaw/Achados/", flush=True)
+
+    print("[5/5] Generating static dashboard...", flush=True)
+    n_rows = generate_site(out_dir, repo_root / "docs" / "index.html")
+    print(f"      Generated docs/index.html ({n_rows} findings)", flush=True)
     print("      Next: run `lake build` to verify all theorems with the Lean 4 kernel.", flush=True)
 
 
