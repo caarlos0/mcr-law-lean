@@ -1,0 +1,8 @@
+[project]
+name = "mcr-law-lean"
+version = "0.1.0"
+description = "Verificação formal em Lean 4 da legislação de Marechal Cândido Rondon (PR) e base para Paraná e Brasil"
+requires-python = ">=3.11"
+dependencies = [
+    "pypdf>=5.0.0",
+]

@@ -1,0 +1,133 @@
+"""Unit tests for the BrLaw Python pipeline."""
+
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from scripts.analyze import analyze_corpus, write_results
+from scripts.desig import decode_artigo, decode_paragrafo, encode_artigo, encode_inciso, encode_paragrafo
+from scripts.gen_lean import generate_lean
+from scripts.parse_norma import parse_norma_text
+from scripts.sources.sapl import NormaMeta
+from scripts.urn import build_urn
+
+
+class TestUrnAndDesig(unittest.TestCase):
+    def test_urn_municipal_estadual_federal(self) -> None:
+        self.assertEqual(
+            build_urn("M", "LC", "2025-12-16", "167", estado="Paraná", municipio="Marechal Cândido Rondon"),
+            "urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:2025-12-16;167",
+        )
+        self.assertEqual(
+            build_urn("E", "LO", "2026-11-25", "23535", estado="Paraná"),
+            "urn:lex:br;parana:estadual:lei:2026-11-25;23535",
+        )
+        self.assertEqual(
+            build_urn("F", "LC", "1998-02-26", "95"),
+            "urn:lex:br:federal:lei.complementar:1998-02-26;95",
+        )
+
+    def test_desig_lc95(self) -> None:
+        self.assertEqual(encode_artigo(14, "A"), 1401)
+        self.assertEqual(decode_artigo(1401), "Art. 14-A")
+        self.assertEqual(encode_paragrafo(unico=True), 1)
+        self.assertEqual(decode_paragrafo(1), "parágrafo único")
+        self.assertEqual(encode_paragrafo(2, "B"), 202)
+        self.assertEqual(decode_paragrafo(202), "§ 2º-B")
+        self.assertEqual(encode_inciso("XIV"), 1400)
+
+
+class TestParseAnalyzeAndGenLean(unittest.TestCase):
+    def test_end_to_end_fault_detection_and_lean_gen(self) -> None:
+        lc_old = NormaMeta(
+            urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:2010-05-10;10",
+            source_id=10,
+            tipo_id=2,
+            tipo_sigla="LC",
+            tipo_descricao="Lei Complementar",
+            numero="10",
+            ano=2010,
+            data="2010-05-10",
+            data_publicacao="2010-05-11",
+            ementa="Norma antiga",
+            url_norma="https://sapl.marechalcandidorondon.pr.leg.br/norma/10",
+            url_pdf=None,
+        )
+        lc_repealer = NormaMeta(
+            urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:2020-03-01;20",
+            source_id=20,
+            tipo_id=2,
+            tipo_sigla="LC",
+            tipo_descricao="Lei Complementar",
+            numero="20",
+            ano=2020,
+            data="2020-03-01",
+            data_publicacao="2020-03-02",
+            ementa="Revoga norma antiga",
+            url_norma="https://sapl.marechalcandidorondon.pr.leg.br/norma/20",
+            url_pdf=None,
+        )
+        lc_active = NormaMeta(
+            urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:2024-06-15;30",
+            source_id=30,
+            tipo_id=2,
+            tipo_sigla="LC",
+            tipo_descricao="Lei Complementar",
+            numero="30",
+            ano=2024,
+            data="2024-06-15",
+            data_publicacao="2024-06-20",
+            ementa="Norma vigente com erros",
+            url_norma="https://sapl.marechalcandidorondon.pr.leg.br/norma/30",
+            url_pdf=None,
+        )
+
+        text_old = """
+Art. 1º Disposição inicial.
+Parágrafo único. Detalhe.
+Art. 2º (Revogado)
+"""
+        text_repealer = """
+Art. 1º Fica revogada a Lei Complementar nº 10/2010.
+Art. 2º Esta lei entra em vigor na data de sua publicação.
+"""
+        text_active = """
+Art. 1º Aplica-se o disposto no art. 1º da Lei Complementar nº 10/2010.
+Art. 2º O relatório será entregue até 31 de abril de 2024 e deverá apresentar até 10 de maio de 2024.
+Art. 2º O conselho de de fiscalização acompanhará o art. 99 da Lei Complementar nº 20/2020.
+Parágrafo único. Em fun¢do do cargo vigente até 15 de dezembro de 1998.
+"""
+
+        parsed = {
+            lc_old.urn: parse_norma_text(text_old),
+            lc_repealer.urn: parse_norma_text(text_repealer),
+            lc_active.urn: parse_norma_text(text_active),
+        }
+
+        achados, summary = analyze_corpus([lc_old, lc_repealer, lc_active], parsed)
+        cats = {a.categoria for a in achados}
+
+        self.assertIn("remissao_norma_revogada", cats)
+        self.assertIn("remissao_artigo_inexistente", cats)
+        self.assertIn("numeracao_duplicada", cats)
+        self.assertIn("data_impossivel", cats)
+        self.assertIn("prazo_vencido_na_publicacao", cats)
+        self.assertIn("palavra_repetida", cats)
+        self.assertEqual(summary["total_achados"], len(achados))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out_dir = root / "resultados"
+            write_results(achados, summary, out_dir)
+            n = generate_lean(out_dir / "achados.json", root, module_name="Mcr")
+            self.assertEqual(n, len(achados))
+            lean_code = (root / "BrLaw" / "Achados" / "Mcr.lean").read_text(encoding="utf-8")
+            self.assertIn("decide +kernel", lean_code)
+            self.assertIn(".normaRevogada", lean_code)
+            self.assertIn(".artigoInexistente", lean_code)
+
+
+if __name__ == "__main__":
+    unittest.main()

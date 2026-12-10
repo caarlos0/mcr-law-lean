@@ -1,0 +1,144 @@
+"""End-to-end pipeline for Marechal Cândido Rondon (PR) via official SAPL API.
+
+Usage:
+  python3 -m scripts.run_mcr --tipos 2            # All Leis Complementares (153)
+  python3 -m scripts.run_mcr --tipos 1,2,3,11     # LO + LC + Lei Orgânica + Emendas
+  python3 -m scripts.run_mcr --tipos 2 --limit 20 # Quick smoke test
+"""
+
+from __future__ import annotations
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import json
+from pathlib import Path
+
+from scripts.analyze import analyze_corpus, write_results
+from scripts.extract_text import extract_pdf_text
+from scripts.gen_lean import generate_lean
+from scripts.parse_norma import ParsedNorma, parse_norma_text
+from scripts.sources.sapl import (
+    MCR_CONFIG,
+    NormaMeta,
+    download_pdf,
+    iter_normas,
+    load_catalog,
+    save_catalog,
+)
+
+
+def _process_one(
+    meta: NormaMeta,
+    pdf_dir: Path,
+    txt_dir: Path,
+    skip_download: bool,
+    ocr: bool,
+    ocr_max_pages: int,
+) -> tuple[str, str | None, str]:
+    pdf_path = pdf_dir / f"{meta.source_id}.pdf"
+    txt_path = txt_dir / f"{meta.source_id}.txt"
+    no_text_path = txt_dir / f"{meta.source_id}.notext"
+
+    if txt_path.exists():
+        return meta.urn, txt_path.read_text(encoding="utf-8"), "cached"
+
+    if not skip_download and meta.url_pdf:
+        download_pdf(meta.url_pdf, pdf_path, delay_seconds=0.1)
+
+    if not pdf_path.exists():
+        return meta.urn, None, "no_pdf"
+
+    if no_text_path.exists() and not ocr:
+        return meta.urn, None, "cached_none"
+
+    text, method = extract_pdf_text(pdf_path, ocr=ocr, ocr_max_pages=ocr_max_pages)
+    if text:
+        txt_path.parent.mkdir(parents=True, exist_ok=True)
+        txt_path.write_text(text, encoding="utf-8")
+        if no_text_path.exists():
+            no_text_path.unlink()
+        return meta.urn, text, method
+
+    no_text_path.parent.mkdir(parents=True, exist_ok=True)
+    no_text_path.write_text("", encoding="utf-8")
+    return meta.urn, None, "none"
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Fetch, analyze, and generate Lean theorems for MCR laws.")
+    parser.add_argument(
+        "--tipos",
+        default="2",
+        help="Comma-separated SAPL tipo IDs (1=LO, 2=LC, 3=LOM, 11=ELO). Default: 2",
+    )
+    parser.add_argument("--limit", type=int, default=None, help="Limit number of norms (for smoke tests).")
+    parser.add_argument("--skip-fetch", action="store_true", help="Reuse cached data/mcr/catalog.json.")
+    parser.add_argument("--skip-download", action="store_true", help="Do not download missing PDFs.")
+    parser.add_argument("--no-ocr", action="store_true", help="Disable tesseract OCR fallback for scanned PDFs.")
+    parser.add_argument("--ocr-max-pages", type=int, default=30, help="Max pages per scanned PDF to OCR.")
+    parser.add_argument("--workers", type=int, default=4, help="Parallel worker threads for download/OCR.")
+    args = parser.parse_args()
+
+    repo_root = Path(__file__).resolve().parent.parent
+    data_dir = repo_root / "data" / "mcr"
+    pdf_dir = data_dir / "pdfs"
+    txt_dir = data_dir / "txt"
+    catalog_path = data_dir / "catalog.json"
+    out_dir = repo_root / "resultados"
+
+    tipo_ids = [int(t.strip()) for t in args.tipos.split(",") if t.strip()]
+
+    if args.skip_fetch and catalog_path.exists():
+        catalog = load_catalog(catalog_path)
+    else:
+        print(f"[1/4] Fetching SAPL catalog for tipos={tipo_ids}...", flush=True)
+        catalog = iter_normas(MCR_CONFIG, tipo_ids=tipo_ids, limit=args.limit)
+        save_catalog(catalog, catalog_path)
+    print(f"      Catalog entries: {len(catalog)}", flush=True)
+
+    use_ocr = not args.no_ocr
+    print(f"[2/4] Downloading PDFs and extracting text (workers={args.workers}, ocr={use_ocr})...", flush=True)
+    parsed_by_urn: dict[str, ParsedNorma] = {}
+    counts = {"cached": 0, "pdftotext": 0, "pypdf": 0, "ocr": 0, "none": 0, "no_pdf": 0, "cached_none": 0}
+
+    with ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
+        futures = [
+            pool.submit(
+                _process_one,
+                meta,
+                pdf_dir,
+                txt_dir,
+                args.skip_download,
+                use_ocr,
+                args.ocr_max_pages,
+            )
+            for meta in catalog
+        ]
+        done = 0
+        for fut in as_completed(futures):
+            urn, text, method = fut.result()
+            counts[method] = counts.get(method, 0) + 1
+            if text:
+                parsed_by_urn[urn] = parse_norma_text(text)
+            done += 1
+            if done % 100 == 0 or done == len(catalog):
+                print(
+                    f"      Processed {done}/{len(catalog)} "
+                    f"(text={len(parsed_by_urn)}, ocr={counts['ocr']}, none={counts['none'] + counts['no_pdf']})",
+                    flush=True,
+                )
+
+    print("[3/4] Analyzing corpus...", flush=True)
+    achados, summary = analyze_corpus(catalog, parsed_by_urn)
+    summary["extracao"] = counts
+    write_results(achados, summary, out_dir)
+    print("      Summary:", json.dumps(summary, ensure_ascii=False), flush=True)
+
+    print("[4/4] Generating Lean 4 theorems...", flush=True)
+    n_theorems = generate_lean(out_dir / "achados.json", repo_root, module_name="Mcr")
+    print(f"      Generated {n_theorems} Lean theorems in BrLaw/Achados/Mcr.lean", flush=True)
+    print("      Next: run `lake build` to verify all theorems with the Lean 4 kernel.", flush=True)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,362 @@
+"""Parse Brazilian legislative text (LC 95/1998) into structured facts."""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from dataclasses import dataclass, field
+
+from scripts.desig import encode_artigo, encode_paragrafo
+
+MONTHS_PT = {
+    "janeiro": 1,
+    "fevereiro": 2,
+    "marco": 3,
+    "abril": 4,
+    "maio": 5,
+    "junho": 6,
+    "julho": 7,
+    "agosto": 8,
+    "setembro": 9,
+    "outubro": 10,
+    "novembro": 11,
+    "dezembro": 12,
+}
+
+# Article heading at line start: "Art. 1º", "Art. 14-A.", "Artigo 10.", or OCR "Art. 11 O." / "Art. 24,"
+RE_ARTIGO_HEAD = re.compile(
+    r"(?m)^\s*Art(?:igo)?\.?\s*(\d{1,4})(?:\s+O(?=\.))?(?:\s*[º°o])?(?:\s*-\s*([A-Z]))?[\.,\s\-–—]"
+)
+
+# Header marker in consolidated PDFs (e.g. Leis.org exports stored in SAPL)
+RE_SELF_REVOGADA = re.compile(
+    r"\(\s*Revogad[oa]\s+pela\s+(?:Lei\s+Complementar|Lei\s+Municipal|Lei\s+Ordin[áa]ria|Lei)\b",
+    re.IGNORECASE,
+)
+
+RE_CONSOLIDATED_HISTORY = re.compile(
+    r"Leis\.org\s*-|\(\s*Reda[çc][ãa]o\s+(?:dada|acrescida)\s+pela\b",
+    re.IGNORECASE,
+)
+
+# Paragraph heading at line start: "§ 1º", "§ 2º-A", "Parágrafo único."
+RE_PARAGRAFO_HEAD = re.compile(
+    r"(?im)^\s*(?:(Par[áa]grafo\s+[úu]nico)|§\s*(\d{1,3})(?:\s*[º°o])?(?:\s*-\s*([A-Z]))?)\b"
+)
+
+# Explicit inline repeal marker on an article or paragraph
+RE_REVOGADO_INLINE = re.compile(r"\(\s*(?:revogad[oa]|vetad[oa]|suprimid[oa])\b", re.IGNORECASE)
+
+# Explicit norm-level repeal clause:
+# "Fica revogada a Lei Complementar nº 12/2001"
+# "revogadas as disposições em contrário, especialmente a Lei Complementar nº 10 de 23 de julho de 1996"
+RE_REVOGA_NORMA = re.compile(
+    r"\b(?:ficam?\s+revogad[ao]s?|revogam?-se|revogando-se|revoga|"
+    r"(?:revogadas?|revogando(?:-se)?)\s+as\s+disposi[çc][õo]es\s+em\s+contr[áa]rio\s*,?\s*(?:em\s+especial|especialmente))\s+"
+    r"(?:integralmente\s+|em\s+seu\s+inteiro\s+teor\s+)?"
+    r"(?:a\s+|o\s+)?(Lei\s+Complementar|Lei\s+Municipal|Lei\s+Ordin[áa]ria|Lei)\s+"
+    r"(?:n[º°o\.]*\s*)?(\d{1,5}(?:\.\d{3})?)"
+    r"(?:\s*/\s*(\d{2,4})|\s*,?\s*de\s+\d{1,2}\s+de\s+[a-zçáéíóúâêôãõ]+\s+de\s+(\d{4}))",
+    re.IGNORECASE,
+)
+
+# Explicit article-level repeal clause:
+# "Fica revogado o art. 5º da Lei nº 1.234/2010" / "revogando-se o art. 114, da Lei Complementar nº 141, de ..."
+RE_REVOGA_ARTIGO = re.compile(
+    r"\b(?:ficam?\s+revogad[ao]s?|revogam?-se|revogando-se|revoga)\s+"
+    r"(?:o\s+|a\s+)?art(?:igo)?\.?\s*(\d{1,4})(?:\s*[º°o])?(?:\s*-\s*([A-Z]))?\s*,?\s+"
+    r"da\s+(Lei\s+Complementar|Lei\s+Municipal|Lei\s+Ordin[áa]ria|Lei)\s+"
+    r"(?:n[º°o\.]*\s*)?(\d{1,5}(?:\.\d{3})?)"
+    r"(?:\s*/\s*(\d{2,4})|\s*,?\s*de\s+\d{1,2}\s+de\s+[a-zçáéíóúâêôãõ]+\s+de\s+(\d{4}))",
+    re.IGNORECASE,
+)
+
+# Cross-reference to another municipal law (optionally citing an article and paragraph):
+# "art. 12 da Lei Complementar nº 15/2002" or "Lei Municipal nº 4.351/2011"
+RE_REMISSAO = re.compile(
+    r"(?:(?:§\s*(\d{1,3})(?:\s*[º°o])?(?:\s*-\s*([A-Z]))?|(par[áa]grafo\s+[úu]nico))\s*,?\s*d[oa]\s+)?"
+    r"(?:art(?:igo)?\.?\s*(\d{1,4})(?:\s*[º°o])?(?:\s*-\s*([A-Z]))?\s*,?\s*"
+    r"(?:(?:§\s*(\d{1,3})(?:\s*[º°o])?(?:\s*-\s*([A-Z]))?|(par[áa]grafo\s+[úu]nico))\s*,?\s*)?"
+    r"d[oa]\s+)?"
+    r"(Lei\s+Complementar|Lei\s+Municipal|Lei\s+Ordin[áa]ria|Lei)\s+"
+    r"(?:n[º°o\.]*\s*)?(\d{1,5}(?:\.\d{3})?)"
+    r"(?:\s*/\s*(\d{2,4})|\s*,?\s*de\s+\d{1,2}\s+de\s+[a-zçáéíóúâêôãõ]+\s+de\s+(\d{4}))",
+    re.IGNORECASE,
+)
+
+# Written Portuguese dates: "31 de abril de 2022"
+RE_DATA_PT = re.compile(
+    r"\b(at[ée]\s+(?:o\s+dia\s+)?)?(\d{1,2})(?:\s*[º°])?\s+de\s+([A-Za-zçÇáéíóúâêôãõ]+)\s+de\s+(\d{4})\b",
+    re.IGNORECASE,
+)
+
+# Forward-looking deadline verbs (excludes retroactive cutoffs like "vigente até" or "existentes até")
+RE_PRAZO_VERB = re.compile(
+    r"\b(?:no\s+prazo|prazo\s+(?:m[áa]ximo|limite|final)|entreg[ua]e?|apresentar|protocolar|"
+    r"requerer|recolher|enviar|encaminhar|prestar\s+contas|vencer[áa])\s+(?:at[ée]|em)\s+(?:o\s+dia\s+)?$",
+    re.IGNORECASE,
+)
+
+# Whitespace-bounded alphabetic tokens (avoids OCR-split words like "fun¢do do" or "ESTA.DO DO")
+RE_WORD = re.compile(r"(?<!\S)[A-Za-zÀ-ÖØ-öø-ÿ]+(?!\S)")
+REPEAT_CANDIDATES = {
+    "de", "da", "do", "das", "dos", "em", "na", "no", "nas", "nos",
+    "para", "por", "com", "sem", "que", "como", "pelo", "pela", "ao", "aos",
+}
+
+
+def _strip_accents(s: str) -> str:
+    return unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode("ascii").lower()
+
+
+def _norm_tipo(label: str) -> str:
+    low = _strip_accents(label)
+    if "complementar" in low:
+        return "LC"
+    return "LO"
+
+
+def _norm_num(num: str) -> str:
+    return num.replace(".", "").lstrip("0") or "0"
+
+
+def _norm_year(y1: str | None, y2: str | None) -> int | None:
+    raw = y1 or y2
+    if not raw:
+        return None
+    val = int(raw)
+    if val < 100:
+        return 1900 + val if val >= 50 else 2000 + val
+    return val
+
+
+def _snippet(text: str, start: int, end: int, radius: int = 80) -> str:
+    lo = max(0, start - radius)
+    hi = min(len(text), end + radius)
+    return " ".join(text[lo:hi].split())
+
+
+@dataclass
+class ParsedArtigo:
+    desig: int
+    revogado: bool = False
+    paragrafos: list[int] = field(default_factory=list)
+    paragrafos_revogados: list[int] = field(default_factory=list)
+
+
+@dataclass
+class ParsedRemissao:
+    target_tipo: str
+    target_numero: str
+    target_ano: int
+    artigo: int  # 0 = whole norm
+    paragrafo: int  # 0 = none
+    snippet: str
+    is_repeal_clause: bool = False
+
+
+@dataclass
+class ParsedRevogacao:
+    target_tipo: str
+    target_numero: str
+    target_ano: int
+    artigo: int  # 0 = whole norm
+    snippet: str
+
+
+@dataclass
+class ParsedData:
+    dia: int
+    mes: int
+    ano: int
+    is_prazo: bool
+    snippet: str
+
+
+@dataclass
+class ParsedRepeticao:
+    palavra: str
+    snippet: str
+
+
+@dataclass
+class ParsedNorma:
+    artigos: list[ParsedArtigo] = field(default_factory=list)
+    artigos_ordem: list[int] = field(default_factory=list)
+    remissoes: list[ParsedRemissao] = field(default_factory=list)
+    revogacoes: list[ParsedRevogacao] = field(default_factory=list)
+    datas: list[ParsedData] = field(default_factory=list)
+    repeticoes: list[ParsedRepeticao] = field(default_factory=list)
+    anexos_opacos: bool = False
+    self_revogada: bool = False
+    has_consolidated_history: bool = False
+    has_closing_clause: bool = False
+
+
+def parse_norma_text(text: str) -> ParsedNorma:
+    """Parse a law's extracted text into structured articles, references, repeals, and text facts."""
+    parsed = ParsedNorma()
+    anexo_match = re.search(r"(?im)^\s*ANEXO\b", text)
+    parsed.anexos_opacos = bool(anexo_match)
+    body_text = text[: anexo_match.start()] if anexo_match else text
+
+    # Check header (first 800 chars) for explicit consolidated repeal notice
+    parsed.self_revogada = bool(RE_SELF_REVOGADA.search(body_text[:800]))
+    parsed.has_consolidated_history = bool(RE_CONSOLIDATED_HISTORY.search(body_text[:4000]))
+    tail_norm = _strip_accents(body_text[-1500:])
+    parsed.has_closing_clause = any(k in tail_norm for k in ("vigor", "publica", "revog"))
+
+    # 1. Articles and paragraphs (scan body only, skip quoted amendment blocks)
+    matches = list(RE_ARTIGO_HEAD.finditer(body_text))
+    seen_artigos: dict[int, ParsedArtigo] = {}
+    for idx, m in enumerate(matches):
+        # Skip if preceded by an opening quote on the same line (amended text block)
+        line_start = body_text.rfind("\n", 0, m.start()) + 1
+        prefix = body_text[line_start : m.start()]
+        if '"' in prefix or "“" in prefix:
+            continue
+        # Skip mid-sentence line wraps (previous non-empty line ends with preposition/article)
+        prev_line = body_text[max(0, line_start - 40) : line_start].rstrip()
+        if re.search(r"\b(?:do|da|no|na|ao|pelo|pela|o|a|e|,)\s*$", prev_line, re.IGNORECASE):
+            continue
+
+        raw_match = m.group(0)
+        num = int(m.group(1))
+        if re.search(r"\d+\s+O\.", raw_match):
+            num = num * 10
+        suf = m.group(2)
+        desig = encode_artigo(num, suf)
+        parsed.artigos_ordem.append(desig)
+
+        end = matches[idx + 1].start() if idx + 1 < len(matches) else len(body_text)
+        body = body_text[m.start() : end]
+        head_window = body[:180]
+        revogado = bool(RE_REVOGADO_INLINE.search(head_window))
+
+        art = seen_artigos.get(desig)
+        if art is None:
+            art = ParsedArtigo(desig=desig, revogado=revogado)
+            seen_artigos[desig] = art
+            parsed.artigos.append(art)
+
+        for pm in RE_PARAGRAFO_HEAD.finditer(body):
+            if pm.group(1):
+                pdesig = encode_paragrafo(unico=True)
+            else:
+                pdesig = encode_paragrafo(int(pm.group(2)), pm.group(3))
+            if pdesig not in art.paragrafos:
+                art.paragrafos.append(pdesig)
+            p_win = body[pm.start() : pm.start() + 140]
+            if RE_REVOGADO_INLINE.search(p_win) and pdesig not in art.paragrafos_revogados:
+                art.paragrafos_revogados.append(pdesig)
+
+    # 2. Explicit repeals (article-level first, then norm-level)
+    repeal_spans: list[tuple[int, int]] = []
+    for m in RE_REVOGA_ARTIGO.finditer(body_text):
+        ano = _norm_year(m.group(5), m.group(6))
+        if ano is None:
+            continue
+        repeal_spans.append((m.start(), m.end()))
+        parsed.revogacoes.append(
+            ParsedRevogacao(
+                target_tipo=_norm_tipo(m.group(3)),
+                target_numero=_norm_num(m.group(4)),
+                target_ano=ano,
+                artigo=encode_artigo(int(m.group(1)), m.group(2)),
+                snippet=_snippet(body_text, m.start(), m.end()),
+            )
+        )
+
+    for m in RE_REVOGA_NORMA.finditer(body_text):
+        if any(s <= m.start() < e for s, e in repeal_spans):
+            continue
+        ano = _norm_year(m.group(3), m.group(4))
+        if ano is None:
+            continue
+        repeal_spans.append((m.start(), m.end()))
+        parsed.revogacoes.append(
+            ParsedRevogacao(
+                target_tipo=_norm_tipo(m.group(1)),
+                target_numero=_norm_num(m.group(2)),
+                target_ano=ano,
+                artigo=0,
+                snippet=_snippet(body_text, m.start(), m.end()),
+            )
+        )
+
+    # 3. Cross-references (skip federal/state laws explicitly named)
+    for m in RE_REMISSAO.finditer(body_text):
+        pre = body_text[max(0, m.start() - 25) : m.start()].lower()
+        post = body_text[m.end() : min(len(body_text), m.end() + 25)].lower()
+        if "federal" in pre or "estadual" in pre or "federal" in post or "estadual" in post:
+            continue
+        ano = _norm_year(m.group(11), m.group(12))
+        if ano is None:
+            continue
+
+        art_desig = encode_artigo(int(m.group(4)), m.group(5)) if m.group(4) else 0
+        par_desig = 0
+        if m.group(3) or m.group(8):
+            par_desig = encode_paragrafo(unico=True)
+        elif m.group(1):
+            par_desig = encode_paragrafo(int(m.group(1)), m.group(2))
+        elif m.group(6):
+            par_desig = encode_paragrafo(int(m.group(6)), m.group(7))
+
+        is_repeal = any(s <= m.start() < e or s < m.end() <= e for s, e in repeal_spans)
+        parsed.remissoes.append(
+            ParsedRemissao(
+                target_tipo=_norm_tipo(m.group(9)),
+                target_numero=_norm_num(m.group(10)),
+                target_ano=ano,
+                artigo=art_desig,
+                paragrafo=par_desig,
+                snippet=_snippet(body_text, m.start(), m.end()),
+                is_repeal_clause=is_repeal,
+            )
+        )
+
+    # 4. Written Portuguese dates (in body text)
+    for m in RE_DATA_PT.finditer(body_text):
+        mes_key = _strip_accents(m.group(3))
+        mes = MONTHS_PT.get(mes_key)
+        if mes is None:
+            continue
+        dia = int(m.group(2))
+        ano = int(m.group(4))
+        if 1 <= dia <= 31 and 1800 <= ano <= 2100:
+            ctx_before = body_text[max(0, m.start() - 45) : m.start()]
+            is_prazo = bool(m.group(1) and RE_PRAZO_VERB.search(ctx_before + (m.group(1) or "")))
+            parsed.datas.append(
+                ParsedData(
+                    dia=dia,
+                    mes=mes,
+                    ano=ano,
+                    is_prazo=is_prazo,
+                    snippet=_snippet(body_text, m.start(), m.end()),
+                )
+            )
+
+    # 5. Adjacent repeated words (in body text, lowercase prose only, not table headers)
+    words = [(m.group(0), m.start(), m.end()) for m in RE_WORD.finditer(body_text)]
+    for i in range(len(words) - 1):
+        w1, s1, e1 = words[i]
+        w2, s2, e2 = words[i + 1]
+        between = body_text[e1:s2]
+        if between != " ":
+            continue
+        # Skip uppercase headers/tables (e.g. "LARGURA LARGURA") and title-case column headers
+        if w1.isupper() or w2.isupper() or (w1[0].isupper() and w2[0].isupper()):
+            continue
+        l1, l2 = w1.lower(), w2.lower()
+        if l1 == l2 and (len(l1) >= 4 or l1 in REPEAT_CANDIDATES):
+            # Skip OCR baseline-shifted dates like "de [17] de março" -> "de de margo"
+            if l1 == "de" and i + 2 < len(words):
+                nxt = _strip_accents(words[i + 2][0])
+                if nxt in MONTHS_PT or nxt == "margo":
+                    continue
+            parsed.repeticoes.append(
+                ParsedRepeticao(palavra=l1, snippet=_snippet(body_text, s1, e2))
+            )
+
+    return parsed

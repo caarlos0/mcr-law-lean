@@ -1,0 +1,14 @@
+name = "BrLaw"
+version = "0.1.0"
+defaultTargets = ["BrLaw", "BrLawExemplos", "BrLawAchados"]
+
+[[lean_lib]]
+name = "BrLaw"
+
+[[lean_lib]]
+name = "BrLawExemplos"
+roots = ["BrLaw.Exemplos"]
+
+[[lean_lib]]
+name = "BrLawAchados"
+roots = ["BrLaw.Achados"]

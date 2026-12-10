@@ -1,0 +1,158 @@
+"""Generate Lean 4 theorems (checked with `decide +kernel`) from resultados/achados.json."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+
+def _dtree(nums: list[int]) -> str:
+    if not nums:
+        return ".leaf"
+    mid = len(nums) // 2
+    left = _dtree(nums[:mid])
+    right = _dtree(nums[mid + 1 :])
+    return f"(.node {left} {nums[mid]} {right})"
+
+
+def _artigo_lit(a: dict) -> str:
+    rev = "true" if a["revogado"] else "false"
+    pars = _dtree(a.get("paragrafos", []))
+    pars_rev = _dtree(a.get("paragrafos_revogados", []))
+    has_pars = "true" if a.get("paragrafos") else "false"
+    return (
+        f"{{ num := {a['num']}, revogado := {rev}, "
+        f"paragrafosEnumerados := {has_pars}, paragrafos := {pars}, "
+        f"paragrafosRevogados := {pars_rev}, "
+        f"incisosEnumerados := false, incisos := .leaf, incisosRevogados := .leaf }}"
+    )
+
+
+def _atree(artigos: list[dict]) -> str:
+    if not artigos:
+        return ".leaf"
+    mid = len(artigos) // 2
+    left = _atree(artigos[:mid])
+    right = _atree(artigos[mid + 1 :])
+    return f"(.node {left} {_artigo_lit(artigos[mid])} {right})"
+
+
+def _escape_lean_str(s: str) -> str:
+    return s.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def _render_module(mod: str, items: list[dict]) -> tuple[str, int]:
+    lines = [
+        "import BrLaw.Model",
+        "import BrLaw.Texto",
+        "import BrLaw.Historico",
+        "",
+        "/-!",
+        f"# BrLaw.Achados.{mod}",
+        "",
+        "Arquivo gerado automaticamente por `scripts/gen_lean.py`.",
+        "Cada achado possui um teorema verificado pelo kernel (`decide +kernel`).",
+        "-/",
+        f"namespace BrLaw.Achados.{mod}",
+        "",
+    ]
+
+    count = 0
+    for item in items:
+        cat = item["categoria"]
+        thm = item["teorema"]
+        payload = item["payload"]
+        lines.append(f"-- {item['id']} | {item['norma_origem']} | {item['detalhe']}")
+
+        if cat == "data_impossivel":
+            lines.append(
+                f"theorem {thm} : BrLaw.Texto.dataValida "
+                f"{payload['dia']} {payload['mes']} {payload['ano']} = false := by decide +kernel"
+            )
+            count += 1
+        elif cat == "prazo_vencido_na_publicacao":
+            lines.append(
+                f"theorem {thm} : BrLaw.Texto.prazoVencidoNaPublicacao "
+                f"{payload['prazo']} {payload['publicacao']} = true := by decide +kernel"
+            )
+            count += 1
+        elif cat == "palavra_repetida":
+            ws = ", ".join(f'"{_escape_lean_str(w)}"' for w in payload["palavras"])
+            lines.append(
+                f"theorem {thm} : BrLaw.Texto.palavrasRepetidas [{ws}] = [0] := by decide +kernel"
+            )
+            count += 1
+        elif cat == "numeracao_duplicada":
+            xs = ", ".join(str(x) for x in payload["artigos_ordem"])
+            dup0 = payload["duplicados"][0]
+            lines.append(
+                f"theorem {thm} : (BrLaw.duplicados [{xs}]).contains {dup0} = true := by decide +kernel"
+            )
+            count += 1
+        elif cat in ("remissao_norma_revogada", "remissao_artigo_revogado", "remissao_artigo_inexistente"):
+            rev = "true" if payload["revogada"] else "false"
+            ver = "true" if payload["verificavel"] else "false"
+            op = "true" if payload["anexos_opacos"] else "false"
+            atree = _atree(payload["artigos"])
+            rem = payload["remissao"]
+            esp = payload["esperado"]
+            lines.append(f"def {thm}_alvo : BrLaw.Norma :=")
+            lines.append(
+                f"  {{ revogada := {rev}, artigos := {atree}, somenteOriginal := .leaf, "
+                f"anexos := .leaf, verificavel := {ver}, anexosOpacos := {op} }}"
+            )
+            lines.append(
+                f"theorem {thm} : BrLaw.avaliar {thm}_alvo "
+                f"⟨1, {rem['artigo']}, {rem['paragrafo']}, {rem['inciso']}⟩ = .{esp} := by decide +kernel"
+            )
+            count += 1
+
+        lines.append("")
+
+    lines.append(f"end BrLaw.Achados.{mod}")
+    lines.append("")
+    return "\n".join(lines), count
+
+
+def generate_lean(
+    achados_path: Path,
+    repo_root: Path,
+    module_name: str = "Mcr",
+    shard_size: int = 80,
+) -> int:
+    """Generate BrLaw/Achados/<module_name>[NNN].lean and update BrLaw/Achados.lean."""
+    achados = json.loads(achados_path.read_text(encoding="utf-8"))
+    out_dir = repo_root / "BrLaw" / "Achados"
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    for old in out_dir.glob(f"{module_name}*.lean"):
+        old.unlink()
+
+    modules: list[str] = []
+    total = 0
+
+    if len(achados) <= shard_size:
+        content, n = _render_module(module_name, achados)
+        (out_dir / f"{module_name}.lean").write_text(content, encoding="utf-8")
+        modules.append(module_name)
+        total += n
+    else:
+        for idx in range(0, len(achados), shard_size):
+            shard_mod = f"{module_name}{(idx // shard_size) + 1:03d}"
+            content, n = _render_module(shard_mod, achados[idx : idx + shard_size])
+            (out_dir / f"{shard_mod}.lean").write_text(content, encoding="utf-8")
+            modules.append(shard_mod)
+            total += n
+
+    root_lines = [
+        "import BrLaw.Model",
+        "import BrLaw.Texto",
+        "import BrLaw.Historico",
+    ]
+    for mod in modules:
+        root_lines.append(f"import BrLaw.Achados.{mod}")
+    root_lines.append("")
+
+    root_file = repo_root / "BrLaw" / "Achados.lean"
+    root_file.write_text("\n".join(root_lines), encoding="utf-8")
+    return total
