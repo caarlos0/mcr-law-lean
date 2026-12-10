@@ -29,6 +29,29 @@ RE_ARTIGO_HEAD = re.compile(
     r"(?m)^\s*Art(?:igo)?\.?\s*(\d{1,4})(?:\s+O(?=\.))?(?:\s*[º°o])?(?:-([A-Z])(?![A-Za-zÀ-ÖØ-öø-ÿ]))?[\.,\s\-–—]"
 )
 
+# Words that OCR frequently splits before a 2-letter suffix ("Esta do do", "Rê de de")
+SPLIT_STEM_WORDS = {
+    "estado", "rede", "rêde", "cidade", "saude", "saúde", "unidade", "atividade",
+    "autoridade", "entidade", "finalidade", "localidade", "modalidade", "necessidade",
+    "propriedade", "quantidade", "responsabilidade", "sociedade", "utilidade", "validade",
+    "qualidade", "faculdade", "dificuldade", "habilidade", "capacidade", "comunidade",
+    "contabilidade", "escolaridade", "estabilidade", "eventualidade", "funcionalidade",
+    "gratuidade", "identidade", "igualdade", "imobilidade", "incapacidade", "indemnidade",
+    "integridade", "irretroatividade", "legalidade", "liberdade", "maioridade", "maternidade",
+    "mensalidade", "mortalidade", "natalidade", "naturalidade", "normalidade", "nulidade",
+    "obrigatoriedade", "oportunidade", "paridade", "paternidade", "penalidade", "periodicidade",
+    "personalidade", "possibilidade", "posterioridade", "precariedade", "prioridade", "probidade",
+    "produtividade", "profundidade", "proporcionalidade", "publicidade", "realidade", "regularidade",
+    "rentabilidade", "seguridade", "simplicidade", "solidariedade", "tempestividade", "titularidade",
+    "totalidade", "tranquilidade", "universalidade", "velocidade", "veracidade", "viabilidade",
+    "vontade", "metade", "idade", "sede", "parede", "mercedes",
+}
+
+# Inline citation starting a table/page header line, e.g. "Art. 2º, Par. 1º, Alínea I da Lei 4.320/64"
+RE_ARTIGO_REF_LINE = re.compile(
+    r"^\s*Art(?:igo)?\.?\s*\d+[º°o]?\s*,\s*(?:Par\.?|§|inciso|al[íi]nea)(?=\s|\d|$)",
+    re.IGNORECASE,
+)
 # Signature block marking the end of the law's enacting articles (before attached Estatutos/Protocolos)
 RE_SIGNATURE_END = re.compile(
     r"(?im)^\s*(?:Gabinete\s+do\s+Prefeito|Pa[çc]o\s+Municipal|Sala\s+das\s+Sess[õo]es)\b"
@@ -263,7 +286,7 @@ def parse_norma_text(text: str) -> ParsedNorma:
 
     # Check header (first 800 chars) for explicit consolidated repeal notice
     parsed.self_revogada = bool(RE_SELF_REVOGADA.search(body_text[:800]))
-    parsed.has_consolidated_history = bool(RE_CONSOLIDATED_HISTORY.search(body_text[:4000]))
+    parsed.has_consolidated_history = bool(RE_CONSOLIDATED_HISTORY.search(body_text))
     tail_norm = _strip_accents(body_text[-1500:])
     parsed.has_closing_clause = any(k in tail_norm for k in ("vigor", "publica", "revog"))
 
@@ -275,6 +298,10 @@ def parse_norma_text(text: str) -> ParsedNorma:
     for idx, m in enumerate(matches):
         # Skip if preceded by an opening quote on the same line (amended text block)
         line_start = articles_text.rfind("\n", 0, m.start()) + 1
+        line_end = articles_text.find("\n", m.start())
+        full_line = articles_text[line_start : (line_end if line_end != -1 else len(articles_text))]
+        if RE_ARTIGO_REF_LINE.match(full_line):
+            continue
         prefix = articles_text[line_start : m.start()]
         if '"' in prefix or "“" in prefix:
             continue
@@ -303,7 +330,17 @@ def parse_norma_text(text: str) -> ParsedNorma:
             parsed.artigos.append(art)
 
         for pm in RE_PARAGRAFO_HEAD.finditer(body):
+            p_line_start = body.rfind("\n", 0, pm.start()) + 1
+            p_prefix = body[p_line_start : pm.start()]
+            if '"' in p_prefix or "“" in p_prefix:
+                continue
+            p_prev_line = body[max(0, p_line_start - 40) : p_line_start].rstrip()
+            if re.search(r"\b(?:do|da|no|na|ao|pelo|pela|o|a|e|,)\s*$", p_prev_line, re.IGNORECASE):
+                continue
             if pm.group(1):
+                p_after = body[pm.end() : pm.end() + 16].lstrip()
+                if re.match(r"^(?:d[oa]s?|dest[ea]s?)\b", p_after, re.IGNORECASE):
+                    continue
                 pdesig = encode_paragrafo(unico=True)
             else:
                 pdesig = encode_paragrafo(int(pm.group(2)), pm.group(3))
@@ -423,10 +460,19 @@ def parse_norma_text(text: str) -> ParsedNorma:
             continue
         l1, l2 = w1.lower(), w2.lower()
         if l1 == l2 and (len(l1) >= 4 or l1 in REPEAT_CANDIDATES):
-            # Skip OCR baseline-shifted dates like "de [17] de março" -> "de de margo"
-            if l1 == "de" and i + 2 < len(words):
-                nxt = _strip_accents(words[i + 2][0])
-                if nxt in MONTHS_PT or nxt == "margo":
+            # Skip OCR baseline-shifted dates ("de [17] de março") and split "dezembro" ("de de embro" / "de de - sembro")
+            if l1 == "de":
+                after_w2 = articles_text[e2 : e2 + 12].lstrip()
+                if after_w2.startswith("-"):
+                    continue
+                if i + 2 < len(words):
+                    nxt = _strip_accents(words[i + 2][0])
+                    if nxt in MONTHS_PT or nxt in ("margo", "embro", "zembro", "sembro"):
+                        continue
+            # Skip OCR word splits before 2-letter prepositions ("Esta do do", "Rê de de")
+            if len(l1) <= 2 and i > 0:
+                prev_w = words[i - 1][0].lower()
+                if (prev_w + l1) in SPLIT_STEM_WORDS or (_strip_accents(prev_w + l1)) in SPLIT_STEM_WORDS:
                     continue
             parsed.repeticoes.append(
                 ParsedRepeticao(palavra=l1, snippet=_snippet(articles_text, s1, e2))

@@ -291,12 +291,16 @@ Art. 4º Revogam-se as disposições em contrário.
             self.assertIn("BrLaw.Regras.clausulaRevogacaoGenericaProibida", lean_code)
 
     def test_audit_false_positive_guards(self) -> None:
-        # Attached Estatuto after Gabinete do Prefeito, hyphenated wrap, OCR table, "Art. 18 - O"
+        # Attached Estatuto after Gabinete do Prefeito, hyphenated wrap, OCR table, "Art. 18 - O",
+        # budget table header "Art. 2º, Par. 1º", mid-sentence "Parágrafo único dos Artigos", OCR splits.
         text = """
 Art. 1º Fica declarada de utilidade pública.
+§ 1º O cultivo nas áreas previstas no
+Parágrafo único dos Artigos 2º e 3º desta Lei.
 Art. 2º Esta Lei entra em vigor na data de sua publicação.
+Art. 2º, Par. 1º, Alínea I da Lei 4.320/64
 Esta-
-do do Paraná.
+do do Paraná. Esta do do Paraná. Rê de de Iluminação. 13 de de embro de 2019. 23 de de - sembro.
 | Receita | Do do | = no no o
 Gabinete do Prefeito, em 10 de maio de 2020.
 Art. 18 - O Conselho reunir-se-á anualmente.
@@ -306,6 +310,7 @@ Parágrafo único. Único.
         parsed = parse_norma_text(text)
         self.assertEqual(parsed.artigos_ordem, [100, 200])
         self.assertEqual(parsed.repeticoes, [])
+        self.assertEqual(parsed.artigos[0].paragrafos, [100])
         self.assertEqual(parsed.artigos[-1].paragrafos, [])
 
 

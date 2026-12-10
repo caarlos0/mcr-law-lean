@@ -335,16 +335,20 @@ def analyze_corpus(
             filtered_ordem: list[int] = []
             for idx, desig in enumerate(ordem):
                 n = desig // 100
-                is_ocr_ordinal = False
-                if (desig % 100) == 0 and n >= 10 and (n % 10) in (0, 2, 8, 9):
-                    base = n // 10
-                    prev_n = (ordem[idx - 1] // 100) if idx > 0 else 0
-                    next_n = (ordem[idx + 1] // 100) if idx + 1 < len(ordem) else 0
-                    if (prev_n and base == prev_n + 1) or (next_n and base == next_n - 1):
-                        is_ocr_ordinal = True
-                    elif idx == 0 and base in (1, 4) and next_n and next_n <= 5:
-                        is_ocr_ordinal = True
-                if not is_ocr_ordinal:
+                prev_n = (ordem[idx - 1] // 100) if idx > 0 else 0
+                next_n = (ordem[idx + 1] // 100) if idx + 1 < len(ordem) else 0
+                is_ocr_misread = False
+                if (desig % 100) == 0:
+                    if n >= 10 and (n % 10) in (0, 2, 8, 9):
+                        base = n // 10
+                        if (prev_n and base == prev_n + 1) or (next_n and base == next_n - 1):
+                            is_ocr_misread = True
+                        elif idx == 0 and base in (1, 4) and next_n and next_n <= 5:
+                            is_ocr_misread = True
+                    # Single-digit OCR confusion sandwiched cleanly between prev and prev+2 (e.g. 2, 8, 4 -> 3 misread as 8)
+                    if prev_n > 0 and next_n == prev_n + 2 and n != prev_n + 1:
+                        is_ocr_misread = True
+                if not is_ocr_misread:
                     filtered_ordem.append(desig)
             for desig in filtered_ordem:
                 if desig in seen and desig not in dups:
