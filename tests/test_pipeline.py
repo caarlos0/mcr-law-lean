@@ -8,6 +8,7 @@ from pathlib import Path
 
 from scripts.analyze import analyze_corpus, write_results
 from scripts.desig import decode_artigo, decode_paragrafo, encode_artigo, encode_inciso, encode_paragrafo
+from scripts.extract_text import looks_like_bad_ocr
 from scripts.gen_lean import generate_lean
 from scripts.gen_site import generate_site
 from scripts.parse_norma import parse_norma_text
@@ -38,6 +39,20 @@ class TestUrnAndDesig(unittest.TestCase):
         self.assertEqual(encode_paragrafo(2, "B"), 202)
         self.assertEqual(decode_paragrafo(202), "§ 2º-B")
         self.assertEqual(encode_inciso("XIV"), 1400)
+
+    def test_bad_ocr_quality_gate(self) -> None:
+        self.assertTrue(looks_like_bad_ocr("Art. 1º Em fun¢do do cargo de diretor municipal.\nArt. 2º Revoga."))
+        self.assertTrue(looks_like_bad_ocr("Art. 1º Texto inicial.\nArt. r Texto com OCR ruim.\nArt. 3º Vigência."))
+        self.assertTrue(
+            looks_like_bad_ocr(
+                "Art. 1º Um.\nArt. 2º Dois.\nArt. 3º Três.\nArt. 4º Quatro.\nArt. 6º Seis."
+            )
+        )
+        self.assertFalse(
+            looks_like_bad_ocr(
+                "Art. 1º Um.\nArt. 2º Dois.\nArt. 3º Três.\nArt. 4º Quatro.\nArt. 5º Cinco."
+            )
+        )
 
 
 class TestParseAnalyzeAndGenLean(unittest.TestCase):

@@ -14,7 +14,7 @@ import json
 from pathlib import Path
 
 from scripts.analyze import analyze_corpus, write_results
-from scripts.extract_text import extract_pdf_text
+from scripts.extract_text import extract_pdf_text, looks_like_bad_ocr
 from scripts.gen_lean import generate_lean
 from scripts.gen_site import generate_site
 from scripts.parse_norma import ParsedNorma, parse_norma_text
@@ -35,13 +35,21 @@ def _process_one(
     skip_download: bool,
     ocr: bool,
     ocr_max_pages: int,
+    reocr_bad: bool = False,
 ) -> tuple[str, str | None, str]:
     pdf_path = pdf_dir / f"{meta.source_id}.pdf"
     txt_path = txt_dir / f"{meta.source_id}.txt"
     no_text_path = txt_dir / f"{meta.source_id}.notext"
 
     if txt_path.exists():
-        return meta.urn, txt_path.read_text(encoding="utf-8"), "cached"
+        cached_text = txt_path.read_text(encoding="utf-8")
+        if not (reocr_bad and ocr and pdf_path.exists() and looks_like_bad_ocr(cached_text)):
+            return meta.urn, cached_text, "cached"
+        text, method = extract_pdf_text(pdf_path, ocr=True, ocr_max_pages=ocr_max_pages)
+        if text:
+            txt_path.write_text(text, encoding="utf-8")
+            return meta.urn, text, "reocr" if method == "ocr" else "cached"
+        return meta.urn, cached_text, "cached"
 
     if not skip_download and meta.url_pdf:
         download_pdf(meta.url_pdf, pdf_path, delay_seconds=0.1)
@@ -76,6 +84,7 @@ def main() -> None:
     parser.add_argument("--skip-fetch", action="store_true", help="Reuse cached data/mcr/catalog.json.")
     parser.add_argument("--skip-download", action="store_true", help="Do not download missing PDFs.")
     parser.add_argument("--no-ocr", action="store_true", help="Disable tesseract OCR fallback for scanned PDFs.")
+    parser.add_argument("--reocr-bad", action="store_true", help="Re-OCR cached .txt files that fail quality checks.")
     parser.add_argument("--ocr-max-pages", type=int, default=30, help="Max pages per scanned PDF to OCR.")
     parser.add_argument("--workers", type=int, default=4, help="Parallel worker threads for download/OCR.")
     args = parser.parse_args()
@@ -100,7 +109,7 @@ def main() -> None:
     use_ocr = not args.no_ocr
     print(f"[2/4] Downloading PDFs and extracting text (workers={args.workers}, ocr={use_ocr})...", flush=True)
     parsed_by_urn: dict[str, ParsedNorma] = {}
-    counts = {"cached": 0, "pdftotext": 0, "pypdf": 0, "ocr": 0, "none": 0, "no_pdf": 0, "cached_none": 0}
+    counts = {"cached": 0, "pdftotext": 0, "pypdf": 0, "ocr": 0, "reocr": 0, "none": 0, "no_pdf": 0, "cached_none": 0}
 
     with ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
         futures = [
@@ -112,6 +121,7 @@ def main() -> None:
                 args.skip_download,
                 use_ocr,
                 args.ocr_max_pages,
+                args.reocr_bad,
             )
             for meta in catalog
         ]

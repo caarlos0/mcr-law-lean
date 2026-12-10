@@ -2,13 +2,34 @@
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 import tempfile
 from pathlib import Path
 
+RE_BAD_ART_HEAD = re.compile(r"(?m)^\s*Art(?:igo)?\.?\s+[a-z]\b")
+RE_BASE_ART = re.compile(r"(?m)^\s*Art(?:igo)?\.?\s*(\d{1,3})(?:\s*[º°o])?[\.,\s\-–—]")
 
-def _ocr_pdf(pdf_path: Path, lang: str = "por", max_pages: int = 30) -> str | None:
+
+def looks_like_bad_ocr(text: str) -> bool:
+    """Detect low-quality embedded OCR layers shipped inside SAPL PDFs."""
+    if not text or len(text.strip()) < 40:
+        return True
+    if "¢" in text:
+        return True
+    if RE_BAD_ART_HEAD.search(text):
+        return True
+    nums = sorted({int(m.group(1)) for m in RE_BASE_ART.finditer(text) if 1 <= int(m.group(1)) <= 200})
+    if len(nums) >= 4:
+        max_n = nums[-1]
+        if max_n <= 120 and len(nums) < max_n:
+            # Missing interior article(s) in a contiguous LC 95/1998 sequence
+            return True
+    return False
+
+
+def _ocr_pdf(pdf_path: Path, lang: str = "por", max_pages: int = 30, dpi: int = 220) -> str | None:
     """Render PDF pages with pdftoppm and run tesseract OCR."""
     pdftoppm = shutil.which("pdftoppm")
     tesseract = shutil.which("tesseract")
@@ -18,7 +39,7 @@ def _ocr_pdf(pdf_path: Path, lang: str = "por", max_pages: int = 30) -> str | No
     with tempfile.TemporaryDirectory(prefix="mcr_ocr_") as tmp:
         prefix = Path(tmp) / "page"
         render = subprocess.run(
-            [pdftoppm, "-png", "-r", "200", "-f", "1", "-l", str(max_pages), str(pdf_path), str(prefix)],
+            [pdftoppm, "-png", "-r", str(dpi), "-f", "1", "-l", str(max_pages), str(pdf_path), str(prefix)],
             capture_output=True,
             check=False,
         )
@@ -89,7 +110,12 @@ def extract_pdf_text(
             text = None
 
     if text and len(text.strip()) >= 40:
-        return text.strip(), method
+        cleaned = text.strip()
+        if ocr and looks_like_bad_ocr(cleaned):
+            ocr_text = _ocr_pdf(pdf_path, lang=ocr_lang, max_pages=ocr_max_pages)
+            if ocr_text:
+                return ocr_text, "ocr"
+        return cleaned, method
 
     if ocr:
         ocr_text = _ocr_pdf(pdf_path, lang=ocr_lang, max_pages=ocr_max_pages)
