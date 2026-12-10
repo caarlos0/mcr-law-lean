@@ -467,6 +467,13 @@ def analyze_corpus(
         if citing_repealed:
             continue
         seen_rem_keys: set[tuple[str, int]] = set()
+        self_repealed_targets: set[str] = set()
+        for rem in parsed.remissoes:
+            if rem.is_repeal_clause:
+                t = by_key.get(_norm_key(rem.target_tipo, rem.target_numero, rem.target_ano))
+                if t:
+                    self_repealed_targets.add(t.urn)
+
         for rem in parsed.remissoes:
             if rem.is_repeal_clause:
                 continue
@@ -517,6 +524,8 @@ def analyze_corpus(
                 )
 
             if target.urn in revogada_norma:
+                if meta.urn in revogada_norma[target.urn] or target.urn in self_repealed_targets:
+                    continue
                 if any(k in snip_low for k in ("revogad", "revoga ", "revoga-se", "revogam", "revogando")):
                     continue
                 aid, thm = next_id("rem_norma_rev")
