@@ -1172,7 +1172,6 @@ def generate_site(
       color: var(--accent);
     }}
     .glossary {{
-      max-width: 68ch;
       padding: 4px 0 22px;
     }}
     .glossary-list {{
@@ -1877,9 +1876,6 @@ def generate_site(
     .home-hero {{
       padding: 36px 0 20px;
     }}
-    .home-hero-inner {{
-      max-width: 78ch;
-    }}
     .home-eyebrow {{
       margin: 0 0 12px;
       font-size: 12px;
@@ -1897,7 +1893,6 @@ def generate_site(
       color: var(--text);
     }}
     .home-hero-lead-wrap {{
-      max-width: 60ch;
       margin-top: 18px;
     }}
     .home-lead {{
@@ -1996,7 +1991,6 @@ def generate_site(
       background: transparent;
       font-size: 12.5px;
       color: var(--text-muted);
-      max-width: 68ch;
     }}
     #home-legislature-panel .legislature-table th:first-child,
     #home-legislature-panel .legislature-table td:first-child {{
@@ -2016,7 +2010,7 @@ def generate_site(
     }}
     .home-story {{
       display: grid;
-      grid-template-columns: minmax(180px, 260px) minmax(0, 64ch);
+      grid-template-columns: minmax(0, 1fr);
       gap: 12px 40px;
       padding: 28px 0;
       border-top: 1px solid var(--border);
@@ -2068,7 +2062,7 @@ def generate_site(
     .home-method {{
       margin-top: 20px;
       display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-columns: minmax(0, 1fr);
       gap: 24px 40px;
       font-size: 14px;
       color: var(--text-secondary);
@@ -2076,7 +2070,6 @@ def generate_site(
     }}
     .home-method-item {{
       min-width: 0;
-      max-width: 60ch;
     }}
     .home-method strong {{
       display: block;
@@ -2113,8 +2106,8 @@ def generate_site(
       .stats {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
       #home-stats {{ gap: 20px 24px; }}
       #home-stats .stat {{ padding: 0; border-left: none; }}
-      .charts-grid, .home-method {{ grid-template-columns: minmax(0, 1fr); }}
-      .home-story {{ grid-template-columns: minmax(0, 1fr); gap: 10px; }}
+      .charts-grid {{ grid-template-columns: minmax(0, 1fr); }}
+      .home-story {{ gap: 10px; }}
       .charts-stack {{ height: auto; }}
       .year-panel {{ flex: none; }}
       .year-svg {{ height: 200px; }}
