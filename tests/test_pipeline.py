@@ -2224,6 +2224,43 @@ III - terceiro.
                 f"Expected U+00A0 SaltoExtraidoConfere theorem to compile:\n{ok_nbsp.stdout}\n{ok_nbsp.stderr}",
             )
 
+            # Long structural span (~6,900 codepoints, reproducing the MCR-01036 / 6,939-char worst-case
+            # failure shape) must emit chunked `trechoPartes` and compile under default Lean maxRecDepth.
+            meta_long = self._mk_meta(91290, data="2024-06-15", ano=2024)
+            filler_line = (
+                "Disposição regulamentar contínua com acentuação portuguesa: "
+                "órgãos municipais, funções administrativas, parágrafos, dotações e critérios técnicos.\n"
+            )
+            txt_long = (
+                "Art. 1º Disposição introdutória.\n"
+                "Art. 2º Regra inicial com corpo normativo extenso.\n"
+                + filler_line * 44
+                + "Art. 2º Repetição após recorte extenso em múltiplos blocos UTF-8.\n"
+            )
+            self.assertGreater(len(txt_long), 6000)
+            self.assertLess(len(txt_long), 8192)
+            ach_long, _ = analyze_corpus([meta_long], {meta_long.urn: parse_norma_text(txt_long)})
+            dup_long = [a for a in ach_long if a.categoria == "numeracao_duplicada"]
+            self.assertEqual(len(dup_long), 1)
+            self.assertEqual(dup_long[0].extracao, "verificada_no_kernel")
+            code_long, count_long = _render_module("LongRecorte", [asdict(dup_long[0])])
+            self.assertEqual(count_long, 1)
+            self.assertIn("trechoPartes := [", code_long)
+            self.assertIn('trechoExato := "", ', code_long)
+            lean_long = root / "BrLaw" / "Achados" / "LongRecorte.lean"
+            lean_long.write_text(code_long, encoding="utf-8")
+            ok_long = subprocess.run(
+                [lake, "env", "lean", str(lean_long)],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(
+                ok_long.returncode,
+                0,
+                f"Expected ~6.9k-char chunked DuplicadoExtraidoConfere theorem to compile:\n{ok_long.stdout}\n{ok_long.stderr}",
+            )
+
     def test_sequence_duplicate_and_repeated_word_verified_and_tampered(self) -> None:
         cases = [
             (
@@ -2712,6 +2749,80 @@ III - terceiro.
             self.assertIn("--verify-lean", combined)
             self.assertNotIn("--dry-run", combined)
 
+    def test_chunk_lean_text_and_fonte_trecho_lit_chunking(self) -> None:
+        from scripts.gen_lean import _MAX_LEAN_STR_CHUNK_BYTES, _chunk_lean_text, _fonte_trecho_lit
+
+        sample = (
+            "Art. 1º Dispõe sobre o órgão público — seção única.\n"
+            + ("§ 1º Acentuação portuguesa: ação, órgão, função, execução e orçamento.\n" * 6)
+            + ("palavra_longa_com_acentuação_çãõéíóú_" * 12)
+        )
+        chunks = _chunk_lean_text(sample)
+        self.assertGreater(len(chunks), 3)
+        self.assertEqual("".join(chunks), sample)
+        for chunk in chunks:
+            self.assertTrue(chunk)
+            self.assertLessEqual(len(chunk.encode("utf-8")), _MAX_LEAN_STR_CHUNK_BYTES)
+
+        base_ev = {
+            "papel": "recorte_estrutural",
+            "tipo_fonte": "texto_extraido",
+            "urn": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2024-06-15;1",
+            "source_id": 1,
+            "snapshot": "txt/1.txt",
+            "sha256": "a" * 64,
+            "trecho_exato": sample,
+            "inicio": 0,
+            "fim": len(sample),
+            "linha_inicio": 1,
+            "linha_fim": 8,
+        }
+        lit_long = _fonte_trecho_lit(base_ev)
+        self.assertIn('trechoExato := "", ', lit_long)
+        self.assertIn("trechoPartes := [", lit_long)
+
+        lit_credit = _fonte_trecho_lit({**base_ev, "papel": "bloco_credito"})
+        self.assertIn('trechoExato := "", ', lit_credit)
+        self.assertIn("trechoPartes := [", lit_credit)
+
+        lit_short = _fonte_trecho_lit({**base_ev, "trecho_exato": "Art. 1º Curto.\nArt. 1º Fim."})
+        self.assertNotIn("trechoPartes", lit_short)
+
+        lit_non_chunkable = _fonte_trecho_lit({**base_ev, "papel": "data_citada"})
+        self.assertNotIn("trechoPartes", lit_non_chunkable)
+
+    def test_bounded_lake_build_flags_and_env(self) -> None:
+        from unittest import mock
+        from scripts.run_mcr import DEFAULT_LEAN_NUM_THREADS, _run_lake_build
+
+        repo_root = Path(__file__).resolve().parent.parent
+        lakefile = (repo_root / "lakefile.toml").read_text(encoding="utf-8")
+        self.assertIn('moreLeanArgs = ["-M", "2048"]', lakefile)
+
+        taskfile = (repo_root / "Taskfile.yaml").read_text(encoding="utf-8")
+        build_block = re.search(r"(?ms)^  build:\n(.*?)(?=^  \S|\Z)", taskfile)
+        self.assertIsNotNone(build_block)
+        assert build_block is not None
+        self.assertIn("LEAN_NUM_THREADS=${LEAN_NUM_THREADS:-2} lake --fail-fast build", build_block.group(1))
+
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("LEAN_NUM_THREADS", None)
+            with mock.patch("scripts.run_mcr.subprocess.run") as mock_run:
+                mock_run.return_value = mock.Mock(returncode=0)
+                rc = _run_lake_build(repo_root)
+                self.assertEqual(rc, 0)
+                args, kwargs = mock_run.call_args
+                self.assertEqual(args[0], ["lake", "--fail-fast", "build"])
+                self.assertEqual(kwargs["env"]["LEAN_NUM_THREADS"], DEFAULT_LEAN_NUM_THREADS)
+
+        with mock.patch.dict(os.environ, {"LEAN_NUM_THREADS": "4"}, clear=False):
+            with mock.patch("scripts.run_mcr.subprocess.run") as mock_run:
+                mock_run.return_value = mock.Mock(returncode=0)
+                rc = _run_lake_build(repo_root)
+                self.assertEqual(rc, 0)
+                _, kwargs = mock_run.call_args
+                self.assertEqual(kwargs["env"]["LEAN_NUM_THREADS"], "4")
+
     def test_generate_site_home_view_and_shared_footer(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -2810,6 +2921,14 @@ III - terceiro.
                 '<a href="https://lean-lang.org/" target="_blank" rel="noopener noreferrer"><i>Lean 4</i></a>',
                 intro_html,
             )
+            lean_match = re.search(
+                r"<h2>O que é Lean\?</h2>(.*?)<h2>O que é um achado\?</h2>",
+                home_html,
+                re.S,
+            )
+            self.assertIsNotNone(lean_match)
+            lean_text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", lean_match.group(1))).strip()
+            self.assertIn("teoremas matemáticos", lean_text)
             self.assertIn("O que é um achado?", home_html)
             self.assertIn("não decide se uma lei é válida ou inválida", home_html)
             self.assertIn("não substitui decisão judicial", home_html)

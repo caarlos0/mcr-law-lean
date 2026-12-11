@@ -54,10 +54,41 @@ private def separarEmUnicoEspaco (cs : List Char) : Option (List Char × List Ch
         go tail (c :: acc)
   go cs []
 
+/-- Decodifica UTF-8 de `s.toByteArray.data.toList` em `List Char` em tempo linear no kernel,
+    evitando a redução quadrática de `String.toList` no Lean 4.36. -/
+def stringToChars (s : String) : List Char :=
+  let rec go (rest : List UInt8) (acc : List Char) : List Char :=
+    match rest with
+    | [] => acc.reverse
+    | b0 :: tail =>
+      let n0 := b0.toNat
+      if n0 < 0x80 then
+        go tail (Char.ofNat n0 :: acc)
+      else if n0 < 0xE0 then
+        match tail with
+        | b1 :: tail' =>
+          let cp := ((n0 &&& 0x1F) <<< 6) ||| (b1.toNat &&& 0x3F)
+          go tail' (Char.ofNat cp :: acc)
+        | [] => acc.reverse
+      else if n0 < 0xF0 then
+        match tail with
+        | b1 :: b2 :: tail' =>
+          let cp := ((n0 &&& 0x0F) <<< 12) ||| ((b1.toNat &&& 0x3F) <<< 6) ||| (b2.toNat &&& 0x3F)
+          go tail' (Char.ofNat cp :: acc)
+        | _ => acc.reverse
+      else
+        match tail with
+        | b1 :: b2 :: b3 :: tail' =>
+          let cp := ((n0 &&& 0x07) <<< 18) ||| ((b1.toNat &&& 0x3F) <<< 12) |||
+            ((b2.toNat &&& 0x3F) <<< 6) ||| (b3.toNat &&& 0x3F)
+          go tail' (Char.ofNat cp :: acc)
+        | _ => acc.reverse
+  go s.toByteArray.data.toList []
+
 /-- Decodifica estritamente um par de palavras latinas não vazias separadas por um único espaço ASCII,
     com limite de comprimento e conversão determinística para minúsculas. -/
 def decodificarParPalavras (s : String) : Option (String × String) :=
-  match separarEmUnicoEspaco s.toList with
+  match separarEmUnicoEspaco (stringToChars s) with
   | none => none
   | some (w1, w2) =>
     if w1.isEmpty || w2.isEmpty then none
@@ -151,7 +182,7 @@ private def decodificarNatDigitosChars (cs : List Char) (minLen maxLen : Nat) : 
     go cs 0
 
 private def decodificarNatDigitos (s : String) (minLen maxLen : Nat) : Option Nat :=
-  decodificarNatDigitosChars s.toList minLen maxLen
+  decodificarNatDigitosChars (stringToChars s) minLen maxLen
 
 private def minusculaPtEstrita (c : Char) : Char :=
   match c with
@@ -194,7 +225,7 @@ private def dobrarLetraPt (c : Char) : Option Char :=
   | _ => none
 
 private def normalizarPalavraEstrita (s : String) : String :=
-  String.ofList (s.toList.map minusculaPtEstrita)
+  String.ofList ((stringToChars s).map minusculaPtEstrita)
 
 private def normalizarPalavraPt (s : String) : Option String :=
   let rec go : List Char → List Char → Option String
@@ -203,10 +234,10 @@ private def normalizarPalavraPt (s : String) : Option String :=
       match dobrarLetraPt c with
       | none => none
       | some folded => go rest (folded :: acc)
-  go s.toList []
+  go (stringToChars s) []
 
 private def normalizarTokenTexto (s : String) : String :=
-  String.ofList (s.toList.map fun c =>
+  String.ofList ((stringToChars s).map fun c =>
     match dobrarLetraPt c with
     | some f => f
     | none => c)
@@ -223,14 +254,14 @@ private def dividirTokensEspaco (s : String) : List String :=
         else go rest [] (String.ofList cur.reverse :: acc)
       else
         go rest (c :: cur) acc
-  go s.toList [] []
+  go (stringToChars s) [] []
 
 private def apararChars (pred : Char → Bool) (cs : List Char) : List Char :=
   let cs1 := cs.dropWhile pred
   (cs1.reverse.dropWhile pred).reverse
 
 private def apararHoriz (s : String) : String :=
-  String.ofList (apararChars ehEspacoHoriz s.toList)
+  String.ofList (apararChars ehEspacoHoriz (stringToChars s))
 
 private def dividirPorChar (sep : Char) (cs : List Char) : List (List Char) :=
   let rec go (xs : List Char) (cur : List Char) (acc : List (List Char)) : List (List Char) :=
@@ -250,7 +281,7 @@ private def temLinhaEmBranco (s : String) : Bool :=
       if c == ' ' || c == '\t' || c == '\r' then go rest true
       else go rest false
     | _ :: rest, false => go rest false
-  go s.toList false
+  go (stringToChars s) false
 
 /-! ### Decodificador compartilhado de números escalados (2 casas decimais) -/
 
@@ -281,7 +312,7 @@ private def decodificarInteiroAgrupado (cs : List Char) (exigeAgrupamento4 : Boo
 
 /-- Decodifica um número pt-BR para inteiro escalado por 100 conforme `modo`. -/
 def decodificarValorEscalado (s : String) (modo : ModoDecimal) : Option Nat :=
-  let partes := dividirPorChar ',' s.toList
+  let partes := dividirPorChar ',' (stringToChars s)
   match partes with
   | [inteiroCs] =>
     match modo with
@@ -307,7 +338,7 @@ def decodificarValorEscalado (s : String) (modo : ModoDecimal) : Option Nat :=
 
 /-- Ramo dedicado BRL com ponto decimal único e exatamente 2 dígitos (`1234.56`). -/
 def decodificarDotDecimalBrl (s : String) : Option Nat :=
-  match dividirPorChar '.' s.toList with
+  match dividirPorChar '.' (stringToChars s) with
   | [inteiroCs, fracCs] =>
     if inteiroCs.isEmpty || fracCs.length != 2 then none
     else
@@ -336,7 +367,7 @@ def decodificarMesPt (s : String) : Option Nat :=
   | _ => none
 
 private def decodificarDiaComOrdinalOpcional (s : String) : Option Nat :=
-  let cs := s.toList
+  let cs := stringToChars s
   match cs.reverse with
   | 'º' :: revRest | '°' :: revRest => decodificarNatDigitosChars revRest.reverse 1 2
   | _ => decodificarNatDigitosChars cs 1 2
@@ -371,7 +402,7 @@ def dataParaInt (dia mes ano : Nat) : Option Nat :=
 
 /-- Decodifica estritamente uma data ISO `YYYY-MM-DD` válida para `aaaammdd`. -/
 def decodificarDataIsoValida (s : String) : Option Nat :=
-  match s.toList with
+  match stringToChars s with
   | [y1, y2, y3, y4, '-', m1, m2, '-', d1, d2] =>
     match decodificarNatDigitosChars [y1, y2, y3, y4] 4 4,
           decodificarNatDigitosChars [m1, m2] 2 2,
@@ -382,8 +413,8 @@ def decodificarDataIsoValida (s : String) : Option Nat :=
 
 /-- Decodifica exatamente um fragmento JSON canônico `"campo":"YYYY-MM-DD"` com data válida. -/
 def decodificarCampoDataCatalogo (campo : String) (s : String) : Option Nat :=
-  let prefixo := ("\"" ++ campo ++ "\":\"").toList
-  let cs := s.toList
+  let prefixo := stringToChars ("\"" ++ campo ++ "\":\"")
+  let cs := stringToChars s
   if cs.length != prefixo.length + 11 then none
   else if cs.take prefixo.length != prefixo then none
   else
@@ -485,7 +516,7 @@ private def tokenizarPalavrasPt (s : String) : Option (List String) :=
           go rest [] ("," :: acc)
       else
         go rest (c :: cur) acc
-  go s.toList [] []
+  go (stringToChars s) [] []
 
 private def valorUnidade (tok : String) (permiteHum : Bool) : Option Nat :=
   match tok with
@@ -870,7 +901,7 @@ def resolverSimboloMoeda (simbolo : String) (dataNorma : Option Nat) : Option (M
   | _ => none
 
 private def separarParentesesPlano (s : String) : Option (String × String) :=
-  let cs := s.toList
+  let cs := stringToChars s
   if cs.getLast? != some ')' then none
   else
     let rec acharAbre : List Char → List Char → Option (List Char × List Char)
@@ -908,11 +939,11 @@ private def separarParentesesPlano (s : String) : Option (String × String) :=
 
 private def separarSimboloMoeda (s : String) : Option (String × String) :=
   let candidatos := ["NCz$", "NCZ$", "NCr$", "NCR$", "Ncr$", "Cz$", "CZ$", "Cr$", "CR$", "R$"]
-  let cs := s.toList
+  let cs := stringToChars s
   let rec go : List String → Option (String × String)
     | [] => none
     | sym :: rest =>
-      let symCs := sym.toList
+      let symCs := stringToChars sym
       if cs.take symCs.length == symCs then
         let tailCs := (cs.drop symCs.length).dropWhile ehEspacoHoriz
         if tailCs.isEmpty then none else some (sym, String.ofList tailCs)
@@ -924,7 +955,7 @@ def decodificarParNumeral (trecho : String) (dataNorma : Option Nat) : Option (U
   match separarParentesesPlano trecho with
   | none => none
   | some (esq, interno) =>
-    let esqCs := esq.toList
+    let esqCs := stringToChars esq
     if esqCs.getLast? == some '%' then
       let numCs := (esqCs.dropLast.reverse.dropWhile ehEspacoHoriz).reverse
       let numStr := String.ofList numCs
@@ -950,12 +981,30 @@ def decodificarParNumeral (trecho : String) (dataNorma : Option Nat) : Option (U
 
 /-! ### Bloco contíguo de crédito adicional (Lei 4.320/1964, art. 43) -/
 
-private def dividirLinhas (s : String) : List String :=
-  (dividirPorChar '\n' s.toList).map fun cs =>
-    let cs' := match cs.reverse with | '\r' :: r => r.reverse | _ => cs
-    String.ofList cs'
+private def dividirLinhasCharsPartes (partes : List String) : List (List Char) :=
+  match partes with
+  | [] => []
+  | _ =>
+    let rec feedChars (rest : List Char) (cur : List Char) (acc : List (List Char)) :
+        List Char × List (List Char) :=
+      match rest with
+      | [] => (cur, acc)
+      | '\n' :: tail =>
+        let line := match cur with | '\r' :: t => t.reverse | _ => cur.reverse
+        feedChars tail [] (line :: acc)
+      | c :: tail => feedChars tail (c :: cur) acc
+    let rec goPartes (ps : List String) (cur : List Char) (acc : List (List Char)) :
+        List (List Char) :=
+      match ps with
+      | [] =>
+        let line := match cur with | '\r' :: t => t.reverse | _ => cur.reverse
+        (line :: acc).reverse
+      | p :: tail =>
+        let (cur', acc') := feedChars (stringToChars p) cur acc
+        goPartes tail cur' acc'
+    goPartes partes [] []
 
-private def extrairValoresBrlLinha (linha : String) : Option (List Nat) :=
+private def extrairValoresBrlLinhaChars (cs : List Char) : Option (List Nat) :=
   let rec go : Nat → List Char → List Nat → Option (List Nat)
     | 0, [], acc => some acc.reverse
     | 0, _ :: _, _ => none
@@ -969,24 +1018,45 @@ private def extrairValoresBrlLinha (linha : String) : Option (List Nat) :=
       | none => none
       | some v => go fuel afterNum (v :: acc)
     | fuel + 1, _ :: rest, acc => go fuel rest acc
-  let cs := linha.toList
   go (cs.length + 1) cs []
 
 private def ehLimitePalavra (c : Char) : Bool :=
   !(ehDigitoAscii c || (dobrarLetraPt c).isSome)
 
-private def ehCabecalhoCredito (linha : String) : Bool :=
-  match dividirTokensEspaco linha with
+private def normalizarTokenChars (cs : List Char) : List Char :=
+  cs.map fun c =>
+    match dobrarLetraPt c with
+    | some f => f
+    | none => c
+
+private def dividirTokensEspacoChars (cs : List Char) : List (List Char) :=
+  let rec go (rest : List Char) (cur : List Char) (acc : List (List Char)) : List (List Char) :=
+    match rest with
+    | [] =>
+      let acc := if cur.isEmpty then acc else cur.reverse :: acc
+      acc.reverse
+    | c :: tail =>
+      if ehEspaco c then
+        if cur.isEmpty then go tail [] acc
+        else go tail [] (cur.reverse :: acc)
+      else
+        go tail (c :: cur) acc
+  go cs [] []
+
+private def ehCabecalhoCreditoChars (cs : List Char) : Bool :=
+  match dividirTokensEspacoChars cs with
   | t1 :: t2 :: t3 :: _ =>
-    let w1 := normalizarTokenTexto t1
-    let w2 := normalizarTokenTexto t2
-    let w3 := String.ofList ((normalizarTokenTexto t3).toList.reverse.dropWhile (fun c => c == ',' || c == ':')).reverse
-    w1 == "credito" && w2 == "adicional" &&
-    (w3 == "suplementar" || w3 == "especial")
+    let w1 := normalizarTokenChars t1
+    let w2 := normalizarTokenChars t2
+    let w3 := ((normalizarTokenChars t3).reverse.dropWhile (fun c => c == ',' || c == ':')).reverse
+    w1 == ['c', 'r', 'e', 'd', 'i', 't', 'o'] &&
+    w2 == ['a', 'd', 'i', 'c', 'i', 'o', 'n', 'a', 'l'] &&
+    (w3 == ['s', 'u', 'p', 'l', 'e', 'm', 'e', 'n', 't', 'a', 'r'] ||
+     w3 == ['e', 's', 'p', 'e', 'c', 'i', 'a', 'l'])
   | _ => false
 
-private def ehLinhaTotal (linha : String) : Bool :=
-  let cs := (linha.toList.dropWhile (fun c => c == ' ' || c == '\t' || c == '\x0c'))
+private def ehLinhaTotalChars (linha : List Char) : Bool :=
+  let cs := linha.dropWhile (fun c => c == ' ' || c == '\t' || c == '\x0c')
   let rec matchChars : List Char → List Char → Option (List Char)
     | [], rest => some rest
     | target :: ts, cur =>
@@ -999,8 +1069,8 @@ private def ehLinhaTotal (linha : String) : Bool :=
   | some (c :: _) => ehLimitePalavra c
   | none => false
 
-private def ehPrefixoFolhaDotacao (linha : String) : Bool :=
-  let cs := linha.toList.dropWhile (fun c => c == ' ' || c == '\t' || c == '\x0c')
+private def ehPrefixoFolhaDotacaoChars (linha : List Char) : Bool :=
+  let cs := linha.dropWhile (fun c => c == ' ' || c == '\t' || c == '\x0c')
   match cs with
   | d0 :: '.' :: d1 :: '.' :: d2 :: d3 :: '.' :: d4 :: d5 :: rest =>
     if (d0 == '3' || d0 == '4') &&
@@ -1021,60 +1091,64 @@ private def ehPrefixoFolhaDotacao (linha : String) : Bool :=
     else false
   | _ => false
 
-private def pareceFolhaNaoReconhecida (linha : String) : Bool :=
-  let cs := linha.toList.dropWhile (fun c => c == ' ' || c == '\t' || c == '\x0c')
+private def pareceFolhaNaoReconhecidaChars (linha : List Char) : Bool :=
+  let cs := linha.dropWhile (fun c => c == ' ' || c == '\t' || c == '\x0c')
   match cs with
   | d0 :: '.' :: d1 :: _ => (d0 == '3' || d0 == '4') && ehDigitoAscii d1
   | _ => false
 
-/-- Decodifica bloco contíguo de crédito adicional (cabeçalho -> dotações -> TOTAL único). -/
-def decodificarBlocoCredito (bloco : String) : Option (Nat × List Nat) :=
-  let linhas := dividirLinhas bloco
+/-- Decodifica bloco contíguo de crédito adicional representado em partes UTF-8 limitadas. -/
+def decodificarBlocoCreditoPartes (partes : List String) : Option (Nat × List Nat) :=
+  let linhas := dividirLinhasCharsPartes partes
   if linhas.length < 4 then none
   else
     match linhas with
     | [] => none
     | cabecalho :: resto =>
-      if !ehCabecalhoCredito cabecalho then none
+      if !ehCabecalhoCreditoChars cabecalho then none
       else
-        match extrairValoresBrlLinha cabecalho with
+        match extrairValoresBrlLinhaChars cabecalho with
         | some [declarado] =>
           if declarado == 0 then none
           else
             match resto.getLast? with
             | none => none
             | some linhaFinal =>
-              if !ehLinhaTotal linhaFinal then none
+              if !ehLinhaTotalChars linhaFinal then none
               else
-                match extrairValoresBrlLinha linhaFinal with
+                match extrairValoresBrlLinhaChars linhaFinal with
                 | some [totalVal] =>
                   if totalVal != declarado then none
                   else
                     let meio := resto.dropLast
-                    let rec goMeio : List String → List Nat → Option (List Nat)
+                    let rec goMeio : List (List Char) → List Nat → Option (List Nat)
                       | [], acc =>
                         let res := acc.reverse
                         if res.length ≥ 2 then some res else none
                       | ln :: lns, acc =>
-                        let trimmed := apararHoriz ln
+                        let trimmed := apararChars ehEspacoHoriz ln
                         if trimmed.isEmpty then
                           goMeio lns acc
-                        else if ehLinhaTotal ln then
+                        else if ehLinhaTotalChars ln then
                           none
-                        else if ehPrefixoFolhaDotacao ln then
-                          match extrairValoresBrlLinha ln with
+                        else if ehPrefixoFolhaDotacaoChars ln then
+                          match extrairValoresBrlLinhaChars ln with
                           | some [v] => goMeio lns (v :: acc)
                           | _ => none
                         else
                           -- Falha fechada em qualquer linha não classificada com valor R$ ou cara de dotação 3/4.*
-                          match extrairValoresBrlLinha ln with
+                          match extrairValoresBrlLinhaChars ln with
                           | some [] =>
-                            if pareceFolhaNaoReconhecida ln then none
+                            if pareceFolhaNaoReconhecidaChars ln then none
                             else goMeio lns acc
                           | _ => none
                     (goMeio meio []).map (fun parcelas => (declarado, parcelas))
                 | _ => none
         | _ => none
+
+/-- Decodifica bloco contíguo de crédito adicional (cabeçalho -> dotações -> TOTAL único). -/
+def decodificarBlocoCredito (bloco : String) : Option (Nat × List Nat) :=
+  decodificarBlocoCreditoPartes [bloco]
 
 /-! ### Faixa de multa (BRL / UFM / VR) -/
 
@@ -1123,7 +1197,7 @@ private def tokenizarMulta (s : String) : Option (List TokenMulta) :=
           go fuel rest [] (.virgula :: acc')
       else
         go fuel rest (c :: cur) acc
-  let cs := s.toList
+  let cs := stringToChars s
   go (cs.length + 1) cs [] []
 
 private def ehPalavraProibidaMulta (tok : String) : Bool :=
@@ -1132,7 +1206,7 @@ private def ehPalavraProibidaMulta (tok : String) : Bool :=
   w == "prestacao" || w == "prestacoes" || w == "vezes" ||
   w == "ufir" || w == "btn" || w == "salario" || w == "salarios" ||
   w == "cr$" || w == "cz$" || w == "ncz$" || w == "ncr$" ||
-  w.toList.contains '%'
+  (stringToChars w).contains '%'
 
 private def consumirUnidadePosMulta (toks : List TokenMulta) : Option (UnidadeMulta × List TokenMulta) :=
   match toks with
@@ -1181,8 +1255,8 @@ private def decodificarLimiteMulta (toks : List TokenMulta) : Option (Nat × Opt
     | .palavra t :: rest =>
       let low := normalizarTokenTexto t
       if low == "r$" then (some .brl, rest)
-      else if low.toList.take 2 == ['r', '$'] then
-        let numRest := String.ofList (t.toList.drop 2)
+      else if (stringToChars low).take 2 == ['r', '$'] then
+        let numRest := String.ofList ((stringToChars t).drop 2)
         (some .brl, .palavra numRest :: rest)
       else (none, toks)
     | _ => (none, toks)
@@ -1299,7 +1373,7 @@ private def tokenPonteSeguro (tok : TokenMulta) : Bool :=
   | .paren => false
   | .virgula => true
   | .palavra raw =>
-    let cs := raw.toList
+    let cs := stringToChars raw
     !(cs.any ehDigitoAscii || cs.contains '$' || cs.contains ';' || cs.contains '%')
 
 /-- Decodifica estritamente uma faixa de multa ancorada em `multa(s)` (consumo integral). -/

@@ -19,7 +19,7 @@ tasks:
   test-lean-fixtures:
     desc: Build BrLaw imports and run opted-in Lean kernel fixture tests
     cmds:
-      - lake build BrLaw
+      - LEAN_NUM_THREADS=${LEAN_NUM_THREADS:-2} lake build BrLaw
       - >-
         RUN_LEAN_FIXTURES=1 uv run python -m unittest -v
         tests.test_pipeline.TestParseAnalyzeAndGenLean.test_verified_evidence_theorems_under_lean
@@ -29,7 +29,7 @@ tasks:
   build:
     desc: Build Lean 4 core and verify all generated theorems
     cmds:
-      - lake build
+      - LEAN_NUM_THREADS=${LEAN_NUM_THREADS:-2} lake --fail-fast build
 
   fetch:
     desc: Fetch SAPL catalog, download PDFs, extract text, analyze, and generate Lean + site

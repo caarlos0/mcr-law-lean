@@ -944,4 +944,73 @@ theorem exemplo_paragrafo_unico_numerado_com_revogado_rejeitado :
       (mkRecorte "recorte_estrutural" "Art. 1º Regra.\n§ 1º Único numerado.\n§ 2º (Revogado).\nArt. 2º Vigência.")
       100 := by decide +kernel
 
+-- 6. Recortes e blocos de crédito extensos em `trechoPartes` (sem exceder maxRecDepth no kernel)
+private def mkRecortePartes (papel : String) (partes : List String) : Evidencia.FonteTrecho :=
+  { evidenciaDataExemplo with papel := papel, trechoExato := "", trechoPartes := partes }
+
+theorem exemplo_recorte_partes_crlf_utf8_confere :
+    Evidencia.DuplicadoExtraidoConfere
+      (mkRecortePartes "recorte_estrutural"
+        ["Art. 2º Dispõe sobre o órgão municipal e a função pública.\r",
+         "\nArt. 2º Repete a numeração com acentuação: ação, § único não cabe.\r\n"])
+      .artigo [200] := by decide +kernel
+
+theorem exemplo_recorte_partes_meio_linha_confere :
+    Evidencia.SaltoExtraidoConfere
+      (mkRecortePartes "recorte_estrutural"
+        ["Art. 2º Texto inicial com ", "quebra no meio da linha.\nArt. ", "4º Texto seguinte."])
+      .artigo 200 400 := by decide +kernel
+
+/-- Recorte extenso (~6.800 codepoints em 40 partes UTF-8) reproduzindo a escala de recortes
+    reais que anteriormente atingiam `(kernel) deep recursion detected` sob `maxRecDepth` padrão. -/
+theorem exemplo_recorte_partes_longo_confere :
+    Evidencia.DuplicadoExtraidoConfere
+      (mkRecortePartes "recorte_estrutural"
+        ([ "Art. 1º Dispõe sobre a organização administrativa do Município de Marechal Cândido Rondon.\n" ] ++
+         List.replicate 38
+           "Texto normativo contínuo com acentuação portuguesa: órgãos, funções, parágrafos, disposições orçamentárias e regulamentação complementar em vigor no Município.\n" ++
+         [ "Art. 1º Disposição repetida após longo corpo normativo em múltiplos blocos UTF-8.\n" ]))
+      .artigo [100] := by decide +kernel
+
+theorem exemplo_recorte_partes_conflito_trecho_rejeitado :
+    ¬ Evidencia.DuplicadoExtraidoConfere
+      { mkRecorte "recorte_estrutural" "Art. 2º A.\nArt. 2º B." with
+          trechoPartes := ["Art. 2º A.\n", "Art. 2º B."] }
+      .artigo [200] := by decide +kernel
+
+theorem exemplo_recorte_partes_vazia_rejeitado :
+    ¬ Evidencia.DuplicadoExtraidoConfere
+      (mkRecortePartes "recorte_estrutural" ["Art. 2º A.\n", "", "Art. 2º B."])
+      .artigo [200] := by decide +kernel
+
+theorem exemplo_recorte_partes_cruza_pai_rejeitado :
+    ¬ Evidencia.DuplicadoExtraidoConfere
+      (mkRecortePartes "recorte_estrutural" ["Art. 1º A:\nI - um;\n", "Art. 2º B:\nI - dois."])
+      .inciso [100] := by decide +kernel
+
+theorem exemplo_recorte_partes_suspeito_dividido_rejeitado :
+    ¬ Evidencia.DuplicadoExtraidoConfere
+      (mkRecortePartes "recorte_estrutural" ["Art. 2º A.\nArt. 12-", "l. Malformado.\nArt. 2º B."])
+      .artigo [200] := by decide +kernel
+
+theorem exemplo_bloco_credito_partes_confere :
+    Evidencia.CreditoAdicionalSomaIncorretaExtraidaConfere
+      (mkRecortePartes "bloco_credito"
+        ["crédito adicional suplementar no valor de R$ 100.000,00:\r",
+         "\n3.3.90.30.0000 - Material de Consumo R$ 40.000,00\r",
+         "\n3.3.90.39.0000 - Serviços de Terceiros R$ 50.000,00\n",
+         "TOTAL R$ 100.000,00"])
+      10000000 [4000000, 5000000] := by decide +kernel
+
+theorem exemplo_bloco_credito_partes_conflito_rejeitado :
+    ¬ Evidencia.CreditoAdicionalSomaIncorretaExtraidaConfere
+      { mkRecorte "bloco_credito"
+          "crédito adicional suplementar no valor de R$ 100.000,00:\n3.3.90.30.0000 R$ 40.000,00\n3.3.90.39.0000 R$ 50.000,00\nTOTAL R$ 100.000,00" with
+          trechoPartes :=
+            ["crédito adicional suplementar no valor de R$ 100.000,00:\n",
+             "3.3.90.30.0000 R$ 40.000,00\n",
+             "3.3.90.39.0000 R$ 50.000,00\n",
+             "TOTAL R$ 100.000,00"] }
+      10000000 [4000000, 5000000] := by decide +kernel
+
 end BrLaw.Exemplos

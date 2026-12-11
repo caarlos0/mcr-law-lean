@@ -14,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -339,9 +340,14 @@ def extract_corpus_texts(
     return parsed_by_urn, usable_text_source_ids, counts
 
 
+DEFAULT_LEAN_NUM_THREADS = "2"
+
+
 def _run_lake_build(repo_root: Path) -> int:
+    env = os.environ.copy()
+    env.setdefault("LEAN_NUM_THREADS", DEFAULT_LEAN_NUM_THREADS)
     try:
-        res = subprocess.run(["lake", "build"], cwd=repo_root, check=False)
+        res = subprocess.run(["lake", "--fail-fast", "build"], cwd=repo_root, env=env, check=False)
     except FileNotFoundError:
         print("      Error: `lake` executable not found in PATH.", file=sys.stderr, flush=True)
         return 127

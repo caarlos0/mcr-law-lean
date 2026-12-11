@@ -203,8 +203,8 @@ inductive TurnoVotacao where
 deriving Repr, DecidableEq
 
 private def stringContemSubstr (haystack needle : String) : Bool :=
-  let hs := haystack.toList
-  let ns := needle.toList
+  let hs := BrLaw.Texto.stringToChars haystack
+  let ns := BrLaw.Texto.stringToChars needle
   if ns.isEmpty then true
   else
     let rec startsWith : List Char → List Char → Bool
@@ -217,8 +217,8 @@ private def stringContemSubstr (haystack needle : String) : Bool :=
     go hs
 
 private def stringTerminaCom (s suffix : String) : Bool :=
-  let rs := s.toList.reverse
-  let rsf := suffix.toList.reverse
+  let rs := (BrLaw.Texto.stringToChars s).reverse
+  let rsf := (BrLaw.Texto.stringToChars suffix).reverse
   let rec startsWith : List Char → List Char → Bool
     | _, [] => true
     | h :: ht, n :: nt => h == n && startsWith ht nt
@@ -226,13 +226,13 @@ private def stringTerminaCom (s suffix : String) : Bool :=
   startsWith rs rsf
 
 private def stringTrimEspacos (s : String) : String :=
-  let cs := s.toList.dropWhile Evidencia.ehEspaco
+  let cs := (BrLaw.Texto.stringToChars s).dropWhile Evidencia.ehEspaco
   String.ofList (cs.reverse.dropWhile Evidencia.ehEspaco).reverse
 
 private def asciiMaiuscula (s : String) : String :=
   let up (c : Char) : Char :=
     if 'a' ≤ c && c ≤ 'z' then Char.ofNat (c.toNat - 'a'.toNat + 'A'.toNat) else c
-  String.ofList (s.toList.map up)
+  String.ofList ((BrLaw.Texto.stringToChars s).map up)
 
 private def tokensPalavraNum (s : String) : List String :=
   let norm := Evidencia.normalizarAscii s
@@ -246,7 +246,7 @@ private def tokensPalavraNum (s : String) : List String :=
       if ehAlnum c then go rest (c :: cur) acc
       else if cur.isEmpty then go rest [] acc
       else go rest [] (String.ofList cur.reverse :: acc)
-  go norm.toList [] []
+  go (BrLaw.Texto.stringToChars norm) [] []
 
 private def ehPalavraTurno (w : String) : Bool :=
   w == "turno" || w == "votacao" || w == "discussao"

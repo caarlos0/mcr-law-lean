@@ -1,6 +1,7 @@
 name = "BrLaw"
 version = "0.1.0"
 defaultTargets = ["BrLaw", "BrLawExemplos", "BrLawAchados"]
+moreLeanArgs = ["-M", "2048"]
 
 [[lean_lib]]
 name = "BrLaw"

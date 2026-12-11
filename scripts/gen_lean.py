@@ -143,6 +143,41 @@ def _tipo_fonte_lean(tipo_fonte: str) -> str:
     raise ValueError(f"Unsupported tipo_fonte: {tipo_fonte!r}")
 
 
+_MAX_LEAN_STR_CHUNK_BYTES = 192
+_CHUNKABLE_EVIDENCE_ROLES = frozenset({"recorte_estrutural", "bloco_credito"})
+
+
+def _chunk_lean_text(text: str, max_bytes: int = _MAX_LEAN_STR_CHUNK_BYTES) -> list[str]:
+    """Split text into contiguous non-empty chunks bounded by UTF-8 byte length.
+
+    Lean 4.36's kernel expands a single String literal into a List UInt8 AST whose
+    depth grows with byte length, hitting default maxRecDepth on multi-kilobyte
+    literals. Splitting into bounded UTF-8 chunks keeps AST depth well under 512.
+    """
+    if max_bytes < 4:
+        raise ValueError(f"max_bytes must be >= 4, got {max_bytes}")
+    chunks: list[str] = []
+    n = len(text)
+    idx = 0
+    while idx < n:
+        end = idx
+        byte_count = 0
+        last_newline_end = -1
+        while end < n:
+            ch_bytes = len(text[end].encode("utf-8"))
+            if byte_count + ch_bytes > max_bytes:
+                break
+            byte_count += ch_bytes
+            end += 1
+            if text[end - 1] == "\n":
+                last_newline_end = end
+        if end < n and last_newline_end > idx:
+            end = last_newline_end
+        chunks.append(text[idx:end])
+        idx = end
+    return chunks
+
+
 def _fonte_trecho_lit(ev: dict) -> str:
     inicio = int(ev["inicio"])
     fim = int(ev["fim"])
@@ -152,18 +187,28 @@ def _fonte_trecho_lit(ev: dict) -> str:
         raise ValueError(f"Invalid evidence offsets: inicio={inicio}, fim={fim}")
     if linha_inicio < 1 or linha_fim < linha_inicio:
         raise ValueError(f"Invalid evidence lines: linha_inicio={linha_inicio}, linha_fim={linha_fim}")
+    papel = str(ev["papel"])
+    trecho = str(ev["trecho_exato"])
     ponteiro = _escape_lean_str(str(ev.get("ponteiro_json") or ""))
+    if papel in _CHUNKABLE_EVIDENCE_ROLES and len(trecho.encode("utf-8")) > _MAX_LEAN_STR_CHUNK_BYTES:
+        partes = _chunk_lean_text(trecho)
+        partes_lit = ", ".join(f'"{_escape_lean_str(p)}"' for p in partes)
+        trecho_fields = f'trechoExato := "", '
+        partes_suffix = f", trechoPartes := [{partes_lit}]"
+    else:
+        trecho_fields = f'trechoExato := "{_escape_lean_str(trecho)}", '
+        partes_suffix = ""
     return (
-        f"{{ papel := \"{_escape_lean_str(str(ev['papel']))}\", "
+        f"{{ papel := \"{_escape_lean_str(papel)}\", "
         f"tipoFonte := {_tipo_fonte_lean(str(ev['tipo_fonte']))}, "
         f"urn := \"{_escape_lean_str(str(ev['urn']))}\", "
         f"sourceId := {int(ev['source_id'])}, "
         f"snapshot := \"{_escape_lean_str(str(ev['snapshot']))}\", "
         f"sha256 := \"{_escape_lean_str(str(ev['sha256']))}\", "
-        f"trechoExato := \"{_escape_lean_str(str(ev['trecho_exato']))}\", "
+        f"{trecho_fields}"
         f"inicio := {inicio}, fim := {fim}, "
         f"linhaInicio := {linha_inicio}, linhaFim := {linha_fim}, "
-        f"ponteiroJson := \"{ponteiro}\" }}"
+        f"ponteiroJson := \"{ponteiro}\"{partes_suffix} }}"
     )
 
 
