@@ -2796,7 +2796,7 @@ class TestNegativeControlsAndEvidence(unittest.TestCase):
                 "structurally_checked",
             )
 
-    def test_verify_lean_serializes_separate_processes_with_different_tmpdir(self) -> None:
+    def test_verify_lean_serializes_separate_processes_across_tmpdir_and_lake_reset(self) -> None:
         if sys.platform == "win32":
             self.skipTest("fcntl.flock cross-process lock is POSIX-only")
         meta_a = _make_meta(603, "LO", "603", "2024-03-01", data_publicacao="2024-03-02")
@@ -2807,11 +2807,14 @@ class TestNegativeControlsAndEvidence(unittest.TestCase):
             base = Path(tmp)
             root = base / "checkout"
             out_dir = root / "resultados"
+            lake_dir = root / ".lake"
+            lake_dir.mkdir(parents=True, exist_ok=True)
+            (lake_dir / "sentinel").write_text("old", encoding="utf-8")
             tmp_a = base / "tmp_a"
             tmp_b = base / "tmp_b"
             tmp_a.mkdir()
             tmp_b.mkdir()
-            started_flag = base / "b_started"
+            contended_flag = base / "b_lock_probe"
             gen_flag = base / "b_generated"
 
             achados_a, summary_a = _run_fixture([(meta_a, text_a)])
@@ -2819,16 +2822,17 @@ class TestNegativeControlsAndEvidence(unittest.TestCase):
             proc_b_holder: list[subprocess.Popen[str]] = []
 
             child_code = (
+                "import fcntl\n"
                 "from pathlib import Path\n"
                 "from scripts.analyze import analyze_corpus\n"
                 "from scripts.gen_lean import generate_lean\n"
                 "from scripts.parse_norma import parse_norma_text\n"
-                "from scripts.run_mcr import emit_and_verify_outputs\n"
+                "from scripts.run_mcr import _repo_publish_lock_path, emit_and_verify_outputs\n"
                 "from scripts.sources.sapl import NormaMeta\n"
                 "from scripts.urn import build_urn\n"
                 f"root = Path({str(root)!r})\n"
                 f"out_dir = Path({str(out_dir)!r})\n"
-                f"Path({str(started_flag)!r}).write_text('1', encoding='utf-8')\n"
+                f"probe_flag = Path({str(contended_flag)!r})\n"
                 "meta_b = NormaMeta(\n"
                 "    urn=build_urn('M', 'LO', '2024-03-01', '604', estado='Paraná', municipio='Marechal Cândido Rondon'),\n"
                 "    source_id=604, tipo_id=1, tipo_sigla='LO', tipo_descricao='Lei Ordinária',\n"
@@ -2837,6 +2841,16 @@ class TestNegativeControlsAndEvidence(unittest.TestCase):
                 ")\n"
                 "txt_b = 'Art. 1º O relatório será entregue até 30 de fevereiro de 2024.\\n'\n"
                 "achados_b, summary_b = analyze_corpus([meta_b], {meta_b.urn: parse_norma_text(txt_b)})\n"
+                "lock_path = _repo_publish_lock_path(root)\n"
+                "lock_path.parent.mkdir(parents=True, exist_ok=True)\n"
+                "with lock_path.open('a+', encoding='utf-8') as fh:\n"
+                "    try:\n"
+                "        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)\n"
+                "    except BlockingIOError:\n"
+                "        probe_flag.write_text('contended', encoding='utf-8')\n"
+                "    else:\n"
+                "        fcntl.flock(fh.fileno(), fcntl.LOCK_UN)\n"
+                "        probe_flag.write_text('acquired', encoding='utf-8')\n"
                 "def _gen_b(p, r, m):\n"
                 f"    Path({str(gen_flag)!r}).write_text('1', encoding='utf-8')\n"
                 "    return generate_lean(p, r, module_name=m)\n"
@@ -2849,6 +2863,9 @@ class TestNegativeControlsAndEvidence(unittest.TestCase):
             os.environ["TMPDIR"] = str(tmp_a)
             try:
                 def _builder_a(r: Path) -> int:
+                    # Simulate a Lake cache reset while A holds the publish lock.
+                    (r / ".lake").rename(r / ".lake.old")
+                    (r / ".lake").mkdir(parents=True, exist_ok=True)
                     proc = subprocess.Popen(
                         [sys.executable, "-B", "-c", child_code],
                         cwd=str(repo_cwd),
@@ -2859,10 +2876,16 @@ class TestNegativeControlsAndEvidence(unittest.TestCase):
                     )
                     proc_b_holder.append(proc)
                     deadline = time.monotonic() + 5.0
-                    while not started_flag.exists() and time.monotonic() < deadline:
-                        time.sleep(0.02)
-                    self.assertTrue(started_flag.exists(), "Child process B did not start in time")
-                    time.sleep(0.2)
+                    while not contended_flag.exists() and time.monotonic() < deadline:
+                        if proc.poll() is not None:
+                            break
+                        time.sleep(0.01)
+                    self.assertTrue(contended_flag.exists(), "Child process B did not report lock probe in time")
+                    self.assertEqual(
+                        contended_flag.read_text(encoding="utf-8"),
+                        "contended",
+                        "Child process B acquired lock while A held it after .lake reset",
+                    )
                     self.assertFalse(gen_flag.exists(), "Child process B bypassed checkout lock during A's build")
                     seen_by_a_build.append((r / "BrLaw" / "Achados" / "Mcr.lean").read_text(encoding="utf-8"))
                     return 0
@@ -2875,22 +2898,34 @@ class TestNegativeControlsAndEvidence(unittest.TestCase):
                     verify_lean=True,
                     lean_builder=_builder_a,
                 )
+                self.assertEqual(rc_a, 0)
+                self.assertEqual(len(proc_b_holder), 1)
+                out_b, err_b = proc_b_holder[0].communicate(timeout=10)
+                self.assertEqual(proc_b_holder[0].returncode, 0, f"Child B failed: {out_b}\n{err_b}")
+                self.assertTrue(gen_flag.exists(), "Child B should run after A releases checkout lock")
+                self.assertEqual(len(seen_by_a_build), 1)
+                self.assertIn("dataValida 31 4 2024 = false", seen_by_a_build[0])
+                self.assertNotIn("dataValida 30 2 2024 = false", seen_by_a_build[0])
+                self.assertEqual(achados_a[0].evidencia, "kernel_verified")
+                self.assertTrue((root / ".run_mcr.lock").exists())
+                self.assertFalse((root / ".lake" / "run_mcr.lock").exists())
             finally:
+                for proc in proc_b_holder:
+                    if proc.poll() is None:
+                        proc.terminate()
+                        try:
+                            proc.wait(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            proc.kill()
+                            proc.wait(timeout=5)
+                    if proc.stdout is not None:
+                        proc.stdout.close()
+                    if proc.stderr is not None:
+                        proc.stderr.close()
                 if old_tmpdir is None:
                     os.environ.pop("TMPDIR", None)
                 else:
                     os.environ["TMPDIR"] = old_tmpdir
-
-            self.assertEqual(rc_a, 0)
-            self.assertEqual(len(proc_b_holder), 1)
-            out_b, err_b = proc_b_holder[0].communicate(timeout=10)
-            self.assertEqual(proc_b_holder[0].returncode, 0, f"Child B failed: {out_b}\n{err_b}")
-            self.assertTrue(gen_flag.exists(), "Child B should run after A releases checkout lock")
-            self.assertEqual(len(seen_by_a_build), 1)
-            self.assertIn("dataValida 31 4 2024 = false", seen_by_a_build[0])
-            self.assertNotIn("dataValida 30 2 2024 = false", seen_by_a_build[0])
-            self.assertEqual(achados_a[0].evidencia, "kernel_verified")
-            self.assertTrue((root / ".lake" / "run_mcr.lock").exists())
 
     def test_verify_lean_promotion_success_and_failure_paths(self) -> None:
         meta = _make_meta(600, "LO", "600", "2024-03-01", data_publicacao="2024-03-02")

@@ -111,6 +111,10 @@ _PUBLISH_LOCKS_GUARD = threading.Lock()
 _PUBLISH_LOCKS: dict[str, threading.Lock] = {}
 
 
+def _repo_publish_lock_path(repo_root: Path) -> Path:
+    return repo_root.resolve() / ".run_mcr.lock"
+
+
 @contextmanager
 def _repo_publish_lock(repo_root: Path) -> Iterator[None]:
     """Serialize output generation, Lean verification, and promotion per checkout."""
@@ -122,7 +126,7 @@ def _repo_publish_lock(repo_root: Path) -> Iterator[None]:
         if fcntl is None:
             yield
             return
-        lock_path = resolved_root / ".lake" / "run_mcr.lock"
+        lock_path = _repo_publish_lock_path(resolved_root)
         lock_path.parent.mkdir(parents=True, exist_ok=True)
         with lock_path.open("a+", encoding="utf-8") as fh:
             fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
