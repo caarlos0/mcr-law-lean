@@ -3080,7 +3080,7 @@ assert.match(
 
 // 10. Plain click, in-place open preserving filters/page & #tbody, user close stripping norma/achado, Back, same-hash reopen, modified clicks, cold load, invalid IDs
 fireHash("#auditoria?sev=high");
-vm.runInContext('state.q = "5585";', ctx);
+vm.runInContext('state.q = "5585"; state.page = 2;', ctx);
 const tbodyEl = getEl("tbody");
 const normHref = "#auditoria?norma=11401&achado=MCR-00060";
 const mockNormLink = makeNode("A", "norm-link-11401");
@@ -3113,11 +3113,14 @@ assert.equal(plainEv.defaultPrevented, false);
 
 // Browser navigates to hash in-place: #tbody must NOT be rewritten, filters/page preserved, modal opens for 11401
 const writesBeforeInPlace = tbodyEl.innerHTMLWrites;
+const htmlBeforeInPlace = tbodyEl.innerHTML;
 fireHash(normHref);
 await new Promise(r => setTimeout(r, 20));
 assert.equal(tbodyEl.innerHTMLWrites, writesBeforeInPlace, "in-place open must not replace #tbody");
+assert.equal(tbodyEl.innerHTML, htmlBeforeInPlace);
 assert.equal(vm.runInContext("state.sev", ctx), "high");
 assert.equal(vm.runInContext("state.q", ctx), "5585");
+assert.equal(vm.runInContext("state.page", ctx), 2);
 assert.equal(getEl("law-modal").open, true);
 assert.match(getEl("modal-title").textContent, /LO 5585\\/2025/);
 assert.equal(getEl("modal-sapl").href, "https://example.org/norma/11401");
@@ -3128,9 +3131,11 @@ getEl("law-modal").close();
 await new Promise(r => setTimeout(r, 20));
 assert.equal(getEl("law-modal").open, false);
 assert.equal(locationObj.hash, "#auditoria?sev=high");
+assert.equal(vm.runInContext("state.page", ctx), 2);
 assert.equal(mockNormLink.focusCalls, 1);
 
 // Same-hash plain click intercepts to reopen; modified/middle clicks always keep native href semantics
+doc.activeElement = mockNormLink;
 locationObj.hash = normHref;
 assert.equal(dispatchCardClick({{ metaKey: true }}).defaultPrevented, false);
 assert.equal(dispatchCardClick({{ ctrlKey: true }}).defaultPrevented, false);
@@ -3141,12 +3146,21 @@ assert.equal(sameHashEv.defaultPrevented, true);
 await new Promise(r => setTimeout(r, 20));
 assert.equal(getEl("law-modal").open, true);
 
-// Browser Back dismisses modal cleanly via route-close fencing
+// Browser Back from filtered page > 1 dismisses modal via route-close fencing without resetting page or rewriting #tbody, restoring focus to opener
+const writesBeforeBack = tbodyEl.innerHTMLWrites;
+const htmlBeforeBack = tbodyEl.innerHTML;
+const focusBeforeBack = mockNormLink.focusCalls;
 fireHash("#auditoria?sev=high");
 await new Promise(r => setTimeout(r, 20));
 assert.equal(getEl("law-modal").open, false);
 assert.equal(locationObj.hash, "#auditoria?sev=high");
 assert.equal(vm.runInContext("pendingRouteCloses", ctx), 0);
+assert.equal(vm.runInContext("state.sev", ctx), "high");
+assert.equal(vm.runInContext("state.q", ctx), "5585");
+assert.equal(vm.runInContext("state.page", ctx), 2);
+assert.equal(tbodyEl.innerHTMLWrites, writesBeforeBack, "Back to unchanged audit facets must not rewrite #tbody");
+assert.equal(tbodyEl.innerHTML, htmlBeforeBack, "Back to unchanged audit facets must keep card DOM intact");
+assert.equal(mockNormLink.focusCalls, focusBeforeBack + 1, "Back dismissal must return focus to opener");
 
 // Cold load from #inicio enters #auditoria first and opens cataloged metadata-only target modal (11402)
 fireHash("#inicio");

@@ -4622,7 +4622,7 @@ def generate_site(
       else el.removeAttribute("aria-current");
     }}
 
-    function setView(view) {{
+    function closeModalForRoute() {{
       const modal = document.getElementById("law-modal");
       if (modal && modal.open) {{
         modalReqSeq++;
@@ -4631,7 +4631,13 @@ def generate_site(
         if (body) body.setAttribute("aria-busy", "false");
         pendingRouteCloses++;
         modal.close();
+        return true;
       }}
+      return false;
+    }}
+
+    function setView(view) {{
+      closeModalForRoute();
       cancelCountUps();
       activeView = view;
       const isHome = view === "home";
@@ -4799,6 +4805,25 @@ def generate_site(
             fallbackTitle: (findingMeta && findingMeta.label) || (meta && meta.label) || "",
             fallbackUrl: (findingMeta && findingMeta.url) || (meta && meta.url) || "",
           }});
+        }}
+        return;
+      }}
+      const facetsMatchState =
+        route.lawId === state.lei &&
+        route.sev === state.sev &&
+        route.cat === state.cat &&
+        route.tipo === state.tipo &&
+        route.ano === state.ano;
+      if (activeView === "audit" && facetsMatchState && closeModalForRoute()) {{
+        const cleaned = buildAuditHash({{
+          lawId: route.lawId,
+          sev: route.sev,
+          cat: route.cat,
+          tipo: route.tipo,
+          ano: route.ano,
+        }});
+        if (route.hasQuery && String(hash || "") !== cleaned) {{
+          history.replaceState(null, "", cleaned);
         }}
         return;
       }}
