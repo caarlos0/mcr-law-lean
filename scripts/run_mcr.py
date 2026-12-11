@@ -177,6 +177,9 @@ def emit_and_verify_outputs(
     docs_index = repo_root / "docs" / "index.html"
 
     with _repo_publish_lock(repo_root):
+        for item in achados:
+            if item.evidencia == "kernel_verified":
+                item.evidencia = "structurally_checked"
         write_results(achados, summary, out_dir, quorum_report=quorum_report)
         print("      Summary:", json.dumps(summary, ensure_ascii=False), flush=True)
 

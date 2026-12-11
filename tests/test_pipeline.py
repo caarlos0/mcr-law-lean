@@ -5316,21 +5316,43 @@ class TestNegativeControlsAndEvidence(unittest.TestCase):
                 self.assertEqual(badges_verified["scopeClass"], "ok")
                 self.assertEqual(badges_verified["scopeLabel"], "Extração verificada no kernel")
 
-            # 3. --verify-lean build failure: returns nonzero, no promotion, refreshes stale verified dashboard
-            achados, summary = _run_fixture([(meta, text)])
+            # 3. --verify-lean build failure reusing previously verified rows: demotes before build,
+            # returns nonzero, no promotion, and refreshes stale verified JSON/CSV/dashboard
+            self.assertEqual(achados[0].evidencia, "kernel_verified")
+            mid_build_states: dict[str, str] = {}
+
+            def _failing_builder(_root: Path) -> int:
+                mid_build_states["json"] = json.loads(
+                    (out_dir / "achados.json").read_text(encoding="utf-8")
+                )[0]["evidencia"]
+                with (out_dir / "achados.csv").open("r", encoding="utf-8", newline="") as fp:
+                    mid_build_states["csv"] = next(csv.DictReader(fp))["evidencia"]
+                mid_build_states["html"] = _extract_embedded_rows(html_path)[0]["evidencia"]
+                return 1
+
             rc = emit_and_verify_outputs(
                 achados,
                 summary,
                 out_dir,
                 root,
                 verify_lean=True,
-                lean_builder=lambda _root: 1,
+                lean_builder=_failing_builder,
             )
             self.assertEqual(rc, 1)
+            self.assertEqual(
+                mid_build_states,
+                {
+                    "json": "structurally_checked",
+                    "csv": "structurally_checked",
+                    "html": "structurally_checked",
+                },
+            )
             self.assertEqual(
                 json.loads((out_dir / "achados.json").read_text(encoding="utf-8"))[0]["evidencia"],
                 "structurally_checked",
             )
+            with (out_dir / "achados.csv").open("r", encoding="utf-8", newline="") as fp:
+                self.assertEqual(next(csv.DictReader(fp))["evidencia"], "structurally_checked")
             failed_rows = _extract_embedded_rows(html_path)
             self.assertEqual(failed_rows[0]["evidencia"], "structurally_checked")
             badges_failed = _probe_row_badges(html_path, failed_rows[0], root)
@@ -5339,6 +5361,29 @@ class TestNegativeControlsAndEvidence(unittest.TestCase):
                 self.assertEqual(badges_failed["scopeClass"], "muted")
                 self.assertEqual(badges_failed["scopeLabel"], "Decodificação no kernel pendente")
                 self.assertNotIn("verificada no kernel", badges_failed["scopeLabel"].lower())
+
+            # 3b. No-verify rerun with previously verified row demotes kernel_verified, preserves source_extracted
+            achados[0].evidencia = "kernel_verified"
+            rc = emit_and_verify_outputs(achados, summary, out_dir, root, verify_lean=False)
+            self.assertEqual(rc, 0)
+            self.assertEqual(
+                json.loads((out_dir / "achados.json").read_text(encoding="utf-8"))[0]["evidencia"],
+                "structurally_checked",
+            )
+            with (out_dir / "achados.csv").open("r", encoding="utf-8", newline="") as fp:
+                self.assertEqual(next(csv.DictReader(fp))["evidencia"], "structurally_checked")
+            self.assertEqual(_extract_embedded_rows(html_path)[0]["evidencia"], "structurally_checked")
+
+            achados[0].evidencia = "source_extracted"
+            rc = emit_and_verify_outputs(achados, summary, out_dir, root, verify_lean=False)
+            self.assertEqual(rc, 0)
+            self.assertEqual(
+                json.loads((out_dir / "achados.json").read_text(encoding="utf-8"))[0]["evidencia"],
+                "source_extracted",
+            )
+            with (out_dir / "achados.csv").open("r", encoding="utf-8", newline="") as fp:
+                self.assertEqual(next(csv.DictReader(fp))["evidencia"], "source_extracted")
+            self.assertEqual(_extract_embedded_rows(html_path)[0]["evidencia"], "source_extracted")
 
             # 4. --verify-lean declaration count mismatch: fails nonzero without invoking lake build or promoting
             achados, summary = _run_fixture([(meta, text)])
