@@ -8014,19 +8014,39 @@ class TestLegislatureRankings(unittest.TestCase):
 
             # Copy, a11y, mobile CSS, flat hairline style (no box-shadow), no arrow glyphs in links
             self.assertIn(
-                "Achados da auditoria agrupados pela data da norma. Os números não indicam autoria nem responsabilidade. Uma mesma norma pode ter múltiplos achados.",
+                "Achados da auditoria agrupados pela data da norma. Os números não indicam autoria nem responsabilidade. Uma mesma norma pode ter múltiplos achados. “Com texto extraído” mostra quantas normas do catálogo têm texto que o sistema conseguiu extrair para a auditoria. Normas sem PDF disponível ou com PDF ilegível ficam fora dessa contagem.",
                 html,
             )
-            self.assertIn("Achados / 100 normas", html)
-            self.assertNotIn("Achados / 100 normas", home_section_html)
+            self.assertNotIn("Achados / 100 normas", html)
+            self.assertNotIn("Texto útil", html)
+            self.assertNotIn("formatRatePer100", html)
             self.assertNotIn("Achados por 100 normas", home_section_html)
             self.assertNotIn("home-legislature-metric-total", home_section_html)
             self.assertNotIn("home-legislature-metric-rate", home_section_html)
             self.assertIn('id="home-legislature-chart"', home_section_html)
             self.assertIn("Ver todas as legislaturas", html)
             self.assertIn('aria-controls="legislature-table-wrap"', html)
+            leg_thead_match = re.search(
+                r'<table class="legislature-table"[^>]*>\s*<thead>(.*?)</thead>',
+                html,
+                re.S,
+            )
+            self.assertIsNotNone(leg_thead_match)
+            leg_headers = re.findall(r'<th[^>]*>(.*?)</th>', leg_thead_match.group(1), re.S)
+            self.assertEqual(
+                leg_headers,
+                [
+                    "Legislatura / Período",
+                    "Achados",
+                    "Normas afetadas",
+                    "Normas no catálogo",
+                    "Com texto extraído",
+                ],
+            )
             self.assertIn('<th scope="col">Legislatura / Período</th>', html)
+            self.assertIn('<th scope="col" class="r">Com texto extraído</th>', html)
             self.assertIn(".legislature-table-wrap", html)
+            self.assertIn(".legislature-mayors", html)
             self.assertIn(".legislature-chart", html)
             self.assertRegex(html, r"#legislature-panel\[hidden\],\s*#home-legislature-panel\[hidden\]\s*\{\s*display:\s*none;\s*\}")
             self.assertNotIn("box-shadow", html)
@@ -8272,18 +8292,26 @@ assert.equal(panel.hidden, false);
 assert.equal(toggle.hidden, false);
 assert.equal(toggle.getAttribute("aria-expanded"), "false");
 // Audit top 3 by achados desc, tiebreak numero desc: 15 (2 findings), 16 (1), 14 (1)
-const initialRows = [...tbody.innerHTML.matchAll(/<tr>/g)];
+const initialRows = [...tbody.innerHTML.matchAll(/<tr>([\\s\\S]*?)<\\/tr>/g)].map(m => m[1]);
 assert.equal(initialRows.length, 3);
-assert.ok(tbody.innerHTML.includes("15ª Legislatura"), tbody.innerHTML);
-assert.ok(tbody.innerHTML.includes("16ª Legislatura"), tbody.innerHTML);
-assert.ok(tbody.innerHTML.includes("14ª Legislatura"), tbody.innerHTML);
-assert.ok(tbody.innerHTML.indexOf("15ª Legislatura") < tbody.innerHTML.indexOf("16ª Legislatura"));
-assert.ok(tbody.innerHTML.indexOf("16ª Legislatura") < tbody.innerHTML.indexOf("14ª Legislatura"));
-assert.ok(tbody.innerHTML.includes("Em andamento"));
+for (const rowHtml of initialRows) {{
+  assert.equal([...rowHtml.matchAll(/<td\\b/g)].length, 5, rowHtml);
+  assert.equal([...rowHtml.matchAll(/<td class="r num">/g)].length, 4, rowHtml);
+}}
+assert.ok(initialRows[0].includes("15ª Legislatura"), initialRows[0]);
+assert.ok(initialRows[0].includes("01/01/2021 a 31/12/2024"), initialRows[0]);
+assert.ok(initialRows[0].includes('<span class="legislature-mayors">Marcio Rauber</span>'), initialRows[0]);
+assert.ok(initialRows[0].includes("4 / 4 (100,0%)"), initialRows[0]);
+assert.ok(initialRows[1].includes("16ª Legislatura"), initialRows[1]);
+assert.ok(initialRows[1].includes("Em andamento"), initialRows[1]);
+assert.ok(initialRows[1].includes('<span class="legislature-mayors">Adriano Backes</span>'), initialRows[1]);
+assert.ok(initialRows[1].includes("1 / 1 (100,0%)"), initialRows[1]);
+assert.ok(initialRows[2].includes("14ª Legislatura"), initialRows[2]);
+assert.ok(initialRows[2].includes('<span class="legislature-mayors">Marcio Rauber</span>'), initialRows[2]);
+assert.ok(!tbody.innerHTML.includes(">50,0<"));
+assert.ok(!tbody.innerHTML.includes(">100,0<"));
 assert.ok(!source.innerHTML.includes("↗"));
 assert.ok(!source.innerHTML.includes("→"));
-// Rate formatted with 1 decimal and no percent sign
-assert.ok(tbody.innerHTML.includes(">50,0<") && tbody.innerHTML.includes(">100,0<"));
 
 // Home top 3 horizontal bar chart strictly by absolute achados desc, tiebreak numero desc:
 // 15 (2021-2024, Marcio Rauber, 2), 16 (2025-2028, Adriano Backes, 1, Em andamento), 14 (2017-2020, Marcio Rauber, 1)
@@ -8328,9 +8356,18 @@ assert.ok(!full.html.includes('id="home-legislature-metric-rate"'));
 // Audit toggle reveals all 16 legislatures + Período não identificado (17 rows)
 toggle.click();
 assert.equal(toggle.getAttribute("aria-expanded"), "true");
-const expandedRows = [...tbody.innerHTML.matchAll(/<tr>/g)];
+const expandedRows = [...tbody.innerHTML.matchAll(/<tr>([\\s\\S]*?)<\\/tr>/g)].map(m => m[1]);
 assert.equal(expandedRows.length, 17);
-assert.ok(tbody.innerHTML.includes("Período não identificado"));
+for (const rowHtml of expandedRows) {{
+  assert.equal([...rowHtml.matchAll(/<td\\b/g)].length, 5, rowHtml);
+  assert.equal([...rowHtml.matchAll(/<td class="r num">/g)].length, 4, rowHtml);
+}}
+for (const identifiedRow of expandedRows.slice(0, 16)) {{
+  assert.ok(identifiedRow.includes('class="legislature-mayors"'), identifiedRow);
+}}
+const unidRow = expandedRows[16];
+assert.ok(unidRow.includes("Período não identificado"), unidRow);
+assert.ok(!unidRow.includes('class="legislature-mayors"'), unidRow);
 assert.ok(tbody.innerHTML.includes(">—<"));
 
 // All-zero fixture renders 0% width bars without NaN or division errors
@@ -8351,6 +8388,12 @@ assert.equal(oldItems.length, 3);
 assert.ok(oldItems[0].includes("1970-1973"), oldItems[0]);
 assert.ok(oldItems[0].includes("Werner Wanderer, Dealmo Selmiro Poersch, Almiro Bauermann"), oldItems[0]);
 assert.ok(oldItems[0].includes('<span class="legislature-bar-count">99</span>'), oldItems[0]);
+const oldAuditRows = [...oldPersisted.getEl("legislature-tbody").innerHTML.matchAll(/<tr>([\\s\\S]*?)<\\/tr>/g)].map(m => m[1]);
+assert.equal(oldAuditRows.length, 3);
+assert.equal([...oldAuditRows[0].matchAll(/<td\\b/g)].length, 5, oldAuditRows[0]);
+assert.ok(oldAuditRows[0].includes("3ª Legislatura"), oldAuditRows[0]);
+assert.ok(oldAuditRows[0].includes('<span class="legislature-mayors">Werner Wanderer, Dealmo Selmiro Poersch, Almiro Bauermann</span>'), oldAuditRows[0]);
+assert.ok(oldAuditRows[0].includes(">99<"), oldAuditRows[0]);
 
 // Legacy resumo WITHOUT catalog keeps both Audit and Home legislature panels hidden cleanly
 const legacy = runDashboard({json.dumps(str(legacy_html_path))});
@@ -8363,6 +8406,15 @@ assert.equal(fallback.getEl("legislature-panel").hidden, false);
 assert.equal(fallback.getEl("home-legislature-panel").hidden, false);
 assert.ok(fallback.getEl("home-legislature-chart").innerHTML.includes("2021-2024"));
 assert.ok(fallback.getEl("home-legislature-chart").innerHTML.includes("Marcio Rauber"));
+const fallbackAuditRows = [...fallback.getEl("legislature-tbody").innerHTML.matchAll(/<tr>([\\s\\S]*?)<\\/tr>/g)].map(m => m[1]);
+assert.equal(fallbackAuditRows.length, 3);
+for (const rowHtml of fallbackAuditRows) {{
+  assert.equal([...rowHtml.matchAll(/<td\\b/g)].length, 5, rowHtml);
+}}
+assert.ok(fallbackAuditRows[0].includes("15ª Legislatura"), fallbackAuditRows[0]);
+assert.ok(fallbackAuditRows[0].includes('<span class="legislature-mayors">Marcio Rauber</span>'), fallbackAuditRows[0]);
+assert.ok(fallbackAuditRows[1].includes("16ª Legislatura"), fallbackAuditRows[1]);
+assert.ok(fallbackAuditRows[1].includes('<span class="legislature-mayors">Adriano Backes</span>'), fallbackAuditRows[1]);
 """,
                     encoding="utf-8",
                 )

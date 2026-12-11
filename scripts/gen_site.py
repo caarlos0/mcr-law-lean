@@ -1027,6 +1027,14 @@ def generate_site(
       color: var(--text-muted);
       font-variant-numeric: tabular-nums;
     }}
+    .legislature-mayors {{
+      display: block;
+      margin-top: 2px;
+      font-size: 12px;
+      color: var(--text-secondary);
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }}
     .legislature-foot {{
       padding: 10px 16px;
       border-top: 1px solid var(--border);
@@ -2371,7 +2379,7 @@ def generate_site(
           <span class="panel-meta" id="legislature-meta"></span>
         </div>
         <div class="evidence-note">
-          Achados da auditoria agrupados pela data da norma. Os números não indicam autoria nem responsabilidade. Uma mesma norma pode ter múltiplos achados.
+          Achados da auditoria agrupados pela data da norma. Os números não indicam autoria nem responsabilidade. Uma mesma norma pode ter múltiplos achados. “Com texto extraído” mostra quantas normas do catálogo têm texto que o sistema conseguiu extrair para a auditoria. Normas sem PDF disponível ou com PDF ilegível ficam fora dessa contagem.
         </div>
         <div class="legislature-table-wrap" id="legislature-table-wrap">
           <table class="legislature-table" aria-label="Achados da auditoria por legislatura">
@@ -2381,8 +2389,7 @@ def generate_site(
                 <th scope="col" class="r">Achados</th>
                 <th scope="col" class="r">Normas afetadas</th>
                 <th scope="col" class="r">Normas no catálogo</th>
-                <th scope="col" class="r">Achados / 100 normas</th>
-                <th scope="col" class="r">Texto útil</th>
+                <th scope="col" class="r">Com texto extraído</th>
               </tr>
             </thead>
             <tbody id="legislature-tbody"></tbody>
@@ -3552,13 +3559,6 @@ def generate_site(
         .join(", ");
     }}
 
-    function formatRatePer100(rate) {{
-      if (rate === null || rate === undefined) return "—";
-      const num = Number(rate);
-      if (!Number.isFinite(num)) return "—";
-      return num.toLocaleString("pt-BR", {{ minimumFractionDigits: 1, maximumFractionDigits: 1 }});
-    }}
-
     function formatTextCoverage(comTexto, total) {{
       const catN = Number(total || 0);
       if (catN <= 0) return "—";
@@ -3593,6 +3593,7 @@ def generate_site(
       const dateRange = !isUnid && item.data_inicio && item.data_fim
         ? `${{formatIsoDatePtBr(item.data_inicio)}} a ${{formatIsoDatePtBr(item.data_fim)}}`
         : "";
+      const mayors = !isUnid ? formatLegislatureMayors(item) : "";
       const badgeHtml = !isUnid && item.em_andamento
         ? `<span class="badge muted">Em andamento</span>`
         : "";
@@ -3602,6 +3603,7 @@ def generate_site(
           ${{badgeHtml}}
         </div>
         ${{dateRange ? `<span class="legislature-dates">${{esc(dateRange)}}</span>` : ""}}
+        ${{mayors ? `<span class="legislature-mayors">${{esc(mayors)}}</span>` : ""}}
       `;
     }}
 
@@ -3730,7 +3732,6 @@ def generate_site(
               <td class="r num">${{fmt(item.achados)}}</td>
               <td class="r num">${{fmt(item.normas_afetadas)}}</td>
               <td class="r num">${{fmt(item.normas_catalogo)}}</td>
-              <td class="r num">${{esc(formatRatePer100(item.achados_por_100_normas))}}</td>
               <td class="r num">${{esc(formatTextCoverage(item.normas_com_texto, item.normas_catalogo))}}</td>
             </tr>
           `).join("");
