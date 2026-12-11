@@ -1082,5 +1082,195 @@ III - terceiro.
                 self.assertEqual(res.returncode, 0, res.stderr)
 
 
+class TestFineRangeConflicts(unittest.TestCase):
+    @staticmethod
+    def _meta(source_id: int, tipo_sigla: str, numero: str, ano: int, data: str) -> NormaMeta:
+        tipo_id = 2 if tipo_sigla == "LC" else 1
+        tipo_desc = "Lei Complementar" if tipo_sigla == "LC" else "Lei Ordinária"
+        return NormaMeta(
+            urn=build_urn("M", tipo_sigla, data, numero, estado="Paraná", municipio="Marechal Cândido Rondon"),
+            source_id=source_id,
+            tipo_id=tipo_id,
+            tipo_sigla=tipo_sigla,
+            tipo_descricao=tipo_desc,
+            numero=numero,
+            ano=ano,
+            data=data,
+            data_publicacao=data,
+            ementa=f"Norma {tipo_sigla} {numero}/{ano}",
+            url_norma=f"https://sapl.marechalcandidorondon.pr.leg.br/norma/{source_id}",
+            url_pdf=None,
+        )
+
+    def test_parse_supported_forms_offsets_and_rejections(self) -> None:
+        text = (
+            "Art. 10. Pela infração ao art. 5º desta Lei, aplicável ao proprietário, "
+            "multa de R$ 100,50 a R$ 1.500,00.\n"
+            "§ 1º Pela infração ao art. 5º desta Lei, aplicável à pessoa jurídica:\n"
+            "I - multa entre 10 e 50 UFMs;\n"
+            "II - em caso de reincidência, multa com mínimo de 5,25 e máximo de 20,5 VR.\n"
+            "Art. 11. Rejeições e não junção de subitens:\n"
+            "I - disposições:\n"
+            "a) multa de R$ 100,00\n"
+            "b) a R$ 500,00.\n"
+            "II - multa de R$ 100,00 a 50 UFM.\n"
+            "III - multa de 10 a 50.\n"
+            "IV - multa de 10% a 50%.\n"
+            "V - multa de 10 a 50 por cento.\n"
+            "VI - multa de R$ 500,00.\n"
+            "VII - parcelamento de multa de R$ 100,00 a R$ 500,00 em 2 a 6 parcelas.\n"
+            "VIII - multa de R$ 100.50 a R$ 500,00.\n"
+            "IX - multa de 10,123 a 20 UFM.\n"
+            "Art. 12. O art. 9º da Lei nº 10/2010 passa a vigorar com a seguinte redação:\n"
+            "\"Art. 9º Multa de R$ 900,00 a R$ 100,00.\"\n"
+        )
+        parsed = parse_norma_text(text)
+        self.assertEqual(len(parsed.faixas_multa), 3)
+
+        r0, r1, r2 = parsed.faixas_multa
+        # Caput BRL range
+        self.assertEqual((r0.artigo, r0.paragrafo, r0.inciso), (1000, 0, 0))
+        self.assertEqual((r0.min_value, r0.max_value, r0.unit), (10050, 150000, "BRL"))
+        self.assertEqual(text[r0.range_start : r0.range_end], r0.raw_range)
+        self.assertEqual(r0.start_line, 1)
+        self.assertEqual(r0.end_line, 1)
+        self.assertIn(r0.raw_range, text[r0.clause_start : r0.clause_end])
+        self.assertEqual(r0.offense_ref, {"scope": "self", "artigo": 500, "paragrafo": 0, "inciso": 0})
+        self.assertEqual(r0.liable_party, "proprietario")
+        self.assertEqual(r0.qualifiers, [])
+
+        # Paragraph 1, Inciso I (UFM)
+        self.assertEqual((r1.artigo, r1.paragrafo, r1.inciso), (1000, 100, 100))
+        self.assertEqual((r1.min_value, r1.max_value, r1.unit), (1000, 5000, "UFM"))
+        self.assertEqual(text[r1.range_start : r1.range_end], r1.raw_range)
+        self.assertEqual(r1.start_line, 3)
+        self.assertEqual(r1.end_line, 3)
+
+        # Paragraph 1, Inciso II (VR + min/max + qualifier)
+        self.assertEqual((r2.artigo, r2.paragrafo, r2.inciso), (1000, 100, 200))
+        self.assertEqual((r2.min_value, r2.max_value, r2.unit), (525, 2050, "VR"))
+        self.assertEqual(text[r2.range_start : r2.range_end], r2.raw_range)
+        self.assertEqual(r2.start_line, 4)
+        self.assertEqual(r2.end_line, 4)
+        self.assertEqual(r2.qualifiers, ["reincidencia"])
+
+    def test_inverted_incompatible_compatible_controls_and_lean_gen(self) -> None:
+        lc_base = self._meta(100, "LC", "100", 2020, "2020-05-10")
+        lc_conflict = self._meta(101, "LC", "101", 2021, "2021-06-15")
+        lc_touch_and_controls = self._meta(102, "LC", "102", 2022, "2022-07-20")
+        lc_old_repealed = self._meta(103, "LC", "103", 2015, "2015-03-01")
+        lc_superseded = self._meta(104, "LC", "104", 2018, "2018-04-01")
+        lc_amender = self._meta(105, "LC", "105", 2023, "2023-01-10")
+
+        # LC 100: defines base offense Art. 5 + inverted fine range in Art. 6 (not sorted, excluded from pair checks)
+        text_base = (
+            "Art. 5º Proibição de descarte irregular.\n"
+            "Parágrafo único. Pela infração ao art. 5º desta Lei, aplicável ao proprietário, "
+            "multa de 10 a 20 UFM.\n"
+            "Art. 6º Pela infração ao art. 5º desta Lei, aplicável ao proprietário, "
+            "multa de 80 a 30 UFM.\n"
+        )
+        # LC 101: disjoint fine range for same offense (Art. 5 of LC 100/2020), same unit (UFM), same liable party
+        text_conflict = (
+            "Art. 1º Pela infração ao art. 5º da Lei Complementar nº 100/2020, aplicável ao proprietário, "
+            "multa de 30 até 60 UFM.\n"
+        )
+        # LC 102: touching range (20..25 UFM -> compatible with 10..20 UFM; disjoint with 30..60 UFM)
+        # + negative controls: different liable party, different unit, different qualifier, ambiguous offense
+        text_controls = (
+            "Art. 1º Pela infração ao art. 5º da Lei Complementar nº 100/2020, aplicável ao proprietário, "
+            "multa de 20 a 25 UFM.\n"
+            "Art. 2º Pela infração ao art. 5º da Lei Complementar nº 100/2020, aplicável à pessoa jurídica, "
+            "multa de 200 a 300 UFM.\n"
+            "Art. 3º Pela infração ao art. 5º da Lei Complementar nº 100/2020, aplicável ao proprietário, "
+            "multa de R$ 500,00 a R$ 1.000,00.\n"
+            "Art. 4º Em caso de reincidência na infração ao art. 5º da Lei Complementar nº 100/2020, "
+            "aplicável ao proprietário, multa de 100 a 200 UFM.\n"
+            "Art. 5º Pela infração às normas ambientais, aplicável ao proprietário, "
+            "multa de 500 a 900 UFM.\n"
+            "Art. 6º Pela infração aos arts. 5º e 6º da Lei Complementar nº 100/2020, aplicável ao proprietário, "
+            "multa de 500 a 900 UFM.\n"
+        )
+        # LC 103: repealed norm (historical version control — must not conflict)
+        text_old_repealed = (
+            "Art. 1º Pela infração ao art. 5º da Lei Complementar nº 100/2020, aplicável ao proprietário, "
+            "multa de 400 a 500 UFM.\n"
+        )
+        # LC 104: Art. 1 superseded by LC 105 (historical version control — must not conflict)
+        text_superseded = (
+            "Art. 1º Pela infração ao art. 5º da Lei Complementar nº 100/2020, aplicável ao proprietário, "
+            "multa de 700 a 800 UFM.\n"
+        )
+        # LC 105: repeals LC 103 and supersedes Art. 1 of LC 104
+        text_amender = (
+            "Art. 1º Fica revogada, na íntegra, a Lei Complementar nº 103/2015.\n"
+            "Art. 2º O art. 1º da Lei Complementar nº 104/2018 passa a vigorar com a seguinte redação:\n"
+            "\"Art. 1º Sem penalidade pecuniária.\"\n"
+        )
+
+        catalog = [lc_base, lc_conflict, lc_touch_and_controls, lc_old_repealed, lc_superseded, lc_amender]
+        parsed = {
+            lc_base.urn: parse_norma_text(text_base),
+            lc_conflict.urn: parse_norma_text(text_conflict),
+            lc_touch_and_controls.urn: parse_norma_text(text_controls),
+            lc_old_repealed.urn: parse_norma_text(text_old_repealed),
+            lc_superseded.urn: parse_norma_text(text_superseded),
+            lc_amender.urn: parse_norma_text(text_amender),
+        }
+
+        achados, summary = analyze_corpus(catalog, parsed)
+        inv = [a for a in achados if a.categoria == "multa_faixa_invertida"]
+        inc = [a for a in achados if a.categoria == "multa_faixas_incompativeis"]
+
+        # Exactly 1 inverted range (80..30 UFM)
+        self.assertEqual(len(inv), 1)
+        self.assertEqual(inv[0].grau, "certo")
+        self.assertEqual(inv[0].payload["min_value"], 8000)
+        self.assertEqual(inv[0].payload["max_value"], 3000)
+
+        # Matched group has 3 operative ordered ranges: [10..20], [30..60], [20..25]
+        # Pairs: (10..20, 30..60) disjoint, (10..20, 20..25) touching=compatible, (30..60, 20..25) disjoint
+        # -> 2 incompatible findings, 1 compatible pair; controls & historical versions excluded!
+        self.assertEqual(len(inc), 2)
+        for a in inc:
+            self.assertEqual(a.grau, "provavel")
+
+        fine_audit = summary["faixas_multa"]
+        self.assertEqual(fine_audit["inverted_ranges"], 1)
+        self.assertEqual(fine_audit["checked_pairs"], 3)
+        self.assertEqual(fine_audit["compatible_pairs"], 1)
+        self.assertEqual(fine_audit["incompatible_pairs"], 2)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out_dir = root / "resultados"
+            write_results(achados, summary, out_dir)
+            self.assertTrue((out_dir / "faixas_multa.json").exists())
+
+            n = generate_lean(out_dir / "achados.json", root, module_name="Mcr")
+            # Passing witnesses must NOT inflate finding theorem count
+            self.assertEqual(n, len(achados))
+
+            lean_code = (root / "BrLaw" / "Achados" / "Mcr.lean").read_text(encoding="utf-8")
+            self.assertIn("BrLaw.Regras.faixaOrdenada 8000 3000 = false := by decide +kernel", lean_code)
+            self.assertIn("BrLaw.Regras.faixasCompativeis", lean_code)
+
+            witness_file = root / "BrLaw" / "Achados" / "McrFaixas.lean"
+            self.assertTrue(witness_file.exists())
+            witness_code = witness_file.read_text(encoding="utf-8")
+            self.assertIn("BrLaw.Regras.faixaOrdenada 1000 2000 = true := by decide +kernel", witness_code)
+            self.assertIn("BrLaw.Regras.faixasCompativeis 1000 2000 2000 2500 = true := by decide +kernel", witness_code)
+
+            achados_root = (root / "BrLaw" / "Achados.lean").read_text(encoding="utf-8")
+            self.assertIn("import BrLaw.Achados.McrFaixas", achados_root)
+
+            site_rows = generate_site(out_dir, root / "docs" / "index.html")
+            # Dashboard findings stay problem-only
+            self.assertEqual(site_rows, len(achados))
+            html = (root / "docs" / "index.html").read_text(encoding="utf-8")
+            self.assertIn("multa_faixa_invertida", html)
+            self.assertIn("multa_faixas_incompativeis", html)
+
+
 if __name__ == "__main__":
     unittest.main()

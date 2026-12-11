@@ -52,6 +52,7 @@ lake build
 The pipeline writes:
 
 - `resultados/achados.json` and `resultados/achados.csv`: findings with SAPL links and source snippets
+- `resultados/faixas_multa.json`: machine-readable audit evidence for extracted fine ranges and checked pairs
 - `resultados/resumo.json`: coverage and counts by category
 - `resultados/quorum.json`: separate quorum verification report when `--quorum-config` is supplied (keeps unavailable records as `desconhecido` and malformed counts as `dadosInvalidos`)
 - `BrLaw/Achados/Mcr001.lean`..`Mcr005.lean`: one `decide +kernel` theorem per finding (357 total)
@@ -77,6 +78,16 @@ Quorum rules and total membership are supplied separately from SAPL vote records
 ```bash
 python3 -m scripts.run_mcr --tipos 2 --skip-fetch --skip-download --no-ocr --quorum-config quorum.json --fetch-votacoes
 ```
+
+## Fine-range verification
+
+The analyzer extracts fine ranges from enacting article clauses (split by caput, paragraphs, Roman incisos, and lower subclause boundaries, before amendment-quote truncation) with source offsets and line numbers:
+
+- **Supported forms**: fine-anchored ranges (`multa ... de X a/até Y`, `multa ... entre X e Y`, `multa ... mínimo X e máximo Y`).
+- **Supported units**: `BRL` (`R$`), `UFM`, and `VR`, normalized to scaled integers with 2 decimal places (`Nat`). Mixed or missing units, fixed single amounts, percentages, installment tiers, and malformed numeric tokens are rejected. Bounds are never silently sorted.
+- **Ordering check (`multa_faixa_invertida`)**: every operative range is checked against `faixaOrdenada minVal maxVal` (`minVal <= maxVal`). Inverted ranges emit a finding and are excluded from pair checks.
+- **High-confidence pair matching (`multa_faixas_incompativeis`, `grau = "provavel"`)**: two ordered ranges are compared only when they come from distinct unrepealed, unsuperseded clauses in the same verifiable snapshot and resolve unambiguously to the same explicit offense provision, the same unit, the same explicit liable party, and the same applicability qualifiers (such as recidivism, severity tier, or periodicity). Disjoint pairs (`¬(max lo1 lo2 <= min hi1 hi2)`) are reported once per pair; touching or overlapping ranges are compatible.
+- **Arithmetic vs. legal boundary**: Lean proves interval ordering (`min <= max`) and inclusive overlap (`max lo1 lo2 <= min hi1 hi2`) over `Nat` via `decide +kernel`. Legal interpretation (implicit repeal, *lex specialis*, or statutory context) remains a human review step.
 
 ## Scaling to Paraná and Brazil
 

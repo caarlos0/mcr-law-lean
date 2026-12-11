@@ -51,6 +51,16 @@ CATEGORY_META = {
         "high",
         "Catálogo oficial registra data de publicação anterior à data de assinatura (sanção).",
     ),
+    "multa_faixa_invertida": (
+        "Multa com faixa invertida",
+        "high",
+        "Valor mínimo da multa é maior que o valor máximo na mesma cláusula (erro aritmético de redação).",
+    ),
+    "multa_faixas_incompativeis": (
+        "Faixas de multa incompatíveis",
+        "med",
+        "Duas cláusulas vigentes para a mesma infração, unidade e sujeito fixam faixas de multa sem sobreposição.",
+    ),
     "paragrafo_unico_com_numerado": (
         "Parágrafo único + §",
         "med",

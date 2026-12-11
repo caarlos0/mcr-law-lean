@@ -113,4 +113,22 @@ theorem exemplo_quorum_registro_ausente :
 theorem exemplo_quorum_membros_ausentes :
     Quorum.avaliar .maioriaAbsoluta none (some ⟨7, 5, 0⟩) = .desconhecido := by decide +kernel
 
+theorem exemplo_multa_ordenada :
+    Regras.faixaOrdenada 10000 50000 = true := by decide +kernel
+
+theorem exemplo_multa_limites_iguais :
+    Regras.faixaOrdenada 25000 25000 = true := by decide +kernel
+
+theorem exemplo_multa_invertida :
+    Regras.faixaOrdenada 50000 10000 = false := by decide +kernel
+
+theorem exemplo_multa_sobreposta :
+    Regras.faixasCompativeis 10000 50000 30000 80000 = true := by decide +kernel
+
+theorem exemplo_multa_tangente :
+    Regras.faixasCompativeis 10000 50000 50000 80000 = true := by decide +kernel
+
+theorem exemplo_multa_disjunta :
+    Regras.faixasCompativeis 10000 50000 60000 80000 = false := by decide +kernel
+
 end BrLaw.Exemplos

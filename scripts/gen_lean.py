@@ -203,8 +203,69 @@ def _render_module(mod: str, items: list[dict]) -> tuple[str, int]:
                 f"= .insuficiente := by decide +kernel"
             )
             count += 1
+        elif cat == "multa_faixa_invertida":
+            lines.append(
+                f"theorem {thm} : BrLaw.Regras.faixaOrdenada "
+                f"{payload['min_value']} {payload['max_value']} = false := by decide +kernel"
+            )
+            count += 1
+        elif cat == "multa_faixas_incompativeis":
+            lines.append(
+                f"theorem {thm} : BrLaw.Regras.faixasCompativeis "
+                f"{payload['lo1']} {payload['hi1']} {payload['lo2']} {payload['hi2']} = false := by decide +kernel"
+            )
+            count += 1
 
         lines.append("")
+
+    lines.append(f"end BrLaw.Achados.{mod}")
+    lines.append("")
+    return "\n".join(lines), count
+
+
+def _render_fine_witnesses(mod: str, fine_audit: dict) -> tuple[str, int]:
+    """Render passing-witness theorems for ordered fine ranges and compatible pairs."""
+    ordered_ranges = [
+        r for r in fine_audit.get("ranges", []) if r.get("operative") and r.get("ordered")
+    ]
+    compat_pairs = [p for p in fine_audit.get("pairs", []) if p.get("compatible")]
+    if not ordered_ranges and not compat_pairs:
+        return "", 0
+
+    lines = [
+        "import BrLaw.Regras",
+        "",
+        "/-!",
+        f"# BrLaw.Achados.{mod}",
+        "",
+        "Provas de testemunho positivo para faixas de multa ordenadas e pares compatíveis.",
+        "Não alteram a contagem de achados problemáticos.",
+        "-/",
+        f"namespace BrLaw.Achados.{mod}",
+        "",
+    ]
+    count = 0
+    for idx, r in enumerate(ordered_ranges, start=1):
+        lines.append(
+            f"-- {r['norma']} | art={r['artigo']} par={r['paragrafo']} inc={r['inciso']} | {r['unit']}"
+        )
+        lines.append(
+            f"theorem faixa_ok_{idx:05d} : BrLaw.Regras.faixaOrdenada "
+            f"{r['min_value']} {r['max_value']} = true := by decide +kernel"
+        )
+        lines.append("")
+        count += 1
+
+    for idx, p in enumerate(compat_pairs, start=1):
+        lines.append(
+            f"-- {p['norma1']} x {p['norma2']} | {p['unit']} | {p['liable_party']}"
+        )
+        lines.append(
+            f"theorem faixas_comp_ok_{idx:05d} : BrLaw.Regras.faixasCompativeis "
+            f"{p['lo1']} {p['hi1']} {p['lo2']} {p['hi2']} = true := by decide +kernel"
+        )
+        lines.append("")
+        count += 1
 
     lines.append(f"end BrLaw.Achados.{mod}")
     lines.append("")
@@ -240,6 +301,15 @@ def generate_lean(
             (out_dir / f"{shard_mod}.lean").write_text(content, encoding="utf-8")
             modules.append(shard_mod)
             total += n
+
+    faixas_path = achados_path.parent / "faixas_multa.json"
+    if faixas_path.exists():
+        fine_audit = json.loads(faixas_path.read_text(encoding="utf-8"))
+        witness_mod = f"{module_name}Faixas"
+        witness_content, witness_n = _render_fine_witnesses(witness_mod, fine_audit)
+        if witness_n > 0:
+            (out_dir / f"{witness_mod}.lean").write_text(witness_content, encoding="utf-8")
+            modules.append(witness_mod)
 
     root_lines = [
         "import BrLaw.Model",
