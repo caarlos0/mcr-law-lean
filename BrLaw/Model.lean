@@ -10,6 +10,8 @@ Cada norma jurídica torna-se um valor Lean verificável pelo kernel (`decide +k
     (exemplo: `§ 1º` = `100`, `§ 1º-A` = `101`).
   - Incisos: `0` = não especificado, `numero * 100 + sufixo` para algarismos romanos
     (exemplo: `I` = `100`, `II-A` = `201`).
+  - Alíneas: `0` = não especificado, `letra * 100 + sufixo` para `a`..`z`
+    (exemplo: `a)` = `100`, `b)` = `200`, `z)` = `2600`).
 * Os artigos ficam em árvore binária de busca ordenada para consulta rápida no kernel.
 -/
 namespace BrLaw
