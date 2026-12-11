@@ -3229,10 +3229,12 @@ III - terceiro.
             pipeline_html = pipeline_match.group(1)
             self.assertIn("Como o pipeline funciona", pipeline_html)
             self.assertIn(
-                "As linhas tracejadas mostram caminhos sem extração de PDF ou sem verificação no Lean. Estamos trabalhando para provar todos os achados no Lean.",
+                "As linhas tracejadas mostram caminhos sem extração de PDF ou o modo opcional sem o kernel do Lean. Todas as 26 categorias de auditoria são provadas pelo kernel do Lean 4 (<code>decide +kernel</code>) quando a verificação está habilitada.",
                 pipeline_html,
             )
-            self.assertIn("Em andamento: provar todos os achados no Lean", pipeline_html)
+            self.assertIn("Modo opcional: execução sem o kernel do Lean", pipeline_html)
+            self.assertNotIn("Estamos trabalhando para provar todos os achados no Lean", pipeline_html)
+            self.assertNotIn("Em andamento: provar todos os achados no Lean", pipeline_html)
             self.assertNotIn("Sem verificação no Lean", pipeline_html)
             self.assertIn("O Lean verifica a proposição codificada.", pipeline_html)
             self.assertIn("LO 2157/1989", pipeline_html)
@@ -3301,7 +3303,11 @@ III - terceiro.
                 desc_el = root_el.find("svg:desc", svg_ns)
                 self.assertIsNotNone(desc_el)
                 self.assertIn(
-                    "Estamos trabalhando para provar todos os achados no Lean.",
+                    "Todas as 26 categorias de auditoria são provadas pelo kernel do Lean 4 (decide +kernel) quando a verificação está habilitada.",
+                    desc_el.text or "",
+                )
+                self.assertNotIn(
+                    "Estamos trabalhando para provar todos os achados no Lean",
                     desc_el.text or "",
                 )
             self.assertIn('<h2 class="panel-title" id="home-legislature-title">Achados por legislatura</h2>', home_html)
@@ -5314,14 +5320,19 @@ const plain = v => JSON.parse(JSON.stringify(v));
         self.assertTrue((title_el.text or "").strip())
         self.assertTrue((desc_el.text or "").strip())
         self.assertIn(
-            "Estamos trabalhando para provar todos os achados no Lean.",
+            "Todas as 26 categorias de auditoria são provadas pelo kernel do Lean 4 (decide +kernel) quando a verificação está habilitada.",
+            desc_el.text or "",
+        )
+        self.assertNotIn(
+            "Estamos trabalhando para provar todos os achados no Lean",
             desc_el.text or "",
         )
         bypass_labels = [
             "".join(t.itertext()).strip()
             for t in svg_root.findall(".//svg:text[@class='pl-bypass-label']", svg_ns)
         ]
-        self.assertIn("Em andamento: provar todos os achados no Lean", bypass_labels)
+        self.assertIn("Modo opcional: execução sem o kernel do Lean", bypass_labels)
+        self.assertNotIn("Em andamento: provar todos os achados no Lean", bypass_labels)
         self.assertNotIn("Sem verificação no Lean", bypass_labels)
 
         def _extract_stages(el: ET.Element) -> list[tuple[str, list[str]]]:
@@ -5350,7 +5361,11 @@ const plain = v => JSON.parse(JSON.stringify(v));
             embedded_desc = embedded_svg.find("svg:desc", svg_ns)
             self.assertIsNotNone(embedded_desc)
             self.assertIn(
-                "Estamos trabalhando para provar todos os achados no Lean.",
+                "Todas as 26 categorias de auditoria são provadas pelo kernel do Lean 4 (decide +kernel) quando a verificação está habilitada.",
+                embedded_desc.text or "",
+            )
+            self.assertNotIn(
+                "Estamos trabalhando para provar todos os achados no Lean",
                 embedded_desc.text or "",
             )
 
