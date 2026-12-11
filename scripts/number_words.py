@@ -280,6 +280,17 @@ def _find_unit_phrase_matches(
     return matches
 
 
+def _parse_centavo_tokens(tokens: list[str], *, allow_historic_hum: bool) -> int | None:
+    if len(tokens) < 2 or tokens[-1] not in ("centavo", "centavos"):
+        return None
+    cents = _parse_cardinal_tokens(tokens[:-1], allow_historic_hum=allow_historic_hum)
+    if cents is None or not (0 <= cents <= 99):
+        return None
+    if not _valid_unit_number(cents, tokens[-1], "centavo", "centavos"):
+        return None
+    return cents
+
+
 def parse_currency_words(
     text: str,
     currency: str,
@@ -313,11 +324,8 @@ def parse_currency_words(
             cent_tokens = tokens
 
         if cent_tokens is not None and not _find_unit_phrase_matches(cent_tokens, singular, plural):
-            cents_unit = cent_tokens[-1]
-            cents = _parse_cardinal_tokens(cent_tokens[:-1], allow_historic_hum=allow_historic_hum)
-            if cents is not None and 0 <= cents <= 99 and _valid_unit_number(
-                cents, cents_unit, "centavo", "centavos"
-            ):
+            cents = _parse_centavo_tokens(cent_tokens, allow_historic_hum=allow_historic_hum)
+            if cents is not None:
                 return cents
 
     unit_matches = _find_unit_phrase_matches(tokens, singular, plural)
@@ -343,15 +351,10 @@ def parse_currency_words(
     if not rest:
         return main_val * 100
 
-    if not allow_centavos:
+    if not allow_centavos or rest[0] != "e":
         return None
-    if len(rest) < 3 or rest[0] != "e" or rest[-1] not in ("centavo", "centavos"):
-        return None
-    cents_unit = rest[-1]
-    cents_val = _parse_cardinal_tokens(rest[1:-1], allow_historic_hum=allow_historic_hum)
-    if cents_val is None or not (0 <= cents_val <= 99):
-        return None
-    if not _valid_unit_number(cents_val, cents_unit, "centavo", "centavos"):
+    cents_val = _parse_centavo_tokens(rest[1:], allow_historic_hum=allow_historic_hum)
+    if cents_val is None:
         return None
     return main_val * 100 + cents_val
 

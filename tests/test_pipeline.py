@@ -16,6 +16,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from scripts.analyze import (
     EVIDENCIA_VALUES,
@@ -40,11 +41,28 @@ from scripts.desig import (
 )
 from scripts.extract_text import has_ocr_noise, is_placeholder_text, looks_like_bad_ocr
 from scripts.gen_lean import _render_module, generate_lean
-from scripts.gen_site import CATEGORY_META, EVIDENCE_META, _fnv1a32, generate_catalog_assets, generate_site
+from scripts.gen_site import (
+    CATEGORY_META,
+    EVIDENCE_META,
+    _compact_evidence,
+    _evidence_snapshot_fingerprint,
+    _fnv1a32,
+    generate_catalog_assets,
+    generate_site,
+)
 from scripts.parse_norma import parse_norma_text
 from scripts.run_mcr import emit_and_verify_outputs
 from scripts.sources.sapl import NormaMeta, save_catalog, save_votacoes_cache
 from scripts.urn import build_urn
+
+
+def _require_lean_fixture_lake(tc: unittest.TestCase, reason: str) -> str:
+    if os.environ.get("RUN_LEAN_FIXTURES") != "1":
+        tc.skipTest(f"Set RUN_LEAN_FIXTURES=1 to {reason}")
+    lake = shutil.which("lake")
+    tc.assertIsNotNone(lake, "RUN_LEAN_FIXTURES=1 requires `lake` in PATH")
+    assert lake is not None
+    return lake
 
 
 class TestUrnAndDesig(unittest.TestCase):
@@ -239,12 +257,40 @@ Art. 3º Esta lei entra em vigor na data de sua publicação.
 
             node = shutil.which("node")
             if node:
-                m = re.search(r"<script>\n(.*?)\n  </script>", html, re.S)
-                self.assertIsNotNone(m)
-                js_file = root / "dashboard.js"
-                js_file.write_text(m.group(1), encoding="utf-8")
-                res = subprocess.run([node, "--check", str(js_file)], capture_output=True, text=True)
-                self.assertEqual(res.returncode, 0, res.stderr)
+                theme_m = re.search(r'<script id="theme-init">\n(.*?)\n  </script>', html, re.S)
+                self.assertIsNotNone(theme_m)
+                app_m = re.search(r"<script>\n(.*?)\n  </script>", html, re.S)
+                self.assertIsNotNone(app_m)
+                for name, script_src in (("theme-init.js", theme_m.group(1)), ("dashboard.js", app_m.group(1))):
+                    js_file = root / name
+                    js_file.write_text(script_src, encoding="utf-8")
+                    res = subprocess.run([node, "--check", str(js_file)], capture_output=True, text=True)
+                    self.assertEqual(res.returncode, 0, res.stderr)
+
+    def test_evidence_snapshot_fingerprint_ignores_invalid_or_missing_source_ids(self) -> None:
+        valid_ev = {
+            "tipo_fonte": "texto_extraido",
+            "source_id": 42,
+            "sha256": "abc123",
+            "inicio": 10,
+            "fim": 25,
+        }
+        invalid_evs = [
+            {"tipo_fonte": "texto_extraido", "source_id": True, "sha256": "x", "inicio": 1, "fim": 2},
+            {"tipo_fonte": "texto_extraido", "source_id": 0, "sha256": "x", "inicio": 1, "fim": 2},
+            {"tipo_fonte": "texto_extraido", "source_id": -5, "sha256": "x", "inicio": 1, "fim": 2},
+            {"tipo_fonte": "texto_extraido", "source_id": "42", "sha256": "x", "inicio": 1, "fim": 2},
+            {"tipo_fonte": "texto_extraido", "sha256": "x", "inicio": 1, "fim": 2},
+            {"tipo_fonte": "catalogo_sapl", "source_id": 42, "sha256": "x", "inicio": 1, "fim": 2},
+        ]
+        row_only_valid = [{"id": "MCR-1", "evidencias": _compact_evidence([valid_ev])}]
+        row_with_invalids = [{"id": "MCR-1", "evidencias": _compact_evidence([valid_ev, *invalid_evs])}]
+        self.assertEqual(
+            _evidence_snapshot_fingerprint(row_with_invalids),
+            _evidence_snapshot_fingerprint(row_only_valid),
+        )
+        expected = hashlib.sha256(b"MCR-1|0|42|abc123|10|25\n").hexdigest()[:12]
+        self.assertEqual(_evidence_snapshot_fingerprint(row_only_valid), expected)
 
     def test_lean_files_have_no_sorry(self) -> None:
         repo_root = Path(__file__).resolve().parent.parent
@@ -1286,15 +1332,6 @@ III - terceiro.
             self.assertIn("parseAuditLawId", html)
             self.assertIn("applyHashRoute", html)
 
-            node = shutil.which("node")
-            if node:
-                m = re.search(r"<script>\n(.*?)\n  </script>", html, re.S)
-                self.assertIsNotNone(m)
-                js_file = root / "dashboard.js"
-                js_file.write_text(m.group(1), encoding="utf-8")
-                res = subprocess.run([node, "--check", str(js_file)], capture_output=True, text=True)
-                self.assertEqual(res.returncode, 0, res.stderr)
-
     def test_evidence_spans_hashes_and_catalog_pointers(self) -> None:
         lc_base = NormaMeta(
             urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:2010-05-10;10",
@@ -1522,7 +1559,7 @@ III - terceiro.
                 self.assertLess(ev.inicio, ev.fim)
                 self.assertEqual(text[ev.inicio : ev.fim], ev.trecho_exato)
 
-    def test_tampered_or_missing_verified_evidence_fails_generation_and_kernel(self) -> None:
+    def test_tampered_or_missing_verified_evidence_fails_generation(self) -> None:
         meta = NormaMeta(
             urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2024-06-15;7001",
             source_id=7001,
@@ -1607,28 +1644,90 @@ III - terceiro.
             self.assertEqual(shard2.read_text(encoding="utf-8"), prior_shard2)
             self.assertEqual(valid_root.read_text(encoding="utf-8"), prior_root)
 
-            lake = shutil.which("lake")
-            if lake:
-                repo_root = Path(__file__).resolve().parent.parent
-                ok = subprocess.run(
-                    [lake, "env", "lean", str(valid_lean)],
-                    cwd=repo_root,
-                    capture_output=True,
-                    text=True,
-                )
-                self.assertEqual(ok.returncode, 0, ok.stderr + ok.stdout)
+    def test_verified_evidence_theorems_under_lean(self) -> None:
+        lake = _require_lean_fixture_lake(self, "verify extracted-evidence theorems under Lean")
+        meta = NormaMeta(
+            urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2024-06-15;7001",
+            source_id=7001,
+            tipo_id=1,
+            tipo_sigla="LO",
+            tipo_descricao="Lei Ordinária",
+            numero="7001",
+            ano=2024,
+            data="2024-06-15",
+            data_publicacao="2024-06-20",
+            ementa="Teste data impossível",
+            url_norma="https://sapl.marechalcandidorondon.pr.leg.br/norma/7001",
+            url_pdf=None,
+        )
+        text = "Art. 1º O prazo encerra em 31 de abril de 2024.\n"
+        achados, summary = analyze_corpus([meta], {meta.urn: parse_norma_text(text)})
+        date_findings = [a for a in achados if a.categoria == "data_impossivel"]
+        self.assertEqual(len(date_findings), 1)
 
-                tampered_lean = root / "BrLaw" / "Achados" / "TamperedLean.lean"
-                tampered_code = valid_code.replace(" 31 4 2024 :=", " 30 2 2024 :=")
-                self.assertNotEqual(tampered_code, valid_code)
-                tampered_lean.write_text(tampered_code, encoding="utf-8")
-                bad = subprocess.run(
-                    [lake, "env", "lean", str(tampered_lean)],
-                    cwd=repo_root,
-                    capture_output=True,
-                    text=True,
-                )
-                self.assertNotEqual(bad.returncode, 0, "Tampered DataExtraidaConfere theorem unexpectedly compiled")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out_dir = root / "resultados"
+            write_results(date_findings, summary, out_dir)
+            achados_path = out_dir / "achados.json"
+            self.assertEqual(generate_lean(achados_path, root, module_name="Valid"), 1)
+            valid_lean = root / "BrLaw" / "Achados" / "Valid.lean"
+            valid_code = valid_lean.read_text(encoding="utf-8")
+
+            repo_root = Path(__file__).resolve().parent.parent
+            ok = subprocess.run(
+                [lake, "env", "lean", str(valid_lean)],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(ok.returncode, 0, ok.stderr + ok.stdout)
+
+            tampered_lean = root / "BrLaw" / "Achados" / "TamperedLean.lean"
+            tampered_code = valid_code.replace(" 31 4 2024 :=", " 30 2 2024 :=")
+            self.assertNotEqual(tampered_code, valid_code)
+            tampered_lean.write_text(tampered_code, encoding="utf-8")
+            bad = subprocess.run(
+                [lake, "env", "lean", str(tampered_lean)],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(bad.returncode, 0, "Tampered DataExtraidaConfere theorem unexpectedly compiled")
+
+    def test_lean_fixture_opt_in_fails_when_lake_missing(self) -> None:
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("RUN_LEAN_FIXTURES", None)
+            with self.assertRaises(unittest.SkipTest):
+                _require_lean_fixture_lake(self, "verify Lean fixtures")
+        with mock.patch.dict(os.environ, {"RUN_LEAN_FIXTURES": "0"}, clear=False):
+            with self.assertRaises(unittest.SkipTest):
+                _require_lean_fixture_lake(self, "verify Lean fixtures")
+        with mock.patch.dict(os.environ, {"RUN_LEAN_FIXTURES": "1"}, clear=False):
+            with mock.patch("shutil.which", return_value=None):
+                with self.assertRaises(AssertionError):
+                    _require_lean_fixture_lake(self, "verify Lean fixtures")
+
+    def test_taskfile_python_test_blocks_inherited_lean_fixture_opt_in(self) -> None:
+        taskfile = (Path(__file__).resolve().parent.parent / "Taskfile.yaml").read_text(encoding="utf-8")
+        test_block = re.search(r"(?ms)^  test:\n(.*?)(?=^  \S|\Z)", taskfile)
+        fixtures_block = re.search(r"(?ms)^  test-lean-fixtures:\n(.*?)(?=^  \S|\Z)", taskfile)
+        check_block = re.search(r"(?ms)^  check:\n(.*?)(?=^  \S|\Z)", taskfile)
+        self.assertIsNotNone(test_block)
+        self.assertIsNotNone(fixtures_block)
+        self.assertIsNotNone(check_block)
+
+        assert test_block is not None and fixtures_block is not None and check_block is not None
+        self.assertIn("RUN_LEAN_FIXTURES=0 uv run python -m unittest discover -s tests -v", test_block.group(1))
+        build_pos = fixtures_block.group(1).find("lake build BrLaw")
+        opt_in_pos = fixtures_block.group(1).find("RUN_LEAN_FIXTURES=1")
+        self.assertGreaterEqual(build_pos, 0)
+        self.assertGreater(opt_in_pos, build_pos)
+
+        test_pos = check_block.group(1).find("task: test\n")
+        fixtures_pos = check_block.group(1).find("task: test-lean-fixtures")
+        self.assertGreaterEqual(test_pos, 0)
+        self.assertGreater(fixtures_pos, test_pos)
 
     def test_generate_site_home_view_and_minimal_footer(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1729,15 +1828,6 @@ III - terceiro.
             self.assertIn('base === "inicio"', html)
             self.assertIn('base === "catalogo"', html)
             self.assertIn('if (activeView === "home") return;', html)
-
-            node = shutil.which("node")
-            if node:
-                m = re.search(r"<script>\n(.*?)\n  </script>", html, re.S)
-                self.assertIsNotNone(m)
-                js_file = root / "dashboard.js"
-                js_file.write_text(m.group(1), encoding="utf-8")
-                res = subprocess.run([node, "--check", str(js_file)], capture_output=True, text=True)
-                self.assertEqual(res.returncode, 0, res.stderr)
 
     def test_back_from_catalog_closes_law_modal(self) -> None:
         node = shutil.which("node")
@@ -2598,15 +2688,6 @@ assert.equal(getEl("modal-findings").hidden, true);
             media_480 = re.search(r"@media\s*\(max-width:\s*480px\)\s*\{(.*?)\n    \}", html, re.S)
             self.assertIsNotNone(media_480)
             self.assertIn("grid-column: 1 / -1; grid-row: 2;", media_480.group(1))
-
-            node = shutil.which("node")
-            if node:
-                m = re.search(r"<script>\n(.*?)\n  </script>", html, re.S)
-                self.assertIsNotNone(m)
-                js_file = root / "dashboard.js"
-                js_file.write_text(m.group(1), encoding="utf-8")
-                res = subprocess.run([node, "--check", str(js_file)], capture_output=True, text=True)
-                self.assertEqual(res.returncode, 0, res.stderr)
 
     def test_combined_year_chart_behavior(self) -> None:
         node = shutil.which("node")
@@ -4687,15 +4768,6 @@ class TestNegativeControlsAndEvidence(unittest.TestCase):
                 self.assertEqual(rows_by_id[f.id]["evidencia"], "structurally_checked")
                 self.assertIn("BrLaw/Achados/Mcr.lean#L", rows_by_id[f.id]["url_prova"])
 
-            node = shutil.which("node")
-            if node:
-                m = re.search(r"<script>\n(.*?)\n  </script>", html, re.S)
-                self.assertIsNotNone(m)
-                js_file = root / "dashboard.js"
-                js_file.write_text(m.group(1), encoding="utf-8")
-                res = subprocess.run([node, "--check", str(js_file)], capture_output=True, text=True)
-                self.assertEqual(res.returncode, 0, res.stderr)
-
     def test_gen_lean_rejects_unknown_category_and_duplicate_theorem(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -5268,21 +5340,43 @@ class TestNegativeControlsAndEvidence(unittest.TestCase):
                 self.assertEqual(badges_verified["scopeClass"], "ok")
                 self.assertEqual(badges_verified["scopeLabel"], "Extração verificada no kernel")
 
-            # 3. --verify-lean build failure: returns nonzero, no promotion, refreshes stale verified dashboard
-            achados, summary = _run_fixture([(meta, text)])
+            # 3. --verify-lean build failure reusing previously verified rows: demotes before build,
+            # returns nonzero, no promotion, and refreshes stale verified JSON/CSV/dashboard
+            self.assertEqual(achados[0].evidencia, "kernel_verified")
+            mid_build_states: dict[str, str] = {}
+
+            def _failing_builder(_root: Path) -> int:
+                mid_build_states["json"] = json.loads(
+                    (out_dir / "achados.json").read_text(encoding="utf-8")
+                )[0]["evidencia"]
+                with (out_dir / "achados.csv").open("r", encoding="utf-8", newline="") as fp:
+                    mid_build_states["csv"] = next(csv.DictReader(fp))["evidencia"]
+                mid_build_states["html"] = _extract_embedded_rows(html_path)[0]["evidencia"]
+                return 1
+
             rc = emit_and_verify_outputs(
                 achados,
                 summary,
                 out_dir,
                 root,
                 verify_lean=True,
-                lean_builder=lambda _root: 1,
+                lean_builder=_failing_builder,
             )
             self.assertEqual(rc, 1)
+            self.assertEqual(
+                mid_build_states,
+                {
+                    "json": "structurally_checked",
+                    "csv": "structurally_checked",
+                    "html": "structurally_checked",
+                },
+            )
             self.assertEqual(
                 json.loads((out_dir / "achados.json").read_text(encoding="utf-8"))[0]["evidencia"],
                 "structurally_checked",
             )
+            with (out_dir / "achados.csv").open("r", encoding="utf-8", newline="") as fp:
+                self.assertEqual(next(csv.DictReader(fp))["evidencia"], "structurally_checked")
             failed_rows = _extract_embedded_rows(html_path)
             self.assertEqual(failed_rows[0]["evidencia"], "structurally_checked")
             badges_failed = _probe_row_badges(html_path, failed_rows[0], root)
@@ -5291,6 +5385,29 @@ class TestNegativeControlsAndEvidence(unittest.TestCase):
                 self.assertEqual(badges_failed["scopeClass"], "muted")
                 self.assertEqual(badges_failed["scopeLabel"], "Decodificação no kernel pendente")
                 self.assertNotIn("verificada no kernel", badges_failed["scopeLabel"].lower())
+
+            # 3b. No-verify rerun with previously verified row demotes kernel_verified, preserves source_extracted
+            achados[0].evidencia = "kernel_verified"
+            rc = emit_and_verify_outputs(achados, summary, out_dir, root, verify_lean=False)
+            self.assertEqual(rc, 0)
+            self.assertEqual(
+                json.loads((out_dir / "achados.json").read_text(encoding="utf-8"))[0]["evidencia"],
+                "structurally_checked",
+            )
+            with (out_dir / "achados.csv").open("r", encoding="utf-8", newline="") as fp:
+                self.assertEqual(next(csv.DictReader(fp))["evidencia"], "structurally_checked")
+            self.assertEqual(_extract_embedded_rows(html_path)[0]["evidencia"], "structurally_checked")
+
+            achados[0].evidencia = "source_extracted"
+            rc = emit_and_verify_outputs(achados, summary, out_dir, root, verify_lean=False)
+            self.assertEqual(rc, 0)
+            self.assertEqual(
+                json.loads((out_dir / "achados.json").read_text(encoding="utf-8"))[0]["evidencia"],
+                "source_extracted",
+            )
+            with (out_dir / "achados.csv").open("r", encoding="utf-8", newline="") as fp:
+                self.assertEqual(next(csv.DictReader(fp))["evidencia"], "source_extracted")
+            self.assertEqual(_extract_embedded_rows(html_path)[0]["evidencia"], "source_extracted")
 
             # 4. --verify-lean declaration count mismatch: fails nonzero without invoking lake build or promoting
             achados, summary = _run_fixture([(meta, text)])
@@ -5318,11 +5435,7 @@ class TestNegativeControlsAndEvidence(unittest.TestCase):
             )
 
     def test_negative_control_theorems_under_lean(self) -> None:
-        if os.environ.get("RUN_LEAN_FIXTURES") != "1":
-            self.skipTest("Set RUN_LEAN_FIXTURES=1 to verify negative-control theorems under Lean")
-
-        lake = shutil.which("lake")
-        self.assertIsNotNone(lake, "RUN_LEAN_FIXTURES=1 requires `lake` in PATH")
+        lake = _require_lean_fixture_lake(self, "verify negative-control theorems under Lean")
 
         cases = _build_negative_control_cases()
         items = []

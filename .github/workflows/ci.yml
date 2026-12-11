@@ -32,7 +32,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v7
       - uses: leanprover/lean-action@v1
         with:
           auto-config: false
           build: true
+      - name: Run Lean kernel fixture tests
+        env:
+          RUN_LEAN_FIXTURES: "1"
+        run: |
+          lake build BrLaw
+          uv run --locked python -m unittest -v \
+            tests.test_pipeline.TestParseAnalyzeAndGenLean.test_verified_evidence_theorems_under_lean \
+            tests.test_pipeline.TestNegativeControlsAndEvidence.test_negative_control_theorems_under_lean

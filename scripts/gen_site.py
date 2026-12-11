@@ -435,13 +435,10 @@ def _evidence_snapshot_fingerprint(rows: list[dict]) -> str:
     for r in rows:
         row_id = str(r.get("id") or "")
         for idx, ev in enumerate(r.get("evidencias") or []):
-            if ev.get("tipo_fonte") != "texto_extraido":
-                continue
-            sid = ev.get("source_id")
-            if not (isinstance(sid, int) and not isinstance(sid, bool) and sid > 0):
+            if ev.get("tipo_fonte") != "texto_extraido" or "source_id" not in ev:
                 continue
             h.update(
-                f"{row_id}|{idx}|{sid}|{ev.get('sha256', '')}|{ev.get('inicio', 0)}|{ev.get('fim', 0)}\n".encode(
+                f"{row_id}|{idx}|{ev['source_id']}|{ev.get('sha256', '')}|{ev.get('inicio', 0)}|{ev.get('fim', 0)}\n".encode(
                     "utf-8"
                 )
             )
