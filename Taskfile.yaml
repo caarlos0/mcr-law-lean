@@ -3,6 +3,7 @@ version: "3"
 vars:
   TIPOS: "1,2,3,11"
   CF_PROJECT: "mcr-law-lean"
+  PORT: "8000"
 
 tasks:
   default:
@@ -39,6 +40,13 @@ tasks:
     desc: Generate the static dashboard (docs/index.html)
     cmds:
       - uv run python -m scripts.gen_site
+
+  serve:
+    desc: Generate the dashboard and serve docs/ locally for testing
+    deps:
+      - site
+    cmds:
+      - uv run python -m http.server {{.PORT}} --bind 127.0.0.1 --directory docs
 
   deploy:
     desc: Generate the dashboard and deploy docs/ to Cloudflare Pages
