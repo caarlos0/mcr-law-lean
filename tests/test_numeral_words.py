@@ -447,6 +447,32 @@ ANEXO I
         achados, _ = analyze_corpus([meta], {meta.urn: parsed})
         self.assertEqual([a for a in achados if a.categoria == "numeral_extenso_divergente"], [])
 
+    def test_signed_after_clause_punctuation_and_alphanumeric_identifier_prefix(self) -> None:
+        meta = self._meta("102")
+        for skipped_text in (
+            "Art. 1º Valor:− R$ 30.00 (vinte reais).",
+            "Art. 1º Valor;− R$ 30,00 (vinte reais).",
+            "Art. 1º Valor=+ 5% (dez por cento).",
+            "Art. 1º Multa de R$ 12 a R$ 30,00 (vinte reais).",
+            "Art. 1º Multa de R$ 12\na R$ 30,00 (vinte reais).",
+        ):
+            with self.subTest(skipped=skipped_text):
+                parsed = parse_norma_text(skipped_text, norma_data=meta.data)
+                self.assertEqual(parsed.numerais, [])
+
+        for expected_text in (
+            "Art. 1º Valor: R$ 30.00 (vinte reais).",
+            "Art. 1º Lote 12A R$ 30,00 (vinte reais).",
+        ):
+            with self.subTest(expected=expected_text):
+                parsed = parse_norma_text(expected_text, norma_data=meta.data)
+                self.assertEqual(len(parsed.numerais), 1)
+                self.assertEqual(parsed.numerais[0].numerico, 3000)
+                self.assertEqual(parsed.numerais[0].por_extenso, 2000)
+                achados, _ = analyze_corpus([meta], {meta.urn: parsed})
+                num_achados = [a for a in achados if a.categoria == "numeral_extenso_divergente"]
+                self.assertEqual(len(num_achados), 1)
+
     def test_mismatches_generate_achados_lean_and_dashboard(self) -> None:
         meta = self._meta("103")
         text = """

@@ -329,15 +329,15 @@ RE_PCT_PARENS = re.compile(
     r"((?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?)[ \t]*%"
     r"[ \t]*(?:\r?\n[ \t]*)?\(([^()]{1,240})\)"
 )
-RE_SIGNED_PREFIX = re.compile(r"(?:^|[\s(])[-+–—\u2212][ \t]*$")
+RE_SIGNED_PREFIX = re.compile(r"(?:^|[\s(\[:,;=])[-+–—\u2212][ \t]*$")
 RE_RANGE_A_ATE_PREFIX = re.compile(
-    r"\d(?:[.,]\d+)*[ \t]*%?[ \t]*(?:\r?\n[ \t]*)?(?:a|at[ée])[ \t]*(?:\r?\n[ \t]*)?$",
+    r"\d(?:[.,]\d+)*[ \t]*%?(?:[ \t]+|[ \t]*\r?\n[ \t]*)(?:a|at[ée])(?:[ \t]+|[ \t]*\r?\n[ \t]*)$",
     re.IGNORECASE,
 )
 RE_RANGE_ENTRE_PREFIX = re.compile(
-    r"\bentre[ \t]*(?:\r?\n[ \t]*)?"
+    r"\bentre(?:[ \t]+|[ \t]*\r?\n[ \t]*)"
     r"(?:(?:NCz|NCZ|NCr|NCR|Ncr|Cz|CZ|Cr|CR|R)\$[ \t]*)?"
-    r"\d(?:[.,]\d+)*[ \t]*%?[ \t]*(?:\r?\n[ \t]*)?e[ \t]*(?:\r?\n[ \t]*)?$",
+    r"\d(?:[.,]\d+)*[ \t]*%?(?:[ \t]+|[ \t]*\r?\n[ \t]*)e(?:[ \t]+|[ \t]*\r?\n[ \t]*)$",
     re.IGNORECASE,
 )
 RE_RANGE_DASH_PREFIX = re.compile(r"\d(?:[.,]\d+)*[ \t]*%?[ \t]*[-–—\u2212][ \t]*$")
