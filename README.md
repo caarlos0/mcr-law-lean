@@ -6,11 +6,11 @@ Adapts the approach of [`dg996/dvns-law`](https://github.com/dg996/dvns-law) and
 
 ## From PDFs to auditable findings
 
-![Six stages from SAPL PDFs and metadata to public findings: extract text or use OCR, parse, check objective rules with evidence, and optionally verify encoded propositions in Lean.](docs/pipeline-infographic.png)
+![Six stages from SAPL PDFs and metadata to public findings, with work under way to verify all findings in Lean.](docs/pipeline-infographic.png)
 
 [Editable SVG](docs/pipeline-infographic.svg)
 
-Dashed lines mark two direct paths: catalog metadata checks that do not require PDF text extraction, and structural findings published to the dashboard without running the Lean 4 kernel gate (`task analyze -- --verify-lean` promotes rows to `kernel_verified` only after `lake build` succeeds on the exact generated modules).
+Dashed lines mark two direct paths: catalog metadata checks that do not require PDF text extraction, and structural findings published to the dashboard without running the Lean 4 kernel gate (`task analyze -- --verify-lean` promotes rows to `kernel_verified` only after `lake build` succeeds on the exact generated modules). We are working to verify all findings in Lean and will remove the second dashed path once the Lean gate is mandatory.
 
 Real example from the cached text snapshot of LO 2157/1989 ([SAPL record 12952](https://sapl.marechalcandidorondon.pr.leg.br/norma/12952), line 145): the extracted quote `31 de novembro de 1989` feeds a `DataExtraidaConfere` proposition where Lean checks both that the cached quote decodes to `(31, 11, 1989)` (`decodificarDataExtenso`) and that November has no day 31 (`dataValida 31 11 1989 = false`). Neither check authenticates the official PDF, OCR output, or SAPL metadata; confirming those still requires inspecting the source. See [Source evidence and proof scope](#source-evidence-and-proof-scope).
 
