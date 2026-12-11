@@ -63,7 +63,10 @@ def _render_module(mod: str, items: list[dict]) -> tuple[str, int]:
         cat = item["categoria"]
         thm = item["teorema"]
         payload = item["payload"]
-        lines.append(f"-- {item['id']} | {item['norma_origem']} | {item['detalhe']}")
+        comment = " ".join(
+            f"{item['id']} | {item['norma_origem']} | {item['detalhe']}".split()
+        )
+        lines.append(f"-- {comment}")
 
         if cat == "data_impossivel":
             lines.append(
@@ -183,6 +186,12 @@ def _render_module(mod: str, items: list[dict]) -> tuple[str, int]:
             post = payload["posterior"]
             lines.append(
                 f"theorem {thm} : (BrLaw.saltos [{xs}]).contains ({ant}, {post}) = true := by decide +kernel"
+            )
+            count += 1
+        elif cat == "numeral_extenso_divergente":
+            lines.append(
+                f"theorem {thm} : ({payload['numerico']} : Nat) ≠ "
+                f"{payload['por_extenso']} := by decide +kernel"
             )
             count += 1
 

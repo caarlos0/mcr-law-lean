@@ -152,6 +152,10 @@ def analyze_corpus(
         reais, cents = divmod(centavos, 100)
         return f"R$ {reais:_},{cents:02d}".replace("_", ".")
 
+    def _fmt_pct(centesimos: int) -> str:
+        inteiros, frac = divmod(centesimos, 100)
+        return f"{inteiros:_},{frac:02d}%".replace("_", ".")
+
     # 1b. Double repeals: a norm repealed in whole by two laws on strictly different dates
     for target_urn, events in revogada_norma_eventos.items():
         by_repealer: dict[str, tuple[int, NormaMeta, str]] = {}
@@ -358,6 +362,39 @@ def analyze_corpus(
                         trecho=cred.snippet,
                         teorema=thm,
                         payload={"declarado": cred.declarado, "parcelas": cred.parcelas},
+                    )
+                )
+
+        # 1h. Written-out numerals vs numeric amounts (BRL and percentages)
+        for num in parsed.numerais:
+            if num.numerico != num.por_extenso:
+                aid, thm = next_id("num_extenso")
+                fmt = _fmt_brl if num.unidade == "centavos" else _fmt_pct
+                achados.append(
+                    Achado(
+                        id=aid,
+                        categoria="numeral_extenso_divergente",
+                        grau="provavel",
+                        urn_origem=meta.urn,
+                        norma_origem=label_origem,
+                        url_origem=meta.url_norma,
+                        urn_alvo=meta.urn,
+                        norma_alvo=label_origem,
+                        url_alvo=meta.url_norma,
+                        artigo=0,
+                        paragrafo=0,
+                        detalhe=(
+                            f"Valor numérico ({fmt(num.numerico)}) diverge do valor "
+                            f"por extenso ({fmt(num.por_extenso)})"
+                        ),
+                        trecho=num.snippet,
+                        teorema=thm,
+                        payload={
+                            "unidade": num.unidade,
+                            "numerico": num.numerico,
+                            "por_extenso": num.por_extenso,
+                            "par_original": num.par_original,
+                        },
                     )
                 )
 

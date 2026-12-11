@@ -392,6 +392,7 @@ Art. 2º Esta Lei entra em vigor na data de sua publicação.
 
             catalog = [
                 {
+                    "urn": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-02-10;100",
                     "source_id": 101,
                     "tipo_sigla": "LO",
                     "numero": "100",
@@ -402,6 +403,7 @@ Art. 2º Esta Lei entra em vigor na data de sua publicação.
                     "url_pdf": "https://example.org/101.pdf",
                 },
                 {
+                    "urn": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:2024-08-15;50",
                     "source_id": 102,
                     "tipo_sigla": "LC",
                     "numero": "50",
@@ -424,7 +426,13 @@ Art. 2º Esta Lei entra em vigor na data de sua publicação.
 
             count = generate_catalog_assets(
                 data_dir,
-                achados=[{"norma_origem": "LO 100/2020"}],
+                achados=[
+                    {
+                        "urn_origem": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-02-10;100",
+                        "norma_origem": "LO 100/2020",
+                        "url_origem": "https://example.org/101",
+                    }
+                ],
                 resumo={"revogadas": {"101": "LO 200/2023"}},
                 docs_dir=docs_dir,
             )
@@ -651,8 +659,15 @@ III - terceiro.
         self.assertEqual(len(by_cat.get("alinea_duplicada", [])), 1)
         self.assertEqual(len(by_cat.get("salto_numeracao_alinea", [])), 1)
 
-        # End-to-end JSON -> Lean -> dashboard verification for all new categories
-        full_text = text + "\nArt. 4. Artigo 4 sem ordinal.\n§ 1º Único parágrafo numerado.\nArt. 6º Salto de artigo.\n"
+        # End-to-end JSON -> Lean -> dashboard verification for all new categories,
+        # including a wrapped article heading ("Artigo\n7º") that must stay on one Lean comment line.
+        full_text = (
+            text
+            + "\nArt. 4. Artigo 4 sem ordinal.\n"
+            + "§ 1º Único parágrafo numerado.\n"
+            + "Art. 6º Salto de artigo.\n"
+            + "Artigo\n7º Cabeçalho quebrado em duas linhas.\n"
+        )
         meta_full = self._mk_meta(731)
         achados_full, summary_full = analyze_corpus([meta_full], {meta_full.urn: parse_norma_text(full_text)})
         expected_new_cats = {
@@ -670,6 +685,8 @@ III - terceiro.
         self.assertTrue(expected_new_cats.issubset(found_cats), f"Missing: {expected_new_cats - found_cats}")
         for cat in expected_new_cats:
             self.assertIn(cat, CATEGORY_META)
+        for a in achados_full:
+            self.assertNotIn("\n", a.detalhe)
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -682,13 +699,261 @@ III - terceiro.
             self.assertIn("BrLaw.Regras.paragrafoNumeradoIsolado", lean_code)
             self.assertIn("BrLaw.duplicados", lean_code)
             self.assertIn("BrLaw.saltos", lean_code)
+            self.assertIn("Artigo 7º", lean_code)
             self.assertEqual(lean_code.count(":= by decide +kernel"), len(achados_full))
+            for line in lean_code.splitlines():
+                stripped = line.strip()
+                if not stripped:
+                    continue
+                self.assertFalse(
+                    stripped.startswith("7º"),
+                    f"Wrapped heading escaped Lean comment: {line!r}",
+                )
 
             site_rows = generate_site(out_dir, root / "docs" / "index.html")
             self.assertEqual(site_rows, len(achados_full))
             html = (root / "docs" / "index.html").read_text(encoding="utf-8")
             for cat in expected_new_cats:
                 self.assertIn(cat, html)
+
+    def test_lc95_spaced_paragraph_suffix(self) -> None:
+        text = (
+            "Art. 1º Disposição principal.\n"
+            "§ 1º Primeiro.\n"
+            "§ 1º - A Acrescido.\n"
+            "§ 2º Segundo.\n"
+        )
+        parsed = parse_norma_text(text)
+        self.assertEqual(parsed.artigos[0].paragrafos, [100, 101, 200])
+        self.assertEqual([p.desig for p in parsed.artigo_ocorrencias[0].paragrafos], [100, 101, 200])
+
+        meta = self._mk_meta(732)
+        achados, _ = analyze_corpus([meta], {meta.urn: parsed})
+        cats = [a.categoria for a in achados]
+        self.assertNotIn("paragrafo_duplicado", cats)
+        self.assertNotIn("salto_numeracao_paragrafo", cats)
+
+    def test_generate_site_origin_law_id_and_deeplinks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_dir = root / "data" / "mcr"
+            (data_dir / "txt").mkdir(parents=True)
+            res_dir = root / "resultados"
+            res_dir.mkdir(parents=True)
+            docs_dir = root / "docs"
+
+            dup_urn = "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-03-05;200"
+            same_url_dup_urn = "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2022-04-06;300"
+
+            catalog = [
+                # Duplicate labels ("LO 100/2020") with different URNs
+                {
+                    "urn": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-01-10;100",
+                    "source_id": 1001,
+                    "tipo_sigla": "LO",
+                    "numero": "100",
+                    "ano": 2020,
+                    "data": "2020-01-10",
+                    "ementa": "Primeira LO 100/2020.",
+                    "url_norma": "https://example.org/norma/1001",
+                    "url_pdf": None,
+                },
+                {
+                    "urn": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-06-20;100",
+                    "source_id": 1002,
+                    "tipo_sigla": "LO",
+                    "numero": "100",
+                    "ano": 2020,
+                    "data": "2020-06-20",
+                    "ementa": "Segunda LO 100/2020.",
+                    "url_norma": "https://example.org/norma/1002",
+                    "url_pdf": None,
+                },
+                # Duplicate URNs with distinct SAPL URLs
+                {
+                    "urn": dup_urn,
+                    "source_id": 2001,
+                    "tipo_sigla": "LO",
+                    "numero": "200",
+                    "ano": 2021,
+                    "data": "2021-03-05",
+                    "ementa": "LO 200/2021 candidato A.",
+                    "url_norma": "https://example.org/norma/2001",
+                    "url_pdf": None,
+                },
+                {
+                    "urn": dup_urn,
+                    "source_id": 2002,
+                    "tipo_sigla": "LO",
+                    "numero": "200",
+                    "ano": 2021,
+                    "data": "2021-03-05",
+                    "ementa": "LO 200/2021 candidato B.",
+                    "url_norma": "https://example.org/norma/2002",
+                    "url_pdf": None,
+                },
+                # Duplicate URNs with identical SAPL URL (unresolvably ambiguous)
+                {
+                    "urn": same_url_dup_urn,
+                    "source_id": 3001,
+                    "tipo_sigla": "LO",
+                    "numero": "300",
+                    "ano": 2022,
+                    "data": "2022-04-06",
+                    "ementa": "LO 300/2022 A.",
+                    "url_norma": "https://example.org/norma/3000",
+                    "url_pdf": None,
+                },
+                {
+                    "urn": same_url_dup_urn,
+                    "source_id": 3002,
+                    "tipo_sigla": "LO",
+                    "numero": "300",
+                    "ano": 2022,
+                    "data": "2022-04-06",
+                    "ementa": "LO 300/2022 B.",
+                    "url_norma": "https://example.org/norma/3000",
+                    "url_pdf": None,
+                },
+            ]
+            (data_dir / "catalog.json").write_text(json.dumps(catalog), encoding="utf-8")
+
+            achados = [
+                # Two findings for source_id 1001
+                {
+                    "id": "MCR-00001",
+                    "categoria": "palavra_repetida",
+                    "grau": "certo",
+                    "urn_origem": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-01-10;100",
+                    "norma_origem": "LO 100/2020",
+                    "url_origem": "https://example.org/norma/1001",
+                    "norma_alvo": "LO 100/2020",
+                    "url_alvo": "https://example.org/norma/1001",
+                    "detalhe": "Primeiro achado em 1001",
+                    "trecho": "trecho 1",
+                    "teorema": "thm_1",
+                },
+                {
+                    "id": "MCR-00002",
+                    "categoria": "numeracao_duplicada",
+                    "grau": "certo",
+                    "urn_origem": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-01-10;100",
+                    "norma_origem": "LO 100/2020",
+                    "url_origem": "https://example.org/norma/1001",
+                    "norma_alvo": "LO 100/2020",
+                    "url_alvo": "https://example.org/norma/1001",
+                    "detalhe": "Segundo achado em 1001",
+                    "trecho": "trecho 2",
+                    "teorema": "thm_2",
+                },
+                # Duplicate URN disambiguated by exact url_origem/url_norma -> 2002
+                {
+                    "id": "MCR-00003",
+                    "categoria": "palavra_repetida",
+                    "grau": "certo",
+                    "urn_origem": dup_urn,
+                    "norma_origem": "LO 200/2021",
+                    "url_origem": "https://example.org/norma/2002",
+                    "norma_alvo": "LO 200/2021",
+                    "url_alvo": "https://example.org/norma/2002",
+                    "detalhe": "Desambiguado por URL",
+                    "trecho": "trecho 3",
+                    "teorema": "thm_3",
+                },
+                # Duplicate URN with empty url_origem -> ambiguous (None)
+                {
+                    "id": "MCR-00004",
+                    "categoria": "palavra_repetida",
+                    "grau": "certo",
+                    "urn_origem": dup_urn,
+                    "norma_origem": "LO 200/2021",
+                    "url_origem": "",
+                    "norma_alvo": "LO 200/2021",
+                    "url_alvo": "",
+                    "detalhe": "Ambíguo sem URL",
+                    "trecho": "trecho 4",
+                    "teorema": "thm_4",
+                },
+                # Duplicate URN where URL still matches 2 candidates -> ambiguous (None)
+                {
+                    "id": "MCR-00005",
+                    "categoria": "palavra_repetida",
+                    "grau": "certo",
+                    "urn_origem": same_url_dup_urn,
+                    "norma_origem": "LO 300/2022",
+                    "url_origem": "https://example.org/norma/3000",
+                    "norma_alvo": "LO 300/2022",
+                    "url_alvo": "https://example.org/norma/3000",
+                    "detalhe": "Ambíguo mesmo com URL",
+                    "trecho": "trecho 5",
+                    "teorema": "thm_5",
+                },
+                # Unmatched URN even though label and URL match 1002 -> must stay None
+                {
+                    "id": "MCR-00006",
+                    "categoria": "palavra_repetida",
+                    "grau": "certo",
+                    "urn_origem": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2099-01-01;999",
+                    "norma_origem": "LO 100/2020",
+                    "url_origem": "https://example.org/norma/1002",
+                    "norma_alvo": "LO 100/2020",
+                    "url_alvo": "https://example.org/norma/1002",
+                    "detalhe": "URN ausente no catálogo",
+                    "trecho": "trecho 6",
+                    "teorema": "thm_6",
+                },
+            ]
+            resumo = {
+                "normas_no_catalogo": len(catalog),
+                "normas_com_texto": 0,
+                "normas_revogadas_detectadas": 0,
+                "total_achados": len(achados),
+                "revogadas": {},
+            }
+            (res_dir / "achados.json").write_text(json.dumps(achados), encoding="utf-8")
+            (res_dir / "resumo.json").write_text(json.dumps(resumo), encoding="utf-8")
+
+            out_html = docs_dir / "index.html"
+            count = generate_site(res_dir, out_html, data_dir=data_dir)
+            self.assertEqual(count, len(achados))
+
+            html = out_html.read_text(encoding="utf-8")
+            data_match = re.search(
+                r'<script id="law-data" type="application/json">(.*?)</script>',
+                html,
+                re.S,
+            )
+            self.assertIsNotNone(data_match)
+            payload = json.loads(data_match.group(1))
+            rows_by_id = {r["id"]: r for r in payload["rows"]}
+            self.assertEqual(rows_by_id["MCR-00001"]["origin_law_id"], 1001)
+            self.assertEqual(rows_by_id["MCR-00002"]["origin_law_id"], 1001)
+            self.assertEqual(rows_by_id["MCR-00003"]["origin_law_id"], 2002)
+            self.assertIsNone(rows_by_id["MCR-00004"]["origin_law_id"])
+            self.assertIsNone(rows_by_id["MCR-00005"]["origin_law_id"])
+            self.assertIsNone(rows_by_id["MCR-00006"]["origin_law_id"])
+
+            laws = json.loads((docs_dir / "laws.json").read_text(encoding="utf-8"))
+            f_by_id = {l["id"]: l["f"] for l in laws}
+            self.assertEqual(
+                f_by_id,
+                {1001: 2, 1002: 0, 2001: 0, 2002: 1, 3001: 0, 3002: 0},
+            )
+
+            self.assertIn('id="modal-achados"', html)
+            self.assertIn('id="audit-findings-panel"', html)
+            self.assertIn("auditLawHref", html)
+            self.assertIn("parseAuditLawId", html)
+            self.assertIn("applyHashRoute", html)
+
+            node = shutil.which("node")
+            if node:
+                m = re.search(r"<script>\n(.*?)\n  </script>", html, re.S)
+                self.assertIsNotNone(m)
+                js_file = root / "dashboard.js"
+                js_file.write_text(m.group(1), encoding="utf-8")
+                res = subprocess.run([node, "--check", str(js_file)], capture_output=True, text=True)
+                self.assertEqual(res.returncode, 0, res.stderr)
 
 
 if __name__ == "__main__":

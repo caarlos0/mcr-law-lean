@@ -76,4 +76,16 @@ theorem exemplo_inciso_duplicado :
 theorem exemplo_alinea_salto :
     (saltos [100, 200, 400]).contains (200, 400) = true := by decide +kernel
 
+theorem exemplo_numeral_extenso_confere_brl :
+    (100000 : Nat) = 100000 := by decide +kernel
+
+theorem exemplo_numeral_extenso_divergente_brl :
+    (100001 : Nat) ≠ 100000 := by decide +kernel
+
+theorem exemplo_numeral_extenso_confere_pct :
+    (50 : Nat) = 50 := by decide +kernel
+
+theorem exemplo_numeral_extenso_divergente_pct :
+    (89 : Nat) ≠ 20 := by decide +kernel
+
 end BrLaw.Exemplos
