@@ -32,6 +32,12 @@ EVIDENCE_UNKNOWN = (
     "Este artefato não registra um estado de evidência reconhecido. Não presuma verificação pelo kernel nem fidelidade à fonte.",
 )
 
+SEVERITY_META = {
+    "high": "Crítico",
+    "med": "Médio",
+    "low": "Baixo",
+}
+
 CATEGORY_META = {
     "hierarquia_normativa": (
         "Hierarquia normativa",
@@ -496,6 +502,7 @@ def generate_site(
         {
             "resumo": resumo_embed,
             "rows": rows,
+            "severities": SEVERITY_META,
             "categories": CATEGORY_META,
             "evidence": EVIDENCE_META,
             "evidence_unknown": EVIDENCE_UNKNOWN,
@@ -696,6 +703,30 @@ def generate_site(
     .delta.pos {{ color: var(--pos); background: var(--pos-bg); }}
     .delta.neg {{ color: var(--neg); background: var(--neg-bg); }}
     .delta.neu {{ color: var(--text-secondary); background: var(--surface-subtle); }}
+    a.delta-link {{
+      display: inline-flex;
+      align-items: center;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+      text-decoration-color: currentColor;
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: border-color 120ms ease, background-color 120ms ease;
+    }}
+    a.delta-link.neg {{
+      color: var(--neg);
+      background: var(--neg-bg);
+    }}
+    a.delta-link:hover {{
+      color: var(--neg);
+      border-color: var(--neg);
+      text-decoration-color: var(--neg);
+    }}
+    a.delta-link:focus-visible {{
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+      border-color: var(--neg);
+    }}
     .stat-val {{
       margin-top: 8px;
       font-family: var(--sans);
@@ -1262,6 +1293,11 @@ def generate_site(
     .sev-high {{ background: var(--neg); }}
     .sev-med {{ background: var(--accent); }}
     .sev-low {{ background: var(--text-muted); }}
+    .sev-label {{ font-weight: 600; }}
+    .sev-text-high {{ color: var(--neg); }}
+    .sev-text-med {{ color: var(--accent); }}
+    .sev-text-low {{ color: var(--text-secondary); }}
+    .tag-sep {{ color: var(--text-muted); }}
     a {{
       color: var(--text);
       text-decoration: underline;
@@ -1929,6 +1965,12 @@ def generate_site(
             </select>
           </div>
           <div class="control-field">
+            <label for="audit-sev">Severidade</label>
+            <select id="audit-sev">
+              <option value="">Todas as severidades</option>
+            </select>
+          </div>
+          <div class="control-field">
             <label for="audit-tipo">Tipo de norma</label>
             <select id="audit-tipo">
               <option value="">Todos os tipos</option>
@@ -2086,7 +2128,14 @@ def generate_site(
       LOM: "Lei Orgânica",
       ELO: "Emenda à LOM",
     }};
-    const state = {{ q: "", cat: "", tipo: "", ano: 0, lei: 0, page: 1 }};
+    const SEVERITIES = DATA.severities || {{
+      high: "Crítico",
+      med: "Médio",
+      low: "Baixo",
+    }};
+    const SEVERITY_ORDER = Object.keys(SEVERITIES);
+    const validAuditSevs = new Set(SEVERITY_ORDER);
+    const state = {{ q: "", sev: "", cat: "", tipo: "", ano: 0, lei: 0, page: 1 }};
     const originLawLabels = new Map();
     const validAuditCats = new Set();
     const validAuditTipos = new Set();
@@ -2167,6 +2216,7 @@ def generate_site(
     function buildAuditHash(opts = {{}}) {{
       const params = new URLSearchParams();
       if (opts.lawId > 0) params.set("lei", String(opts.lawId));
+      if (opts.sev && validAuditSevs.has(opts.sev)) params.set("sev", opts.sev);
       if (opts.cat) params.set("categoria", opts.cat);
       if (opts.tipo) params.set("tipo", opts.tipo);
       if (opts.ano > 0) params.set("ano", String(opts.ano));
@@ -2200,9 +2250,11 @@ def generate_site(
       if (base === "auditoria") {{
         const audit = parseAuditLawId(hash);
         const params = qIdx === -1 ? new URLSearchParams() : new URLSearchParams(raw.slice(qIdx + 1));
+        const sevParam = (params.get("sev") || "").trim();
         const catParam = (params.get("categoria") || "").trim();
         const tipoParam = (params.get("tipo") || "").trim();
         const anoParam = (params.get("ano") || "").trim();
+        const sev = validAuditSevs.has(sevParam) ? sevParam : "";
         const cat = validAuditCats.has(catParam) ? catParam : "";
         const tipo = validAuditTipos.has(tipoParam) ? tipoParam : "";
         const anoNum = /^[1-9]\\d*$/.test(anoParam) ? Number(anoParam) : 0;
@@ -2225,6 +2277,7 @@ def generate_site(
           view: "audit",
           hasQuery: audit.hasQuery,
           lawId: audit.lawId,
+          sev,
           cat,
           tipo,
           ano,
@@ -2246,6 +2299,7 @@ def generate_site(
 
     function catLabel(c) {{ return (categories[c] && categories[c][0]) || c; }}
     function catSev(c) {{ return (categories[c] && categories[c][1]) || "low"; }}
+    function sevLabel(s) {{ return SEVERITIES[s] || s; }}
     function catDesc(c) {{ return (categories[c] && categories[c][2]) || ""; }}
     function evMeta(ev) {{
       if (typeof ev === "string" && Object.prototype.hasOwnProperty.call(EVIDENCE, ev)) {{
@@ -2342,10 +2396,10 @@ def generate_site(
       const achSub = achadosSummarySub(rows);
 
       return [
-        ["Normas no catálogo", total, "SAPL", "neu", "LO, LC, LOM e Emendas"],
-        ["Textos extraídos", comTexto, `${{pct.toFixed(1)}}%`, pctClass, ocr ? `${{fmt(ocr)}} via OCR` : "Extração nativa + cache"],
-        ["Normas revogadas", rev, `${{comTexto ? ((rev / comTexto) * 100).toFixed(1) : "0.0"}}%`, "neu", "Revogação expressa"],
-        ["Achados", ach, highCount ? `${{highCount}} críticos` : "0 críticos", highCount ? "neg" : "pos", achSub],
+        ["Normas no catálogo", total, "SAPL", "neu", "LO, LC, LOM e Emendas", ""],
+        ["Textos extraídos", comTexto, `${{pct.toFixed(1)}}%`, pctClass, ocr ? `${{fmt(ocr)}} via OCR` : "Extração nativa + cache", ""],
+        ["Normas revogadas", rev, `${{comTexto ? ((rev / comTexto) * 100).toFixed(1) : "0.0"}}%`, "neu", "Revogação expressa", ""],
+        ["Achados", ach, highCount ? `${{highCount}} críticos` : "0 críticos", highCount ? "neg" : "pos", achSub, highCount ? buildAuditHash({{ sev: "high" }}) : ""],
       ];
     }}
 
@@ -2353,16 +2407,21 @@ def generate_site(
       const el = document.getElementById(containerId);
       if (!el) return;
       const tiles = buildStatTiles();
-      el.innerHTML = tiles.map(([label, rawVal, delta, cls, sub]) => `
+      el.innerHTML = tiles.map(([label, rawVal, delta, cls, sub, deltaHref]) => {{
+        const deltaHtml = deltaHref
+          ? `<a class="delta ${{cls}} delta-link" href="${{esc(deltaHref)}}" title="Filtrar achados críticos">${{esc(delta)}}</a>`
+          : `<span class="delta ${{cls}}">${{esc(delta)}}</span>`;
+        return `
         <div class="stat">
           <div class="stat-head">
             <span class="stat-label">${{esc(label)}}</span>
-            <span class="delta ${{cls}}">${{esc(delta)}}</span>
+            ${{deltaHtml}}
           </div>
           <div class="stat-val" data-count-target="${{Number(rawVal || 0)}}" aria-label="${{esc(fmt(rawVal))}}">${{esc(fmt(rawVal))}}</div>
           <div class="stat-sub">${{esc(sub)}}</div>
         </div>
-      `).join("");
+      `;
+      }}).join("");
     }}
 
     function renderStats() {{
@@ -2457,14 +2516,24 @@ def generate_site(
     }}
 
     function initAuditFilters() {{
+      const sevCounts = {{}};
       const catCounts = {{}};
       const tipoCounts = {{}};
       const yearSet = new Set();
       for (const r of rows) {{
+        const s = catSev(r.categoria);
+        sevCounts[s] = (sevCounts[s] || 0) + 1;
         if (r.categoria) catCounts[r.categoria] = (catCounts[r.categoria] || 0) + 1;
         if (r.tipo) tipoCounts[r.tipo] = (tipoCounts[r.tipo] || 0) + 1;
         const y = Number(r.ano);
         if (Number.isInteger(y) && y > 0) yearSet.add(y);
+      }}
+
+      const sevSel = document.getElementById("audit-sev");
+      if (sevSel) {{
+        sevSel.innerHTML =
+          `<option value="">Todas as severidades</option>` +
+          SEVERITY_ORDER.map(s => `<option value="${{esc(s)}}">${{esc(sevLabel(s))}} (${{fmt(sevCounts[s] || 0)}})</option>`).join("");
       }}
 
       const catSel = document.getElementById("audit-cat");
@@ -2496,10 +2565,12 @@ def generate_site(
     }}
 
     function syncAuditControls() {{
+      const sevSel = document.getElementById("audit-sev");
       const catSel = document.getElementById("audit-cat");
       const tipoSel = document.getElementById("audit-tipo");
       const anoSel = document.getElementById("audit-ano");
       const qEl = document.getElementById("q");
+      if (sevSel) sevSel.value = state.sev || "";
       if (catSel) catSel.value = state.cat || "";
       if (tipoSel) tipoSel.value = state.tipo || "";
       if (anoSel) anoSel.value = String(state.ano || 0);
@@ -3076,6 +3147,7 @@ def generate_site(
     function filteredRows() {{
       const q = state.q.trim().toLowerCase();
       return rows.filter(r => {{
+        if (state.sev && catSev(r.categoria) !== state.sev) return false;
         if (state.cat && r.categoria !== state.cat) return false;
         if (state.tipo && r.tipo !== state.tipo) return false;
         if (state.ano && r.ano !== state.ano) return false;
@@ -3104,14 +3176,14 @@ def generate_site(
 
     function syncAuditQueryHash() {{
       const hash = String(location.hash || "");
-      if (state.lei <= 0 && !hash.startsWith("#auditoria?")) return;
-      const params = new URLSearchParams();
-      if (state.lei > 0) params.set("lei", String(state.lei));
-      if (state.cat) params.set("categoria", state.cat);
-      if (state.tipo) params.set("tipo", state.tipo);
-      if (state.ano > 0) params.set("ano", String(state.ano));
-      const qs = params.toString();
-      const target = qs ? `#auditoria?${{qs}}` : "#auditoria";
+      if (state.lei <= 0 && !state.sev && !hash.startsWith("#auditoria?")) return;
+      const target = buildAuditHash({{
+        lawId: state.lei,
+        sev: state.sev,
+        cat: state.cat,
+        tipo: state.tipo,
+        ano: state.ano,
+      }});
       if (hash !== target) {{
         history.replaceState(null, "", target);
       }}
@@ -3121,6 +3193,7 @@ def generate_site(
       const bar = document.getElementById("active-filters");
       const chips = [];
       if (state.lei) chips.push(["lei", `Norma: ${{originLawLabels.get(state.lei) || `#${{state.lei}}`}}`]);
+      if (state.sev) chips.push(["sev", `Severidade: ${{sevLabel(state.sev)}}`]);
       if (state.cat) chips.push(["cat", `Categoria: ${{catLabel(state.cat)}}`]);
       if (state.tipo) chips.push(["tipo", `Tipo: ${{TIPO_LABELS[state.tipo] || state.tipo}}`]);
       if (state.ano) chips.push(["ano", `Ano: ${{state.ano}}`]);
@@ -3142,13 +3215,13 @@ def generate_site(
           if (k === "ano") state.ano = 0;
           else if (k === "lei") state.lei = 0;
           else state[k] = "";
-          if (k === "lei" || k === "cat" || k === "tipo" || k === "ano") syncAuditQueryHash();
+          if (k === "lei" || k === "sev" || k === "cat" || k === "tipo" || k === "ano") syncAuditQueryHash();
           state.page = 1;
           render();
         }});
       }});
       document.getElementById("clear-all").addEventListener("click", () => {{
-        state.q = ""; state.cat = ""; state.tipo = ""; state.ano = 0; state.lei = 0; state.page = 1;
+        state.q = ""; state.sev = ""; state.cat = ""; state.tipo = ""; state.ano = 0; state.lei = 0; state.page = 1;
         syncAuditQueryHash();
         render();
       }});
@@ -3193,12 +3266,15 @@ def generate_site(
               `;
               }}).join("")}}</div>`
             : (r.trecho ? `<div class="snippet">${{esc(r.trecho)}}</div>` : "");
+          const sev = catSev(r.categoria);
           return `
           <article class="finding-card">
             <header class="finding-head">
               <span class="finding-id num">${{esc(r.id)}}</span>
               <span class="tag" title="${{esc(catDesc(r.categoria))}}">
-                <span class="sev-dot sev-${{catSev(r.categoria)}}"></span>
+                <span class="sev-dot sev-${{sev}}" aria-hidden="true"></span>
+                <span class="sev-label sev-text-${{sev}}">${{esc(sevLabel(sev))}}</span>
+                <span class="tag-sep" aria-hidden="true">·</span>
                 ${{esc(catLabel(r.categoria))}}
               </span>
               <span class="finding-laws">${{origemHtml}}${{alvoHtml}}</span>
@@ -3249,6 +3325,15 @@ def generate_site(
       }}
     }});
 
+    const auditSevSelect = document.getElementById("audit-sev");
+    if (auditSevSelect) {{
+      auditSevSelect.addEventListener("change", e => {{
+        state.sev = e.target.value;
+        state.page = 1;
+        syncAuditQueryHash();
+        render();
+      }});
+    }}
     const auditCatSelect = document.getElementById("audit-cat");
     if (auditCatSelect) {{
       auditCatSelect.addEventListener("change", e => {{
@@ -4195,6 +4280,25 @@ def generate_site(
       }}
     }}
 
+    function scrollToAuditFindings() {{
+      const panel = document.getElementById("audit-findings-panel");
+      if (panel && typeof panel.scrollIntoView === "function") {{
+        panel.scrollIntoView({{ behavior: "auto", block: "start" }});
+      }}
+    }}
+
+    function onStatPillClick(e) {{
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const link = e.target && typeof e.target.closest === "function" ? e.target.closest("a.delta-link[href]") : null;
+      if (!link || !e.currentTarget.contains(link)) return;
+      const href = link.getAttribute("href");
+      if (!href) return;
+      if (location.hash === href) {{
+        e.preventDefault();
+        applyHashRoute(href);
+      }}
+    }}
+
     function applyHashRoute(hash = location.hash) {{
       const route = parseHashRoute(hash);
       if (route.view === "home") {{
@@ -4207,8 +4311,9 @@ def generate_site(
           return;
         }}
         history.replaceState(null, "", "#auditoria");
-        if (state.lei !== 0) {{
+        if (state.lei !== 0 || state.sev !== "") {{
           state.lei = 0;
+          state.sev = "";
           state.page = 1;
         }}
         setView("audit");
@@ -4218,6 +4323,7 @@ def generate_site(
       if (route.trechoStale) {{
         const cleaned = buildAuditHash({{
           lawId: route.lawId,
+          sev: route.sev,
           cat: route.cat,
           tipo: route.tipo,
           ano: route.ano,
@@ -4225,6 +4331,10 @@ def generate_site(
         if (String(hash || "") !== cleaned) {{
           history.replaceState(null, "", cleaned);
         }}
+        if (route.lawId > 0 || route.sev || route.cat || route.tipo || route.ano) {{
+          state.q = "";
+        }}
+        state.sev = route.sev;
         state.cat = route.cat;
         state.tipo = route.tipo;
         state.ano = route.ano;
@@ -4238,8 +4348,9 @@ def generate_site(
       setAuditRouteStatus("");
       if (route.trechoKey) {{
         const entry = evidenceByKey.get(route.trechoKey);
-        if (route.lawId > 0 || route.cat || route.tipo || route.ano) {{
+        if (route.lawId > 0 || route.sev || route.cat || route.tipo || route.ano) {{
           state.q = "";
+          state.sev = route.sev;
           state.cat = route.cat;
           state.tipo = route.tipo;
           state.ano = route.ano;
@@ -4258,6 +4369,7 @@ def generate_site(
       }}
       if (route.lawId > 0) {{
         state.q = "";
+        state.sev = route.sev;
         state.cat = route.cat;
         state.tipo = route.tipo;
         state.ano = route.ano;
@@ -4265,31 +4377,46 @@ def generate_site(
         state.page = 1;
         setView("audit");
         render();
-        const panel = document.getElementById("audit-findings-panel");
-        if (panel && typeof panel.scrollIntoView === "function") {{
-          panel.scrollIntoView({{ behavior: "auto", block: "start" }});
-        }}
+        scrollToAuditFindings();
         return;
       }}
-      const hasFacetRoute = !!(route.cat || route.tipo || route.ano);
+      const hasFacetRoute = !!(route.sev || route.cat || route.tipo || route.ano);
       if (hasFacetRoute) {{
+        const cleaned = buildAuditHash({{
+          lawId: 0,
+          sev: route.sev,
+          cat: route.cat,
+          tipo: route.tipo,
+          ano: route.ano,
+        }});
+        if (String(hash || "") !== cleaned) {{
+          history.replaceState(null, "", cleaned);
+        }}
+        state.q = "";
         state.lei = 0;
+        state.sev = route.sev;
         state.cat = route.cat;
         state.tipo = route.tipo;
         state.ano = route.ano;
         state.page = 1;
         setView("audit");
         render();
+        if (route.sev) scrollToAuditFindings();
         return;
       }}
       if (route.hasQuery) {{
         history.replaceState(null, "", "#auditoria");
+        state.sev = "";
         state.cat = "";
         state.tipo = "";
         state.ano = 0;
         state.lei = 0;
         state.page = 1;
-      }} else if (state.lei !== 0) {{
+      }} else if (state.lei !== 0 || state.sev !== "" || state.cat !== "" || state.tipo !== "" || state.ano !== 0) {{
+        state.sev = "";
+        state.cat = "";
+        state.tipo = "";
+        state.ano = 0;
         state.lei = 0;
         state.page = 1;
       }}
@@ -4314,6 +4441,10 @@ def generate_site(
     document.getElementById("tab-home").addEventListener("click", () => navigateHash("#inicio"));
     document.getElementById("tab-catalog").addEventListener("click", () => navigateHash("#catalogo"));
     document.getElementById("tab-audit").addEventListener("click", () => navigateHash("#auditoria"));
+    const homeStatsEl = document.getElementById("home-stats");
+    const auditStatsEl = document.getElementById("stats");
+    if (homeStatsEl) homeStatsEl.addEventListener("click", onStatPillClick);
+    if (auditStatsEl) auditStatsEl.addEventListener("click", onStatPillClick);
 
     document.getElementById("law-tema").addEventListener("change", e => {{
       catState.tema = e.target.value;
@@ -4358,6 +4489,7 @@ def generate_site(
         if (hash.startsWith("#auditoria?") && new URLSearchParams(hash.slice("#auditoria?".length)).has("trecho")) {{
           const cleaned = buildAuditHash({{
             lawId: state.lei,
+            sev: state.sev,
             cat: state.cat,
             tipo: state.tipo,
             ano: state.ano,

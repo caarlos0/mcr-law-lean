@@ -3405,9 +3405,10 @@ const plain = v => JSON.parse(JSON.stringify(v));
             self.assertNotIn('<details class="home-details"', html)
 
             # Consistent dropdown toolbars above tables in both Auditoria and Catálogo
-            for el_id in ("audit-cat", "audit-tipo", "audit-ano", "q", "law-tema", "law-tipo", "law-ano", "law-status", "law-q"):
+            for el_id in ("audit-cat", "audit-sev", "audit-tipo", "audit-ano", "q", "law-tema", "law-tipo", "law-ano", "law-status", "law-q"):
                 self.assertIn(f'id="{el_id}"', html)
             self.assertLess(html.index('id="audit-cat"'), html.index('id="tbody"'))
+            self.assertLess(html.index('id="audit-sev"'), html.index('id="tbody"'))
             self.assertLess(html.index('id="law-tema"'), html.index('id="law-tbody"'))
 
             # Combined year chart preserves hatch pattern and secondary token for colorblind safety
@@ -6431,6 +6432,485 @@ class TestCatalogDateNumeralsAndDashboard(unittest.TestCase):
             self.assertIn("valor monetário ou percentual", html)
             self.assertIn("CR$ 200.000,00", html)
             self.assertIn("Cr$ 200.000,00", html)
+
+    def test_auditoria_severity_filter_kpi_link_and_hash_routing(self) -> None:
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            res_dir = root / "resultados"
+            res_dir.mkdir(parents=True)
+            data_dir = root / "data"
+            textos_dir = data_dir / "txt"
+            textos_dir.mkdir(parents=True)
+            docs_dir = root / "docs"
+
+            law_text = "Art. 1º Em 31 de novembro de 2020 fica instituída regra.\n"
+            law_sha = hashlib.sha256(law_text.encode("utf-8")).hexdigest()
+            (textos_dir / "1001.txt").write_text(law_text, encoding="utf-8")
+            catalogo = [
+                {
+                    "source_id": 1001,
+                    "tipo": "LO",
+                    "numero": "100",
+                    "ano": 2020,
+                    "data": "2020-01-10",
+                    "ementa": "Lei de teste 100/2020",
+                    "url": "https://example.org/norma/1001",
+                },
+                {
+                    "source_id": 1002,
+                    "tipo": "LC",
+                    "numero": "200",
+                    "ano": 2021,
+                    "data": "2021-02-10",
+                    "ementa": "Lei complementar 200/2021",
+                    "url": "https://example.org/norma/1002",
+                },
+            ]
+            (data_dir / "catalog.json").write_text(json.dumps(catalogo), encoding="utf-8")
+
+            # Build 105 findings across high, med, low so pagination has 2 pages
+            achados = []
+            for i in range(1, 106):
+                if i <= 36:
+                    cat = "data_impossivel" if i % 2 == 1 else "hierarquia_normativa"
+                elif i <= 70:
+                    cat = "remissao_norma_revogada"
+                else:
+                    cat = "palavra_repetida"
+                is_lo = i % 2 == 1
+                row = {
+                    "id": f"MCR-{i:05d}",
+                    "categoria": cat,
+                    "grau": "certo",
+                    "evidencia": "kernel_verified",
+                    "urn_origem": (
+                        "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-01-10;100"
+                        if is_lo
+                        else "urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:2021-02-10;200"
+                    ),
+                    "norma_origem": "LO 100/2020" if is_lo else "LC 200/2021",
+                    "url_origem": "https://example.org/norma/1001" if is_lo else "https://example.org/norma/1002",
+                    "norma_alvo": "",
+                    "url_alvo": "",
+                    "detalhe": f"Detalhe {i}",
+                    "trecho": "Art. 1º Em 31 de novembro de 2020",
+                    "teorema": f"thm_{i}",
+                }
+                if i == 1:
+                    row["evidencias"] = [
+                        {
+                            "papel": "origem",
+                            "tipo_fonte": "texto_extraido",
+                            "source_id": 1001,
+                            "snapshot": "textos/1001.txt",
+                            "sha256": law_sha,
+                            "inicio": 0,
+                            "fim": len("Art. 1º Em 31 de novembro de 2020"),
+                            "linha_inicio": 1,
+                            "linha_fim": 1,
+                            "trecho_exato": "Art. 1º Em 31 de novembro de 2020",
+                        }
+                    ]
+                achados.append(row)
+
+            resumo = {
+                "normas_no_catalogo": 2,
+                "normas_com_texto": 2,
+                "normas_revogadas_detectadas": 0,
+                "total_achados": len(achados),
+                "normas_por_ano": {"2020": 1, "2021": 1},
+                "revogadas": {},
+            }
+            (res_dir / "achados.json").write_text(json.dumps(achados), encoding="utf-8")
+            (res_dir / "resumo.json").write_text(json.dumps(resumo), encoding="utf-8")
+
+            out_html = docs_dir / "index.html"
+            generate_site(res_dir, out_html, data_dir=data_dir)
+            html = out_html.read_text(encoding="utf-8")
+
+            # Verify labeled #audit-sev select beside #audit-cat in #audit-controls
+            self.assertIn('<label for="audit-sev">Severidade</label>', html)
+            self.assertIn('<select id="audit-sev">', html)
+            self.assertIn('<option value="">Todas as severidades</option>', html)
+
+            # Extract embedded payload and script
+            m_data = re.search(r'<script id="law-data" type="application/json">(.*?)</script>', html, re.S)
+            self.assertIsNotNone(m_data)
+            payload_json = m_data.group(1)
+            scripts = re.findall(r"<script>(.*?)</script>", html, re.S)
+            self.assertTrue(scripts)
+            app_js = scripts[-1]
+
+            # Also generate a 0-critical site to verify passive span when highCount == 0
+            res_zero = root / "resultados_zero"
+            res_zero.mkdir(parents=True)
+            zero_achados = [r for r in achados if r["categoria"] == "palavra_repetida"][:2]
+            zero_resumo = dict(resumo, total_achados=len(zero_achados))
+            (res_zero / "achados.json").write_text(json.dumps(zero_achados), encoding="utf-8")
+            (res_zero / "resumo.json").write_text(json.dumps(zero_resumo), encoding="utf-8")
+            out_zero = root / "docs_zero" / "index.html"
+            generate_site(res_zero, out_zero, data_dir=data_dir)
+            html_zero = out_zero.read_text(encoding="utf-8")
+            m_zero_data = re.search(r'<script id="law-data" type="application/json">(.*?)</script>', html_zero, re.S)
+            self.assertIsNotNone(m_zero_data)
+            zero_payload_json = m_zero_data.group(1)
+
+            harness = root / "sev_harness.mjs"
+            harness.write_text(
+                f"""
+import vm from "node:vm";
+import assert from "node:assert/strict";
+
+const SCRIPT = {json.dumps(app_js)};
+const PAYLOAD = {json.dumps(payload_json)};
+const ZERO_PAYLOAD = {json.dumps(zero_payload_json)};
+
+function runApp(opts = {{}}) {{
+  const elements = new Map();
+  const scrollCalls = [];
+
+  function parseClearBtns(html) {{
+    const out = [];
+    const re = /data-clear="([^"]+)"/g;
+    let m;
+    while ((m = re.exec(html)) !== null) {{
+      const listeners = new Map();
+      const btn = {{
+        dataset: {{ clear: m[1] }},
+        addEventListener(type, fn) {{
+          if (!listeners.has(type)) listeners.set(type, []);
+          listeners.get(type).push(fn);
+        }},
+        dispatchEvent(type, ev = {{}}) {{
+          if (!ev.target) ev.target = btn;
+          if (!ev.currentTarget) ev.currentTarget = btn;
+          for (const fn of listeners.get(type) || []) fn(ev);
+        }},
+      }};
+      out.push(btn);
+    }}
+    return out;
+  }}
+
+  function makeEl(id) {{
+    const listeners = new Map();
+    const attrs = new Map();
+    const classes = new Set();
+    let _innerHTML = "";
+    let _clearBtns = [];
+    const el = {{
+      id,
+      style: {{ display: "", left: "", top: "" }},
+      hidden: id === "year-tooltip" || id === "audit-route-status",
+      value: "",
+      textContent: "",
+      offsetWidth: 100,
+      get innerHTML() {{ return _innerHTML; }},
+      set innerHTML(v) {{
+        _innerHTML = String(v);
+        if (id === "active-filters") _clearBtns = parseClearBtns(_innerHTML);
+      }},
+      open: false,
+      disabled: false,
+      placeholder: "",
+      parentElement: {{ clientWidth: 640, clientHeight: 240 }},
+      classList: {{
+        add(name) {{ classes.add(name); }},
+        remove(name) {{ classes.delete(name); }},
+        toggle(name, force) {{
+          if (force === undefined) {{
+            if (classes.has(name)) classes.delete(name);
+            else classes.add(name);
+          }} else if (force) {{
+            classes.add(name);
+          }} else {{
+            classes.delete(name);
+          }}
+        }},
+        contains(name) {{ return classes.has(name); }},
+      }},
+      addEventListener(type, fn) {{
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      }},
+      dispatchEvent(type, ev = {{}}) {{
+        if (!ev.target) ev.target = el;
+        if (!ev.currentTarget) ev.currentTarget = el;
+        for (const fn of listeners.get(type) || []) fn(ev);
+      }},
+      querySelectorAll(sel) {{
+        if (sel.includes("[data-clear]")) return _clearBtns;
+        return [];
+      }},
+      querySelector() {{ return null; }},
+      contains(node) {{ return node === el || (node && node._parent === el); }},
+      setAttribute(k, v) {{ attrs.set(k, String(v)); }},
+      getAttribute(k) {{ return attrs.get(k) ?? null; }},
+      removeAttribute(k) {{ attrs.delete(k); }},
+      getBoundingClientRect() {{ return {{ width: 640, height: 240, left: 0, top: 0 }}; }},
+      scrollIntoView(arg) {{ scrollCalls.push({{ id, arg }}); }},
+      blur() {{}},
+      focus() {{}},
+      showModal() {{ el.open = true; }},
+      close() {{
+        el.open = false;
+        el.dispatchEvent("close");
+      }},
+    }};
+    return el;
+  }}
+
+  function getEl(id) {{
+    if (!elements.has(id)) elements.set(id, makeEl(id));
+    return elements.get(id);
+  }}
+
+  getEl("law-data").textContent = opts.payload ?? PAYLOAD;
+
+  const winListeners = new Map();
+  const docListeners = new Map();
+  const locationObj = {{ hash: opts.hash ?? "#inicio" }};
+  const sandbox = {{
+    console,
+    URLSearchParams,
+    performance: {{ now: () => 1000 }},
+    setTimeout(fn) {{ return 1; }},
+    clearTimeout() {{}},
+    requestAnimationFrame() {{ return 1; }},
+    cancelAnimationFrame() {{}},
+    location: locationObj,
+    history: {{ replaceState(_s, _t, url) {{ locationObj.hash = url; }} }},
+    fetch: opts.fetch || (async () => ({{ ok: false, status: 404, text: async () => "", json: async () => [] }})),
+    document: {{
+      activeElement: null,
+      getElementById: getEl,
+      addEventListener(type, fn) {{
+        if (!docListeners.has(type)) docListeners.set(type, []);
+        docListeners.get(type).push(fn);
+      }},
+      dispatchEvent(type, ev = {{}}) {{
+        for (const fn of docListeners.get(type) || []) fn(ev);
+      }},
+    }},
+    window: {{
+      innerWidth: 1200,
+      matchMedia() {{ return {{ matches: true, addEventListener() {{}} }}; }},
+      addEventListener(type, fn) {{
+        if (!winListeners.has(type)) winListeners.set(type, []);
+        winListeners.get(type).push(fn);
+      }},
+      dispatchEvent(type, ev = {{}}) {{
+        for (const fn of winListeners.get(type) || []) fn(ev);
+      }},
+    }},
+  }};
+  sandbox.globalThis = sandbox;
+  const ctx = vm.createContext(sandbox);
+  vm.runInContext(SCRIPT, ctx);
+  return {{
+    sandbox,
+    getEl,
+    scrollCalls,
+    evalExpr(expr) {{ return vm.runInContext(expr, ctx); }},
+  }};
+}}
+
+// 1. Home & Auditoria KPI '36 críticos' pill is a native <a> to #auditoria?sev=high (no arrows); others stay spans
+{{
+  const app = runApp({{ hash: "#inicio" }});
+  for (const id of ["home-stats", "stats"]) {{
+    const html = app.getEl(id).innerHTML;
+    assert.match(html, /<a class="delta neg delta-link" href="#auditoria\\?sev=high"[^>]*>36 críticos<\\/a>/);
+    assert.doesNotMatch(html, /[↗→]/);
+    // Non-critical tiles remain passive spans
+    assert.match(html, /<span class="delta neu">SAPL<\\/span>/);
+  }}
+
+  // 0 críticos stays a passive span
+  const zeroApp = runApp({{ hash: "#inicio", payload: ZERO_PAYLOAD }});
+  for (const id of ["home-stats", "stats"]) {{
+    const html = zeroApp.getEl(id).innerHTML;
+    assert.match(html, /<span class="delta pos">0 críticos<\\/span>/);
+    assert.doesNotMatch(html, /delta-link/);
+  }}
+}}
+
+// 2. Severity dropdown options, card severity labels, page-2 reset, hash creation from bare #auditoria, and facet composition
+{{
+  const app = runApp({{ hash: "#auditoria" }});
+  const sevSel = app.getEl("audit-sev");
+  const catSel = app.getEl("audit-cat");
+  const tipoSel = app.getEl("audit-tipo");
+  const anoSel = app.getEl("audit-ano");
+
+  // Ordered severity options: Crítico, Médio, Baixo
+  const idxHigh = sevSel.innerHTML.indexOf('value="high"');
+  const idxMed = sevSel.innerHTML.indexOf('value="med"');
+  const idxLow = sevSel.innerHTML.indexOf('value="low"');
+  assert.ok(idxHigh > 0 && idxMed > idxHigh && idxLow > idxMed);
+  assert.match(sevSel.innerHTML, /Crítico \\(36\\)/);
+  assert.match(sevSel.innerHTML, /Médio \\(34\\)/);
+  assert.match(sevSel.innerHTML, /Baixo \\(35\\)/);
+
+  // Cards render visible severity label next to sev-dot and category without altering ev-badge
+  const cardsHtml = app.getEl("tbody").innerHTML;
+  assert.match(cardsHtml, /sev-dot sev-high[^>]*><\\/span>\\s*<span class="sev-label sev-text-high">Crítico<\\/span>/);
+  assert.match(cardsHtml, /badge ev-badge ok/);
+
+  // Advance to page 2, then select severity -> resets to page 1, filters rows, and writes #auditoria?sev=high even from bare #auditoria
+  app.getEl("next-btn").dispatchEvent("click");
+  assert.equal(app.evalExpr("state.page"), 2);
+
+  sevSel.value = "high";
+  sevSel.dispatchEvent("change", {{ target: sevSel }});
+  assert.equal(app.evalExpr("state.page"), 1);
+  assert.equal(app.evalExpr("state.sev"), "high");
+  assert.equal(app.evalExpr("filteredRows().length"), 36);
+  assert.equal(app.sandbox.location.hash, "#auditoria?sev=high");
+  assert.match(app.getEl("active-filters").innerHTML, /Severidade: Crítico/);
+
+  // Composes with categoria, tipo, ano
+  catSel.value = "data_impossivel";
+  catSel.dispatchEvent("change", {{ target: catSel }});
+  tipoSel.value = "LO";
+  tipoSel.dispatchEvent("change", {{ target: tipoSel }});
+  anoSel.value = "2020";
+  anoSel.dispatchEvent("change", {{ target: anoSel }});
+  assert.equal(app.evalExpr("filteredRows().length"), 18);
+  assert.equal(app.sandbox.location.hash, "#auditoria?sev=high&categoria=data_impossivel&tipo=LO&ano=2020");
+
+  // Reloading preserves sev and other facets
+  const reloaded = runApp({{ hash: app.sandbox.location.hash }});
+  assert.equal(reloaded.evalExpr("state.sev"), "high");
+  assert.equal(reloaded.evalExpr("state.cat"), "data_impossivel");
+  assert.equal(reloaded.evalExpr("state.tipo"), "LO");
+  assert.equal(reloaded.evalExpr("state.ano"), 2020);
+  assert.equal(reloaded.getEl("audit-sev").value, "high");
+
+  // Removing Severidade chip resets page 1 and syncs hash while keeping other facets
+  const sevChipBtn = reloaded.getEl("active-filters").querySelectorAll("button[data-clear]").find(
+    b => b.dataset.clear === "sev"
+  );
+  assert.ok(sevChipBtn);
+  sevChipBtn.dispatchEvent("click");
+  assert.equal(reloaded.evalExpr("state.sev"), "");
+  assert.equal(reloaded.evalExpr("state.page"), 1);
+  assert.equal(reloaded.getEl("audit-sev").value, "");
+  assert.equal(reloaded.sandbox.location.hash, "#auditoria?categoria=data_impossivel&tipo=LO&ano=2020");
+
+  // Limpar resets sev + all filters, page 1, and hash to #auditoria
+  reloaded.getEl("audit-sev").value = "med";
+  reloaded.getEl("audit-sev").dispatchEvent("change", {{ target: reloaded.getEl("audit-sev") }});
+  assert.equal(reloaded.evalExpr("state.sev"), "med");
+  reloaded.getEl("clear-all").dispatchEvent("click");
+  assert.equal(reloaded.evalExpr("state.sev"), "");
+  assert.equal(reloaded.evalExpr("state.cat"), "");
+  assert.equal(reloaded.evalExpr("state.page"), 1);
+  assert.equal(reloaded.getEl("audit-sev").value, "");
+  assert.equal(reloaded.sandbox.location.hash, "#auditoria");
+}}
+
+// 3. Home KPI link navigation, transient search clearing, scroll to #audit-findings-panel, Back/Forward, and invalid sev cleanup
+{{
+  const app = runApp({{ hash: "#auditoria" }});
+  app.getEl("q").value = "transient-search";
+  app.getEl("q").dispatchEvent("input", {{ target: app.getEl("q") }});
+  assert.equal(app.evalExpr("state.q"), "transient-search");
+
+  // Navigate to #auditoria?sev=high (as Home/Auditoria KPI pill does)
+  app.sandbox.location.hash = "#auditoria?sev=high";
+  app.sandbox.window.dispatchEvent("hashchange");
+  assert.equal(app.evalExpr("state.sev"), "high");
+  assert.equal(app.evalExpr("state.q"), "");
+  assert.equal(app.getEl("q").value, "");
+  assert.ok(app.scrollCalls.some(c => c.id === "audit-findings-panel"));
+
+  // Clicking KPI pill while already on #auditoria?sev=high re-applies route and scrolls
+  const prevScrolls = app.scrollCalls.length;
+  let prevented = false;
+  const statsEl = app.getEl("stats");
+  const fakeLink = {{
+    _parent: statsEl,
+    closest(sel) {{ return sel.includes("a.delta-link") ? fakeLink : null; }},
+    getAttribute(k) {{ return k === "href" ? "#auditoria?sev=high" : null; }},
+  }};
+  statsEl.dispatchEvent("click", {{
+    button: 0,
+    target: fakeLink,
+    currentTarget: statsEl,
+    preventDefault() {{ prevented = true; }},
+  }});
+  assert.equal(prevented, true);
+  assert.equal(app.scrollCalls.length, prevScrolls + 1);
+
+  // Back/Forward to bare #auditoria from a combined facet route clears all serialized facets and restores all rows
+  app.sandbox.location.hash = "#auditoria?sev=high&categoria=data_impossivel&tipo=LO&ano=2020";
+  app.sandbox.window.dispatchEvent("hashchange");
+  assert.equal(app.evalExpr("filteredRows().length"), 18);
+  app.sandbox.location.hash = "#auditoria";
+  app.sandbox.window.dispatchEvent("hashchange");
+  assert.equal(app.evalExpr("state.sev"), "");
+  assert.equal(app.evalExpr("state.cat"), "");
+  assert.equal(app.evalExpr("state.tipo"), "");
+  assert.equal(app.evalExpr("state.ano"), 0);
+  assert.equal(app.evalExpr("state.lei"), 0);
+  assert.equal(app.getEl("audit-sev").value, "");
+  assert.equal(app.getEl("audit-cat").value, "");
+  assert.equal(app.getEl("audit-tipo").value, "");
+  assert.equal(app.getEl("audit-ano").value, "0");
+  assert.equal(app.getEl("active-filters").innerHTML, "");
+  assert.equal(app.evalExpr("filteredRows().length"), 105);
+
+  // Expired passage deep link with a valid severity facet drops stale search text and renders the facet results
+  app.getEl("q").value = "sem-correspondencia-xyz";
+  app.getEl("q").dispatchEvent("input", {{ target: app.getEl("q") }});
+  assert.equal(app.evalExpr("filteredRows().length"), 0);
+  app.sandbox.location.hash = "#auditoria?sev=high&trecho=MCR-00001:0&rev=old";
+  app.sandbox.window.dispatchEvent("hashchange");
+  assert.equal(app.sandbox.location.hash, "#auditoria?sev=high");
+  assert.equal(app.evalExpr("state.sev"), "high");
+  assert.equal(app.evalExpr("state.q"), "");
+  assert.equal(app.getEl("q").value, "");
+  assert.equal(app.evalExpr("filteredRows().length"), 36);
+  assert.equal(app.getEl("audit-route-status").hidden, false);
+
+  // Invalid sev cleans up to bare #auditoria
+  app.sandbox.location.hash = "#auditoria?sev=critical";
+  app.sandbox.window.dispatchEvent("hashchange");
+  assert.equal(app.evalExpr("state.sev"), "");
+  assert.equal(app.sandbox.location.hash, "#auditoria");
+
+  // Invalid sev mixed with valid facet cleans only invalid sev
+  app.sandbox.location.hash = "#auditoria?sev=bogus&tipo=LO";
+  app.sandbox.window.dispatchEvent("hashchange");
+  assert.equal(app.evalExpr("state.sev"), "");
+  assert.equal(app.evalExpr("state.tipo"), "LO");
+  assert.equal(app.sandbox.location.hash, "#auditoria?tipo=LO");
+}}
+
+// 4. Passage modal close preserves sev in state and URL hash
+{{
+  const parsed = JSON.parse(PAYLOAD);
+  const fp = parsed.evidence_fingerprint;
+  assert.ok(fp);
+  const app = runApp({{ hash: `#auditoria?sev=high&trecho=MCR-00001:0&rev=${{fp}}` }});
+  assert.equal(app.evalExpr("state.sev"), "high");
+  assert.equal(app.getEl("law-modal").open, true);
+
+  app.getEl("law-modal").close();
+  assert.equal(app.getEl("law-modal").open, false);
+  assert.equal(app.evalExpr("state.sev"), "high");
+  assert.equal(app.sandbox.location.hash, "#auditoria?sev=high");
+}}
+""",
+                encoding="utf-8",
+            )
+            res = subprocess.run([node, str(harness)], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr or res.stdout)
 
 
 class TestLegislatureRankings(unittest.TestCase):
