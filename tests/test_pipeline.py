@@ -9999,6 +9999,51 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
             self.assertFalse((txt_dir / "13664.meta.json").exists())
             self.assertFalse((txt_dir / "13664.notext").exists())
 
+            # 4) Valid embedded pdftotext fallback is retained when an OCR retry fails (e.g. vitamina B12 + missing por)
+            embedded_text = (
+                "Art. 1º Fica autorizada a aquisição de suplemento de vitamina B12 para a rede municipal de saúde."
+            )
+            embedded_fallback_result = ExtractionResult(
+                text=embedded_text,
+                method="pdftotext",
+                provenance=ExtractionProvenance(
+                    source_pdf_sha256="ghi789",
+                    method="pdftotext",
+                    engine="pdftotext",
+                    engine_version="pdftotext 25.02.0",
+                    settings={"layout": True, "encoding": "UTF-8"},
+                    pages_total=1,
+                    pages_expected=1,
+                    pages_processed=1,
+                    pages_with_text=1,
+                    warnings=[
+                        "embedded_text_looks_like_bad_ocr",
+                        "tesseract_page_failed:page-1.png:Error opening data file /usr/share/tessdata/por.traineddata",
+                    ],
+                ),
+            )
+            embedded_meta = NormaMeta(**catalog_rows[1])
+            fallback_report: list[dict[str, object]] = []
+            with mock.patch.object(
+                run_mcr, "extract_pdf_text_with_provenance", return_value=embedded_fallback_result
+            ):
+                _urn, text, method = run_mcr._process_one(
+                    embedded_meta,
+                    pdf_dir,
+                    txt_dir,
+                    skip_download=True,
+                    ocr=True,
+                    ocr_max_pages=30,
+                    reocr_bad=False,
+                    report_out=fallback_report,
+                )
+            self.assertEqual(method, "pdftotext")
+            self.assertEqual(text, embedded_text)
+            self.assertEqual((txt_dir / "13664.txt").read_text(encoding="utf-8"), embedded_text)
+            self.assertTrue((txt_dir / "13664.meta.json").exists())
+            self.assertEqual(len(fallback_report), 1)
+            self.assertEqual(fallback_report[0]["action"], "engine_error")
+
 
 if __name__ == "__main__":
     unittest.main()
