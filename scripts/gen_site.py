@@ -10,6 +10,7 @@ from pathlib import Path
 
 from scripts.categorize import TOPIC_LABELS, categorize_law
 from scripts.extract_text import is_placeholder_text
+from scripts.legislaturas import resolve_origin_law_ids
 
 EVIDENCE_META = {
     "source_extracted": (
@@ -215,33 +216,7 @@ def _resolve_origin_law_ids(
     catalog: list[dict],
 ) -> list[int | None]:
     """Resolve each finding's origin to a catalog source_id via URN (and exact URL tiebreak)."""
-    by_urn: dict[str, list[dict]] = {}
-    for entry in catalog:
-        urn = (entry.get("urn") or "").strip()
-        if urn:
-            by_urn.setdefault(urn, []).append(entry)
-
-    resolved: list[int | None] = []
-    for item in achados:
-        urn = (item.get("urn_origem") or "").strip()
-        if not urn:
-            resolved.append(None)
-            continue
-        candidates = by_urn.get(urn) or []
-        if len(candidates) == 1:
-            resolved.append(int(candidates[0]["source_id"]))
-            continue
-        if len(candidates) > 1:
-            url_origem = (item.get("url_origem") or "").strip()
-            if url_origem:
-                matched = [
-                    c for c in candidates if (c.get("url_norma") or "").strip() == url_origem
-                ]
-                if len(matched) == 1:
-                    resolved.append(int(matched[0]["source_id"]))
-                    continue
-        resolved.append(None)
-    return resolved
+    return resolve_origin_law_ids(achados, catalog)
 
 
 def generate_catalog_assets(
@@ -791,6 +766,71 @@ def generate_site(
     }}
     #audit-findings-panel {{
       scroll-margin-top: 88px;
+    }}
+    #legislature-panel[hidden] {{
+      display: none;
+    }}
+    .legislature-table-wrap {{
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+    }}
+    .legislature-table {{
+      width: 100%;
+      min-width: 620px;
+      border-collapse: collapse;
+      table-layout: auto;
+    }}
+    .legislature-table th,
+    .legislature-table td {{
+      padding: 9px 12px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: middle;
+    }}
+    .legislature-table td.r,
+    .legislature-table th.r {{
+      text-align: right;
+      white-space: nowrap;
+    }}
+    .legislature-name-row {{
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }}
+    .legislature-label {{
+      font-weight: 600;
+      color: var(--text);
+    }}
+    .legislature-dates {{
+      display: block;
+      margin-top: 2px;
+      font-size: 11.5px;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }}
+    .legislature-foot {{
+      padding: 10px 16px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12px;
+      color: var(--text-muted);
+    }}
+    .legislature-source {{
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px 12px;
+    }}
+    .legislature-source a {{
+      color: var(--accent);
+      text-decoration: none;
+    }}
+    .legislature-source a:hover {{
+      text-decoration: underline;
     }}
     .panel-head {{
       padding: 12px 16px;
@@ -1720,6 +1760,14 @@ def generate_site(
       .cat-num {{ grid-column: 2; grid-row: 1; }}
       .cat-pct {{ grid-column: 3; grid-row: 1; }}
       .cat-track {{ grid-column: 1 / -1; grid-row: 2; }}
+      .legislature-table th,
+      .legislature-table td {{
+        padding: 7px 8px;
+        font-size: 12px;
+      }}
+      .legislature-foot {{
+        padding: 10px 12px;
+      }}
     }}
     @media (max-width: 360px) {{
       .nav-link {{
@@ -1867,6 +1915,37 @@ def generate_site(
             </div>
             <div class="panel-body" id="extraction-chart"></div>
           </div>
+        </div>
+      </section>
+
+      <section class="panel" id="legislature-panel" aria-labelledby="legislature-title" hidden>
+        <div class="panel-head">
+          <span class="panel-title" id="legislature-title">Achados por legislatura</span>
+          <span class="panel-meta" id="legislature-meta"></span>
+        </div>
+        <div class="evidence-note">
+          Achados da auditoria agrupados pela data da norma. Os números não indicam autoria nem responsabilidade. Uma mesma norma pode ter múltiplos achados.
+        </div>
+        <div class="legislature-table-wrap" id="legislature-table-wrap">
+          <table class="legislature-table" aria-label="Achados da auditoria por legislatura">
+            <thead>
+              <tr>
+                <th scope="col">Legislatura / Período</th>
+                <th scope="col" class="r">Achados</th>
+                <th scope="col" class="r">Normas afetadas</th>
+                <th scope="col" class="r">Normas no catálogo</th>
+                <th scope="col" class="r">Achados / 100 normas</th>
+                <th scope="col" class="r">Texto útil</th>
+              </tr>
+            </thead>
+            <tbody id="legislature-tbody"></tbody>
+          </table>
+        </div>
+        <div class="legislature-foot">
+          <div class="legislature-source" id="legislature-source"></div>
+          <button class="btn-ghost" id="legislature-toggle" type="button" aria-expanded="false" aria-controls="legislature-table-wrap" hidden>
+            Ver todas as legislaturas
+          </button>
         </div>
       </section>
 
@@ -2944,6 +3023,127 @@ def generate_site(
       `).join("");
     }}
 
+    let legislatureExpanded = false;
+
+    function formatIsoDatePtBr(iso) {{
+      if (typeof iso !== "string") return "";
+      const m = /^(\d{{4}})-(\d{{2}})-(\d{{2}})$/.exec(iso.trim());
+      return m ? `${{m[3]}}/${{m[2]}}/${{m[1]}}` : iso;
+    }}
+
+    function formatRatePer100(rate) {{
+      if (rate === null || rate === undefined) return "—";
+      const num = Number(rate);
+      if (!Number.isFinite(num)) return "—";
+      return num.toLocaleString("pt-BR", {{ minimumFractionDigits: 1, maximumFractionDigits: 1 }});
+    }}
+
+    function formatTextCoverage(comTexto, total) {{
+      const catN = Number(total || 0);
+      if (catN <= 0) return "—";
+      const txtN = Number(comTexto || 0);
+      const pct = ((txtN / catN) * 100).toLocaleString("pt-BR", {{
+        minimumFractionDigits: 1,
+        maximumFractionDigits: 1,
+      }});
+      return `${{fmt(txtN)}} / ${{fmt(catN)}} (${{pct}}%)`;
+    }}
+
+    function renderLegislatures() {{
+      const panel = document.getElementById("legislature-panel");
+      if (!panel) return;
+      const legData = resumo.achados_por_legislatura;
+      if (!legData || typeof legData !== "object" || !Array.isArray(legData.legislaturas) || !legData.legislaturas.length) {{
+        panel.hidden = true;
+        return;
+      }}
+      panel.hidden = false;
+
+      const ranked = [...legData.legislaturas].sort((a, b) =>
+        (Number(b.achados || 0) - Number(a.achados || 0)) ||
+        (Number(b.numero || 0) - Number(a.numero || 0))
+      );
+      const unid = legData.periodo_nao_identificado;
+      const includeUnid = Boolean(
+        unid && (Number(unid.normas_catalogo || 0) > 0 || Number(unid.achados || 0) > 0)
+      );
+      const allRows = includeUnid ? [...ranked, {{ ...unid, _unidentified: true }}] : ranked;
+      const visibleRows = legislatureExpanded ? allRows : ranked.slice(0, 3);
+
+      const metaParts = [];
+      if (legData.dados_ate) {{
+        metaParts.push(`Dados até ${{formatIsoDatePtBr(legData.dados_ate)}}`);
+      }}
+      metaParts.push(
+        legislatureExpanded
+          ? `${{allRows.length}} ${{includeUnid ? "períodos" : "legislaturas"}}`
+          : `Top ${{visibleRows.length}} de ${{ranked.length}} legislaturas`
+      );
+      const metaEl = document.getElementById("legislature-meta");
+      if (metaEl) metaEl.textContent = metaParts.join(" · ");
+
+      const tbody = document.getElementById("legislature-tbody");
+      if (tbody) {{
+        tbody.innerHTML = visibleRows.map(item => {{
+          const isUnid = Boolean(item._unidentified);
+          const label = item.rotulo || (isUnid ? "Período não identificado" : `${{item.numero}}ª Legislatura`);
+          const dateRange = !isUnid && item.data_inicio && item.data_fim
+            ? `${{formatIsoDatePtBr(item.data_inicio)}} a ${{formatIsoDatePtBr(item.data_fim)}}`
+            : "";
+          const badgeHtml = !isUnid && item.em_andamento
+            ? `<span class="badge muted">Em andamento</span>`
+            : "";
+          return `
+            <tr>
+              <td>
+                <div class="legislature-name-row">
+                  <span class="legislature-label">${{esc(label)}}</span>
+                  ${{badgeHtml}}
+                </div>
+                ${{dateRange ? `<span class="legislature-dates">${{esc(dateRange)}}</span>` : ""}}
+              </td>
+              <td class="r num">${{fmt(item.achados)}}</td>
+              <td class="r num">${{fmt(item.normas_afetadas)}}</td>
+              <td class="r num">${{fmt(item.normas_catalogo)}}</td>
+              <td class="r num">${{esc(formatRatePer100(item.achados_por_100_normas))}}</td>
+              <td class="r num">${{esc(formatTextCoverage(item.normas_com_texto, item.normas_catalogo))}}</td>
+            </tr>
+          `;
+        }}).join("");
+      }}
+
+      const sourceEl = document.getElementById("legislature-source");
+      if (sourceEl) {{
+        const parts = [];
+        const fonte = legData.fonte || {{}};
+        if (fonte.url) {{
+          parts.push(
+            `<span>Fonte: <a href="${{esc(fonte.url)}}" target="_blank" rel="noopener">SAPL (legislaturas oficiais)</a></span>`
+          );
+        }}
+        if (legData.dados_ate) {{
+          parts.push(`<span>Dados até ${{esc(formatIsoDatePtBr(legData.dados_ate))}}</span>`);
+        }}
+        if (Array.isArray(legData.overrides_aplicados) && legData.overrides_aplicados.length) {{
+          const normas = legData.overrides_aplicados.map(o => o.norma).filter(Boolean).join(", ");
+          if (normas) {{
+            parts.push(`<span>Ajuste documental de data: ${{esc(normas)}}</span>`);
+          }}
+        }}
+        sourceEl.innerHTML = parts.join("");
+      }}
+
+      const toggleBtn = document.getElementById("legislature-toggle");
+      if (toggleBtn) {{
+        const hasMore = allRows.length > 3;
+        toggleBtn.hidden = !hasMore;
+        toggleBtn.setAttribute("aria-expanded", legislatureExpanded ? "true" : "false");
+        toggleBtn.textContent = legislatureExpanded
+          ? "Mostrar apenas top 3"
+          : "Ver todas as legislaturas";
+      }}
+    }}
+
     function filteredRows() {{
       const q = state.q.trim().toLowerCase();
       return rows.filter(r => {{
@@ -3109,8 +3309,16 @@ def generate_site(
     renderStats();
     initAuditFilters();
     renderExtractionChart();
+    renderLegislatures();
     renderGlossary();
     render();
+    const legislatureToggleBtn = document.getElementById("legislature-toggle");
+    if (legislatureToggleBtn) {{
+      legislatureToggleBtn.addEventListener("click", () => {{
+        legislatureExpanded = !legislatureExpanded;
+        renderLegislatures();
+      }});
+    }}
     window.addEventListener("resize", () => {{
       if (activeView === "audit") {{
         renderYearChart();
