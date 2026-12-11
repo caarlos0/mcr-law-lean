@@ -460,9 +460,12 @@ def analyze_corpus(
             return "leiOrganica"
         return None
 
-    def _fmt_brl(centavos: int) -> str:
+    def _fmt_money(centavos: int, prefix: str = "R$") -> str:
         reais, cents = divmod(centavos, 100)
-        return f"R$ {reais:_},{cents:02d}".replace("_", ".")
+        return f"{prefix} {reais:_},{cents:02d}".replace("_", ".")
+
+    def _fmt_brl(centavos: int) -> str:
+        return _fmt_money(centavos, "R$")
 
     def _fmt_pct(centesimos: int) -> str:
         inteiros, frac = divmod(centesimos, 100)
@@ -752,11 +755,25 @@ def analyze_corpus(
                     )
                 )
 
-        # 1h. Written-out numerals vs numeric amounts (BRL and percentages)
+        # 1h. Written-out numerals vs numeric amounts (BRL, historic currencies, and percentages)
         for num in parsed.numerais:
             if num.numerico != num.por_extenso:
                 aid, thm = next_id("num_extenso")
-                fmt = _fmt_brl if num.unidade == "centavos" else _fmt_pct
+                if num.unidade == "centavos":
+                    prefix = "R$" if num.moeda in (None, "BRL") else num.moeda
+                    fmt = lambda v, p=prefix: _fmt_money(v, p)
+                elif num.unidade == "centesimos_percentuais":
+                    fmt = _fmt_pct
+                else:
+                    raise ValueError(f"Unsupported numeral unit: {num.unidade}")
+                payload: dict[str, object] = {
+                    "unidade": num.unidade,
+                    "numerico": num.numerico,
+                    "por_extenso": num.por_extenso,
+                    "par_original": num.par_original,
+                }
+                if num.unidade == "centavos" and num.moeda not in (None, "BRL"):
+                    payload["moeda"] = num.moeda
                 achados.append(
                     Achado(
                         id=aid,
@@ -776,12 +793,7 @@ def analyze_corpus(
                         ),
                         trecho=num.snippet,
                         teorema=thm,
-                        payload={
-                            "unidade": num.unidade,
-                            "numerico": num.numerico,
-                            "por_extenso": num.por_extenso,
-                            "par_original": num.par_original,
-                        },
+                        payload=payload,
                         evidencias=(
                             [text_span_evidence(meta, parsed, num.span, "numeral_extenso")]
                             if num.span is not None

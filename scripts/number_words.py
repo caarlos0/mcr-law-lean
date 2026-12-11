@@ -1,4 +1,4 @@
-"""Dependency-free Brazilian Portuguese number-word parser for BRL and percentages."""
+"""Dependency-free Brazilian Portuguese number-word parser for currencies and percentages."""
 
 from __future__ import annotations
 
@@ -68,6 +68,31 @@ HUNDREDS: dict[str, int] = {
     "novecentas": 900,
 }
 
+FEMININE_CARDINALS: frozenset[str] = frozenset(
+    {
+        "uma",
+        "duas",
+        "duzentas",
+        "trezentas",
+        "quatrocentas",
+        "quinhentas",
+        "seiscentas",
+        "setecentas",
+        "oitocentas",
+        "novecentas",
+    }
+)
+
+# Canonical currency code -> (singular unit phrase, plural unit phrase)
+CURRENCY_UNIT_PHRASES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
+    "BRL": (("real",), ("reais",)),
+    "Cr$": (("cruzeiro",), ("cruzeiros",)),
+    "Cz$": (("cruzado",), ("cruzados",)),
+    "NCz$": (("cruzado", "novo"), ("cruzados", "novos")),
+    "NCr$": (("cruzeiro", "novo"), ("cruzeiros", "novos")),
+    "CR$": (("cruzeiro", "real"), ("cruzeiros", "reais")),
+}
+
 SCALES: dict[str, tuple[int, str | None]] = {
     "mil": (1_000, None),
     "milhao": (1_000_000, "singular"),
@@ -115,24 +140,39 @@ def _tokenize(text: str) -> list[str] | None:
     return tokens
 
 
-def _parse_under_100(tokens: list[str], idx: int) -> tuple[int, int] | None:
+def _unit_value(tok: str, *, allow_historic_hum: bool = False) -> int | None:
+    if tok in UNITS:
+        return UNITS[tok]
+    if allow_historic_hum and tok == "hum":
+        return 1
+    return None
+
+
+def _parse_under_100(
+    tokens: list[str], idx: int, *, allow_historic_hum: bool = False
+) -> tuple[int, int] | None:
     if idx >= len(tokens):
         return None
     tok = tokens[idx]
-    if tok in UNITS:
-        return (UNITS[tok], idx + 1)
+    uval = _unit_value(tok, allow_historic_hum=allow_historic_hum)
+    if uval is not None:
+        return (uval, idx + 1)
     if tok in TEENS:
         return (TEENS[tok], idx + 1)
     if tok in TENS:
         val = TENS[tok]
         nxt = idx + 1
-        if nxt + 1 < len(tokens) and tokens[nxt] == "e" and tokens[nxt + 1] in UNITS:
-            return (val + UNITS[tokens[nxt + 1]], nxt + 2)
+        if nxt + 1 < len(tokens) and tokens[nxt] == "e":
+            next_u = _unit_value(tokens[nxt + 1], allow_historic_hum=allow_historic_hum)
+            if next_u is not None:
+                return (val + next_u, nxt + 2)
         return (val, nxt)
     return None
 
 
-def _parse_under_1000(tokens: list[str], idx: int) -> tuple[int, int] | None:
+def _parse_under_1000(
+    tokens: list[str], idx: int, *, allow_historic_hum: bool = False
+) -> tuple[int, int] | None:
     if idx >= len(tokens):
         return None
     tok = tokens[idx]
@@ -140,7 +180,7 @@ def _parse_under_1000(tokens: list[str], idx: int) -> tuple[int, int] | None:
         return (100, idx + 1)
     if tok == "cento":
         if idx + 1 < len(tokens) and tokens[idx + 1] == "e":
-            rem = _parse_under_100(tokens, idx + 2)
+            rem = _parse_under_100(tokens, idx + 2, allow_historic_hum=allow_historic_hum)
             if rem is not None:
                 return (100 + rem[0], rem[1])
         return None
@@ -148,14 +188,14 @@ def _parse_under_1000(tokens: list[str], idx: int) -> tuple[int, int] | None:
         val = HUNDREDS[tok]
         nxt = idx + 1
         if nxt < len(tokens) and tokens[nxt] == "e":
-            rem = _parse_under_100(tokens, nxt + 1)
+            rem = _parse_under_100(tokens, nxt + 1, allow_historic_hum=allow_historic_hum)
             if rem is not None:
                 return (val + rem[0], rem[1])
         return (val, nxt)
-    return _parse_under_100(tokens, idx)
+    return _parse_under_100(tokens, idx, allow_historic_hum=allow_historic_hum)
 
 
-def _parse_cardinal_tokens(tokens: list[str]) -> int | None:
+def _parse_cardinal_tokens(tokens: list[str], *, allow_historic_hum: bool = False) -> int | None:
     if not tokens:
         return None
     if tokens == ["zero"]:
@@ -173,7 +213,7 @@ def _parse_cardinal_tokens(tokens: list[str]) -> int | None:
             scale = 1_000
             idx += 1
         else:
-            grp = _parse_under_1000(tokens, idx)
+            grp = _parse_under_1000(tokens, idx, allow_historic_hum=allow_historic_hum)
             if grp is None:
                 return None
             mult, idx = grp
@@ -219,66 +259,106 @@ def _valid_unit_number(val: int, unit: str, singular: str, plural: str) -> bool:
     return unit == plural
 
 
-def parse_brl_words(text: str) -> int | None:
-    """Parse written-out BRL currency words into exact centavos (int)."""
+def _find_unit_phrase_matches(
+    tokens: list[str],
+    singular: tuple[str, ...],
+    plural: tuple[str, ...],
+) -> list[tuple[int, int, bool]]:
+    matches: list[tuple[int, int, bool]] = []
+    s_len = len(singular)
+    p_len = len(plural)
+    i = 0
+    while i < len(tokens):
+        if tuple(tokens[i : i + s_len]) == singular:
+            matches.append((i, i + s_len, True))
+            i += s_len
+        elif tuple(tokens[i : i + p_len]) == plural:
+            matches.append((i, i + p_len, False))
+            i += p_len
+        else:
+            i += 1
+    return matches
+
+
+def parse_currency_words(
+    text: str,
+    currency: str,
+    *,
+    allow_centavos: bool = True,
+    allow_historic_hum: bool | None = None,
+) -> int | None:
+    """Parse written-out currency words for a specific canonical currency into exact centavos."""
+    spec = CURRENCY_UNIT_PHRASES.get(currency)
+    if spec is None:
+        return None
+    singular, plural = spec
+    if allow_historic_hum is None:
+        allow_historic_hum = currency != "BRL"
+
     tokens = _tokenize(text)
     if tokens is None:
         return None
 
-    # Allow optional trailing "de real" on centavos-only expressions (e.g. "cinquenta centavos de real")
-    if (
-        len(tokens) >= 4
-        and tokens[-2:] == ["de", "real"]
-        and tokens[-3] in ("centavo", "centavos")
-        and "real" not in tokens[:-2]
-        and "reais" not in tokens[:-2]
-    ):
-        tokens = tokens[:-2]
+    # Centavos-only expressions (with optional trailing "de <singular unit>")
+    if allow_centavos:
+        cent_tokens: list[str] | None = None
+        de_suffix = ("de", *singular)
+        if (
+            len(tokens) >= 2 + len(de_suffix)
+            and tuple(tokens[-len(de_suffix) :]) == de_suffix
+            and tokens[-len(de_suffix) - 1] in ("centavo", "centavos")
+        ):
+            cent_tokens = tokens[: -len(de_suffix)]
+        elif len(tokens) >= 2 and tokens[-1] in ("centavo", "centavos"):
+            cent_tokens = tokens
 
-    real_positions = [i for i, t in enumerate(tokens) if t in ("real", "reais")]
-    if not real_positions:
-        if len(tokens) < 2 or tokens[-1] not in ("centavo", "centavos"):
-            return None
-        cents_unit = tokens[-1]
-        cents = _parse_cardinal_tokens(tokens[:-1])
-        if cents is None or not (0 <= cents <= 99):
-            return None
-        if not _valid_unit_number(cents, cents_unit, "centavo", "centavos"):
-            return None
-        return cents
+        if cent_tokens is not None and not _find_unit_phrase_matches(cent_tokens, singular, plural):
+            cents_unit = cent_tokens[-1]
+            cents = _parse_cardinal_tokens(cent_tokens[:-1], allow_historic_hum=allow_historic_hum)
+            if cents is not None and 0 <= cents <= 99 and _valid_unit_number(
+                cents, cents_unit, "centavo", "centavos"
+            ):
+                return cents
 
-    if len(real_positions) != 1:
+    unit_matches = _find_unit_phrase_matches(tokens, singular, plural)
+    if len(unit_matches) != 1:
         return None
 
-    r_idx = real_positions[0]
-    r_unit = tokens[r_idx]
-    reais_tokens = tokens[:r_idx]
-    rest = tokens[r_idx + 1 :]
+    u_start, u_end, is_singular = unit_matches[0]
+    main_tokens = tokens[:u_start]
+    rest = tokens[u_end:]
 
-    has_de = bool(reais_tokens and reais_tokens[-1] == "de")
+    has_de = bool(main_tokens and main_tokens[-1] == "de")
     if has_de:
-        reais_tokens = reais_tokens[:-1]
+        main_tokens = main_tokens[:-1]
 
-    reais_val = _parse_cardinal_tokens(reais_tokens)
-    if reais_val is None:
+    main_val = _parse_cardinal_tokens(main_tokens, allow_historic_hum=allow_historic_hum)
+    if main_val is None:
         return None
-    if has_de and not (reais_val > 0 and reais_val % 1_000_000 == 0):
+    if has_de and not (main_val > 0 and main_val % 1_000_000 == 0):
         return None
-    if not _valid_unit_number(reais_val, r_unit, "real", "reais"):
+    if (main_val == 1) != is_singular:
         return None
 
     if not rest:
-        return reais_val * 100
+        return main_val * 100
 
+    if not allow_centavos:
+        return None
     if len(rest) < 3 or rest[0] != "e" or rest[-1] not in ("centavo", "centavos"):
         return None
     cents_unit = rest[-1]
-    cents_val = _parse_cardinal_tokens(rest[1:-1])
+    cents_val = _parse_cardinal_tokens(rest[1:-1], allow_historic_hum=allow_historic_hum)
     if cents_val is None or not (0 <= cents_val <= 99):
         return None
     if not _valid_unit_number(cents_val, cents_unit, "centavo", "centavos"):
         return None
-    return reais_val * 100 + cents_val
+    return main_val * 100 + cents_val
+
+
+def parse_brl_words(text: str) -> int | None:
+    """Parse written-out BRL currency words into exact centavos (int)."""
+    return parse_currency_words(text, "BRL")
 
 
 def parse_percent_words(text: str) -> int | None:
@@ -288,6 +368,18 @@ def parse_percent_words(text: str) -> int | None:
         return None
 
     body = tokens[:-2]
+
+    if body == ["meio"]:
+        return 50
+
+    if len(body) >= 3 and body[-2:] == ["e", "meio"]:
+        whole_tokens = body[:-2]
+        if any(tok in FEMININE_CARDINALS for tok in whole_tokens):
+            return None
+        whole = _parse_cardinal_tokens(whole_tokens)
+        if whole is None or whole < 1:
+            return None
+        return whole * 100 + 50
 
     if "virgula" in body:
         if body.count("virgula") != 1:

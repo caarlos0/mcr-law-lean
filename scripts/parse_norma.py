@@ -7,6 +7,7 @@ import hashlib
 import re
 import unicodedata
 from dataclasses import dataclass, field
+from datetime import date
 
 from scripts.desig import (
     encode_alinea,
@@ -16,7 +17,7 @@ from scripts.desig import (
     is_canonical_roman,
 )
 from scripts.extract_text import RE_BAD_ART_HEAD, has_ocr_noise
-from scripts.number_words import parse_brl_words, parse_percent_words
+from scripts.number_words import parse_currency_words, parse_percent_words
 
 MONTHS_PT = {
     "janeiro": 1,
@@ -315,21 +316,100 @@ RE_TOTAL_LINE = re.compile(
     r"(?im)^\s*T\s*O\s*T\s*A\s*L\b[^\n]*R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2})"
 )
 
-# Standalone BRL or percentage amount immediately followed by one flat parenthetical
+# Standalone currency or percentage amount immediately followed by one flat parenthetical
 # (horizontal whitespace and at most one soft newline between amount and '(')
-RE_BRL_PARENS = re.compile(
-    r"(?<![A-Za-zÀ-ÖØ-öø-ÿ\d\-+–—])"
-    r"R\$[ \t]*((?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{2})?)"
-    r"[ \t]*(?:\r?\n[ \t]*)?\(([^()]{1,240})\)"
+RE_CURRENCY_PARENS = re.compile(
+    r"(?<![A-Za-zÀ-ÖØ-öø-ÿ\d\-+–—\u2212])"
+    r"(?P<currency>NCz\$|NCZ\$|NCr\$|NCR\$|Ncr\$|Cz\$|CZ\$|Cr\$|CR\$|R\$)[ \t]*"
+    r"(?:(?P<br_amount>(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{2})?)|(?P<dot_amount>[0-9]+\.[0-9]{2}))"
+    r"[ \t]*(?:\r?\n[ \t]*)?\((?P<inner>[^()]{1,240})\)"
 )
 RE_PCT_PARENS = re.compile(
-    r"(?<![A-Za-zÀ-ÖØ-öø-ÿ\d.,\-+–—/$%])"
+    r"(?<![A-Za-zÀ-ÖØ-öø-ÿ\d.,\-+–—\u2212/$%])"
     r"((?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?)[ \t]*%"
     r"[ \t]*(?:\r?\n[ \t]*)?\(([^()]{1,240})\)"
 )
-RE_SIGNED_PREFIX = re.compile(r"(?:^|[\s(])[-+–—][ \t]*$")
-RE_RANGE_PREFIX = re.compile(r"\d(?:[.,]\d+)?[ \t]+(?:a|at[ée])[ \t]+$", re.IGNORECASE)
+RE_SIGNED_PREFIX = re.compile(r"(?:^|[\s(])[-+–—\u2212][ \t]*$")
+RE_RANGE_A_ATE_PREFIX = re.compile(
+    r"\d(?:[.,]\d+)*[ \t]*%?[ \t]*(?:\r?\n[ \t]*)?(?:a|at[ée])[ \t]*(?:\r?\n[ \t]*)?$",
+    re.IGNORECASE,
+)
+RE_RANGE_ENTRE_PREFIX = re.compile(
+    r"\bentre[ \t]*(?:\r?\n[ \t]*)?"
+    r"(?:(?:NCz|NCZ|NCr|NCR|Ncr|Cz|CZ|Cr|CR|R)\$[ \t]*)?"
+    r"\d(?:[.,]\d+)*[ \t]*%?[ \t]*(?:\r?\n[ \t]*)?e[ \t]*(?:\r?\n[ \t]*)?$",
+    re.IGNORECASE,
+)
+RE_RANGE_DASH_PREFIX = re.compile(r"\d(?:[.,]\d+)*[ \t]*%?[ \t]*[-–—\u2212][ \t]*$")
+RE_CLAUSE_BREAK = re.compile(r";|\r?\n[ \t]*\r?\n|(?<!\d)\.(?:\s|$)")
 RE_BLANK_LINE = re.compile(r"\r?\n[ \t]*\r?\n")
+RE_ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+# Banco Central do Brasil — Síntese dos Padrões Monetários Brasileiros:
+# Cruzeiro (Cr$) periods with active centavos vs. abolished centavos (Lei 4.511/1964, Lei 7.214/1984)
+_CRUZEIRO_CENTAVOS_WINDOWS: tuple[tuple[date, date], ...] = (
+    (date(1942, 11, 1), date(1964, 12, 1)),
+    (date(1970, 5, 15), date(1984, 8, 15)),
+    (date(1990, 3, 16), date(1993, 7, 31)),
+)
+_CRUZEIRO_NO_CENTAVOS_WINDOWS: tuple[tuple[date, date], ...] = (
+    (date(1964, 12, 2), date(1967, 2, 12)),
+    (date(1984, 8, 16), date(1986, 2, 27)),
+)
+_CRUZEIRO_REAL_WINDOW: tuple[date, date] = (date(1993, 8, 1), date(1994, 6, 30))
+
+
+def _parse_iso_date(raw: str | None) -> date | None:
+    if not raw or not RE_ISO_DATE.match(raw):
+        return None
+    try:
+        return date.fromisoformat(raw)
+    except ValueError:
+        return None
+
+
+def _in_date_windows(d: date, windows: tuple[tuple[date, date], ...]) -> bool:
+    return any(lo <= d <= hi for lo, hi in windows)
+
+
+def _resolve_currency(raw_symbol: str, norma_date: date | None) -> tuple[str, bool] | None:
+    """Resolve a matched currency token to (canonical_code, allow_centavos) or None."""
+    if raw_symbol == "R$":
+        return ("BRL", True)
+    if raw_symbol in ("Cz$", "CZ$"):
+        return ("Cz$", True)
+    if raw_symbol in ("NCz$", "NCZ$"):
+        return ("NCz$", True)
+    if raw_symbol in ("NCr$", "NCR$", "Ncr$"):
+        return ("NCr$", True)
+    if raw_symbol == "Cr$":
+        allow_centavos = norma_date is not None and _in_date_windows(norma_date, _CRUZEIRO_CENTAVOS_WINDOWS)
+        return ("Cr$", allow_centavos)
+    if raw_symbol == "CR$":
+        if norma_date is None:
+            return None
+        if _CRUZEIRO_REAL_WINDOW[0] <= norma_date <= _CRUZEIRO_REAL_WINDOW[1]:
+            return ("CR$", True)
+        if _in_date_windows(norma_date, _CRUZEIRO_CENTAVOS_WINDOWS):
+            return ("Cr$", True)
+        if _in_date_windows(norma_date, _CRUZEIRO_NO_CENTAVOS_WINDOWS):
+            return ("Cr$", False)
+        return None
+    return None
+
+
+def _has_range_prefix(text: str, start: int) -> bool:
+    """True when the match is the trailing endpoint of a one-parenthetical range in the same clause."""
+    window = text[max(0, start - 96) : start]
+    last_break = None
+    for bm in RE_CLAUSE_BREAK.finditer(window):
+        last_break = bm.end()
+    clause = window[last_break:] if last_break is not None else window
+    return bool(
+        RE_RANGE_A_ATE_PREFIX.search(clause)
+        or RE_RANGE_ENTRE_PREFIX.search(clause)
+        or RE_RANGE_DASH_PREFIX.search(clause)
+    )
 
 # Written Portuguese dates: "31 de abril de 2022"
 RE_DATA_PT = re.compile(
@@ -593,6 +673,7 @@ class ParsedNumeralPair:
     par_original: str
     snippet: str
     span: TextSpan | None = None
+    moeda: str | None = None  # "BRL", "Cr$", "Cz$", "NCz$", "NCr$", "CR$" for currency; None for percent
 
 
 @dataclass
@@ -996,13 +1077,14 @@ def _extract_article_fine_ranges(
     return ranges
 
 
-def parse_norma_text(text: str) -> ParsedNorma:
+def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma:
     """Parse a law's extracted text into structured articles, references, repeals, and text facts."""
     parsed = ParsedNorma(
         source_sha256=hashlib.sha256(text.encode("utf-8")).hexdigest(),
         source_length=len(text),
     )
     line_starts = _line_starts(text)
+    norma_date = _parse_iso_date(norma_data)
     # Trim text at an uppercase ANEXO heading (avoid mid-sentence lowercase wraps like "anexo I da presente lei")
     anexo_match = re.search(r"(?m)^\s*ANEXO(?:\s+[IVXLCDM\d]+|\s*[-–—:]|\s*$)", text)
     parsed.anexos_opacos = bool(anexo_match)
@@ -1517,16 +1599,31 @@ def parse_norma_text(text: str) -> ParsedNorma:
                 )
             )
 
-    # 9. Written-out numerals beside numeric BRL or percentage values (preamble + enacting articles)
+    # 9. Written-out numerals beside numeric currency or percentage values (preamble + enacting articles)
     found_numerais: list[tuple[int, ParsedNumeralPair]] = []
-    for m in RE_BRL_PARENS.finditer(articles_text):
+    for m in RE_CURRENCY_PARENS.finditer(articles_text):
         prefix = articles_text[max(0, m.start() - 32) : m.start()]
-        if RE_SIGNED_PREFIX.search(prefix):
+        if RE_SIGNED_PREFIX.search(prefix) or _has_range_prefix(articles_text, m.start()):
             continue
-        inner = m.group(2)
+        raw_currency = m.group("currency")
+        dot_amount = m.group("dot_amount")
+        if dot_amount is not None:
+            if raw_currency != "R$":
+                continue
+            reais_s, cents_s = dot_amount.split(".", 1)
+            numerico = int(reais_s) * 100 + int(cents_s)
+        else:
+            numerico = _brl_to_centavos(m.group("br_amount"))
+        resolved = _resolve_currency(raw_currency, norma_date)
+        if resolved is None:
+            continue
+        moeda, allow_centavos = resolved
+        if not allow_centavos and (numerico % 100) != 0:
+            continue
+        inner = m.group("inner")
         if RE_BLANK_LINE.search(inner):
             continue
-        extenso = parse_brl_words(inner)
+        extenso = parse_currency_words(inner, moeda, allow_centavos=allow_centavos)
         if extenso is None:
             continue
         found_numerais.append(
@@ -1534,18 +1631,19 @@ def parse_norma_text(text: str) -> ParsedNorma:
                 m.start(),
                 ParsedNumeralPair(
                     unidade="centavos",
-                    numerico=_brl_to_centavos(m.group(1)),
+                    numerico=numerico,
                     por_extenso=extenso,
                     par_original=" ".join(m.group(0).split()),
                     snippet=_snippet(articles_text, m.start(), m.end()),
                     span=_make_span(text, line_starts, m.start(), m.end()),
+                    moeda=moeda,
                 ),
             )
         )
 
     for m in RE_PCT_PARENS.finditer(articles_text):
         prefix = articles_text[max(0, m.start() - 32) : m.start()]
-        if RE_SIGNED_PREFIX.search(prefix) or RE_RANGE_PREFIX.search(prefix):
+        if RE_SIGNED_PREFIX.search(prefix) or _has_range_prefix(articles_text, m.start()):
             continue
         inner = m.group(2)
         if RE_BLANK_LINE.search(inner):
