@@ -219,6 +219,45 @@ def _resolve_origin_law_ids(
     return resolve_origin_law_ids(achados, catalog)
 
 
+def _resolve_norm_link_ids(
+    records: list[dict],
+    catalog: list[dict],
+    base_ids: list[int | None] | None = None,
+) -> list[int | None]:
+    """Resolve norm link IDs via URN lookup with exact unique url_norma fallback when URN is not ambiguous."""
+    resolved = list(base_ids) if base_ids is not None else _resolve_origin_law_ids(records, catalog)
+    if not catalog:
+        return resolved
+
+    urn_counts: dict[str, int] = {}
+    by_url: dict[str, list[int]] = {}
+    for entry in catalog:
+        raw_sid = entry.get("source_id")
+        if raw_sid is None or isinstance(raw_sid, bool):
+            continue
+        sid = int(raw_sid)
+        urn = str(entry.get("urn") or "").strip()
+        if urn:
+            urn_counts[urn] = urn_counts.get(urn, 0) + 1
+        url_norma = str(entry.get("url_norma") or "").strip()
+        if url_norma:
+            by_url.setdefault(url_norma, []).append(sid)
+
+    for idx, item in enumerate(records):
+        if resolved[idx] is not None:
+            continue
+        urn = str(item.get("urn_origem") or "").strip()
+        if urn and urn_counts.get(urn, 0) > 1:
+            continue
+        url = str(item.get("url_origem") or "").strip()
+        if not url:
+            continue
+        url_matches = by_url.get(url) or []
+        if len(url_matches) == 1:
+            resolved[idx] = url_matches[0]
+    return resolved
+
+
 def generate_catalog_assets(
     data_dir: Path,
     achados: list[dict],
@@ -443,6 +482,8 @@ def _compact_rows(
     theorem_urls: dict[str, str] | None = None,
     topic_by_norma: dict[str, str] | None = None,
     origin_law_ids: list[int | None] | None = None,
+    origin_link_ids: list[int | None] | None = None,
+    target_link_ids: list[int | None] | None = None,
 ) -> list[dict]:
     theorem_urls = theorem_urls or {}
     topic_by_norma = topic_by_norma or {}
@@ -458,6 +499,16 @@ def _compact_rows(
             if origin_law_ids is not None and idx < len(origin_law_ids)
             else None
         )
+        origin_link_id = (
+            origin_link_ids[idx]
+            if origin_link_ids is not None and idx < len(origin_link_ids)
+            else origin_law_id
+        )
+        target_link_id = (
+            target_link_ids[idx]
+            if target_link_ids is not None and idx < len(target_link_ids)
+            else None
+        )
         rows.append(
             {
                 "id": item.get("id", ""),
@@ -468,8 +519,10 @@ def _compact_rows(
                 "ano": ano,
                 "norma_origem": norma_origem,
                 "origin_law_id": origin_law_id,
+                "origin_link_id": origin_link_id,
                 "url_origem": item.get("url_origem", ""),
                 "norma_alvo": item.get("norma_alvo", ""),
+                "target_link_id": target_link_id,
                 "url_alvo": item.get("url_alvo", ""),
                 "detalhe": item.get("detalhe", ""),
                 "trecho": (item.get("trecho") or "")[:320],
@@ -510,7 +563,27 @@ def generate_site(
         catalog_out=catalog_entries,
         usable_text_ids_out=usable_text_ids,
     )
-    rows = _compact_rows(achados, theorem_urls, topic_by_norma, origin_law_ids)
+    origin_link_ids = _resolve_norm_link_ids(
+        achados,
+        catalog_entries,
+        base_ids=origin_law_ids,
+    )
+    target_records = [
+        {
+            "urn_origem": item.get("urn_alvo", ""),
+            "url_origem": item.get("url_alvo", ""),
+        }
+        for item in achados
+    ]
+    target_link_ids = _resolve_norm_link_ids(target_records, catalog_entries)
+    rows = _compact_rows(
+        achados,
+        theorem_urls,
+        topic_by_norma,
+        origin_law_ids,
+        origin_link_ids,
+        target_link_ids,
+    )
 
     resumo_embed = {k: v for k, v in resumo.items() if k != "revogadas"}
     persisted_leg = resumo_embed.get("achados_por_legislatura")
@@ -2274,12 +2347,28 @@ def generate_site(
     const validAuditSevs = new Set(SEVERITY_ORDER);
     const state = {{ q: "", sev: "", cat: "", tipo: "", ano: 0, lei: 0, page: 1 }};
     const originLawLabels = new Map();
+    const linkedNormMeta = new Map();
     const validAuditCats = new Set();
     const validAuditTipos = new Set();
     const validAuditYears = new Set();
     const evidenceByLawId = new Map();
     const evidenceByKey = new Map();
     const EVIDENCE_FINGERPRINT = typeof DATA.evidence_fingerprint === "string" ? DATA.evidence_fingerprint : "";
+    function registerLinkedNorm(lawId, label, url, findingId) {{
+      if (!Number.isSafeInteger(lawId) || lawId <= 0) return;
+      const cleanLabel = String(label || "").trim() || `Norma #${{lawId}}`;
+      const cleanUrl = String(url || "").trim();
+      let entry = linkedNormMeta.get(lawId);
+      if (!entry) {{
+        entry = {{ label: cleanLabel, url: cleanUrl, byFinding: new Map() }};
+        linkedNormMeta.set(lawId, entry);
+      }} else if (!entry.url && cleanUrl) {{
+        entry.url = cleanUrl;
+      }}
+      if (findingId && !entry.byFinding.has(findingId)) {{
+        entry.byFinding.set(findingId, {{ label: cleanLabel, url: cleanUrl }});
+      }}
+    }}
     for (const r of rows) {{
       if (r.categoria) validAuditCats.add(r.categoria);
       if (r.tipo) validAuditTipos.add(r.tipo);
@@ -2287,6 +2376,9 @@ def generate_site(
       if (Number.isSafeInteger(r.origin_law_id) && r.origin_law_id > 0 && !originLawLabels.has(r.origin_law_id)) {{
         originLawLabels.set(r.origin_law_id, r.norma_origem || `Norma #${{r.origin_law_id}}`);
       }}
+      const rawOrigLinkId = r.origin_link_id != null ? r.origin_link_id : r.origin_law_id;
+      registerLinkedNorm(rawOrigLinkId, r.norma_origem, r.url_origem, r.id);
+      registerLinkedNorm(r.target_link_id, r.norma_alvo, r.url_alvo, r.id);
       const evs = Array.isArray(r.evidencias) ? r.evidencias : [];
       for (let evIdx = 0; evIdx < evs.length; evIdx++) {{
         const ev = evs[evIdx];
@@ -2350,6 +2442,13 @@ def generate_site(
       return `#auditoria?${{params.toString()}}`;
     }}
 
+    function auditNormHref(lawId, findingId = "") {{
+      const params = new URLSearchParams();
+      params.set("norma", String(lawId));
+      if (findingId) params.set("achado", String(findingId));
+      return `#auditoria?${{params.toString()}}`;
+    }}
+
     function buildAuditHash(opts = {{}}) {{
       const params = new URLSearchParams();
       if (opts.lawId > 0) params.set("lei", String(opts.lawId));
@@ -2410,6 +2509,20 @@ def generate_site(
             trechoStale = true;
           }}
         }}
+        const normaParam = (params.get("norma") || "").trim();
+        const achadoParam = (params.get("achado") || "").trim();
+        let normaId = 0;
+        let achadoId = "";
+        if (params.has("norma") && /^[1-9]\\d*$/.test(normaParam)) {{
+          const num = Number(normaParam);
+          if (Number.isSafeInteger(num) && num > 0 && linkedNormMeta.has(num)) {{
+            normaId = num;
+            const meta = linkedNormMeta.get(num);
+            if (achadoParam && meta && meta.byFinding.has(achadoParam)) {{
+              achadoId = achadoParam;
+            }}
+          }}
+        }}
         return {{
           view: "audit",
           hasQuery: audit.hasQuery,
@@ -2420,6 +2533,8 @@ def generate_site(
           ano,
           trechoKey,
           trechoStale,
+          normaId,
+          achadoId,
         }};
       }}
       return {{ view: "home" }};
@@ -3462,6 +3577,29 @@ def generate_site(
       }});
     }}
 
+    function isSameNormTarget(r, origId, targId) {{
+      if (origId > 0 && targId > 0) return origId === targId;
+      if (origId > 0 || targId > 0) return false;
+      if (r.norma_alvo !== r.norma_origem) return false;
+      const uOrig = String(r.url_origem || "").trim();
+      const uTarg = String(r.url_alvo || "").trim();
+      return !uOrig || !uTarg || uOrig === uTarg;
+    }}
+
+    function renderNormLink(label, lawId, externalUrl, findingId) {{
+      const text = esc(label);
+      const url = String(externalUrl || "").trim();
+      if (DATA.catalog_count > 0 && Number.isSafeInteger(lawId) && lawId > 0) {{
+        const href = auditNormHref(lawId, findingId);
+        const saplAttr = url ? ` data-sapl-url="${{esc(url)}}"` : "";
+        return `<a href="${{esc(href)}}" data-open-id="${{lawId}}" data-finding-id="${{esc(findingId)}}"${{saplAttr}}>${{text}}</a>`;
+      }}
+      if (url) {{
+        return `<a href="${{esc(url)}}" target="_blank" rel="noopener">${{text}}</a>`;
+      }}
+      return text;
+    }}
+
     function renderTable() {{
       const list = filteredRows();
       const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
@@ -3477,11 +3615,12 @@ def generate_site(
         tbody.innerHTML = `<div class="empty">Nenhum achado encontrado com esses filtros.</div>`;
       }} else {{
         tbody.innerHTML = slice.map(r => {{
-          const origemHtml = r.origin_law_id != null
-            ? `<a href="${{esc(r.url_origem || "#")}}" target="_blank" rel="noopener" data-open-id="${{r.origin_law_id}}" data-finding-id="${{esc(r.id)}}">${{esc(r.norma_origem)}}</a>`
-            : `<a href="${{esc(r.url_origem)}}" target="_blank" rel="noopener">${{esc(r.norma_origem)}}</a>`;
-          const alvoHtml = r.norma_alvo && r.norma_alvo !== r.norma_origem
-            ? ` para <a href="${{esc(r.url_alvo)}}" target="_blank" rel="noopener">${{esc(r.norma_alvo)}}</a>`
+          const rawOrigId = r.origin_link_id != null ? r.origin_link_id : r.origin_law_id;
+          const origId = Number.isSafeInteger(rawOrigId) && rawOrigId > 0 ? rawOrigId : 0;
+          const targId = Number.isSafeInteger(r.target_link_id) && r.target_link_id > 0 ? r.target_link_id : 0;
+          const origemHtml = renderNormLink(r.norma_origem, origId, r.url_origem, r.id);
+          const alvoHtml = r.norma_alvo && !isSameNormTarget(r, origId, targId)
+            ? ` para ${{renderNormLink(r.norma_alvo, targId, r.url_alvo, r.id)}}`
             : "";
           const scopeHtml = renderScopeBadge(r);
           const evs = Array.isArray(r.evidencias) ? r.evidencias : [];
@@ -3901,17 +4040,25 @@ def generate_site(
       const fromCatalog = e.currentTarget.id === "law-tbody";
       const link = e.target.closest("a[data-open-id]");
       if (link && e.currentTarget.contains(link)) {{
-        e.preventDefault();
-        const id = Number(link.dataset.openId);
         const rawHref = link.getAttribute("href") || "";
         const evidenceKey = link.dataset.evidenceKey || "";
+        if (!fromCatalog && !evidenceKey && rawHref.startsWith("#auditoria?")) {{
+          if (location.hash === rawHref) {{
+            e.preventDefault();
+            applyHashRoute(rawHref);
+          }}
+          return;
+        }}
+        e.preventDefault();
+        const id = Number(link.dataset.openId);
         const findingId = link.dataset.findingId || "";
+        const saplUrl = link.dataset.saplUrl || "";
         openLawModal(id, {{
           fromCatalog,
           findingId,
           evidenceKey,
           fallbackTitle: evidenceKey ? "" : link.textContent.trim(),
-          fallbackUrl: rawHref && !rawHref.startsWith("#") ? rawHref : "",
+          fallbackUrl: saplUrl || (rawHref && !rawHref.startsWith("#") ? rawHref : ""),
         }});
         return;
       }}
@@ -4619,6 +4766,42 @@ def generate_site(
         }}
         return;
       }}
+      if (route.normaId > 0) {{
+        const hasExplicitFacets = !!(route.lawId > 0 || route.sev || route.cat || route.tipo || route.ano);
+        const facetsChanged =
+          route.lawId !== state.lei ||
+          route.sev !== state.sev ||
+          route.cat !== state.cat ||
+          route.tipo !== state.tipo ||
+          route.ano !== state.ano;
+        const needViewEnter = activeView !== "audit";
+        if (hasExplicitFacets && (needViewEnter || facetsChanged)) {{
+          state.q = "";
+          state.sev = route.sev;
+          state.cat = route.cat;
+          state.tipo = route.tipo;
+          state.ano = route.ano;
+          state.lei = route.lawId;
+          state.page = 1;
+        }}
+        if (needViewEnter) {{
+          setView("audit");
+          render();
+        }} else if (hasExplicitFacets && facetsChanged) {{
+          render();
+        }}
+        if (DATA.catalog_count > 0) {{
+          const meta = linkedNormMeta.get(route.normaId);
+          const findingMeta = route.achadoId && meta ? meta.byFinding.get(route.achadoId) : null;
+          openLawModal(route.normaId, {{
+            fromCatalog: false,
+            findingId: route.achadoId,
+            fallbackTitle: (findingMeta && findingMeta.label) || (meta && meta.label) || "",
+            fallbackUrl: (findingMeta && findingMeta.url) || (meta && meta.url) || "",
+          }});
+        }}
+        return;
+      }}
       if (route.lawId > 0) {{
         state.q = "";
         state.sev = route.sev;
@@ -4738,16 +4921,19 @@ def generate_site(
         const body = document.getElementById("modal-body");
         if (body) body.setAttribute("aria-busy", "false");
         const hash = String(location.hash || "");
-        if (hash.startsWith("#auditoria?") && new URLSearchParams(hash.slice("#auditoria?".length)).has("trecho")) {{
-          const cleaned = buildAuditHash({{
-            lawId: state.lei,
-            sev: state.sev,
-            cat: state.cat,
-            tipo: state.tipo,
-            ano: state.ano,
-          }});
-          if (hash !== cleaned) {{
-            history.replaceState(null, "", cleaned);
+        if (hash.startsWith("#auditoria?")) {{
+          const params = new URLSearchParams(hash.slice("#auditoria?".length));
+          if (params.has("trecho") || params.has("norma") || params.has("achado")) {{
+            const cleaned = buildAuditHash({{
+              lawId: state.lei,
+              sev: state.sev,
+              cat: state.cat,
+              tipo: state.tipo,
+              ano: state.ano,
+            }});
+            if (hash !== cleaned) {{
+              history.replaceState(null, "", cleaned);
+            }}
           }}
         }}
       }}
