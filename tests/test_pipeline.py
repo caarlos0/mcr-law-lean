@@ -2116,7 +2116,12 @@ III - terceiro.
             self.assertIsNotNone(pipeline_match)
             pipeline_html = pipeline_match.group(1)
             self.assertIn("Como o pipeline funciona", pipeline_html)
-            self.assertIn("As linhas tracejadas mostram caminhos sem extração de PDF ou sem verificação no Lean.", pipeline_html)
+            self.assertIn(
+                "As linhas tracejadas mostram caminhos sem extração de PDF ou sem verificação no Lean. Estamos trabalhando para provar todos os achados no Lean.",
+                pipeline_html,
+            )
+            self.assertIn("Em andamento: provar todos os achados no Lean", pipeline_html)
+            self.assertNotIn("Sem verificação no Lean", pipeline_html)
             self.assertIn("O Lean verifica a proposição codificada.", pipeline_html)
             self.assertIn("LO 2157/1989", pipeline_html)
             self.assertIn("linha 145 do texto extraído", pipeline_html)
@@ -2181,6 +2186,12 @@ III - terceiro.
                     for el in root_el.findall(".//svg:text[@class='pl-title']", svg_ns)
                 ]
                 self.assertEqual(titles, expected_titles)
+                desc_el = root_el.find("svg:desc", svg_ns)
+                self.assertIsNotNone(desc_el)
+                self.assertIn(
+                    "Estamos trabalhando para provar todos os achados no Lean.",
+                    desc_el.text or "",
+                )
             self.assertIn('<h2 class="panel-title" id="home-legislature-title">Achados por legislatura</h2>', home_html)
             self.assertIn('id="home-legislature-chart"', home_html)
             self.assertNotIn('id="home-legislature-metric-total"', home_html)
@@ -4151,6 +4162,16 @@ const plain = v => JSON.parse(JSON.stringify(v));
         self.assertIsNotNone(desc_el)
         self.assertTrue((title_el.text or "").strip())
         self.assertTrue((desc_el.text or "").strip())
+        self.assertIn(
+            "Estamos trabalhando para provar todos os achados no Lean.",
+            desc_el.text or "",
+        )
+        bypass_labels = [
+            "".join(t.itertext()).strip()
+            for t in svg_root.findall(".//svg:text[@class='pl-bypass-label']", svg_ns)
+        ]
+        self.assertIn("Em andamento: provar todos os achados no Lean", bypass_labels)
+        self.assertNotIn("Sem verificação no Lean", bypass_labels)
 
         def _extract_stages(el: ET.Element) -> list[tuple[str, list[str]]]:
             titles = [
@@ -4168,10 +4189,19 @@ const plain = v => JSON.parse(JSON.stringify(v));
         standalone_stages = _extract_stages(svg_root)
         from scripts.gen_site import _load_pipeline_desktop_svg, _render_pipeline_mobile_svg
 
-        desktop_stages = _extract_stages(ET.fromstring(_load_pipeline_desktop_svg()))
-        mobile_stages = _extract_stages(ET.fromstring(_render_pipeline_mobile_svg()))
+        desktop_svg = ET.fromstring(_load_pipeline_desktop_svg())
+        mobile_svg = ET.fromstring(_render_pipeline_mobile_svg())
+        desktop_stages = _extract_stages(desktop_svg)
+        mobile_stages = _extract_stages(mobile_svg)
         self.assertEqual(desktop_stages, standalone_stages)
         self.assertEqual(mobile_stages, standalone_stages)
+        for embedded_svg in (desktop_svg, mobile_svg):
+            embedded_desc = embedded_svg.find("svg:desc", svg_ns)
+            self.assertIsNotNone(embedded_desc)
+            self.assertIn(
+                "Estamos trabalhando para provar todos os achados no Lean.",
+                embedded_desc.text or "",
+            )
 
         png_bytes = png_path.read_bytes()
         self.assertEqual(png_bytes[:8], b"\x89PNG\r\n\x1a\n")
