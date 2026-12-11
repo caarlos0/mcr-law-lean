@@ -5,7 +5,13 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from scripts.analyze import decode_written_date_strict
+from scripts.analyze import (
+    decode_article_header_strict,
+    decode_citation_strict,
+    decode_closing_clause_strict,
+    decode_repeal_clause_strict,
+    decode_written_date_strict,
+)
 
 
 def _dtree(nums: list[int]) -> str:
@@ -95,32 +101,209 @@ def _fonte_trecho_lit(ev: dict) -> str:
     )
 
 
+VERIFIED_CATEGORIES = frozenset(
+    (
+        "data_impossivel",
+        "remissao_norma_revogada",
+        "remissao_futura",
+        "revogacao_duplicada",
+        "remissao_artigo_revogado",
+        "remissao_artigo_inexistente",
+        "quorum_insuficiente",
+    )
+)
+
+_CAT_REQUIRED_FIELDS = ("source_id", "urn", "tipo_sigla", "numero", "ano", "data")
+
+
+def _evidencia_catalogo_lit(ev_by_papel: dict[str, dict], prefix: str) -> str:
+    pub = ev_by_papel.get(f"{prefix}_data_publicacao")
+    mat = ev_by_papel.get(f"{prefix}_materia_id")
+    pub_lit = f"some ({_fonte_trecho_lit(pub)})" if pub is not None else "none"
+    mat_lit = f"some ({_fonte_trecho_lit(mat)})" if mat is not None else "none"
+    return (
+        "{ "
+        f"evSourceId := {_fonte_trecho_lit(ev_by_papel[f'{prefix}_source_id'])}, "
+        f"evUrn := {_fonte_trecho_lit(ev_by_papel[f'{prefix}_urn'])}, "
+        f"evTipoSigla := {_fonte_trecho_lit(ev_by_papel[f'{prefix}_tipo_sigla'])}, "
+        f"evNumero := {_fonte_trecho_lit(ev_by_papel[f'{prefix}_numero'])}, "
+        f"evAno := {_fonte_trecho_lit(ev_by_papel[f'{prefix}_ano'])}, "
+        f"evData := {_fonte_trecho_lit(ev_by_papel[f'{prefix}_data'])}, "
+        f"evDataPublicacao := {pub_lit}, "
+        f"evMateriaId := {mat_lit}"
+        " }"
+    )
+
+
+def _index_verified_evidences(evidencias: list[dict], item_id: str) -> dict[str, dict]:
+    if not evidencias:
+        raise ValueError(f"Verified claim {item_id} is missing source evidence")
+    by_papel: dict[str, dict] = {}
+    for ev in evidencias:
+        papel = str(ev.get("papel") or "")
+        quote = str(ev.get("trecho_exato") or "")
+        digest = str(ev.get("sha256") or "")
+        if not papel or not quote or not digest:
+            raise ValueError(f"Verified claim {item_id} has incomplete source evidence ({papel!r})")
+        if papel in by_papel:
+            raise ValueError(f"Verified claim {item_id} has duplicate evidence role {papel!r}")
+        by_papel[papel] = ev
+    return by_papel
+
+
+def _require_role(by_papel: dict[str, dict], papel: str, item_id: str) -> dict:
+    if papel not in by_papel:
+        raise ValueError(f"Verified claim {item_id} is missing required evidence role {papel!r}")
+    return by_papel[papel]
+
+
+def _require_catalog_group(by_papel: dict[str, dict], prefix: str, item_id: str) -> None:
+    for field_name in _CAT_REQUIRED_FIELDS:
+        ev = _require_role(by_papel, f"{prefix}_{field_name}", item_id)
+        if ev.get("tipo_fonte") != "catalogo_sapl":
+            raise ValueError(
+                f"Verified claim {item_id} role {prefix}_{field_name} must be catalogo_sapl"
+            )
+
+
+def _base_data_lean(base: str, item_id: str) -> str:
+    if base == "sancaoCatalogo":
+        return ".sancaoCatalogo"
+    if base == "publicacaoEvidenciada":
+        return ".publicacaoEvidenciada"
+    raise ValueError(f"Verified claim {item_id} has invalid base_data: {base!r}")
+
+
+def _resultado_temporal_lean(res: str, item_id: str) -> str:
+    if res in ("jaQuebradaNaOrigem", "quebrouEmVida"):
+        return f".{res}"
+    raise ValueError(f"Verified claim {item_id} has non-verifiable resultado_temporal: {res!r}")
+
+
 def _validate_item_evidence(item: dict) -> tuple[str, list[dict]]:
     extracao = item.get("extracao", "nao_verificada")
     evidencias = item.get("evidencias") or []
     item_id = item.get("id", "<unknown>")
     if extracao not in ("verificada_no_kernel", "nao_verificada"):
         raise ValueError(f"Unsupported extracao mode for {item_id}: {extracao!r}")
-    if extracao == "verificada_no_kernel":
-        cat = item.get("categoria")
-        if cat != "data_impossivel":
-            raise ValueError(
-                f"Category {cat!r} cannot use extracao='verificada_no_kernel' ({item_id})"
-            )
-        if not evidencias:
-            raise ValueError(f"Verified claim {item_id} is missing source evidence")
+    if extracao != "verificada_no_kernel":
+        return extracao, evidencias
+
+    cat = item.get("categoria")
+    if cat not in VERIFIED_CATEGORIES:
+        raise ValueError(
+            f"Category {cat!r} cannot use extracao='verificada_no_kernel' ({item_id})"
+        )
+    by_papel = _index_verified_evidences(evidencias, item_id)
+    payload = item["payload"]
+
+    if cat == "data_impossivel":
         ev0 = evidencias[0]
         quote = str(ev0.get("trecho_exato") or "")
-        digest = str(ev0.get("sha256") or "")
-        if not quote or not digest:
-            raise ValueError(f"Verified claim {item_id} has incomplete source evidence")
-        payload = item["payload"]
         expected = (int(payload["dia"]), int(payload["mes"]), int(payload["ano"]))
         decoded = decode_written_date_strict(quote)
         if decoded != expected:
             raise ValueError(
                 f"Verified claim {item_id} source quote {quote!r} decodes to {decoded}, expected {expected}"
             )
+    elif cat == "remissao_norma_revogada":
+        cit_ev = _require_role(by_papel, "remissao_origem", item_id)
+        rev_ev = _require_role(by_papel, "revogacao_alvo", item_id)
+        _require_catalog_group(by_papel, "cat_origem", item_id)
+        _require_catalog_group(by_papel, "cat_alvo", item_id)
+        _require_catalog_group(by_papel, "cat_revogadora", item_id)
+        _base_data_lean(str(payload.get("base_data") or ""), item_id)
+        _resultado_temporal_lean(str(payload.get("resultado_temporal") or ""), item_id)
+        if int(payload.get("data_corte") or 0) <= 0:
+            raise ValueError(f"Verified claim {item_id} is missing valid data_corte")
+        rem = payload["remissao"]
+        dec_cit = decode_citation_strict(str(cit_ev["trecho_exato"]))
+        if dec_cit is None or dec_cit["artigo"] != int(rem["artigo"]) or dec_cit["paragrafo"] != int(rem["paragrafo"]):
+            raise ValueError(f"Verified claim {item_id} citation quote does not decode to expected target")
+        dec_rev = decode_repeal_clause_strict(str(rev_ev["trecho_exato"]))
+        if dec_rev is None or dec_rev["artigo"] != 0:
+            raise ValueError(f"Verified claim {item_id} repeal quote is not an operative whole-norm repeal")
+    elif cat == "remissao_futura":
+        cit_ev = _require_role(by_papel, "remissao_origem", item_id)
+        _require_catalog_group(by_papel, "cat_origem", item_id)
+        _require_catalog_group(by_papel, "cat_alvo", item_id)
+        dec_cit = decode_citation_strict(str(cit_ev["trecho_exato"]))
+        art_exp = int(payload.get("artigo", item.get("artigo", 0)))
+        par_exp = int(payload.get("paragrafo", item.get("paragrafo", 0)))
+        if dec_cit is None or dec_cit["artigo"] != art_exp or dec_cit["paragrafo"] != par_exp:
+            raise ValueError(f"Verified claim {item_id} citation quote does not decode to expected target")
+        if int(payload["data_origem"]) >= int(payload["data_alvo"]):
+            raise ValueError(f"Verified claim {item_id} does not satisfy data_origem < data_alvo")
+    elif cat == "revogacao_duplicada":
+        rev1_ev = _require_role(by_papel, "primeira_revogacao", item_id)
+        rev2_ev = _require_role(by_papel, "segunda_revogacao", item_id)
+        _require_catalog_group(by_papel, "cat_alvo", item_id)
+        _require_catalog_group(by_papel, "cat_rev1", item_id)
+        _require_catalog_group(by_papel, "cat_rev2", item_id)
+        _base_data_lean(str(payload.get("base_data") or ""), item_id)
+        dec1 = decode_repeal_clause_strict(str(rev1_ev["trecho_exato"]))
+        dec2 = decode_repeal_clause_strict(str(rev2_ev["trecho_exato"]))
+        if dec1 is None or dec1["artigo"] != 0 or dec2 is None or dec2["artigo"] != 0:
+            raise ValueError(f"Verified claim {item_id} repeal quotes must be operative whole-norm repeals")
+        if int(payload["primeira"]) >= int(payload["segunda"]):
+            raise ValueError(f"Verified claim {item_id} does not satisfy primeira < segunda")
+    elif cat == "remissao_artigo_revogado":
+        cit_ev = _require_role(by_papel, "remissao_origem", item_id)
+        art_ev = _require_role(by_papel, "artigo_alvo_revogado", item_id)
+        rev_ev = _require_role(by_papel, "revogacao_artigo_alvo", item_id)
+        _require_catalog_group(by_papel, "cat_origem", item_id)
+        _require_catalog_group(by_papel, "cat_alvo", item_id)
+        _require_catalog_group(by_papel, "cat_revogadora", item_id)
+        _base_data_lean(str(payload.get("base_data") or ""), item_id)
+        _resultado_temporal_lean(str(payload.get("resultado_temporal") or ""), item_id)
+        if int(payload.get("data_corte") or 0) <= 0:
+            raise ValueError(f"Verified claim {item_id} is missing valid data_corte")
+        rem = payload["remissao"]
+        art_exp = int(rem["artigo"])
+        dec_cit = decode_citation_strict(str(cit_ev["trecho_exato"]))
+        if dec_cit is None or dec_cit["artigo"] != art_exp or dec_cit["paragrafo"] != int(rem["paragrafo"]):
+            raise ValueError(f"Verified claim {item_id} citation quote does not decode to expected article")
+        if decode_article_header_strict(str(art_ev["trecho_exato"])) != art_exp:
+            raise ValueError(f"Verified claim {item_id} baseline article header does not match {art_exp}")
+        dec_rev = decode_repeal_clause_strict(str(rev_ev["trecho_exato"]))
+        if dec_rev is None or dec_rev["artigo"] != art_exp:
+            raise ValueError(f"Verified claim {item_id} article repeal quote does not match {art_exp}")
+    elif cat == "remissao_artigo_inexistente":
+        cit_ev = _require_role(by_papel, "remissao_origem", item_id)
+        enc_ev = _require_role(by_papel, "encerramento_alvo", item_id)
+        _require_catalog_group(by_papel, "cat_origem", item_id)
+        _require_catalog_group(by_papel, "cat_alvo", item_id)
+        rem = payload["remissao"]
+        art_exp = int(rem["artigo"])
+        dec_cit = decode_citation_strict(str(cit_ev["trecho_exato"]))
+        if dec_cit is None or dec_cit["artigo"] != art_exp or dec_cit["paragrafo"] != int(rem["paragrafo"]):
+            raise ValueError(f"Verified claim {item_id} citation quote does not decode to expected article")
+        if not decode_closing_clause_strict(str(enc_ev["trecho_exato"])):
+            raise ValueError(f"Verified claim {item_id} closing clause quote is invalid")
+        art_evs = [
+            ev for papel, ev in sorted(by_papel.items()) if papel.startswith("artigo_alvo_")
+        ]
+        if len(art_evs) < 3:
+            raise ValueError(f"Verified claim {item_id} requires at least 3 article header evidences")
+        for aev in art_evs:
+            d = decode_article_header_strict(str(aev["trecho_exato"]))
+            if d is None or d == art_exp:
+                raise ValueError(f"Verified claim {item_id} article header {aev['papel']} invalid or equals target")
+    elif cat == "quorum_insuficiente":
+        _require_catalog_group(by_papel, "cat_norma", item_id)
+        vote_ev = _require_role(by_papel, "votacao_sapl", item_id)
+        cfg_ev = _require_role(by_papel, "config_quorum", item_id)
+        if vote_ev.get("tipo_fonte") != "votacao_sapl" or "?id=" not in str(vote_ev.get("snapshot") or ""):
+            raise ValueError(f"Verified claim {item_id} votacao_sapl must have a unique positive vote id locator")
+        if cfg_ev.get("tipo_fonte") != "config_quorum":
+            raise ValueError(f"Verified claim {item_id} config_quorum has wrong tipo_fonte")
+        if payload.get("regra") not in ("maioriaAbsoluta", "doisTercos"):
+            raise ValueError(f"Verified claim {item_id} has invalid quorum rule {payload.get('regra')!r}")
+        if int(payload.get("membros") or 0) <= 0 or int(payload.get("limiar") or 0) <= 0:
+            raise ValueError(f"Verified claim {item_id} has invalid membros/limiar")
+        if int(payload.get("materia_id") or 0) <= 0 or int(payload.get("votacao_id") or 0) <= 0:
+            raise ValueError(f"Verified claim {item_id} requires positive materia_id and votacao_id")
+
     return extracao, evidencias
 
 
@@ -164,13 +347,99 @@ def _render_module(
         )
         lines.append(f"-- {comment}")
 
-        if cat == "data_impossivel" and extracao == "verificada_no_kernel":
-            ev_lit = _fonte_trecho_lit(evidencias[0])
-            lines.append(f"def {thm}_evidencia : BrLaw.Evidencia.FonteTrecho := {ev_lit}")
-            lines.append(
-                f"theorem {thm} : BrLaw.Evidencia.DataExtraidaConfere {thm}_evidencia "
-                f"{payload['dia']} {payload['mes']} {payload['ano']} := by decide +kernel"
-            )
+        if extracao == "verificada_no_kernel":
+            by_papel = {str(ev["papel"]): ev for ev in evidencias}
+            if cat == "data_impossivel":
+                ev_lit = _fonte_trecho_lit(evidencias[0])
+                lines.append(f"def {thm}_evidencia : BrLaw.Evidencia.FonteTrecho := {ev_lit}")
+                lines.append(
+                    f"theorem {thm} : BrLaw.Evidencia.DataExtraidaConfere {thm}_evidencia "
+                    f"{payload['dia']} {payload['mes']} {payload['ano']} := by decide +kernel"
+                )
+            elif cat == "remissao_norma_revogada":
+                rem = payload["remissao"]
+                base_lean = _base_data_lean(str(payload["base_data"]), item["id"])
+                res_lean = _resultado_temporal_lean(str(payload["resultado_temporal"]), item["id"])
+                lines.append(f"def {thm}_citacao : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(by_papel['remissao_origem'])}")
+                lines.append(f"def {thm}_cat_orig : BrLaw.Evidencia.EvidenciaCatalogo := {_evidencia_catalogo_lit(by_papel, 'cat_origem')}")
+                lines.append(f"def {thm}_cat_alvo : BrLaw.Evidencia.EvidenciaCatalogo := {_evidencia_catalogo_lit(by_papel, 'cat_alvo')}")
+                lines.append(f"def {thm}_revogacao : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(by_papel['revogacao_alvo'])}")
+                lines.append(f"def {thm}_cat_rev : BrLaw.Evidencia.EvidenciaCatalogo := {_evidencia_catalogo_lit(by_papel, 'cat_revogadora')}")
+                lines.append(
+                    f"theorem {thm} : BrLaw.Evidencia.RemissaoNormaRevogadaConfere "
+                    f"{thm}_citacao {thm}_cat_orig {thm}_cat_alvo {thm}_revogacao {thm}_cat_rev "
+                    f"{base_lean} {int(payload['data_corte'])} {int(rem['artigo'])} {int(rem['paragrafo'])} "
+                    f"{res_lean} := by decide +kernel"
+                )
+            elif cat == "remissao_futura":
+                art_val = int(payload.get("artigo", item.get("artigo", 0)))
+                par_val = int(payload.get("paragrafo", item.get("paragrafo", 0)))
+                lines.append(f"def {thm}_citacao : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(by_papel['remissao_origem'])}")
+                lines.append(f"def {thm}_cat_orig : BrLaw.Evidencia.EvidenciaCatalogo := {_evidencia_catalogo_lit(by_papel, 'cat_origem')}")
+                lines.append(f"def {thm}_cat_alvo : BrLaw.Evidencia.EvidenciaCatalogo := {_evidencia_catalogo_lit(by_papel, 'cat_alvo')}")
+                lines.append(
+                    f"theorem {thm} : BrLaw.Evidencia.RemissaoFuturaConfere "
+                    f"{thm}_citacao {thm}_cat_orig {thm}_cat_alvo "
+                    f"{art_val} {par_val} {int(payload['data_origem'])} {int(payload['data_alvo'])} "
+                    f":= by decide +kernel"
+                )
+            elif cat == "revogacao_duplicada":
+                base_lean = _base_data_lean(str(payload["base_data"]), item["id"])
+                lines.append(f"def {thm}_cat_alvo : BrLaw.Evidencia.EvidenciaCatalogo := {_evidencia_catalogo_lit(by_papel, 'cat_alvo')}")
+                lines.append(f"def {thm}_rev1 : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(by_papel['primeira_revogacao'])}")
+                lines.append(f"def {thm}_cat_rev1 : BrLaw.Evidencia.EvidenciaCatalogo := {_evidencia_catalogo_lit(by_papel, 'cat_rev1')}")
+                lines.append(f"def {thm}_rev2 : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(by_papel['segunda_revogacao'])}")
+                lines.append(f"def {thm}_cat_rev2 : BrLaw.Evidencia.EvidenciaCatalogo := {_evidencia_catalogo_lit(by_papel, 'cat_rev2')}")
+                lines.append(
+                    f"theorem {thm} : BrLaw.Evidencia.RevogacaoDuplicadaConfere "
+                    f"{thm}_cat_alvo {thm}_rev1 {thm}_cat_rev1 {thm}_rev2 {thm}_cat_rev2 "
+                    f"{base_lean} {int(payload['primeira'])} {int(payload['segunda'])} := by decide +kernel"
+                )
+            elif cat == "remissao_artigo_revogado":
+                rem = payload["remissao"]
+                base_lean = _base_data_lean(str(payload["base_data"]), item["id"])
+                res_lean = _resultado_temporal_lean(str(payload["resultado_temporal"]), item["id"])
+                lines.append(f"def {thm}_citacao : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(by_papel['remissao_origem'])}")
+                lines.append(f"def {thm}_cat_orig : BrLaw.Evidencia.EvidenciaCatalogo := {_evidencia_catalogo_lit(by_papel, 'cat_origem')}")
+                lines.append(f"def {thm}_art_alvo : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(by_papel['artigo_alvo_revogado'])}")
+                lines.append(f"def {thm}_cat_alvo : BrLaw.Evidencia.EvidenciaCatalogo := {_evidencia_catalogo_lit(by_papel, 'cat_alvo')}")
+                lines.append(f"def {thm}_rev_art : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(by_papel['revogacao_artigo_alvo'])}")
+                lines.append(f"def {thm}_cat_rev : BrLaw.Evidencia.EvidenciaCatalogo := {_evidencia_catalogo_lit(by_papel, 'cat_revogadora')}")
+                lines.append(
+                    f"theorem {thm} : BrLaw.Evidencia.RemissaoArtigoRevogadoConfere "
+                    f"{thm}_citacao {thm}_cat_orig {thm}_art_alvo {thm}_cat_alvo {thm}_rev_art {thm}_cat_rev "
+                    f"{base_lean} {int(payload['data_corte'])} {int(rem['artigo'])} {int(rem['paragrafo'])} "
+                    f"{res_lean} := by decide +kernel"
+                )
+            elif cat == "remissao_artigo_inexistente":
+                rem = payload["remissao"]
+                art_evs = [
+                    ev for papel, ev in sorted(by_papel.items()) if papel.startswith("artigo_alvo_")
+                ]
+                art_list_lit = ", ".join(_fonte_trecho_lit(ev) for ev in art_evs)
+                lines.append(f"def {thm}_citacao : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(by_papel['remissao_origem'])}")
+                lines.append(f"def {thm}_cat_orig : BrLaw.Evidencia.EvidenciaCatalogo := {_evidencia_catalogo_lit(by_papel, 'cat_origem')}")
+                lines.append(f"def {thm}_cat_alvo : BrLaw.Evidencia.EvidenciaCatalogo := {_evidencia_catalogo_lit(by_papel, 'cat_alvo')}")
+                lines.append(f"def {thm}_cabecalhos : List BrLaw.Evidencia.FonteTrecho := [{art_list_lit}]")
+                lines.append(f"def {thm}_encerramento : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(by_papel['encerramento_alvo'])}")
+                lines.append(
+                    f"theorem {thm} : BrLaw.Evidencia.RemissaoArtigoInexistenteConfere "
+                    f"{thm}_citacao {thm}_cat_orig {thm}_cat_alvo {thm}_cabecalhos {thm}_encerramento "
+                    f"{int(rem['artigo'])} {int(rem['paragrafo'])} := by decide +kernel"
+                )
+            elif cat == "quorum_insuficiente":
+                lines.append(f"def {thm}_cat_norma : BrLaw.Evidencia.EvidenciaCatalogo := {_evidencia_catalogo_lit(by_papel, 'cat_norma')}")
+                lines.append(f"def {thm}_votacao : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(by_papel['votacao_sapl'])}")
+                lines.append(f"def {thm}_config : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(by_papel['config_quorum'])}")
+                lines.append(
+                    f"theorem {thm} : BrLaw.Quorum.QuorumInsuficienteConfere "
+                    f"{thm}_cat_norma {thm}_votacao {thm}_config "
+                    f".{payload['regra']} {int(payload['membros'])} {int(payload['limiar'])} "
+                    f"{int(payload['sim'])} {int(payload['nao'])} {int(payload['abstencoes'])} "
+                    f"{int(payload['materia_id'])} {int(payload['votacao_id'])} := by decide +kernel"
+                )
+            else:
+                raise ValueError(f"Unsupported verified category: {cat!r}")
             count += 1
         else:
             ev_list = ", ".join(_fonte_trecho_lit(ev) for ev in evidencias)

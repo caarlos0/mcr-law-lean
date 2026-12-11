@@ -67,6 +67,20 @@ RE_SELF_REVOGADA = re.compile(
     r"\(\s*Revogad[oa]\s+pela\s+(?:Lei\s+Complementar|Lei\s+Municipal|Lei\s+Ordin[áa]ria|Lei)\b",
     re.IGNORECASE,
 )
+RE_SELF_REVOGADA_FULL = re.compile(
+    r"\(\s*Revogad[oa]\s+pela\s+"
+    r"(Lei\s+Complementar|Lei\s+Municipal|Lei\s+Ordin[áa]ria|Lei)\s+"
+    r"(?:n[º°o\.]*\s*)?(\d{1,5}(?:\.\d{3})?)"
+    r"(?:\s*/\s*(\d{2,4})|\s*,?\s*de\s+\d{1,2}\s+de\s+[a-zçáéíóúâêôãõ]+\s+de\s+(\d{4}))"
+    r"[^()\n]{0,80}\)",
+    re.IGNORECASE,
+)
+RE_CLOSING_CLAUSE = re.compile(
+    r"(?:entra(?:r[áa])?\s+em\s+vigor|"
+    r"revog(?:am-se|adas?)\s+as\s+disposi[çc][õo]es\s+em\s+contr[áa]rio|"
+    r"data\s+de\s+sua\s+publica[çc][ãa]o)",
+    re.IGNORECASE,
+)
 
 RE_CONSOLIDATED_HISTORY = re.compile(
     r"Leis\.org\s*-|Download:\s*Anexo\s*-|"
@@ -730,9 +744,11 @@ class ParsedNorma:
     anexos_opacos: bool = False
     self_revogada: bool = False
     self_revogada_span: TextSpan | None = None
+    self_revogada_ref: tuple[str, str, int] | None = None
     has_consolidated_history: bool = False
     has_duplicate_scan: bool = False
     has_closing_clause: bool = False
+    closing_clause_span: TextSpan | None = None
     has_ocr_noise: bool = False
     has_unparsed_artigo: bool = False
     has_truncation: bool = False
@@ -1146,13 +1162,41 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
     body_text = text[: anexo_match.start()] if anexo_match else text
 
     # Check header (first 800 chars) for explicit consolidated repeal notice
-    self_rev_m = RE_SELF_REVOGADA.search(body_text[:800])
+    self_rev_full_m = RE_SELF_REVOGADA_FULL.search(body_text[:800])
+    self_rev_m = self_rev_full_m or RE_SELF_REVOGADA.search(body_text[:800])
     parsed.self_revogada = bool(self_rev_m)
     if self_rev_m:
         parsed.self_revogada_span = _make_span(text, line_starts, self_rev_m.start(), self_rev_m.end())
+    if self_rev_full_m:
+        rev_ano = _norm_year(self_rev_full_m.group(3), self_rev_full_m.group(4))
+        if rev_ano is not None:
+            parsed.self_revogada_ref = (
+                _norm_tipo(self_rev_full_m.group(1)),
+                _norm_num(self_rev_full_m.group(2)),
+                rev_ano,
+            )
     parsed.has_consolidated_history = bool(RE_CONSOLIDATED_HISTORY.search(text))
-    tail_norm = _strip_accents(body_text[-1500:])
+    tail_start = max(0, len(body_text) - 1500)
+    tail_text = body_text[tail_start:]
+    tail_norm = _strip_accents(tail_text)
     parsed.has_closing_clause = any(k in tail_norm for k in ("vigor", "publica", "revog"))
+    close_m = RE_CLOSING_CLAUSE.search(tail_text)
+    if close_m:
+        abs_s = tail_start + close_m.start()
+        abs_e = tail_start + close_m.end()
+        line_s = body_text.rfind("\n", tail_start, abs_s)
+        line_s = tail_start if line_s == -1 else line_s + 1
+        line_e = body_text.find("\n", abs_e)
+        if line_e == -1:
+            line_e = len(body_text)
+        while line_s < line_e and body_text[line_s].isspace():
+            line_s += 1
+        while line_e > line_s and body_text[line_e - 1].isspace():
+            line_e -= 1
+        if line_e - line_s > 240:
+            line_s, line_e = abs_s, abs_e
+        if line_e > line_s:
+            parsed.closing_clause_span = _make_span(text, line_starts, line_s, line_e)
 
     # 1. Articles and paragraphs (stop at signature block so attached Estatutos/Protocolos are not merged)
     sig_match = RE_SIGNATURE_END.search(body_text)
