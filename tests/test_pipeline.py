@@ -10753,6 +10753,930 @@ class TestSiteSocialMetaTags(unittest.TestCase):
             compile(source_bytes, str(gen_site_path), "exec")
 
 
+class TestOcrPipelineUpgrade(unittest.TestCase):
+    def test_looks_like_bad_ocr_catches_lo_870_1972_patterns_and_avoids_clean_false_positives(self) -> None:
+        from scripts.extract_text import count_digit_letter_swaps, count_mixed_case_ocr_words, score_ocr_quality
+
+        lo_870_mixed_case = (
+            "GABINETE PreFetTO MuniGiPAL DE MARECHAL CÂNDIDO RONDON, EM 17 DE AGOSTO DE 1972.\n"
+            "Art. 1º Fica autorizada a criação de cargo de auxiliar de escritório."
+        )
+        self.assertGreaterEqual(count_mixed_case_ocr_words(lo_870_mixed_case), 2)
+        self.assertTrue(looks_like_bad_ocr(lo_870_mixed_case))
+
+        lo_870_digit_swap = (
+            "GABINETE PREFEITO MUNICIPAL DE MARECHAL CÂNDIDO RONDON, EM I7 DE AGOSTO DE I9T2.\n"
+            "Art. 1º Fica aberto crédito adicional especial no valor de Cr$ 4.560,00."
+        )
+        self.assertGreaterEqual(count_digit_letter_swaps(lo_870_digit_swap), 2)
+        self.assertTrue(looks_like_bad_ocr(lo_870_digit_swap))
+
+        clean_law = (
+            "LEI COMPLEMENTAR Nº 120/2024\n"
+            "Art. 1º As ONGs, os CPFs e as LCs seguem o padrão ISO9001 na zona ZR10, consumo em kWh e área em m2.\n"
+            "Art. 2º O atendimento relativo à COVID19 observa as normas sanitárias vigentes no Município.\n"
+            "Art. 3º Esta Lei entra em vigor na data de sua publicação em 17 de agosto de 2024."
+        )
+        self.assertEqual(count_mixed_case_ocr_words(clean_law), 0)
+        self.assertEqual(count_digit_letter_swaps(clean_law), 0)
+        self.assertFalse(looks_like_bad_ocr(clean_law))
+        self.assertGreaterEqual(score_ocr_quality(clean_law).score, 95)
+
+    def test_vision_swift_removes_unsupported_pt_locale(self) -> None:
+        swift_path = Path(__file__).resolve().parent.parent / "scripts" / "vision_ocr.swift"
+        src = swift_path.read_text(encoding="utf-8")
+        self.assertIn('["pt-BR", "en-US"]', src)
+        self.assertNotIn('"pt",', src)
+        self.assertNotIn(', "pt"', src)
+
+    def test_vision_error_and_incomplete_pages_fallback_to_tesseract_with_warnings(self) -> None:
+        from unittest import mock
+        from scripts import extract_text
+
+        clean_text = (
+            "LEI Nº 870/72\n"
+            "Art. 1º Fica o Poder Executivo autorizado a criar cargo de auxiliar.\n"
+            "Art. 2º Fica aberto crédito adicional especial no valor de Cr$ 4.560,00."
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            pdf_path = Path(tmp) / "13663.pdf"
+            pdf_path.write_bytes(b"%PDF-1.4\nfake-pdf-bytes\n")
+
+            vision_err_attempt = extract_text._OcrAttempt(
+                text=None,
+                engine="vision",
+                engine_version="macos-27.3",
+                settings={"languages": ["pt-BR", "en-US"], "dpi": 200, "max_pages": 30},
+                pages_total=1,
+                pages_expected=1,
+                pages_processed=1,
+                pages_with_text=0,
+                warnings=["vision_error: page 1 (.up): nilError", "vision_incomplete_pages: 0/1 pages with text"],
+                complete=False,
+            )
+            tess_ok_attempt = extract_text._OcrAttempt(
+                text=clean_text,
+                engine="tesseract",
+                engine_version="tesseract 5.5.5",
+                settings={"lang": "por", "dpi": 220, "psm": 6, "grayscale": False, "max_pages": 30, "allow_eng_fallback": False},
+                pages_total=1,
+                pages_expected=1,
+                pages_processed=1,
+                pages_with_text=1,
+                warnings=[],
+                complete=True,
+            )
+
+            with (
+                mock.patch.object(extract_text.sys, "platform", "darwin"),
+                mock.patch.object(extract_text, "_vision_ocr_pdf", return_value=vision_err_attempt),
+                mock.patch.object(extract_text, "_tesseract_ocr_pdf", return_value=tess_ok_attempt),
+            ):
+                res = extract_text.extract_pdf_text_with_provenance(pdf_path, force_ocr=True)
+                self.assertEqual(res.method, "ocr")
+                self.assertEqual(res.text, clean_text)
+                self.assertEqual(res.provenance.engine, "tesseract")
+                self.assertEqual(res.provenance.pages_expected, 1)
+                self.assertEqual(res.provenance.pages_processed, 1)
+                self.assertEqual(res.provenance.pages_with_text, 1)
+                self.assertIn("vision_error: page 1 (.up): nilError", res.provenance.warnings)
+                self.assertIn("vision_fallback_to_tesseract", res.provenance.warnings)
+                self.assertEqual(res.provenance.source_pdf_sha256, hashlib.sha256(b"%PDF-1.4\nfake-pdf-bytes\n").hexdigest())
+                self.assertEqual(res.provenance.text_sha256, hashlib.sha256(clean_text.encode("utf-8")).hexdigest())
+
+            vision_partial_attempt = extract_text._OcrAttempt(
+                text=clean_text,
+                engine="vision",
+                engine_version="macos-27.3",
+                settings={"languages": ["pt-BR", "en-US"], "dpi": 200, "max_pages": 30},
+                pages_total=2,
+                pages_expected=2,
+                pages_processed=2,
+                pages_with_text=1,
+                warnings=["vision_incomplete_pages: 1/2 pages with text"],
+                complete=False,
+            )
+            with (
+                mock.patch.object(extract_text.sys, "platform", "darwin"),
+                mock.patch.object(extract_text, "_vision_ocr_pdf", return_value=vision_partial_attempt),
+                mock.patch.object(extract_text, "_tesseract_ocr_pdf", return_value=tess_ok_attempt) as tess_mock,
+            ):
+                res2 = extract_text.extract_pdf_text_with_provenance(pdf_path, force_ocr=True)
+                tess_mock.assert_called_once()
+                self.assertIn("vision_incomplete_pages: 1/2 pages with text", res2.provenance.warnings)
+                self.assertIn("vision_fallback_to_tesseract", res2.provenance.warnings)
+
+    def test_tesseract_does_not_silently_fallback_to_eng_unless_opted_in_and_logged(self) -> None:
+        from unittest import mock
+        from scripts import extract_text
+
+        with tempfile.TemporaryDirectory() as tmp:
+            pdf_path = Path(tmp) / "scan.pdf"
+            pdf_path.write_bytes(b"%PDF-1.4\nfake\n")
+
+            def fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+                if cmd[0].endswith("pdftoppm"):
+                    prefix = Path(cmd[-1])
+                    Path(f"{prefix}-1.png").write_bytes(b"png")
+                    return subprocess.CompletedProcess(cmd, 0, "", "")
+                if cmd[0].endswith("tesseract"):
+                    if "--version" in cmd:
+                        return subprocess.CompletedProcess(cmd, 0, "tesseract 5.5.5\n", "")
+                    lang = cmd[cmd.index("-l") + 1]
+                    if lang == "por":
+                        return subprocess.CompletedProcess(cmd, 1, "", "Error opening data file por.traineddata")
+                    return subprocess.CompletedProcess(
+                        cmd,
+                        0,
+                        "Art. 1º Texto extraido com fallback explicito em ingles para teste unitario.",
+                        "",
+                    )
+                return subprocess.CompletedProcess(cmd, 1, "", "")
+
+            with (
+                mock.patch.object(extract_text.shutil, "which", side_effect=lambda name: f"/usr/bin/{name}" if name in ("pdftoppm", "tesseract") else None),
+                mock.patch.object(extract_text, "_pdf_page_count", return_value=1),
+                mock.patch.object(extract_text.subprocess, "run", side_effect=fake_run) as run_mock,
+            ):
+                attempt_default = extract_text._tesseract_ocr_pdf(pdf_path, lang="por", allow_eng_fallback=False)
+                self.assertIsNone(attempt_default.text)
+                self.assertTrue(any("tesseract_page_failed: page 1 lang=por" in w for w in attempt_default.warnings))
+                eng_calls = [c for c in run_mock.call_args_list if "-l" in c.args[0] and "eng" in c.args[0]]
+                self.assertEqual(len(eng_calls), 0)
+
+                attempt_opt_in = extract_text._tesseract_ocr_pdf(pdf_path, lang="por", allow_eng_fallback=True)
+                self.assertIsNotNone(attempt_opt_in.text)
+                self.assertEqual(attempt_opt_in.settings.get("fallback_lang"), "eng")
+                self.assertTrue(any("tesseract_fallback_eng: page 1 lang=por failed" in w for w in attempt_opt_in.warnings))
+
+    def test_pypdf_fallback_runs_even_when_installed_pdftotext_fails(self) -> None:
+        from types import SimpleNamespace
+        from unittest import mock
+        from scripts import extract_text
+
+        expected = "Art. 1º Fica instituído o programa municipal de transparência legislativa."
+
+        class FakeReader:
+            def __init__(self, _path: str) -> None:
+                self.pages = [SimpleNamespace(extract_text=lambda: expected)]
+
+        fake_pypdf = SimpleNamespace(PdfReader=FakeReader, __version__="7.3.1")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            pdf_path = Path(tmp) / "doc.pdf"
+            pdf_path.write_bytes(b"%PDF-1.4\nfake\n")
+
+            with (
+                mock.patch.object(extract_text.shutil, "which", side_effect=lambda name: "/usr/bin/pdftotext" if name == "pdftotext" else None),
+                mock.patch.object(extract_text.subprocess, "run", return_value=subprocess.CompletedProcess(["pdftotext"], 1, "", "Syntax Error")),
+                mock.patch.dict(sys.modules, {"pypdf": fake_pypdf}),
+            ):
+                res = extract_text.extract_pdf_text_with_provenance(pdf_path, ocr=False)
+                self.assertEqual(res.method, "pypdf")
+                self.assertEqual(res.text, expected)
+                self.assertEqual(res.provenance.engine, "pypdf")
+                self.assertEqual(res.provenance.engine_version, "pypdf 7.3.1")
+                self.assertTrue(any("pdftotext_failed" in w for w in res.provenance.warnings))
+
+    def test_run_mcr_targeted_reocr_dry_run_gating_and_provenance(self) -> None:
+        from unittest import mock
+        from scripts import run_mcr
+        from scripts.extract_text import ExtractionProvenance, ExtractionResult, provenance_path_for
+
+        meta = NormaMeta(
+            urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei:1972-08-17;870",
+            source_id=13663,
+            tipo_id=1,
+            tipo_sigla="LO",
+            tipo_descricao="Lei Ordinária",
+            numero="870",
+            ano=1972,
+            data="1972-08-17",
+            data_publicacao="1972-08-17",
+            ementa="Cria cargo e abre crédito",
+            url_norma="https://sapl.marechalcandidorondon.pr.leg.br/norma/13663",
+            url_pdf="https://sapl.marechalcandidorondon.pr.leg.br/media/13663.pdf",
+        )
+        bad_cached = (
+            "GABINETE PreFetTO MuniGiPAL DE MARECHAL CÂNDIDO RONDON, EM I7 DE AGOSTO DE I9T2.\n"
+            "Art. 1º Fica autorizada a criação de cargo de auxiliar de escritório com vencimentos mensais de Cr$ 380,00.\n"
+            "Art. 2º Fica aberto crédito adicional especial no valor de Cr$ 45.560,00 (quatro mil, quinhentos e sessenta cruzeiros)."
+        )
+        clean_candidate = (
+            "GABINETE PREFEITO MUNICIPAL DE MARECHAL CÂNDIDO RONDON, EM 17 DE AGOSTO DE 1972.\n"
+            "Art. 1º Fica autorizada a criação de cargo de auxiliar de escritório com vencimentos mensais de Cr$ 380,00.\n"
+            "Art. 2º Fica aberto crédito adicional especial no valor de Cr$ 4.560,00 (quatro mil, quinhentos e sessenta cruzeiros)."
+        )
+        mutated_salary_candidate = (
+            "GABINETE PREFEITO MUNICIPAL DE MARECHAL CÂNDIDO RONDON, EM 17 DE AGOSTO DE 1972.\n"
+            "Art. 1º Fica autorizada a criação de cargo de auxiliar de escritório com vencimentos mensais de Cr$ 880,00.\n"
+            "Art. 2º Fica aberto crédito adicional especial no valor de Cr$ 4.560,00 (quatro mil, quinhentos e sessenta cruzeiros)."
+        )
+        truncated_candidate = "Art. 1º Texto truncado curto demais para substituir a lei completa."
+        verified_fields = ["Cr$ 4.560,00", "17 de agosto de 1972"]
+
+        self.assertEqual(run_mcr._parse_source_ids(["13663", "10, 20"]), {13663, 10, 20})
+
+        with tempfile.TemporaryDirectory() as tmp:
+            pdf_dir = Path(tmp) / "pdfs"
+            txt_dir = Path(tmp) / "txt"
+            pdf_dir.mkdir()
+            txt_dir.mkdir()
+            pdf_path = pdf_dir / "13663.pdf"
+            txt_path = txt_dir / "13663.txt"
+            pdf_path.write_bytes(b"%PDF-1.4\ncached-pdf\n")
+            txt_path.write_text(bad_cached, encoding="utf-8")
+
+            good_result = ExtractionResult(
+                text=clean_candidate,
+                method="ocr",
+                provenance=ExtractionProvenance(
+                    source_pdf_sha256="abc123",
+                    method="ocr",
+                    engine="tesseract",
+                    engine_version="tesseract 5.5.5",
+                    settings={"lang": "por", "dpi": 300, "psm": 6},
+                    pages_total=1,
+                    pages_expected=1,
+                    pages_processed=1,
+                    pages_with_text=1,
+                    warnings=[],
+                    text_sha256=hashlib.sha256(clean_candidate.encode("utf-8")).hexdigest(),
+                ),
+            )
+            mutated_salary_result = ExtractionResult(
+                text=mutated_salary_candidate,
+                method="ocr",
+                provenance=ExtractionProvenance(
+                    source_pdf_sha256="abc123",
+                    method="ocr",
+                    engine="tesseract",
+                    engine_version="tesseract 5.5.5",
+                    settings={"lang": "por", "dpi": 300, "psm": 6},
+                    pages_total=1,
+                    pages_expected=1,
+                    pages_processed=1,
+                    pages_with_text=1,
+                    warnings=[],
+                    text_sha256=hashlib.sha256(mutated_salary_candidate.encode("utf-8")).hexdigest(),
+                ),
+            )
+            truncated_result = ExtractionResult(
+                text=truncated_candidate,
+                method="ocr",
+                provenance=ExtractionProvenance(
+                    source_pdf_sha256="abc123",
+                    method="ocr",
+                    engine="tesseract",
+                    engine_version="tesseract 5.5.5",
+                    pages_total=1,
+                    pages_expected=1,
+                    pages_processed=1,
+                    pages_with_text=1,
+                ),
+            )
+            incomplete_result = ExtractionResult(
+                text=clean_candidate,
+                method="ocr",
+                provenance=ExtractionProvenance(
+                    source_pdf_sha256="abc123",
+                    method="ocr",
+                    engine="tesseract",
+                    engine_version="tesseract 5.5.5",
+                    pages_total=2,
+                    pages_expected=2,
+                    pages_processed=2,
+                    pages_with_text=1,
+                ),
+            )
+
+            # 1) Unverified legal value change is rejected even when overall score improves
+            unverified_report: list[dict[str, object]] = []
+            with mock.patch.object(run_mcr, "extract_pdf_text_with_provenance", return_value=good_result):
+                _urn, text, method = run_mcr._process_one(
+                    meta,
+                    pdf_dir,
+                    txt_dir,
+                    skip_download=True,
+                    ocr=True,
+                    ocr_max_pages=30,
+                    reocr_bad=True,
+                    report_out=unverified_report,
+                )
+                self.assertEqual(method, "reocr_rejected")
+                self.assertEqual(text, bad_cached)
+                self.assertEqual(txt_path.read_text(encoding="utf-8"), bad_cached)
+                self.assertEqual(unverified_report[0]["reason"], "unverified_legal_value_change")
+
+            # 2) Candidate mutating a correct legal value (Cr$ 380,00 -> Cr$ 880,00) is rejected
+            mutated_report: list[dict[str, object]] = []
+            with mock.patch.object(run_mcr, "extract_pdf_text_with_provenance", return_value=mutated_salary_result):
+                _urn, text, method = run_mcr._process_one(
+                    meta,
+                    pdf_dir,
+                    txt_dir,
+                    skip_download=True,
+                    ocr=True,
+                    ocr_max_pages=30,
+                    reocr_bad=True,
+                    verified_legal_values=verified_fields,
+                    report_out=mutated_report,
+                )
+                self.assertEqual(method, "reocr_rejected")
+                self.assertEqual(text, bad_cached)
+                self.assertEqual(txt_path.read_text(encoding="utf-8"), bad_cached)
+                self.assertEqual(mutated_report[0]["reason"], "unverified_legal_value_change")
+
+            # 3) Dry-run with verified fields must not modify cached txt or write provenance sidecar or refetch PDF
+            dry_report: list[dict[str, object]] = []
+            with (
+                mock.patch.object(run_mcr, "download_pdf") as dl_mock,
+                mock.patch.object(run_mcr, "extract_pdf_text_with_provenance", return_value=good_result),
+            ):
+                _urn, text, method = run_mcr._process_one(
+                    meta,
+                    pdf_dir,
+                    txt_dir,
+                    skip_download=False,
+                    ocr=True,
+                    ocr_max_pages=30,
+                    reocr_bad=True,
+                    dry_run=True,
+                    verified_legal_values=verified_fields,
+                    report_out=dry_report,
+                )
+                dl_mock.assert_not_called()
+                self.assertEqual(method, "dry_run_accept")
+                self.assertEqual(text, bad_cached)
+                self.assertEqual(txt_path.read_text(encoding="utf-8"), bad_cached)
+                self.assertFalse(provenance_path_for(txt_path).exists())
+                self.assertEqual(len(dry_report), 1)
+                self.assertEqual(dry_report[0]["action"], "accept")
+
+            # 4) Truncated candidate is rejected without overwriting cache
+            with mock.patch.object(run_mcr, "extract_pdf_text_with_provenance", return_value=truncated_result):
+                _urn, text, method = run_mcr._process_one(
+                    meta, pdf_dir, txt_dir, skip_download=True, ocr=True, ocr_max_pages=30, reocr_bad=True
+                )
+                self.assertEqual(method, "reocr_rejected")
+                self.assertEqual(text, bad_cached)
+                self.assertEqual(txt_path.read_text(encoding="utf-8"), bad_cached)
+
+            # 5) Incomplete page coverage candidate is rejected without overwriting cache
+            with mock.patch.object(run_mcr, "extract_pdf_text_with_provenance", return_value=incomplete_result):
+                _urn, text, method = run_mcr._process_one(
+                    meta, pdf_dir, txt_dir, skip_download=True, ocr=True, ocr_max_pages=30, reocr_bad=True
+                )
+                self.assertEqual(method, "reocr_rejected")
+                self.assertEqual(txt_path.read_text(encoding="utf-8"), bad_cached)
+
+            # 6) Strictly better complete-page candidate with verified fields promotes atomically and writes provenance sidecar
+            with (
+                mock.patch.object(run_mcr, "download_pdf") as dl_mock,
+                mock.patch.object(run_mcr, "extract_pdf_text_with_provenance", return_value=good_result),
+            ):
+                _urn, text, method = run_mcr._process_one(
+                    meta,
+                    pdf_dir,
+                    txt_dir,
+                    skip_download=False,
+                    ocr=True,
+                    ocr_max_pages=30,
+                    reocr_bad=True,
+                    verified_legal_values=verified_fields,
+                )
+                dl_mock.assert_not_called()
+                self.assertEqual(method, "reocr")
+                self.assertEqual(text, clean_candidate)
+                self.assertEqual(txt_path.read_text(encoding="utf-8"), clean_candidate)
+                meta_path = provenance_path_for(txt_path)
+                self.assertTrue(meta_path.exists())
+                saved_meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                self.assertEqual(saved_meta["source_pdf_sha256"], "abc123")
+                self.assertEqual(saved_meta["engine"], "tesseract")
+                self.assertEqual(saved_meta["pages_expected"], 1)
+                self.assertEqual(saved_meta["pages_with_text"], 1)
+
+            # 7) Novo cruzeiro (NCr$) mutation is rejected without explicit verification
+            from scripts.extract_text import should_replace_cached_text
+
+            ncr_cached = (
+                "GABINETE PreFetTO MuniGiPAL DE MARECHAL CÂNDIDO RONDON.\n"
+                "Art. 1º Fica fixado o vencimento mensal em NCr$ 380,00."
+            )
+            ncr_mutated = (
+                "GABINETE PREFEITO MUNICIPAL DE MARECHAL CÂNDIDO RONDON.\n"
+                "Art. 1º Fica fixado o vencimento mensal em NCr$ 880,00."
+            )
+            accepted_unverified, reason_unverified, _, _ = should_replace_cached_text(
+                ncr_cached,
+                ncr_mutated,
+                good_result.provenance,
+            )
+            self.assertFalse(accepted_unverified)
+            self.assertEqual(reason_unverified, "unverified_legal_value_change")
+
+            accepted_verified, reason_verified, _, _ = should_replace_cached_text(
+                ncr_cached,
+                ncr_mutated,
+                good_result.provenance,
+                verified_legal_values=["NCr$880,00"],
+            )
+            self.assertTrue(accepted_verified)
+            self.assertEqual(reason_verified, "improved_quality")
+
+    def test_run_mcr_live_reports_missing_por_ocr_error(self) -> None:
+        import contextlib
+        import io
+        from unittest import mock
+        from scripts import run_mcr
+        from scripts.extract_text import ExtractionProvenance, ExtractionResult
+
+        cached_bad = (
+            "GABINETE PreFetTO MuniGiPAL DE MARECHAL CÂNDIDO RONDON, EM I7 DE AGOSTO DE I9T2.\n"
+            "Art. 1º Texto com OCR degradado.\n"
+        )
+        missing_por_result = ExtractionResult(
+            text=None,
+            method="none",
+            provenance=ExtractionProvenance(
+                source_pdf_sha256="abc123",
+                method="none",
+                engine="tesseract",
+                engine_version="tesseract 5.5.5",
+                settings={"lang": "por", "dpi": 220, "psm": 6},
+                pages_total=1,
+                pages_expected=1,
+                pages_processed=1,
+                pages_with_text=0,
+                warnings=[
+                    "tesseract_page_failed:page-1.png:Error opening data file /usr/share/tessdata/por.traineddata"
+                ],
+            ),
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_dir = root / "data" / "mcr"
+            pdf_dir = data_dir / "pdfs"
+            txt_dir = data_dir / "txt"
+            pdf_dir.mkdir(parents=True)
+            txt_dir.mkdir(parents=True)
+
+            catalog_rows = [
+                {
+                    "urn": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:1972-08-17;870",
+                    "source_id": 13663,
+                    "tipo_id": 1,
+                    "tipo_sigla": "LO",
+                    "tipo_descricao": "Lei Ordinária",
+                    "numero": "870",
+                    "ano": 1972,
+                    "data": "1972-08-17",
+                    "data_publicacao": "1972-08-17",
+                    "ementa": "Lei com cache degradado",
+                    "url_norma": "https://sapl.marechalcandidorondon.pr.leg.br/norma/13663",
+                    "url_pdf": "https://sapl.marechalcandidorondon.pr.leg.br/media/13663.pdf",
+                },
+                {
+                    "urn": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:1972-08-18;871",
+                    "source_id": 13664,
+                    "tipo_id": 1,
+                    "tipo_sigla": "LO",
+                    "tipo_descricao": "Lei Ordinária",
+                    "numero": "871",
+                    "ano": 1972,
+                    "data": "1972-08-18",
+                    "data_publicacao": "1972-08-18",
+                    "ementa": "Lei escaneada sem cache",
+                    "url_norma": "https://sapl.marechalcandidorondon.pr.leg.br/norma/13664",
+                    "url_pdf": "https://sapl.marechalcandidorondon.pr.leg.br/media/13664.pdf",
+                },
+            ]
+            (data_dir / "catalog.json").write_text(json.dumps(catalog_rows), encoding="utf-8")
+            (pdf_dir / "13663.pdf").write_bytes(b"%PDF-1.4\n13663\n")
+            (pdf_dir / "13664.pdf").write_bytes(b"%PDF-1.4\n13664\n")
+            (txt_dir / "13663.txt").write_text(cached_bad, encoding="utf-8")
+
+            # 1) Live targeted --reocr-bad surfaces missing por.traineddata and exits non-zero without touching cache
+            stderr_buf = io.StringIO()
+            stdout_buf = io.StringIO()
+            with (
+                mock.patch.object(run_mcr, "extract_pdf_text_with_provenance", return_value=missing_por_result),
+                contextlib.redirect_stdout(stdout_buf),
+                contextlib.redirect_stderr(stderr_buf),
+            ):
+                with self.assertRaises(SystemExit) as ctx:
+                    run_mcr.main(
+                        [
+                            "--skip-fetch",
+                            "--skip-download",
+                            "--reocr-bad",
+                            "--source-id",
+                            "13663",
+                            "--ocr-engine",
+                            "tesseract",
+                            "--workers",
+                            "1",
+                        ],
+                        repo_root=root,
+                    )
+            self.assertEqual(ctx.exception.code, 1)
+            self.assertIn("source_id=13663", stderr_buf.getvalue())
+            self.assertIn("por.traineddata", stderr_buf.getvalue())
+            self.assertEqual((txt_dir / "13663.txt").read_text(encoding="utf-8"), cached_bad)
+            self.assertFalse((txt_dir / "13663.notext").exists())
+
+            # 2) Live uncached --ocr does not write .notext on OCR engine failure and surfaces stderr diagnostic
+            stderr_buf = io.StringIO()
+            stdout_buf = io.StringIO()
+            with (
+                mock.patch.object(run_mcr, "extract_pdf_text_with_provenance", return_value=missing_por_result),
+                contextlib.redirect_stdout(stdout_buf),
+                contextlib.redirect_stderr(stderr_buf),
+            ):
+                with self.assertRaises(SystemExit) as ctx:
+                    run_mcr.main(
+                        [
+                            "--skip-fetch",
+                            "--skip-download",
+                            "--source-id",
+                            "13664",
+                            "--ocr-engine",
+                            "tesseract",
+                            "--workers",
+                            "1",
+                        ],
+                        repo_root=root,
+                    )
+            self.assertEqual(ctx.exception.code, 1)
+            self.assertIn("source_id=13664", stderr_buf.getvalue())
+            self.assertIn("por.traineddata", stderr_buf.getvalue())
+            self.assertFalse((txt_dir / "13664.notext").exists())
+
+            # 3) Live uncached text-bearing partial failure (page 1 ok, page 2 fails) must not populate cache
+            partial_failure_result = ExtractionResult(
+                text="Art. 1º Texto da página 1 com mais de quarenta caracteres extraídos antes da falha.",
+                method="ocr",
+                provenance=ExtractionProvenance(
+                    source_pdf_sha256="def456",
+                    method="ocr",
+                    engine="tesseract",
+                    engine_version="tesseract 5.5.5",
+                    settings={"lang": "por", "dpi": 220, "psm": 6},
+                    pages_total=2,
+                    pages_expected=2,
+                    pages_processed=2,
+                    pages_with_text=1,
+                    warnings=["tesseract_page_failed:page-2.png:exit 1"],
+                ),
+            )
+            stderr_buf = io.StringIO()
+            stdout_buf = io.StringIO()
+            with (
+                mock.patch.object(run_mcr, "extract_pdf_text_with_provenance", return_value=partial_failure_result),
+                contextlib.redirect_stdout(stdout_buf),
+                contextlib.redirect_stderr(stderr_buf),
+            ):
+                with self.assertRaises(SystemExit) as ctx:
+                    run_mcr.main(
+                        [
+                            "--skip-fetch",
+                            "--skip-download",
+                            "--source-id",
+                            "13664",
+                            "--ocr-engine",
+                            "tesseract",
+                            "--workers",
+                            "1",
+                        ],
+                        repo_root=root,
+                    )
+            self.assertEqual(ctx.exception.code, 1)
+            self.assertIn("source_id=13664", stderr_buf.getvalue())
+            self.assertIn("tesseract_page_failed:page-2.png", stderr_buf.getvalue())
+            self.assertFalse((txt_dir / "13664.txt").exists())
+            self.assertFalse((txt_dir / "13664.meta.json").exists())
+            self.assertFalse((txt_dir / "13664.notext").exists())
+
+            # 4) Ordinary bulk run with valid embedded pdftotext fallback + failed OCR retry persists the
+            #    evidence snapshot (so findings, laws.json, and docs/txt/<year>.json publish the passage)
+            #    while marking retry-pending provenance so the next OCR-enabled run retries OCR.
+            embedded_text = (
+                "GABINETE PreFetTO MuniGiPAL DE MARECHAL CÂNDIDO RONDON.\n"
+                "Art. 1º Fica autorizado o pagamento de R$ 100,00 (duzentos reais) para suplemento de vitamina B12.\n"
+            )
+            embedded_fallback_result = ExtractionResult(
+                text=embedded_text,
+                method="pdftotext",
+                provenance=ExtractionProvenance(
+                    source_pdf_sha256="ghi789",
+                    method="pdftotext",
+                    engine="pdftotext",
+                    engine_version="pdftotext 25.02.0",
+                    settings={"layout": True, "encoding": "UTF-8"},
+                    pages_total=1,
+                    pages_expected=1,
+                    pages_processed=1,
+                    pages_with_text=1,
+                    warnings=[
+                        "embedded_text_looks_like_bad_ocr",
+                        "tesseract_page_failed:page-1.png:Error opening data file /usr/share/tessdata/por.traineddata",
+                    ],
+                ),
+            )
+            stderr_buf = io.StringIO()
+            stdout_buf = io.StringIO()
+            with (
+                mock.patch.object(
+                    run_mcr, "extract_pdf_text_with_provenance", return_value=embedded_fallback_result
+                ),
+                contextlib.redirect_stdout(stdout_buf),
+                contextlib.redirect_stderr(stderr_buf),
+            ):
+                run_mcr.main(
+                    [
+                        "--skip-fetch",
+                        "--skip-download",
+                        "--ocr-engine",
+                        "tesseract",
+                        "--workers",
+                        "1",
+                    ],
+                    repo_root=root,
+                )
+            self.assertIn("source_id=13664", stderr_buf.getvalue())
+            self.assertEqual((txt_dir / "13664.txt").read_text(encoding="utf-8"), embedded_text)
+            self.assertTrue((txt_dir / "13664.meta.json").exists())
+            laws_json = json.loads((root / "docs" / "laws.json").read_text(encoding="utf-8"))
+            law_13664 = next(row for row in laws_json if row["id"] == 13664)
+            self.assertEqual(law_13664["x"], 1)
+            year_txt = json.loads((root / "docs" / "txt" / "1972.json").read_text(encoding="utf-8"))
+            self.assertIn("R$ 100,00 (duzentos reais)", year_txt["13664"])
+            achados_json = json.loads((root / "resultados" / "achados.json").read_text(encoding="utf-8"))
+            self.assertTrue(
+                any(
+                    ev.get("snapshot") == "txt/13664.txt"
+                    for item in achados_json
+                    for ev in item.get("evidencias", [])
+                )
+            )
+
+            # 5) Automatic retry must apply the replacement gate: reject unverified amount mutation
+            #    (R$ 100,00 -> R$ 900,00), preserve the published snapshot + extraction provenance,
+            #    and clear pending retry so the next ordinary fetch hits cache without re-running OCR.
+            embedded_meta = NormaMeta(**catalog_rows[1])
+            unverified_retry_result = ExtractionResult(
+                text=(
+                    "GABINETE PREFEITO MUNICIPAL DE MARECHAL CÂNDIDO RONDON.\n"
+                    "Art. 1º Fica autorizado o pagamento de R$ 900,00 (duzentos reais) para suplemento de vitamina B12.\n"
+                ),
+                method="ocr",
+                provenance=ExtractionProvenance(
+                    source_pdf_sha256="ghi789",
+                    method="ocr",
+                    engine="tesseract",
+                    engine_version="tesseract 5.5.5",
+                    settings={"lang": "por", "dpi": 220, "psm": 6},
+                    pages_total=1,
+                    pages_expected=1,
+                    pages_processed=1,
+                    pages_with_text=1,
+                    warnings=[],
+                ),
+            )
+            rejected_retry_report: list[dict[str, object]] = []
+            with mock.patch.object(
+                run_mcr, "extract_pdf_text_with_provenance", return_value=unverified_retry_result
+            ) as rejected_retry_mock:
+                _urn, text, method = run_mcr._process_one(
+                    embedded_meta,
+                    pdf_dir,
+                    txt_dir,
+                    skip_download=True,
+                    ocr=True,
+                    ocr_max_pages=30,
+                    reocr_bad=False,
+                    report_out=rejected_retry_report,
+                )
+            rejected_retry_mock.assert_called_once()
+            self.assertEqual(method, "reocr_rejected")
+            self.assertEqual(text, embedded_text)
+            self.assertEqual((txt_dir / "13664.txt").read_text(encoding="utf-8"), embedded_text)
+            self.assertEqual(rejected_retry_report[0]["reason"], "unverified_legal_value_change")
+            sidecar_after_reject = json.loads((txt_dir / "13664.meta.json").read_text(encoding="utf-8"))
+            self.assertEqual(sidecar_after_reject["method"], "pdftotext")
+            self.assertTrue(sidecar_after_reject["ocr_retry_completed"])
+            self.assertEqual(sidecar_after_reject["ocr_retry_resolution"], "unverified_legal_value_change")
+
+            # 6) Next ordinary fetch hits cache without re-running OCR
+            with mock.patch.object(
+                run_mcr, "extract_pdf_text_with_provenance", side_effect=AssertionError("should use cache")
+            ):
+                _urn, text, method = run_mcr._process_one(
+                    embedded_meta,
+                    pdf_dir,
+                    txt_dir,
+                    skip_download=True,
+                    ocr=True,
+                    ocr_max_pages=30,
+                    reocr_bad=False,
+                )
+            self.assertEqual(method, "cached")
+            self.assertEqual(text, embedded_text)
+
+            # 7) Explicit --reocr-bad remains available and promotes a clean value-preserving improvement
+            restored_ocr_text = (
+                "GABINETE PREFEITO MUNICIPAL DE MARECHAL CÂNDIDO RONDON.\n"
+                "Art. 1º Fica autorizado o pagamento de R$ 100,00 (cem reais) para suplemento de vitamina B12.\n"
+            )
+            restored_ocr_result = ExtractionResult(
+                text=restored_ocr_text,
+                method="ocr",
+                provenance=ExtractionProvenance(
+                    source_pdf_sha256="ghi789",
+                    method="ocr",
+                    engine="tesseract",
+                    engine_version="tesseract 5.5.5",
+                    settings={"lang": "por", "dpi": 220, "psm": 6},
+                    pages_total=1,
+                    pages_expected=1,
+                    pages_processed=1,
+                    pages_with_text=1,
+                    warnings=[],
+                ),
+            )
+            with mock.patch.object(
+                run_mcr, "extract_pdf_text_with_provenance", return_value=restored_ocr_result
+            ) as retry_extract_mock:
+                _urn, text, method = run_mcr._process_one(
+                    embedded_meta,
+                    pdf_dir,
+                    txt_dir,
+                    skip_download=True,
+                    ocr=True,
+                    ocr_max_pages=30,
+                    reocr_bad=True,
+                )
+            retry_extract_mock.assert_called_once()
+            self.assertEqual(method, "reocr")
+            self.assertEqual(text, restored_ocr_text)
+            self.assertEqual((txt_dir / "13664.txt").read_text(encoding="utf-8"), restored_ocr_text)
+
+            # 8) Once OCR succeeds and replaces provenance, a subsequent normal run uses cache
+            with mock.patch.object(
+                run_mcr, "extract_pdf_text_with_provenance", side_effect=AssertionError("should use cache")
+            ):
+                _urn, text, method = run_mcr._process_one(
+                    embedded_meta,
+                    pdf_dir,
+                    txt_dir,
+                    skip_download=True,
+                    ocr=True,
+                    ocr_max_pages=30,
+                    reocr_bad=False,
+                )
+            self.assertEqual(method, "cached")
+            self.assertEqual(text, restored_ocr_text)
+
+            # 9) Unchanged successful retry (no_quality_improvement) clears pending retry while
+            #    preserving text and original extraction provenance, so the next ordinary fetch hits cache
+            unchanged_txt = txt_dir / "13665.txt"
+            unchanged_pdf = pdf_dir / "13665.pdf"
+            unchanged_pdf.write_bytes(b"%PDF-1.4\n%%EOF\n")
+            unchanged_meta = NormaMeta(
+                **{
+                    **catalog_rows[1],
+                    "source_id": 13665,
+                    "numero": "872",
+                    "urn": "urn:mcr:lo:872:1972",
+                }
+            )
+            unchanged_txt.write_text(embedded_text, encoding="utf-8")
+            run_mcr.write_provenance(unchanged_txt, embedded_fallback_result.provenance)
+            unchanged_ocr_result = ExtractionResult(
+                text=embedded_text,
+                method="ocr",
+                provenance=ExtractionProvenance(
+                    source_pdf_sha256="ghi789",
+                    method="ocr",
+                    engine="tesseract",
+                    engine_version="tesseract 5.5.5",
+                    settings={"lang": "por", "dpi": 220, "psm": 6},
+                    pages_total=1,
+                    pages_expected=1,
+                    pages_processed=1,
+                    pages_with_text=1,
+                    warnings=[],
+                ),
+            )
+            unchanged_report: list[dict[str, object]] = []
+            with mock.patch.object(
+                run_mcr, "extract_pdf_text_with_provenance", return_value=unchanged_ocr_result
+            ) as unchanged_retry_mock:
+                _urn, text, method = run_mcr._process_one(
+                    unchanged_meta,
+                    pdf_dir,
+                    txt_dir,
+                    skip_download=True,
+                    ocr=True,
+                    ocr_max_pages=30,
+                    reocr_bad=False,
+                    report_out=unchanged_report,
+                )
+            unchanged_retry_mock.assert_called_once()
+            self.assertEqual(method, "reocr_rejected")
+            self.assertEqual(text, embedded_text)
+            self.assertEqual(unchanged_report[0]["reason"], "no_quality_improvement")
+            unchanged_sidecar = json.loads((txt_dir / "13665.meta.json").read_text(encoding="utf-8"))
+            self.assertEqual(unchanged_sidecar["method"], "pdftotext")
+            self.assertEqual(unchanged_sidecar["warnings"], embedded_fallback_result.provenance.warnings)
+            self.assertTrue(unchanged_sidecar["ocr_retry_completed"])
+            self.assertEqual(unchanged_sidecar["ocr_retry_resolution"], "no_quality_improvement")
+            with mock.patch.object(
+                run_mcr, "extract_pdf_text_with_provenance", side_effect=AssertionError("should use cache")
+            ):
+                _urn, text, method = run_mcr._process_one(
+                    unchanged_meta,
+                    pdf_dir,
+                    txt_dir,
+                    skip_download=True,
+                    ocr=True,
+                    ocr_max_pages=30,
+                    reocr_bad=False,
+                )
+            self.assertEqual(method, "cached")
+            self.assertEqual(text, embedded_text)
+
+            # 10) Short/incomplete OCR (< 40 chars and partial pages_with_text without engine_error)
+            #     must NOT clear retry_pending, so the next ordinary fetch invokes OCR again.
+            incomplete_txt = txt_dir / "13666.txt"
+            incomplete_pdf = pdf_dir / "13666.pdf"
+            incomplete_pdf.write_bytes(b"%PDF-1.4\n%%EOF\n")
+            incomplete_meta = NormaMeta(
+                **{
+                    **catalog_rows[1],
+                    "source_id": 13666,
+                    "numero": "873",
+                    "urn": "urn:mcr:lo:873:1972",
+                }
+            )
+            incomplete_txt.write_text(embedded_text, encoding="utf-8")
+            run_mcr.write_provenance(incomplete_txt, embedded_fallback_result.provenance)
+            short_incomplete_ocr_result = ExtractionResult(
+                text=None,
+                method="none",
+                provenance=ExtractionProvenance(
+                    source_pdf_sha256="ghi789",
+                    method="none",
+                    engine="tesseract",
+                    engine_version="tesseract 5.5.5",
+                    settings={"lang": "por", "dpi": 220, "psm": 6},
+                    pages_total=2,
+                    pages_expected=2,
+                    pages_processed=2,
+                    pages_with_text=1,
+                    warnings=[],
+                ),
+            )
+            incomplete_report: list[dict[str, object]] = []
+            with mock.patch.object(
+                run_mcr, "extract_pdf_text_with_provenance", return_value=short_incomplete_ocr_result
+            ) as incomplete_retry_mock:
+                _urn, text, method = run_mcr._process_one(
+                    incomplete_meta,
+                    pdf_dir,
+                    txt_dir,
+                    skip_download=True,
+                    ocr=True,
+                    ocr_max_pages=30,
+                    reocr_bad=False,
+                    report_out=incomplete_report,
+                )
+            incomplete_retry_mock.assert_called_once()
+            self.assertEqual(method, "reocr_rejected")
+            self.assertEqual(text, embedded_text)
+            self.assertEqual(incomplete_report[0]["reason"], "candidate_empty_or_short")
+            incomplete_sidecar = json.loads((txt_dir / "13666.meta.json").read_text(encoding="utf-8"))
+            self.assertNotIn("ocr_retry_completed", incomplete_sidecar)
+            self.assertTrue(run_mcr.has_pending_ocr_retry(incomplete_txt))
+            with mock.patch.object(
+                run_mcr, "extract_pdf_text_with_provenance", return_value=restored_ocr_result
+            ) as next_ordinary_retry_mock:
+                _urn, text, method = run_mcr._process_one(
+                    incomplete_meta,
+                    pdf_dir,
+                    txt_dir,
+                    skip_download=True,
+                    ocr=True,
+                    ocr_max_pages=30,
+                    reocr_bad=False,
+                )
+            next_ordinary_retry_mock.assert_called_once()
+            self.assertEqual(method, "reocr")
+            self.assertEqual(text, restored_ocr_text)
+
+
 class TestTextQualityIndexAndUI(unittest.TestCase):
     LO_870_NOISY_SAMPLE = (
         "LEI Nº 870, DE I7 DE AGÔSTO DE I9T2.\n"
@@ -11281,6 +12205,705 @@ await vm.runInContext("openLawModal(9999, {{ fromCatalog: true }})", ctx);
 const modalQualityEmpty = getEl("modal-quality");
 assert.equal(modalQualityEmpty.hidden, false);
 assert.match(modalQualityEmpty.innerHTML, /Sem texto/);
+""",
+                encoding="utf-8",
+            )
+            res = subprocess.run([node, str(harness)], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr or res.stdout)
+
+    def test_achados_sort_options_select_pagination_hash_and_overlays(self) -> None:
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_dir = root / "data" / "mcr"
+            (data_dir / "txt").mkdir(parents=True)
+            res_dir = root / "resultados"
+            res_dir.mkdir(parents=True)
+            docs_dir = root / "docs"
+
+            sample_txt = "Art. 1º Texto da norma de teste para evidência.\nArt. 2º Revogam-se disposições.\n"
+            sample_sha = hashlib.sha256(sample_txt.encode("utf-8")).hexdigest()
+
+            # Deliberately invert source_ids relative to norm order to prove SAPL IDs are never used for sorting.
+            catalog = [
+                {
+                    "source_id": 901,
+                    "urn": "urn:lex:br;pr;mcr:municipal:lei:2021;10",
+                    "tipo_sigla": "LO",
+                    "numero": "10",
+                    "ano": 2021,
+                    "data": "2021-06-15",
+                    "ementa": "LO 10/2021",
+                    "url_norma": "https://example.org/norma/901",
+                    "url_pdf": None,
+                },
+                {
+                    "source_id": 102,
+                    "urn": "urn:lex:br;pr;mcr:municipal:lei:2022;2",
+                    "tipo_sigla": "LO",
+                    "numero": "2",
+                    "ano": 2022,
+                    "data": "2022-05-01",
+                    "ementa": "LO 2/2022",
+                    "url_norma": "https://example.org/norma/102",
+                    "url_pdf": None,
+                },
+                {
+                    "source_id": 503,
+                    "urn": "urn:lex:br;pr;mcr:municipal:lei:2020;10",
+                    "tipo_sigla": "LO",
+                    "numero": "10",
+                    "ano": 2020,
+                    "data": "2020-03-10",
+                    "ementa": "LO 10/2020",
+                    "url_norma": "https://example.org/norma/503",
+                    "url_pdf": None,
+                },
+                {
+                    "source_id": 404,
+                    "urn": "urn:lex:br;pr;mcr:municipal:lei.complementar:2022;15",
+                    "tipo_sigla": "LC",
+                    "numero": "15",
+                    "ano": 2022,
+                    "data": "2022-07-01",
+                    "ementa": "LC 15/2022",
+                    "url_norma": "https://example.org/norma/404",
+                    "url_pdf": None,
+                },
+                {
+                    "source_id": 305,
+                    "urn": "urn:lex:br;pr;mcr:municipal:emenda.lei.organica:2023;1",
+                    "tipo_sigla": "ELO",
+                    "numero": "1",
+                    "ano": 2023,
+                    "data": "2023-01-02",
+                    "ementa": "ELO 1/2023",
+                    "url_norma": "https://example.org/norma/305",
+                    "url_pdf": None,
+                },
+                {
+                    "source_id": 206,
+                    "urn": "urn:lex:br;pr;mcr:municipal:lei.organica:1990;sn",
+                    "tipo_sigla": "LOM",
+                    "numero": "S/N",
+                    "ano": 1990,
+                    "data": "1990-04-05",
+                    "ementa": "LOM S/N/1990",
+                    "url_norma": "https://example.org/norma/206",
+                    "url_pdf": None,
+                },
+            ]
+            (data_dir / "catalog.json").write_text(json.dumps(catalog), encoding="utf-8")
+            for law in catalog:
+                (data_dir / "txt" / f"{law['source_id']}.txt").write_text(sample_txt, encoding="utf-8")
+
+            # 12 deliberately shuffled rows (>10) with:
+            # - inverted grau vs category severity (high category with grau="baixo", low category with grau="certo")
+            # - numeric norm order (LO 2/2022 vs LO 10/2020 vs LO 10/2021, LO 2-A/2022, LOM S/N/1990, ELO 1/2023, LC 15/2022)
+            # - unparseable norms & year 0
+            # - duplicate sort keys with natural ID ties (MCR-2 vs MCR-10) and equal IDs (MCR-DUP x2)
+            achados = [
+                {
+                    "id": "MCR-10",
+                    "categoria": "alinea_duplicada",  # low ("Alínea duplicada")
+                    "grau": "certo",  # inverted vs low severity
+                    "norma_origem": "LO 10/2021",
+                    "urn_origem": catalog[0]["urn"],
+                    "url_origem": catalog[0]["url_norma"],
+                    "detalhe": "Detalhe alpha LO 10/2021",
+                    "evidencias": [
+                        {
+                            "tipo_fonte": "texto_extraido",
+                            "source_id": 901,
+                            "sha256": sample_sha,
+                            "inicio": 0,
+                            "fim": 24,
+                            "linha_inicio": 1,
+                            "linha_fim": 1,
+                            "trecho_exato": sample_txt[:24],
+                        }
+                    ],
+                },
+                {
+                    "id": "MCR-2",
+                    "categoria": "data_impossivel",  # high ("Data impossível")
+                    "grau": "baixo",  # inverted vs high severity
+                    "norma_origem": "LO 10/2021",
+                    "urn_origem": catalog[0]["urn"],
+                    "url_origem": catalog[0]["url_norma"],
+                    "detalhe": "Detalhe alpha LO 10/2021 critico",
+                },
+                {
+                    "id": "MCR-7",
+                    "categoria": "remissao_norma_revogada",  # med ("Norma revogada")
+                    "grau": "certo",
+                    "norma_origem": "LO 2/2022",
+                    "urn_origem": catalog[1]["urn"],
+                    "url_origem": catalog[1]["url_norma"],
+                    "detalhe": "Detalhe LO 2/2022",
+                },
+                {
+                    "id": "MCR-3",
+                    "categoria": "remissao_artigo_inexistente",  # high ("Artigo inexistente")
+                    "grau": "provavel",
+                    "norma_origem": "LO 10/2020",
+                    "urn_origem": catalog[2]["urn"],
+                    "url_origem": catalog[2]["url_norma"],
+                    "detalhe": "Detalhe LO 10/2020",
+                },
+                {
+                    "id": "MCR-11",
+                    "categoria": "clausula_revogacao_generica",  # low ("Revogação genérica")
+                    "grau": "certo",
+                    "norma_origem": "LC 15/2022",
+                    "urn_origem": catalog[3]["urn"],
+                    "url_origem": catalog[3]["url_norma"],
+                    "detalhe": "Detalhe LC 15/2022",
+                },
+                {
+                    "id": "MCR-4",
+                    "categoria": "publicacao_anterior_sancao",  # high ("Publicação < sanção")
+                    "grau": "certo",
+                    "norma_origem": "ELO 1/2023",
+                    "urn_origem": catalog[4]["urn"],
+                    "url_origem": catalog[4]["url_norma"],
+                    "detalhe": "Detalhe ELO 1/2023",
+                },
+                {
+                    "id": "MCR-8",
+                    "categoria": "paragrafo_unico_com_numerado",  # med ("Parágrafo único + §")
+                    "grau": "certo",
+                    "norma_origem": "LOM S/N/1990",
+                    "urn_origem": catalog[5]["urn"],
+                    "url_origem": catalog[5]["url_norma"],
+                    "detalhe": "Detalhe LOM S/N/1990",
+                },
+                {
+                    "id": "MCR-5",
+                    "categoria": "data_impossivel",  # high
+                    "grau": "certo",
+                    "norma_origem": "LO 2-A/2022",
+                    "urn_origem": "",
+                    "url_origem": "",
+                    "detalhe": "Detalhe LO 2-A/2022",
+                },
+                {
+                    "id": "MCR-12",
+                    "categoria": "remissao_norma_revogada",  # med
+                    "grau": "certo",
+                    "norma_origem": "Norma sem formato",
+                    "urn_origem": "",
+                    "url_origem": "",
+                    "detalhe": "Detalhe norma invalida 12",
+                },
+                {
+                    "id": "MCR-1",
+                    "categoria": "alinea_duplicada",  # low
+                    "grau": "certo",
+                    "norma_origem": "",
+                    "urn_origem": "",
+                    "url_origem": "",
+                    "detalhe": "Detalhe sem norma 1",
+                },
+                {
+                    "id": "MCR-DUP",
+                    "categoria": "data_impossivel",  # high
+                    "grau": "certo",
+                    "norma_origem": "LO 2/2022",
+                    "urn_origem": catalog[1]["urn"],
+                    "url_origem": catalog[1]["url_norma"],
+                    "detalhe": "Duplicado primeiro na entrada",
+                },
+                {
+                    "id": "MCR-DUP",
+                    "categoria": "data_impossivel",  # high
+                    "grau": "certo",
+                    "norma_origem": "LO 2/2022",
+                    "urn_origem": catalog[1]["urn"],
+                    "url_origem": catalog[1]["url_norma"],
+                    "detalhe": "Duplicado segundo na entrada",
+                },
+            ]
+            (res_dir / "achados.json").write_text(json.dumps(achados), encoding="utf-8")
+            (res_dir / "resumo.json").write_text(
+                json.dumps(
+                    {
+                        "normas_no_catalogo": len(catalog),
+                        "normas_com_texto": len(catalog),
+                        "normas_revogadas_detectadas": 0,
+                        "total_achados": len(achados),
+                        "revogadas": {},
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            out_html = docs_dir / "index.html"
+            generate_site(res_dir, out_html, data_dir=data_dir)
+            html = out_html.read_text(encoding="utf-8")
+
+            # Markup & accessibility checks
+            self.assertIn('<label for="audit-sort">Ordenar por</label>', html)
+            self.assertIn('<select id="audit-sort">', html)
+            for opt_val in (
+                "",
+                "sev:desc",
+                "sev:asc",
+                "norma:asc",
+                "norma:desc",
+                "ano:desc",
+                "ano:asc",
+                "cat:asc",
+                "cat:desc",
+            ):
+                self.assertIn(f'<option value="{opt_val}">', html)
+            findings_section_match = re.search(
+                r'<main class="content" id="view-findings"[\s\S]*?</main>', html
+            )
+            self.assertIsNotNone(findings_section_match)
+            self.assertNotIn("aria-sort", findings_section_match.group(0))
+            self.assertNotIn("↗", html)
+            self.assertNotIn("→", html)
+
+            harness = root / "test_achados_sort.mjs"
+            harness.write_text(
+                rf"""
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import vm from "node:vm";
+
+const html = fs.readFileSync({json.dumps(str(out_html))}, "utf8");
+const dataMatch = html.match(/<script id="law-data" type="application\/json">([\s\S]*?)<\/script>/);
+assert.ok(dataMatch);
+const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+const appJs = scripts[scripts.length - 1][1];
+
+function makeDom(initialHash = "#achados") {{
+  const elements = new Map();
+  const winListeners = new Map();
+  let historyStack = [initialHash];
+  let historyIdx = 0;
+
+  function fireWin(type) {{
+    for (const fn of winListeners.get(type) || []) fn({{ type }});
+  }}
+
+  const locationObj = {{
+    pathname: "/index.html",
+    search: "",
+    get hash() {{ return historyStack[historyIdx] || ""; }},
+    set hash(v) {{
+      const next = String(v || "");
+      if (next === historyStack[historyIdx]) return;
+      historyStack = historyStack.slice(0, historyIdx + 1);
+      historyStack.push(next);
+      historyIdx = historyStack.length - 1;
+      fireWin("hashchange");
+    }},
+  }};
+
+  const historyObj = {{
+    replaceState(_s, _t, url) {{
+      const s = String(url || "");
+      const idx = s.indexOf("#");
+      historyStack[historyIdx] = idx >= 0 ? s.slice(idx) : "";
+    }},
+    back() {{
+      if (historyIdx > 0) {{
+        historyIdx--;
+        fireWin("hashchange");
+      }}
+    }},
+    forward() {{
+      if (historyIdx < historyStack.length - 1) {{
+        historyIdx++;
+        fireWin("hashchange");
+      }}
+    }},
+  }};
+
+  function makeEl(id) {{
+    let _html = "";
+    const listeners = new Map();
+    const attrs = new Map();
+    const classes = new Set();
+    const el = {{
+      id,
+      hidden: false,
+      disabled: false,
+      open: false,
+      value: "",
+      textContent: "",
+      style: {{ display: "" }},
+      dataset: {{}},
+      parentElement: {{ clientWidth: 720 }},
+      classList: {{
+        add(c) {{ classes.add(c); }},
+        remove(c) {{ classes.delete(c); }},
+        toggle(c, f) {{
+          if (f === undefined) {{
+            if (classes.has(c)) classes.delete(c); else classes.add(c);
+          }} else if (f) classes.add(c);
+          else classes.delete(c);
+        }},
+        contains(c) {{ return classes.has(c); }},
+      }},
+      get innerHTML() {{ return _html; }},
+      set innerHTML(v) {{ _html = String(v); }},
+      setAttribute(k, v) {{ attrs.set(k, String(v)); }},
+      getAttribute(k) {{ return attrs.has(k) ? attrs.get(k) : null; }},
+      removeAttribute(k) {{ attrs.delete(k); }},
+      addEventListener(type, fn) {{
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      }},
+      dispatch(type, extra = {{}}) {{
+        for (const fn of listeners.get(type) || []) {{
+          fn({{ target: el, currentTarget: el, preventDefault() {{}}, ...extra }});
+        }}
+      }},
+      showModal() {{ el.open = true; }},
+      close() {{
+        if (!el.open) return;
+        el.open = false;
+        el.dispatch("close");
+      }},
+      querySelector() {{ return null; }},
+      querySelectorAll(sel) {{
+        if (id === "active-filters" && sel === "button[data-clear]") {{
+          return [];
+        }}
+        return [];
+      }},
+      closest() {{ return null; }},
+      focus() {{}},
+      scrollIntoView() {{}},
+      getBoundingClientRect() {{ return {{ width: 720, height: 240 }}; }},
+    }};
+    return el;
+  }}
+
+  function getEl(id) {{
+    if (!elements.has(id)) elements.set(id, makeEl(id));
+    return elements.get(id);
+  }}
+  getEl("law-data").textContent = dataMatch[1];
+
+  const sandbox = {{
+    console,
+    URLSearchParams,
+    setTimeout,
+    clearTimeout,
+    requestAnimationFrame: fn => fn(),
+    location: locationObj,
+    history: historyObj,
+    window: {{
+      innerWidth: 1200,
+      addEventListener(type, fn) {{
+        if (!winListeners.has(type)) winListeners.set(type, []);
+        winListeners.get(type).push(fn);
+      }},
+      scrollTo() {{}},
+    }},
+    document: {{
+      activeElement: null,
+      body: {{ style: {{ overflow: "" }} }},
+      getElementById: getEl,
+      querySelector() {{ return null; }},
+      querySelectorAll() {{ return []; }},
+      addEventListener() {{}},
+    }},
+    fetch: async (url) => {{
+      const s = String(url || "");
+      if (s.endsWith("laws.json")) {{
+        return {{
+          ok: true,
+          status: 200,
+          json: async () => [
+            {{ id: 901, t: "LO", n: "10", y: 2021, d: "2021-06-15", e: "LO 10/2021", c: "outros", r: false, f: 2, x: 1, u: "https://example.org/norma/901" }},
+          ],
+          text: async () => "[]",
+        }};
+      }}
+      if (s.endsWith(".json")) {{
+        return {{
+          ok: true,
+          status: 200,
+          json: async () => ({{ "901": {json.dumps(sample_txt)} }}),
+          text: async () => JSON.stringify({{ "901": {json.dumps(sample_txt)} }}),
+        }};
+      }}
+      return {{
+        ok: true,
+        status: 200,
+        json: async () => ({{}}),
+        text: async () => {json.dumps(sample_txt)},
+      }};
+    }},
+  }};
+  sandbox.window.location = locationObj;
+  sandbox.window.history = historyObj;
+  sandbox.globalThis = sandbox;
+  const ctx = vm.createContext(sandbox);
+  vm.runInContext(appJs, ctx);
+
+  function renderedKeys() {{
+    const htmlStr = getEl("tbody").innerHTML;
+    const cards = [...htmlStr.matchAll(/<article class="finding-card">([\s\S]*?)<\/article>/g)];
+    return cards.map(m => {{
+      const id = (m[1].match(/<span class="finding-id num">([^<]+)<\/span>/) || [])[1] || "";
+      const det = (m[1].match(/<p class="finding-detail">([^<]+)<\/p>/) || [])[1] || "";
+      return id === "MCR-DUP" ? `${{id}}:${{det.includes("primeiro") ? "1" : "2"}}` : id;
+    }});
+  }}
+
+  function collectAllPages() {{
+    const page1 = renderedKeys();
+    assert.equal(getEl("page-info").textContent, "Página 1 / 2");
+    getEl("next-btn").dispatch("click");
+    const page2 = renderedKeys();
+    assert.equal(getEl("page-info").textContent, "Página 2 / 2");
+    getEl("prev-btn").dispatch("click");
+    return [...page1, ...page2];
+  }}
+
+  return {{ ctx, getEl, locationObj, historyObj, renderedKeys, collectAllPages }};
+}}
+
+const initialInputOrder = [
+  "MCR-10", "MCR-2", "MCR-7", "MCR-3", "MCR-11", "MCR-4",
+  "MCR-8", "MCR-5", "MCR-12", "MCR-1", "MCR-DUP:1", "MCR-DUP:2",
+];
+
+// 1. Default order preserves input order and omits sort/dir from hash.
+const app = makeDom("#achados");
+assert.equal(app.locationObj.hash, "#achados");
+assert.equal(app.getEl("audit-sort").value, "");
+assert.equal(app.getEl("match-count").textContent, "12 / 12");
+assert.deepEqual(app.collectAllPages(), initialInputOrder);
+
+function selectSort(val) {{
+  const sel = app.getEl("audit-sort");
+  sel.value = val;
+  sel.dispatch("change");
+}}
+
+// 2. Severity desc (high -> med -> low, using category severity NOT grau, natural ID + input order ties).
+selectSort("sev:desc");
+assert.equal(app.locationObj.hash, "#achados?sort=sev&dir=desc");
+assert.deepEqual(app.collectAllPages(), [
+  "MCR-2", "MCR-3", "MCR-4", "MCR-5", "MCR-DUP:1", "MCR-DUP:2",
+  "MCR-7", "MCR-8", "MCR-12",
+  "MCR-1", "MCR-10", "MCR-11",
+]);
+
+// 3. Severity asc (low -> med -> high) — also switch from page 2 to verify page resets to 1.
+app.getEl("next-btn").dispatch("click");
+assert.equal(app.getEl("page-info").textContent, "Página 2 / 2");
+selectSort("sev:asc");
+assert.equal(app.locationObj.hash, "#achados?sort=sev&dir=asc");
+assert.equal(app.getEl("page-info").textContent, "Página 1 / 2");
+assert.deepEqual(app.collectAllPages(), [
+  "MCR-1", "MCR-10", "MCR-11",
+  "MCR-7", "MCR-8", "MCR-12",
+  "MCR-2", "MCR-3", "MCR-4", "MCR-5", "MCR-DUP:1", "MCR-DUP:2",
+]);
+
+// 4. Norma de origem asc (tipo, numeric number 2 < 10, year; missing/unparseable last; natural ID + input order ties).
+selectSort("norma:asc");
+assert.equal(app.locationObj.hash, "#achados?sort=norma&dir=asc");
+assert.deepEqual(app.collectAllPages(), [
+  "MCR-4",          // ELO 1/2023
+  "MCR-11",         // LC 15/2022
+  "MCR-5",          // LO 2-A/2022 (num 2, year 2022)
+  "MCR-7",          // LO 2/2022   (num 2, year 2022)
+  "MCR-DUP:1",      // LO 2/2022   (num 2, year 2022, equal ID input order 1)
+  "MCR-DUP:2",      // LO 2/2022   (num 2, year 2022, equal ID input order 2)
+  "MCR-3",          // LO 10/2020  (num 10, year 2020)
+  "MCR-2",          // LO 10/2021  (num 10, year 2021, natural ID MCR-2 < MCR-10)
+  "MCR-10",         // LO 10/2021  (num 10, year 2021)
+  "MCR-8",          // LOM S/N/1990 (num 0, year 1990)
+  "MCR-1",          // "" (missing last, natural ID MCR-1 < MCR-12)
+  "MCR-12",         // "Norma sem formato" (unparseable last)
+]);
+
+// 5. Norma de origem desc (missing/unparseable STILL last; ties STILL natural ascending ID + input order).
+selectSort("norma:desc");
+assert.equal(app.locationObj.hash, "#achados?sort=norma&dir=desc");
+assert.deepEqual(app.collectAllPages(), [
+  "MCR-8",          // LOM S/N/1990
+  "MCR-2",          // LO 10/2021 (tie ascending ID: MCR-2 before MCR-10)
+  "MCR-10",         // LO 10/2021
+  "MCR-3",          // LO 10/2020
+  "MCR-5",          // LO 2-A/2022 (ties ascending ID: MCR-5, MCR-7, MCR-DUP:1, MCR-DUP:2)
+  "MCR-7",          // LO 2/2022
+  "MCR-DUP:1",      // LO 2/2022
+  "MCR-DUP:2",      // LO 2/2022
+  "MCR-11",         // LC 15/2022
+  "MCR-4",          // ELO 1/2023
+  "MCR-1",          // missing last
+  "MCR-12",         // unparseable last
+]);
+
+// 6. Ano desc (2023 -> 2022 -> 2021 -> 2020 -> 1990 -> 0 last) & Ano asc (1990 -> 2023 -> 0 last).
+selectSort("ano:desc");
+assert.equal(app.locationObj.hash, "#achados?sort=ano&dir=desc");
+assert.deepEqual(app.collectAllPages(), [
+  "MCR-4",                                        // 2023
+  "MCR-5", "MCR-7", "MCR-11", "MCR-DUP:1", "MCR-DUP:2", // 2022
+  "MCR-2", "MCR-10",                              // 2021
+  "MCR-3",                                        // 2020
+  "MCR-8",                                        // 1990
+  "MCR-1", "MCR-12",                              // 0 last
+]);
+
+selectSort("ano:asc");
+assert.equal(app.locationObj.hash, "#achados?sort=ano&dir=asc");
+assert.deepEqual(app.collectAllPages(), [
+  "MCR-8",                                        // 1990
+  "MCR-3",                                        // 2020
+  "MCR-2", "MCR-10",                              // 2021
+  "MCR-5", "MCR-7", "MCR-11", "MCR-DUP:1", "MCR-DUP:2", // 2022
+  "MCR-4",                                        // 2023
+  "MCR-1", "MCR-12",                              // 0 last
+]);
+
+// 7. Categoria asc (pt-BR label order) & desc.
+// Displayed pt-BR labels:
+// - Alínea duplicada (MCR-1, MCR-10)
+// - Artigo inexistente (MCR-3)
+// - Data impossível (MCR-2, MCR-5, MCR-DUP:1, MCR-DUP:2)
+// - Norma revogada (MCR-7, MCR-12)
+// - Parágrafo único + § (MCR-8)
+// - Publicação < sanção (MCR-4)
+// - Revogação genérica (MCR-11)
+selectSort("cat:asc");
+assert.equal(app.locationObj.hash, "#achados?sort=cat&dir=asc");
+assert.deepEqual(app.collectAllPages(), [
+  "MCR-1", "MCR-10",
+  "MCR-3",
+  "MCR-2", "MCR-5", "MCR-DUP:1", "MCR-DUP:2",
+  "MCR-7", "MCR-12",
+  "MCR-8",
+  "MCR-4",
+  "MCR-11",
+]);
+
+selectSort("cat:desc");
+assert.equal(app.locationObj.hash, "#achados?sort=cat&dir=desc");
+assert.deepEqual(app.collectAllPages(), [
+  "MCR-11",
+  "MCR-4",
+  "MCR-8",
+  "MCR-7", "MCR-12",
+  "MCR-2", "MCR-5", "MCR-DUP:1", "MCR-DUP:2",
+  "MCR-3",
+  "MCR-1", "MCR-10",
+]);
+
+// 8. Back/Forward history restores prior sort & select value.
+app.historyObj.back();
+assert.equal(app.locationObj.hash, "#achados?sort=cat&dir=asc");
+assert.equal(app.getEl("audit-sort").value, "cat:asc");
+app.historyObj.forward();
+assert.equal(app.locationObj.hash, "#achados?sort=cat&dir=desc");
+assert.equal(app.getEl("audit-sort").value, "cat:desc");
+
+// 9. Filter + search + clear preserve sort & dir; selecting Ordem padrão removes only sort & dir.
+app.getEl("audit-sev").value = "high";
+app.getEl("audit-sev").dispatch("change");
+assert.equal(app.locationObj.hash, "#achados?sev=high&sort=cat&dir=desc");
+assert.equal(app.getEl("match-count").textContent, "6 / 12");
+assert.deepEqual(app.renderedKeys(), ["MCR-4", "MCR-2", "MCR-5", "MCR-DUP:1", "MCR-DUP:2", "MCR-3"]);
+
+app.getEl("q").value = "LO";
+app.getEl("q").dispatch("input");
+assert.equal(app.locationObj.hash, "#achados?sev=high&q=LO&sort=cat&dir=desc");
+assert.equal(app.getEl("match-count").textContent, "6 / 12"); // ELO 1/2023 also contains "LO"
+
+// Clear all filters preserves sort & dir.
+app.getEl("clear-all").dispatch("click");
+assert.equal(app.locationObj.hash, "#achados?sort=cat&dir=desc");
+assert.equal(app.getEl("audit-sort").value, "cat:desc");
+
+// Re-apply sev=high, then reset sort to Ordem padrão -> keeps sev=high, drops sort/dir.
+app.getEl("audit-sev").value = "high";
+app.getEl("audit-sev").dispatch("change");
+selectSort("");
+assert.equal(app.locationObj.hash, "#achados?sev=high");
+assert.equal(app.getEl("audit-sort").value, "");
+assert.deepEqual(app.renderedKeys(), ["MCR-2", "MCR-3", "MCR-4", "MCR-5", "MCR-DUP:1", "MCR-DUP:2"]);
+
+// 10. DATA.rows was never mutated by any sort.
+const dataRowsOrder = Array.from(vm.runInContext("DATA.rows.map(r => r.id === 'MCR-DUP' ? (r.detalhe.includes('primeiro') ? 'MCR-DUP:1' : 'MCR-DUP:2') : r.id)", app.ctx));
+assert.deepEqual(dataRowsOrder, initialInputOrder);
+
+// 11. Cold hash load, per-key defaults, invalid/orphan params, overlays, stale cleanup, legacy redirect, independence.
+for (const [raw, canonical, expectedVal] of [
+  ["#achados?sort=sev", "#achados?sort=sev&dir=desc", "sev:desc"],
+  ["#achados?sort=norma", "#achados?sort=norma&dir=asc", "norma:asc"],
+  ["#achados?sort=ano", "#achados?sort=ano&dir=desc", "ano:desc"],
+  ["#achados?sort=cat", "#achados?sort=cat&dir=asc", "cat:asc"],
+  ["#achados?sort=ano&dir=bogus", "#achados?sort=ano&dir=desc", "ano:desc"],
+  ["#achados?sort=bogus&dir=asc", "#achados", ""],
+  ["#achados?dir=desc", "#achados", ""],
+  ["#auditoria?sev=high&sort=norma&dir=desc", "#achados?sev=high&sort=norma&dir=desc", "norma:desc"],
+]) {{
+  const cold = makeDom(raw);
+  assert.equal(cold.locationObj.hash, canonical, `cold load canonical for ${{raw}}`);
+  assert.equal(cold.getEl("audit-sort").value, expectedVal, `cold select value for ${{raw}}`);
+}}
+
+// 12. Overlay links carry sort/dir + filters; closing modal or Back preserves sort/dir and page; stale trecho preserves sort/dir.
+const ov = makeDom("#achados?sort=ano&dir=asc");
+assert.equal(ov.getEl("audit-sort").value, "ano:asc");
+const tbodyHtml = ov.getEl("tbody").innerHTML;
+assert.match(tbodyHtml, /href="#achados\?sort=ano&amp;dir=asc&amp;norma=901&amp;achado=MCR-10"/);
+assert.match(tbodyHtml, /href="#achados\?sort=ano&amp;dir=asc&amp;trecho=MCR-10%3A0&amp;rev=[0-9a-f]+"/);
+
+// Go to page 2, open overlay with same list state, close modal -> preserves page 2 and sort/dir!
+ov.getEl("next-btn").dispatch("click");
+assert.equal(ov.getEl("page-info").textContent, "Página 2 / 2");
+ov.locationObj.hash = "#achados?sort=ano&dir=asc&norma=901&achado=MCR-10";
+assert.equal(ov.getEl("law-modal").open, true);
+assert.equal(ov.getEl("page-info").textContent, "Página 2 / 2");
+await new Promise(resolve => setTimeout(resolve, 0));
+assert.equal(ov.getEl("modal-achados").href, "#achados?lei=901&sort=ano&dir=asc");
+ov.getEl("law-modal").close();
+assert.equal(ov.locationObj.hash, "#achados?sort=ano&dir=asc");
+assert.equal(ov.getEl("page-info").textContent, "Página 2 / 2");
+
+// Following the modal "Ver achados" CTA from Achados retains active sort/dir and filtered order.
+const modalCtaHref = ov.getEl("modal-achados").href;
+ov.locationObj.hash = modalCtaHref;
+assert.equal(ov.locationObj.hash, "#achados?lei=901&sort=ano&dir=asc");
+assert.equal(ov.getEl("audit-sort").value, "ano:asc");
+assert.deepEqual(ov.renderedKeys(), ["MCR-2", "MCR-10"]);
+
+// Opening the same law modal from Catálogo keeps its "Ver achados" CTA at default sort (no sort/dir).
+await vm.runInContext("openLawModal(901, {{ fromCatalog: true }})", ov.ctx);
+assert.equal(ov.getEl("modal-achados").href, "#achados?lei=901");
+ov.getEl("law-modal").close();
+
+// Stale trecho strips only trecho/rev and keeps sort/dir + filters.
+const stale = makeDom("#achados?sev=high&sort=norma&dir=desc&trecho=MCR-10:0&rev=deadbeef");
+assert.equal(stale.locationObj.hash, "#achados?sev=high&sort=norma&dir=desc");
+assert.equal(stale.getEl("audit-sort").value, "norma:desc");
+assert.equal(stale.getEl("audit-route-status").hidden, false);
+
+// 13. Bare #auditoria charts and #catalogo sort remain independent of #achados sort.
+ov.locationObj.hash = "#auditoria";
+assert.equal(ov.getEl("view-audit").style.display, "");
+assert.equal(ov.getEl("view-findings").style.display, "none");
+ov.locationObj.hash = "#catalogo?sort=norma&dir=desc";
+assert.equal(ov.getEl("law-sort").value, "norma:desc");
+assert.equal(vm.runInContext("state.sort + ':' + state.dir", ov.ctx), "ano:asc");
+ov.locationObj.hash = "#achados?sort=ano&dir=asc";
+assert.equal(ov.getEl("audit-sort").value, "ano:asc");
+assert.equal(vm.runInContext("catState.sort + ':' + catState.dir", ov.ctx), "norma:desc");
 """,
                 encoding="utf-8",
             )
