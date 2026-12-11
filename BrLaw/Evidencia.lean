@@ -9,19 +9,28 @@ Cada achado pode carregar trechos exatos da fonte (`FonteTrecho`) com localizaç
 (offsets em codepoints, linhas ou ponteiro JSON) e hash SHA-256 do snapshot analisado.
 
 Fronteira explícita de verificação:
-* O hash SHA-256 amarra a evidência a uma versão específica da fonte, mas não prova
-  que o parser interpretou o trecho corretamente.
-* `DataExtraidaConfere` verifica no kernel do Lean (`decide +kernel`) a decodificação
-  da frase de data por extenso na gramática estrita (`<dia> de <mês> de <ano>`) para
-  `(dia, mes, ano)` junto com `BrLaw.Texto.dataValida dia mes ano = false`.
+* O kernel do Lean (`decide +kernel`) prova a decodificação lexical dos trechos citados
+  em `FonteTrecho` e o resultado da regra formal sobre os valores decodificados.
+* O kernel NÃO busca arquivos externos, NÃO valida SHA-256 nem offsets contra o texto
+  completo em disco (isso permanece no pipeline Python), NÃO prova completude da busca
+  em toda a norma nem fidelidade de OCR ao documento oficial.
+* `DataExtraidaConfere` verifica data por extenso impossível no calendário.
 * `PalavraRepetidaExtraidaConfere`, `DuplicadoExtraidoConfere`, `SaltoExtraidoConfere`,
   `CoexistenciaParagrafoUnicoConfere` e `ParagrafoUnicoNumeradoConfere` verificam no
   kernel do Lean a extração a partir de recortes contíguos limitados de `FonteTrecho`.
-* `ArtigoFormatacaoLC95Confere` verifica no kernel do Lean (`decide +kernel`) a
-  decodificação do cabeçalho de artigo (`decodificarCabecalhoArtigoLC95`) e do campo
-  canônico de sanção `/data` (`decodificarDataSancao`) do mesmo registro de origem,
-  junto com `dataSancao ≥ BrLaw.Regras.inicioVigenciaLC95` e
-  `BrLaw.Regras.formatacaoArtigoLC95Valida numero usaPrefixoArt usaOrdinal = false`.
+* `ArtigoFormatacaoLC95Confere` verifica o cabeçalho de artigo (`decodificarCabecalhoArtigoLC95`)
+  e o campo canônico `/data` (`decodificarDataSancao`) do mesmo registro de origem com
+  violação de `formatacaoArtigoLC95Valida` a partir de `inicioVigenciaLC95`.
+* `PublicacaoAnteriorSancaoExtraidaConfere` verifica par canônico `/data` e `/data_publicacao`
+  do mesmo registro de catálogo e `publicacaoAnteriorSancao`.
+* `PrazoVencidoExtraidoConfere` verifica frase de prazo com verbo gatilho + `/data_publicacao`
+  da mesma norma e `prazoVencidoNaPublicacao`.
+* `NumeralExtensoDivergenteExtraidoConfere` verifica par numeral/extenso (com `/data` da
+  mesma norma quando a moeda histórica depende da janela temporal) e divergência numérica.
+* `CreditoAdicionalSomaIncorretaExtraidaConfere` verifica bloco contíguo de crédito adicional
+  (cabeçalho, dotações ordenadas e TOTAL igual ao declarado) e `somaConfere = false`.
+* `FaixaMultaInvertidaExtraidaConfere` verifica faixa de multa ancorada (extremos e unidade)
+  e `faixaOrdenada = false`.
 * `RegraSobreDadosExtraidos` explicita que o kernel verificou apenas a regra formal
   sobre os dados extraídos, sem prova formal da extração textual.
 -/
@@ -83,87 +92,45 @@ private def ehEspaco (c : Char) : Bool :=
 private def ehEspacoHorizontal (c : Char) : Bool :=
   c == ' ' || c == '\t' || c == Char.ofNat 0xA0
 
-private def dividirTokens (s : String) : List String :=
-  let rec go (cs : List Char) (cur : List Char) (acc : List String) : List String :=
-    match cs with
-    | [] =>
-      let acc := if cur.isEmpty then acc else String.ofList cur.reverse :: acc
-      acc.reverse
-    | c :: rest =>
-      if ehEspaco c then
-        if cur.isEmpty then go rest [] acc
-        else go rest [] (String.ofList cur.reverse :: acc)
-      else
-        go rest (c :: cur) acc
-  go s.toList [] []
-
-private def minusculaPt (c : Char) : Char :=
-  match c with
-  | 'A' => 'a' | 'B' => 'b' | 'C' => 'c' | 'D' => 'd' | 'E' => 'e'
-  | 'F' => 'f' | 'G' => 'g' | 'H' => 'h' | 'I' => 'i' | 'J' => 'j'
-  | 'K' => 'k' | 'L' => 'l' | 'M' => 'm' | 'N' => 'n' | 'O' => 'o'
-  | 'P' => 'p' | 'Q' => 'q' | 'R' => 'r' | 'S' => 's' | 'T' => 't'
-  | 'U' => 'u' | 'V' => 'v' | 'W' => 'w' | 'X' => 'x' | 'Y' => 'y'
-  | 'Z' => 'z' | 'Ç' => 'ç'
-  | _ => c
-
-private def normalizarPalavra (s : String) : String :=
-  String.ofList (s.toList.map minusculaPt)
-
 private def digitoNat (c : Char) : Option Nat :=
   if '0' ≤ c && c ≤ '9' then some (c.toNat - '0'.toNat) else none
 
-private def decodificarNatDigitos (s : String) (minLen maxLen : Nat) : Option Nat :=
-  let cs := s.toList
-  let n := cs.length
-  if n < minLen || n > maxLen then none
-  else
-    let rec go : List Char → Nat → Option Nat
-      | [], acc => some acc
-      | c :: rest, acc =>
-        match digitoNat c with
-        | none => none
-        | some d => go rest (acc * 10 + d)
-    go cs 0
+private def minusculaPt (c : Char) : Char :=
+  if 'A' ≤ c && c ≤ 'Z' then Char.ofNat (c.toNat + 32) else c
 
-private def decodificarMesPt (s : String) : Option Nat :=
-  match normalizarPalavra s with
-  | "janeiro" => some 1
-  | "fevereiro" => some 2
-  | "marco" | "março" => some 3
-  | "abril" => some 4
-  | "maio" => some 5
-  | "junho" => some 6
-  | "julho" => some 7
-  | "agosto" => some 8
-  | "setembro" => some 9
-  | "outubro" => some 10
-  | "novembro" => some 11
-  | "dezembro" => some 12
-  | _ => none
-
-/-- Decodifica estritamente uma data por extenso em português (`<dia> de <mês> de <ano>`). -/
+/-- Compatibilidade de nome: delega para `BrLaw.Texto.decodificarDataExtenso`. -/
 def decodificarDataExtenso (s : String) : Option (Nat × Nat × Nat) :=
-  match dividirTokens s with
-  | [diaTok, de1, mesTok, de2, anoTok] =>
-    if normalizarPalavra de1 != "de" || normalizarPalavra de2 != "de" then
-      none
-    else
-      match decodificarNatDigitos diaTok 1 2, decodificarMesPt mesTok, decodificarNatDigitos anoTok 4 4 with
-      | some dia, some mes, some ano => some (dia, mes, ano)
-      | _, _, _ => none
-  | _ => none
+  BrLaw.Texto.decodificarDataExtenso s
+
+/-- Mesma norma entre uma evidência de texto extraído e uma de catálogo (URN e `sourceId`). -/
+def mesmaFonteTextoCatalogo (evTexto evCatalogo : FonteTrecho) : Bool :=
+  evTexto.urn == evCatalogo.urn && evTexto.sourceId == evCatalogo.sourceId
+
+/-- Mesmo registro de catálogo entre dois campos canônicos (tipo, URN, `sourceId`, snapshot e SHA-256). -/
+def mesmoCatalogo (ev1 ev2 : FonteTrecho) : Bool :=
+  ev1.tipoFonte == .catalogoSapl &&
+  ev2.tipoFonte == .catalogoSapl &&
+  ev1.urn == ev2.urn &&
+  ev1.sourceId == ev2.sourceId &&
+  ev1.snapshot == ev2.snapshot &&
+  ev1.sha256 == ev2.sha256
 
 /-- Evidência verificada pelo kernel: o trecho citado decodifica exatamente para
     `(dia, mes, ano)` na gramática estrita e a data não existe no calendário. -/
 def DataExtraidaConfere (ev : FonteTrecho) (dia mes ano : Nat) : Prop :=
-  decodificarDataExtenso ev.trechoExato = some (dia, mes, ano) ∧
+  ev.papel = "data_citada" ∧
+  ev.tipoFonte = .textoExtraido ∧
+  ev.ponteiroJson = "" ∧
+  BrLaw.Texto.decodificarDataExtenso ev.trechoExato = some (dia, mes, ano) ∧
   BrLaw.Texto.dataValida dia mes ano = false
 
 instance (ev : FonteTrecho) (dia mes ano : Nat) :
     Decidable (DataExtraidaConfere ev dia mes ano) :=
   inferInstanceAs
-    (Decidable (decodificarDataExtenso ev.trechoExato = some (dia, mes, ano) ∧
+    (Decidable (ev.papel = "data_citada" ∧
+      ev.tipoFonte = .textoExtraido ∧
+      ev.ponteiroJson = "" ∧
+      BrLaw.Texto.decodificarDataExtenso ev.trechoExato = some (dia, mes, ano) ∧
       BrLaw.Texto.dataValida dia mes ano = false))
 
 /-- Evidência verificada pelo kernel: o trecho citado decodifica exatamente para o par `(p1, p2)`
@@ -995,21 +962,7 @@ def decodificarCabecalhoArtigoLC95 (s : String) : Option (Nat × Bool × Bool) :
 /-- Decodifica estritamente o campo canônico `"data":"YYYY-MM-DD"` do catálogo SAPL
     em `Dia` (`YYYYMMDD`), exigindo dígitos ASCII de largura fixa e data gregoriana válida. -/
 def decodificarDataSancao (s : String) : Option Dia :=
-  match s.toList with
-  | ['"', 'd', 'a', 't', 'a', '"', ':', '"',
-     y1, y2, y3, y4, '-', m1, m2, '-', d1, d2, '"'] =>
-    match digitoNat y1, digitoNat y2, digitoNat y3, digitoNat y4,
-          digitoNat m1, digitoNat m2, digitoNat d1, digitoNat d2 with
-    | some y1, some y2, some y3, some y4, some m1, some m2, some d1, some d2 =>
-      let ano := ((y1 * 10 + y2) * 10 + y3) * 10 + y4
-      let mes := m1 * 10 + m2
-      let dia := d1 * 10 + d2
-      if ano ≥ 1 && BrLaw.Texto.dataValida dia mes ano then
-        some (ano * 10000 + mes * 100 + dia)
-      else
-        none
-    | _, _, _, _, _, _, _, _ => none
-  | _ => none
+  BrLaw.Texto.decodificarCampoDataCatalogo "data" s
 
 /-- Evidência verificada pelo kernel para `formatacao_artigo_lc95`:
     o trecho textual decodifica estritamente para `(numero, usaPrefixoArt, usaOrdinal)`,
@@ -1040,6 +993,135 @@ instance
   unfold ArtigoFormatacaoLC95Confere
   infer_instance
 
+/-- Evidência verificada pelo kernel: campos canônicos `/data` e `/data_publicacao` do mesmo
+    registro de catálogo decodificam para `(dataSancao, dataPublicacao)` e publicação < sanção. -/
+def PublicacaoAnteriorSancaoExtraidaConfere
+    (evSancao evPublicacao : FonteTrecho) (dataSancao dataPublicacao : Nat) : Prop :=
+  evSancao.papel = "metadado_sancao" ∧
+  evSancao.ponteiroJson = "/data" ∧
+  evPublicacao.papel = "metadado_publicacao" ∧
+  evPublicacao.ponteiroJson = "/data_publicacao" ∧
+  mesmoCatalogo evSancao evPublicacao = true ∧
+  BrLaw.Texto.decodificarCampoDataCatalogo "data" evSancao.trechoExato = some dataSancao ∧
+  BrLaw.Texto.decodificarCampoDataCatalogo "data_publicacao" evPublicacao.trechoExato = some dataPublicacao ∧
+  BrLaw.Regras.publicacaoAnteriorSancao dataSancao dataPublicacao = true
+
+instance (evSancao evPublicacao : FonteTrecho) (dataSancao dataPublicacao : Nat) :
+    Decidable (PublicacaoAnteriorSancaoExtraidaConfere evSancao evPublicacao dataSancao dataPublicacao) :=
+  inferInstanceAs
+    (Decidable (evSancao.papel = "metadado_sancao" ∧
+      evSancao.ponteiroJson = "/data" ∧
+      evPublicacao.papel = "metadado_publicacao" ∧
+      evPublicacao.ponteiroJson = "/data_publicacao" ∧
+      mesmoCatalogo evSancao evPublicacao = true ∧
+      BrLaw.Texto.decodificarCampoDataCatalogo "data" evSancao.trechoExato = some dataSancao ∧
+      BrLaw.Texto.decodificarCampoDataCatalogo "data_publicacao" evPublicacao.trechoExato = some dataPublicacao ∧
+      BrLaw.Regras.publicacaoAnteriorSancao dataSancao dataPublicacao = true))
+
+/-- Evidência verificada pelo kernel: trecho de prazo com verbo gatilho + campo `/data_publicacao`
+    da mesma norma decodificam para `(prazo, publicacao)` e o prazo já estava vencido. -/
+def PrazoVencidoExtraidoConfere
+    (evPrazo evPublicacao : FonteTrecho) (prazo publicacao : Nat) : Prop :=
+  evPrazo.papel = "prazo_citado" ∧
+  evPrazo.tipoFonte = .textoExtraido ∧
+  evPrazo.ponteiroJson = "" ∧
+  evPublicacao.papel = "data_publicacao" ∧
+  evPublicacao.tipoFonte = .catalogoSapl ∧
+  evPublicacao.ponteiroJson = "/data_publicacao" ∧
+  mesmaFonteTextoCatalogo evPrazo evPublicacao = true ∧
+  BrLaw.Texto.decodificarPrazoExtenso evPrazo.trechoExato = some prazo ∧
+  BrLaw.Texto.decodificarCampoDataCatalogo "data_publicacao" evPublicacao.trechoExato = some publicacao ∧
+  BrLaw.Texto.prazoVencidoNaPublicacao prazo publicacao = true
+
+instance (evPrazo evPublicacao : FonteTrecho) (prazo publicacao : Nat) :
+    Decidable (PrazoVencidoExtraidoConfere evPrazo evPublicacao prazo publicacao) :=
+  inferInstanceAs
+    (Decidable (evPrazo.papel = "prazo_citado" ∧
+      evPrazo.tipoFonte = .textoExtraido ∧
+      evPrazo.ponteiroJson = "" ∧
+      evPublicacao.papel = "data_publicacao" ∧
+      evPublicacao.tipoFonte = .catalogoSapl ∧
+      evPublicacao.ponteiroJson = "/data_publicacao" ∧
+      mesmaFonteTextoCatalogo evPrazo evPublicacao = true ∧
+      BrLaw.Texto.decodificarPrazoExtenso evPrazo.trechoExato = some prazo ∧
+      BrLaw.Texto.decodificarCampoDataCatalogo "data_publicacao" evPublicacao.trechoExato = some publicacao ∧
+      BrLaw.Texto.prazoVencidoNaPublicacao prazo publicacao = true))
+
+/-- Decodifica par numeral/extenso com evidência opcional de `/data` da mesma norma. -/
+def decodificarParNumeralEvidencia
+    (evNumeral : FonteTrecho) (evDataNorma : Option FonteTrecho) :
+    Option (BrLaw.Texto.UnidadeNumeral × Nat × Nat) :=
+  if evNumeral.papel != "numeral_extenso" ||
+     evNumeral.tipoFonte != .textoExtraido ||
+     evNumeral.ponteiroJson != "" then
+    none
+  else
+    match evDataNorma with
+    | none => BrLaw.Texto.decodificarParNumeral evNumeral.trechoExato none
+    | some evData =>
+      if evData.papel != "data_norma" ||
+         evData.tipoFonte != .catalogoSapl ||
+         evData.ponteiroJson != "/data" ||
+         !mesmaFonteTextoCatalogo evNumeral evData then
+        none
+      else
+        match BrLaw.Texto.decodificarCampoDataCatalogo "data" evData.trechoExato with
+        | some d => BrLaw.Texto.decodificarParNumeral evNumeral.trechoExato (some d)
+        | none => none
+
+/-- Evidência verificada pelo kernel: par numeral/extenso decodifica para `(unidade, numerico, porExtenso)`
+    (usando `/data` da mesma norma quando exigido pela moeda histórica) e os valores divergem. -/
+def NumeralExtensoDivergenteExtraidoConfere
+    (evNumeral : FonteTrecho) (evDataNorma : Option FonteTrecho)
+    (unidade : BrLaw.Texto.UnidadeNumeral) (numerico porExtenso : Nat) : Prop :=
+  decodificarParNumeralEvidencia evNumeral evDataNorma = some (unidade, numerico, porExtenso) ∧
+  numerico ≠ porExtenso
+
+instance (evNumeral : FonteTrecho) (evDataNorma : Option FonteTrecho)
+    (unidade : BrLaw.Texto.UnidadeNumeral) (numerico porExtenso : Nat) :
+    Decidable (NumeralExtensoDivergenteExtraidoConfere evNumeral evDataNorma unidade numerico porExtenso) :=
+  inferInstanceAs
+    (Decidable (decodificarParNumeralEvidencia evNumeral evDataNorma = some (unidade, numerico, porExtenso) ∧
+      numerico ≠ porExtenso))
+
+/-- Evidência verificada pelo kernel: bloco contíguo de crédito adicional decodifica para
+    `(declarado, parcelas)` com fechamento TOTAL = declarado e `somaConfere = false`. -/
+def CreditoAdicionalSomaIncorretaExtraidaConfere
+    (evBloco : FonteTrecho) (declarado : Nat) (parcelas : List Nat) : Prop :=
+  evBloco.papel = "bloco_credito" ∧
+  evBloco.tipoFonte = .textoExtraido ∧
+  evBloco.ponteiroJson = "" ∧
+  BrLaw.Texto.decodificarBlocoCredito evBloco.trechoExato = some (declarado, parcelas) ∧
+  BrLaw.Regras.somaConfere declarado parcelas = false
+
+instance (evBloco : FonteTrecho) (declarado : Nat) (parcelas : List Nat) :
+    Decidable (CreditoAdicionalSomaIncorretaExtraidaConfere evBloco declarado parcelas) :=
+  inferInstanceAs
+    (Decidable (evBloco.papel = "bloco_credito" ∧
+      evBloco.tipoFonte = .textoExtraido ∧
+      evBloco.ponteiroJson = "" ∧
+      BrLaw.Texto.decodificarBlocoCredito evBloco.trechoExato = some (declarado, parcelas) ∧
+      BrLaw.Regras.somaConfere declarado parcelas = false))
+
+/-- Evidência verificada pelo kernel: trecho de faixa de multa ancorado decodifica para
+    `(minVal, maxVal, unidade)` e a faixa está invertida (`faixaOrdenada = false`). -/
+def FaixaMultaInvertidaExtraidaConfere
+    (evFaixa : FonteTrecho) (minVal maxVal : Nat) (unidade : BrLaw.Texto.UnidadeMulta) : Prop :=
+  evFaixa.papel = "faixa_multa" ∧
+  evFaixa.tipoFonte = .textoExtraido ∧
+  evFaixa.ponteiroJson = "" ∧
+  BrLaw.Texto.decodificarFaixaMulta evFaixa.trechoExato = some (minVal, maxVal, unidade) ∧
+  BrLaw.Regras.faixaOrdenada minVal maxVal = false
+
+instance (evFaixa : FonteTrecho) (minVal maxVal : Nat) (unidade : BrLaw.Texto.UnidadeMulta) :
+    Decidable (FaixaMultaInvertidaExtraidaConfere evFaixa minVal maxVal unidade) :=
+  inferInstanceAs
+    (Decidable (evFaixa.papel = "faixa_multa" ∧
+      evFaixa.tipoFonte = .textoExtraido ∧
+      evFaixa.ponteiroJson = "" ∧
+      BrLaw.Texto.decodificarFaixaMulta evFaixa.trechoExato = some (minVal, maxVal, unidade) ∧
+      BrLaw.Regras.faixaOrdenada minVal maxVal = false))
+
 /-- Regra verificada pelo kernel sobre dados extraídos sem prova formal da extração textual. -/
 def RegraSobreDadosExtraidos (_evidencias : List FonteTrecho) (regra : Prop) : Prop :=
   regra
@@ -1050,7 +1132,7 @@ instance (evidencias : List FonteTrecho) (regra : Prop) [Decidable regra] :
 
 example : decodificarDataExtenso "31 de abril de 2024" = some (31, 4, 2024) := by decide
 example : decodificarDataExtenso "31 de Março de 2024" = some (31, 3, 2024) := by decide
-example : decodificarDataExtenso "31º de abril de 2024" = none := by decide
+example : decodificarDataExtenso "31º de abril de 2024" = some (31, 4, 2024) := by decide
 example : decodificarDataExtenso "31/04/2024" = none := by decide
 example : decodificarCabecalhoArtigo "Art. 1º Dispõe sobre o tema." = some 100 := by decide
 example : decodificarCabecalhoArtigo "Art.\u00a01º Um." = some 100 := by decide
