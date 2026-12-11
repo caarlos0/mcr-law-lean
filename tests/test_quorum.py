@@ -446,6 +446,33 @@ class TestQuorumFixturesAndSaplCache(unittest.TestCase):
         self.assertEqual(report_one["registros"][0]["status"], "atingiu")
         self.assertEqual(report_one["registros"][0]["turnos_exigidos"], 1)
 
+        # One-round policy + two records (passing 1º turno + failing approved 2º turno):
+        # extra 2º turno label makes coverage ambiguous -> desconhecido, no finding, 0 summary count.
+        two_records_one_round = [
+            vote_passing_1st[0],
+            {
+                "id": 92014,
+                "materia": 9201,
+                "data_hora": "2024-09-26T19:00:00Z",
+                "numero_votos_sim": 8,
+                "numero_votos_nao": 5,
+                "numero_votos_abstencoes": 0,
+                "resultado_nome": "Aprovado em 2º turno",
+                "resultado_natureza": "A",
+            },
+        ]
+        report_one_two_recs = evaluate_corpus_quorum(
+            [elo_override], quorum_config=cfg_one_round, votacoes=two_records_one_round
+        )
+        self.assertEqual(report_one_two_recs["registros"][0]["status"], "desconhecido")
+        self.assertEqual(report_one_two_recs["registros"][0]["motivo"], "turnos_nao_identificados")
+        self.assertEqual(report_one_two_recs["resumo"]["insuficiente_aprovado"], 0)
+        achados_one_two, summary_one_two = analyze_corpus(
+            [elo_override], {}, quorum_config=cfg_one_round, votacoes=two_records_one_round
+        )
+        self.assertEqual([a for a in achados_one_two if a.categoria == "quorum_insuficiente"], [])
+        self.assertEqual(summary_one_two["quorum"]["insuficiente_aprovado"], 0)
+
         # Two required rounds + contradictory "turno único" approved record below threshold:
         # must stay desconhecido/turno_ausente with zero findings and zero insuficiente_aprovado.
         cfg_two_rounds = {

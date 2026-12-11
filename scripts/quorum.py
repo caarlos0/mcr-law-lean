@@ -452,6 +452,14 @@ def _extract_votacoes_input(
     return records, incomplete
 
 
+def _is_round_eligible(required_rounds: int | None, turno: str | None) -> bool:
+    if required_rounds == 1:
+        return turno != "2_turno"
+    if required_rounds == 2:
+        return turno in ("1_turno", "2_turno")
+    return True
+
+
 def _evaluate_materia_votes(
     regra: str,
     membros_val: int,
@@ -492,7 +500,7 @@ def _evaluate_materia_votes(
     if len(round_items) == 1:
         rec, turno, ev, res_sapl, aprov_sapl, _ = round_items[0]
         if required_rounds == 1:
-            if turno == "2_turno":
+            if not _is_round_eligible(required_rounds, turno):
                 return (
                     _vote_result(
                         "desconhecido",
@@ -558,7 +566,8 @@ def _evaluate_materia_votes(
 
     round_labels = [item[1] for item in round_items]
     if (
-        any(lbl is None for lbl in round_labels)
+        required_rounds == 1
+        or any(lbl is None or not _is_round_eligible(required_rounds, lbl) for lbl in round_labels)
         or "turno_unico" in round_labels
         or len(set(round_labels)) != len(round_labels)
     ):
@@ -603,7 +612,7 @@ def eligible_approved_shortfall_rounds(entry: dict[str, Any]) -> list[dict[str, 
     for rnd in turnos:
         if rnd["status"] != "insuficiente" or rnd["aprovado_sapl"] is not True:
             continue
-        if required_rounds == 2 and rnd.get("turno") not in ("1_turno", "2_turno"):
+        if not _is_round_eligible(required_rounds, rnd.get("turno")):
             continue
         out.append(rnd)
     if not out and entry["status"] == "insuficiente" and entry["aprovado_sapl"] is True:
