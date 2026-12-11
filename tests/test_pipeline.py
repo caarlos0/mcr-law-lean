@@ -9999,7 +9999,8 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
             self.assertFalse((txt_dir / "13664.meta.json").exists())
             self.assertFalse((txt_dir / "13664.notext").exists())
 
-            # 4) Valid embedded pdftotext fallback is retained when an OCR retry fails (e.g. vitamina B12 + missing por)
+            # 4) Valid embedded pdftotext fallback is retained for this run without caching a failed OCR retry,
+            #    so a subsequent normal run after restoring OCR actually runs OCR and caches the result.
             embedded_text = (
                 "Art. 1º Fica autorizada a aquisição de suplemento de vitamina B12 para a rede municipal de saúde."
             )
@@ -10039,10 +10040,49 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
                 )
             self.assertEqual(method, "pdftotext")
             self.assertEqual(text, embedded_text)
-            self.assertEqual((txt_dir / "13664.txt").read_text(encoding="utf-8"), embedded_text)
-            self.assertTrue((txt_dir / "13664.meta.json").exists())
+            self.assertFalse((txt_dir / "13664.txt").exists())
+            self.assertFalse((txt_dir / "13664.meta.json").exists())
+            self.assertFalse((txt_dir / "13664.notext").exists())
             self.assertEqual(len(fallback_report), 1)
             self.assertEqual(fallback_report[0]["action"], "engine_error")
+
+            restored_ocr_text = (
+                "Art. 1º Fica autorizada a aquisição de suplemento de vitamina B12 para a rede municipal de saúde.\n"
+                "Art. 2º Esta Lei entra em vigor na data de sua publicação."
+            )
+            restored_ocr_result = ExtractionResult(
+                text=restored_ocr_text,
+                method="ocr",
+                provenance=ExtractionProvenance(
+                    source_pdf_sha256="ghi789",
+                    method="ocr",
+                    engine="tesseract",
+                    engine_version="tesseract 5.5.5",
+                    settings={"lang": "por", "dpi": 220, "psm": 6},
+                    pages_total=1,
+                    pages_expected=1,
+                    pages_processed=1,
+                    pages_with_text=1,
+                    warnings=[],
+                ),
+            )
+            with mock.patch.object(
+                run_mcr, "extract_pdf_text_with_provenance", return_value=restored_ocr_result
+            ) as retry_extract_mock:
+                _urn, text, method = run_mcr._process_one(
+                    embedded_meta,
+                    pdf_dir,
+                    txt_dir,
+                    skip_download=True,
+                    ocr=True,
+                    ocr_max_pages=30,
+                    reocr_bad=False,
+                )
+            retry_extract_mock.assert_called_once()
+            self.assertEqual(method, "ocr")
+            self.assertEqual(text, restored_ocr_text)
+            self.assertEqual((txt_dir / "13664.txt").read_text(encoding="utf-8"), restored_ocr_text)
+            self.assertTrue((txt_dir / "13664.meta.json").exists())
 
 
 if __name__ == "__main__":

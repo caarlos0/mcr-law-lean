@@ -212,8 +212,9 @@ def _process_one(
                 "provenance": result.provenance.to_dict(),
             }
         )
-        if not (result.text and result.method in {"pdftotext", "pypdf"}):
-            return meta.urn, None, "ocr_error"
+        if result.text and result.method in {"pdftotext", "pypdf"}:
+            return meta.urn, result.text, result.method
+        return meta.urn, None, "ocr_error"
 
     if result.text:
         if dry_run:
