@@ -7,6 +7,7 @@ import unicodedata
 from dataclasses import dataclass, field
 
 from scripts.desig import encode_artigo, encode_paragrafo
+from scripts.number_words import parse_brl_words, parse_percent_words
 
 MONTHS_PT = {
     "janeiro": 1,
@@ -140,6 +141,22 @@ RE_TOTAL_LINE = re.compile(
     r"(?im)^\s*T\s*O\s*T\s*A\s*L\b[^\n]*R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2})"
 )
 
+# Standalone BRL or percentage amount immediately followed by one flat parenthetical
+# (horizontal whitespace and at most one soft newline between amount and '(')
+RE_BRL_PARENS = re.compile(
+    r"(?<![A-Za-zÀ-ÖØ-öø-ÿ\d\-+–—])"
+    r"R\$[ \t]*((?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{2})?)"
+    r"[ \t]*(?:\r?\n[ \t]*)?\(([^()]{1,240})\)"
+)
+RE_PCT_PARENS = re.compile(
+    r"(?<![A-Za-zÀ-ÖØ-öø-ÿ\d.,\-+–—/$%])"
+    r"((?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?)[ \t]*%"
+    r"[ \t]*(?:\r?\n[ \t]*)?\(([^()]{1,240})\)"
+)
+RE_SIGNED_PREFIX = re.compile(r"(?:^|[\s(])[-+–—][ \t]*$")
+RE_RANGE_PREFIX = re.compile(r"\d(?:[.,]\d+)?[ \t]+(?:a|at[ée])[ \t]+$", re.IGNORECASE)
+RE_BLANK_LINE = re.compile(r"\r?\n[ \t]*\r?\n")
+
 # Written Portuguese dates: "31 de abril de 2022"
 RE_DATA_PT = re.compile(
     r"\b(at[ée]\s+(?:o\s+dia\s+)?)?(\d{1,2})(?:\s*[º°])?\s+de\s+([A-Za-zçÇáéíóúâêôãõ]+)\s+de\s+(\d{4})\b",
@@ -189,7 +206,18 @@ def _norm_year(y1: str | None, y2: str | None) -> int | None:
 
 
 def _brl_to_centavos(val: str) -> int:
-    return int(val.replace(".", "").replace(",", ""))
+    if "," in val:
+        reais_s, cents_s = val.split(",", 1)
+        return int(reais_s.replace(".", "")) * 100 + int(cents_s)
+    return int(val.replace(".", "")) * 100
+
+
+def _pct_to_centesimos(val: str) -> int:
+    if "," in val:
+        whole_s, frac_s = val.split(",", 1)
+        frac = int(frac_s) * 10 if len(frac_s) == 1 else int(frac_s)
+        return int(whole_s.replace(".", "")) * 100 + frac
+    return int(val.replace(".", "")) * 100
 
 
 def _snippet(text: str, start: int, end: int, radius: int = 80) -> str:
@@ -257,6 +285,15 @@ class ParsedCredito:
 
 
 @dataclass
+class ParsedNumeralPair:
+    unidade: str  # "centavos" | "centesimos_percentuais"
+    numerico: int
+    por_extenso: int
+    par_original: str
+    snippet: str
+
+
+@dataclass
 class ParsedNorma:
     artigos: list[ParsedArtigo] = field(default_factory=list)
     artigos_ordem: list[int] = field(default_factory=list)
@@ -264,6 +301,7 @@ class ParsedNorma:
     revogacoes: list[ParsedRevogacao] = field(default_factory=list)
     alteracoes: list[ParsedAlteracao] = field(default_factory=list)
     creditos_orcamentarios: list[ParsedCredito] = field(default_factory=list)
+    numerais: list[ParsedNumeralPair] = field(default_factory=list)
     clausula_revogacao_generica: str | None = None
     datas: list[ParsedData] = field(default_factory=list)
     repeticoes: list[ParsedRepeticao] = field(default_factory=list)
@@ -564,5 +602,56 @@ def parse_norma_text(text: str) -> ParsedNorma:
                     snippet=_snippet(body_text, cm.start(), cm.end()),
                 )
             )
+
+    # 9. Written-out numerals beside numeric BRL or percentage values (preamble + enacting articles)
+    found_numerais: list[tuple[int, ParsedNumeralPair]] = []
+    for m in RE_BRL_PARENS.finditer(articles_text):
+        prefix = articles_text[max(0, m.start() - 32) : m.start()]
+        if RE_SIGNED_PREFIX.search(prefix):
+            continue
+        inner = m.group(2)
+        if RE_BLANK_LINE.search(inner):
+            continue
+        extenso = parse_brl_words(inner)
+        if extenso is None:
+            continue
+        found_numerais.append(
+            (
+                m.start(),
+                ParsedNumeralPair(
+                    unidade="centavos",
+                    numerico=_brl_to_centavos(m.group(1)),
+                    por_extenso=extenso,
+                    par_original=" ".join(m.group(0).split()),
+                    snippet=_snippet(articles_text, m.start(), m.end()),
+                ),
+            )
+        )
+
+    for m in RE_PCT_PARENS.finditer(articles_text):
+        prefix = articles_text[max(0, m.start() - 32) : m.start()]
+        if RE_SIGNED_PREFIX.search(prefix) or RE_RANGE_PREFIX.search(prefix):
+            continue
+        inner = m.group(2)
+        if RE_BLANK_LINE.search(inner):
+            continue
+        extenso = parse_percent_words(inner)
+        if extenso is None:
+            continue
+        found_numerais.append(
+            (
+                m.start(),
+                ParsedNumeralPair(
+                    unidade="centesimos_percentuais",
+                    numerico=_pct_to_centesimos(m.group(1)),
+                    por_extenso=extenso,
+                    par_original=" ".join(m.group(0).split()),
+                    snippet=_snippet(articles_text, m.start(), m.end()),
+                ),
+            )
+        )
+
+    found_numerais.sort(key=lambda pair: pair[0])
+    parsed.numerais = [pair for _, pair in found_numerais]
 
     return parsed
