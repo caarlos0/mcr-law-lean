@@ -2110,7 +2110,10 @@ III - terceiro.
                 '<a href="https://sapl.marechalcandidorondon.pr.leg.br/norma/12952" target="_blank" rel="noopener noreferrer">Consultar norma no SAPL</a>',
                 pipeline_html,
             )
-            self.assertIn('<a href="#auditoria">Ver achados na auditoria</a>', pipeline_html)
+            self.assertIn(
+                '<a id="home-pipeline-audit-link" href="#auditoria">Ver achados na auditoria</a>',
+                pipeline_html,
+            )
             self.assertNotIn("kernel_verified", pipeline_html)
             self.assertNotIn("verificada pelo Lean", pipeline_html)
             decoded_pipeline = html_unescape(pipeline_html)
@@ -4165,6 +4168,261 @@ const plain = v => JSON.parse(JSON.stringify(v));
         self.assertGreaterEqual(len(img_match.group(1).strip()), 30)
         self.assertIn("(docs/pipeline-infographic.svg)", readme)
         self.assertIn("(#source-evidence-and-proof-scope)", readme)
+        self.assertIn("DataExtraidaConfere", readme)
+        self.assertIn("decodificarDataExtenso", readme)
+        self.assertIn("dataValida 31 11 1989 = false", readme)
+
+    def test_home_pipeline_example_audit_link_clears_stale_search(self) -> None:
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            res_dir = root / "resultados"
+            res_dir.mkdir(parents=True)
+            docs_dir = root / "docs"
+
+            achados = [
+                {
+                    "id": "MCR-00001",
+                    "categoria": "remissao_norma_revogada",
+                    "grau": "certo",
+                    "urn_origem": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-01-10;100",
+                    "norma_origem": "LO 100/2020",
+                    "url_origem": "https://sapl.marechalcandidorondon.pr.leg.br/norma/1001",
+                    "norma_alvo": "LO 10/2010",
+                    "url_alvo": "https://sapl.marechalcandidorondon.pr.leg.br/norma/10",
+                    "detalhe": "Cita norma revogada",
+                    "trecho": "Art. 1º Aplica-se a Lei 10/2010.",
+                    "teorema": "thm_1",
+                },
+                {
+                    "id": "MCR-01607",
+                    "categoria": "data_impossivel",
+                    "grau": "certo",
+                    "urn_origem": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:1989-11-30;2157",
+                    "norma_origem": "LO 2157/1989",
+                    "url_origem": "https://sapl.marechalcandidorondon.pr.leg.br/norma/12952",
+                    "norma_alvo": "LO 2157/1989",
+                    "url_alvo": "https://sapl.marechalcandidorondon.pr.leg.br/norma/12952",
+                    "detalhe": "Data inexistente: 31/11/1989",
+                    "trecho": "em 31 de novembro de 1989.",
+                    "teorema": "data_imp_01607",
+                    "evidencias": [
+                        {
+                            "papel": "data_citada",
+                            "tipo_fonte": "texto_extraido",
+                            "source_id": 12952,
+                            "url": "https://sapl.marechalcandidorondon.pr.leg.br/norma/12952",
+                            "snapshot": "txt/12952.txt",
+                            "sha256": "ece34b8a1f07fc07c98a832c16310745df4607b73d51728624e18c6ff6f3a201",
+                            "trecho_exato": "31 de novembro de 1989",
+                            "inicio": 5651,
+                            "fim": 5673,
+                            "linha_inicio": 145,
+                            "linha_fim": 145,
+                        }
+                    ],
+                },
+            ]
+            resumo = {
+                "normas_no_catalogo": 2,
+                "normas_com_texto": 2,
+                "normas_revogadas_detectadas": 1,
+                "total_achados": 2,
+                "revogadas": {},
+            }
+            (res_dir / "achados.json").write_text(json.dumps(achados), encoding="utf-8")
+            (res_dir / "resumo.json").write_text(json.dumps(resumo), encoding="utf-8")
+            data_dir = root / "data" / "mcr"
+            data_dir.mkdir(parents=True)
+            catalog = [
+                {
+                    "source_id": 12952,
+                    "urn": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:1989-11-30;2157",
+                    "tipo_sigla": "LO",
+                    "numero": "2157",
+                    "ano": 1989,
+                    "data": "1989-11-30",
+                    "ementa": "Lei Ordinária 2157/1989.",
+                    "url_norma": "https://sapl.marechalcandidorondon.pr.leg.br/norma/12952",
+                    "url_pdf": "https://sapl.marechalcandidorondon.pr.leg.br/norma/12952.pdf",
+                }
+            ]
+            (data_dir / "catalog.json").write_text(json.dumps(catalog), encoding="utf-8")
+
+            no_cat_html = docs_dir / "no-cat.html"
+            generate_site(res_dir, no_cat_html, data_dir=root / "missing-data")
+            self.assertIn(
+                '<a id="home-pipeline-audit-link" href="#auditoria?categoria=data_impossivel&amp;tipo=LO&amp;ano=1989">Ver achados na auditoria</a>',
+                no_cat_html.read_text(encoding="utf-8"),
+            )
+
+            out_html = docs_dir / "index.html"
+            generate_site(res_dir, out_html, data_dir=data_dir)
+            html = out_html.read_text(encoding="utf-8")
+
+            link_match = re.search(
+                r'<a id="home-pipeline-audit-link" href="([^"]+)">Ver achados na auditoria</a>',
+                html,
+            )
+            self.assertIsNotNone(link_match)
+            scoped_href = link_match.group(1)
+            self.assertEqual(scoped_href, "#auditoria?lei=12952&amp;categoria=data_impossivel")
+            scoped_hash = html_unescape(scoped_href)
+
+            data_match = re.search(
+                r'<script id="law-data" type="application/json">(.*?)</script>',
+                html,
+                re.S,
+            )
+            self.assertIsNotNone(data_match)
+            law_data_json = data_match.group(1)
+
+            script_match = re.search(r"<script>(.*)</script>", html, re.S)
+            self.assertIsNotNone(script_match)
+            js_code = script_match.group(1)
+
+            harness = f"""
+const assert = require("assert");
+const vm = require("vm");
+
+class FakeEl {{
+  constructor(id, tag = "DIV") {{
+    this.id = id;
+    this.tagName = tag;
+    this.style = {{}};
+    this.dataset = {{}};
+    this.attributes = new Map();
+    this.listeners = new Map();
+    this.children = [];
+    this.value = "";
+    this.textContent = "";
+    this.innerHTML = "";
+    this.hidden = false;
+    this.open = false;
+    this.classList = {{
+      _set: new Set(),
+      add(...xs) {{ xs.forEach(x => this._set.add(x)); }},
+      remove(...xs) {{ xs.forEach(x => this._set.delete(x)); }},
+      toggle(x, f) {{ if (f === undefined ? !this._set.has(x) : f) this._set.add(x); else this._set.delete(x); }},
+      contains(x) {{ return this._set.has(x); }},
+    }};
+  }}
+  addEventListener(type, fn) {{
+    if (!this.listeners.has(type)) this.listeners.set(type, []);
+    this.listeners.get(type).push(fn);
+  }}
+  dispatchEvent(type, ev = {{}}) {{
+    const event = Object.assign({{ target: this, currentTarget: this, preventDefault() {{}} }}, ev);
+    for (const fn of this.listeners.get(type) || []) fn(event);
+  }}
+  setAttribute(k, v) {{ this.attributes.set(k, String(v)); }}
+  getAttribute(k) {{ return this.attributes.has(k) ? this.attributes.get(k) : null; }}
+  removeAttribute(k) {{ this.attributes.delete(k); }}
+  querySelector() {{ return null; }}
+  querySelectorAll() {{ return []; }}
+  appendChild(c) {{ this.children.push(c); return c; }}
+  scrollIntoView() {{}}
+  focus() {{}}
+  close() {{ this.open = false; }}
+  showModal() {{ this.open = true; }}
+}}
+
+const els = new Map();
+function getEl(id, tag = "DIV") {{
+  if (!els.has(id)) els.set(id, new FakeEl(id, tag));
+  return els.get(id);
+}}
+for (const id of ["q", "law-q"]) getEl(id, "INPUT");
+getEl("law-data", "SCRIPT").textContent = {json.dumps(law_data_json)};
+for (const id of ["audit-cat", "audit-sev", "audit-tipo", "audit-ano", "law-tema", "law-tipo", "law-ano", "law-status", "law-sort"]) getEl(id, "SELECT");
+for (const id of ["law-modal"]) getEl(id, "DIALOG");
+
+const winListeners = new Map();
+const docListeners = new Map();
+const loc = {{ hash: "#auditoria" }};
+const sandbox = {{
+  console,
+  URLSearchParams,
+  Map,
+  Set,
+  Number,
+  String,
+  Array,
+  Object,
+  Math,
+  Date,
+  RegExp,
+  JSON,
+  Promise,
+  setTimeout,
+  clearTimeout,
+  requestAnimationFrame: fn => fn(0),
+  location: loc,
+  history: {{
+    replaceState(_s, _t, u) {{ if (typeof u === "string" && u.startsWith("#")) loc.hash = u; }},
+    pushState(_s, _t, u) {{ if (typeof u === "string" && u.startsWith("#")) loc.hash = u; }},
+  }},
+  window: {{
+    addEventListener(type, fn) {{
+      if (!winListeners.has(type)) winListeners.set(type, []);
+      winListeners.get(type).push(fn);
+    }},
+    dispatchEvent(type) {{
+      for (const fn of winListeners.get(type) || []) fn({{}});
+    }},
+    matchMedia: () => ({{ matches: false, addEventListener() {{}} }}),
+    scrollTo() {{}},
+    innerWidth: 1200,
+  }},
+  document: {{
+    getElementById(id) {{ return getEl(id); }},
+    querySelector() {{ return null; }},
+    querySelectorAll() {{ return []; }},
+    createElement(tag) {{ return new FakeEl("", tag.toUpperCase()); }},
+    addEventListener(type, fn) {{
+      if (!docListeners.has(type)) docListeners.set(type, []);
+      docListeners.get(type).push(fn);
+    }},
+    activeElement: null,
+  }},
+}};
+sandbox.globalThis = sandbox;
+vm.createContext(sandbox);
+vm.runInContext({json.dumps(js_code)}, sandbox);
+
+// 1. Enter a nonmatching search in Audit -> 0 findings
+const qEl = getEl("q");
+qEl.value = "termo-sem-correspondencia-xyz";
+qEl.dispatchEvent("input", {{ target: qEl }});
+assert.equal(getEl("match-count").textContent, "0 / 2");
+assert.doesNotMatch(getEl("tbody").innerHTML, /31 de novembro de 1989/);
+
+// 2. Return to Home
+loc.hash = "#inicio";
+sandbox.window.dispatchEvent("hashchange");
+assert.equal(getEl("view-home").style.display, "");
+assert.equal(getEl("view-audit").style.display, "none");
+
+// 3. Follow the pipeline example's scoped Audit link
+loc.hash = {json.dumps(scoped_hash)};
+sandbox.window.dispatchEvent("hashchange");
+assert.equal(getEl("view-audit").style.display, "");
+assert.equal(qEl.value, "");
+assert.equal(getEl("match-count").textContent, "1 / 2");
+assert.match(getEl("tbody").innerHTML, /31 de novembro de 1989/);
+assert.match(getEl("tbody").innerHTML, /LO 2157\\/1989/);
+assert.doesNotMatch(getEl("tbody").innerHTML, /MCR-99999/);
+"""
+            res = subprocess.run(
+                [node, "-e", harness],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, f"Node harness failed:\n{res.stderr}\n{res.stdout}")
 
     def test_auditoria_dropdown_filters_theme_skeleton_and_countup(self) -> None:
         node = shutil.which("node")

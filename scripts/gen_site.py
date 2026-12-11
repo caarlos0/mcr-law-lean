@@ -524,6 +524,34 @@ def _render_pipeline_mobile_svg() -> str:
     )
 
 
+def _pipeline_example_audit_href(rows: list[dict]) -> str:
+    for row in rows:
+        if row.get("categoria") != "data_impossivel":
+            continue
+        origin_id = row.get("origin_law_id")
+        is_target_law = (
+            origin_id == 12952
+            or "/norma/12952" in str(row.get("url_origem", ""))
+            or row.get("norma_origem") == "LO 2157/1989"
+        )
+        if not is_target_law:
+            continue
+        has_quote = "31 de novembro de 1989" in str(row.get("trecho", "")) or any(
+            isinstance(ev, dict) and ev.get("trecho_exato") == "31 de novembro de 1989"
+            for ev in (row.get("evidencias") or [])
+        )
+        if not has_quote:
+            continue
+        if isinstance(origin_id, int) and origin_id > 0:
+            return f"#auditoria?lei={origin_id}&categoria=data_impossivel"
+        tipo = str(row.get("tipo") or "")
+        ano = row.get("ano")
+        if tipo and isinstance(ano, int) and ano > 0:
+            return f"#auditoria?categoria=data_impossivel&tipo={tipo}&ano={ano}"
+        return "#auditoria?categoria=data_impossivel"
+    return "#auditoria"
+
+
 def _index_lean_theorems(repo_root: Path) -> dict[str, str]:
     achados_dir = repo_root / "BrLaw" / "Achados"
     if not achados_dir.is_dir():
@@ -723,6 +751,7 @@ def generate_site(
     theme_color_light, theme_color_dark = THEME_TOKENS["--bg"]
     pipeline_desktop_svg = _load_pipeline_desktop_svg()
     pipeline_mobile_svg = _render_pipeline_mobile_svg()
+    pipeline_example_audit_href = html_escape(_pipeline_example_audit_href(rows), quote=True)
 
     site_title_html = html_escape(SITE_TITLE, quote=True)
     site_name_html = html_escape(SITE_NAME, quote=True)
@@ -2609,7 +2638,7 @@ def generate_site(
             <p>Proposição: novembro não tem dia 31.</p>
             <div class="home-pipeline-links">
               <a href="https://sapl.marechalcandidorondon.pr.leg.br/norma/12952" target="_blank" rel="noopener noreferrer">Consultar norma no SAPL</a>
-              <a href="#auditoria">Ver achados na auditoria</a>
+              <a id="home-pipeline-audit-link" href="{pipeline_example_audit_href}">Ver achados na auditoria</a>
             </div>
           </div>
         </div>

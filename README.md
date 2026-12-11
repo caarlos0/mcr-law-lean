@@ -12,7 +12,7 @@ Adapts the approach of [`dg996/dvns-law`](https://github.com/dg996/dvns-law) and
 
 Dashed lines mark two direct paths: catalog metadata checks that do not require PDF text extraction, and structural findings published to the dashboard without running the Lean 4 kernel gate (`task analyze -- --verify-lean` promotes rows to `kernel_verified` only after `lake build` succeeds on the exact generated modules).
 
-Real example from the cached text snapshot of LO 2157/1989 ([SAPL record 12952](https://sapl.marechalcandidorondon.pr.leg.br/norma/12952), line 145): the extracted quote `31 de novembro de 1989` becomes the Lean proposition that November has no day 31 (`dataValida 31 11 1989 = false`). Lean verifies the encoded proposition; confirming the official PDF, OCR output, and SAPL metadata always requires checking the source. See [Source evidence and proof scope](#source-evidence-and-proof-scope).
+Real example from the cached text snapshot of LO 2157/1989 ([SAPL record 12952](https://sapl.marechalcandidorondon.pr.leg.br/norma/12952), line 145): the extracted quote `31 de novembro de 1989` feeds a `DataExtraidaConfere` proposition where Lean checks both that the cached quote decodes to `(31, 11, 1989)` (`decodificarDataExtenso`) and that November has no day 31 (`dataValida 31 11 1989 = false`). Neither check authenticates the official PDF, OCR output, or SAPL metadata; confirming those still requires inspecting the source. See [Source evidence and proof scope](#source-evidence-and-proof-scope).
 
 ## Requirements
 
