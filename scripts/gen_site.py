@@ -674,7 +674,7 @@ def generate_site(
       align-items: center;
       gap: 8px;
     }}
-    .cat-controls input[type="search"], .cat-controls select {{
+    .cat-controls select {{
       background: var(--surface-subtle);
       border: 1px solid var(--border);
       border-radius: 6px;
@@ -684,8 +684,7 @@ def generate_site(
       padding: 5px 10px;
       outline: none;
     }}
-    .cat-controls input[type="search"] {{ flex: 1; min-width: 240px; }}
-    .cat-controls input:focus, .cat-controls select:focus {{ border-color: var(--accent); }}
+    .cat-controls select:focus {{ border-color: var(--accent); }}
     .badge {{
       display: inline-flex;
       align-items: center;
@@ -894,7 +893,6 @@ def generate_site(
             <span class="panel-meta" id="cat-law-meta"></span>
           </div>
           <div class="cat-controls">
-            <input id="law-q" type="search" placeholder="Buscar por número, ementa ou texto integral da lei..." />
             <select id="law-tipo" aria-label="Tipo de norma">
               <option value="">Todos os tipos</option>
               <option value="LO">Lei Ordinária (LO)</option>
@@ -922,7 +920,6 @@ def generate_site(
                   <th>Ementa</th>
                   <th>Situação</th>
                   <th class="r">Achados</th>
-                  <th class="r">Texto</th>
                 </tr>
               </thead>
               <tbody id="law-tbody"></tbody>
@@ -947,7 +944,8 @@ def generate_site(
         <div class="modal-sub" id="modal-sub"></div>
       </div>
       <div style="display:flex;gap:8px;align-items:center">
-        <a class="badge-btn" id="modal-pdf" href="#" target="_blank" rel="noopener">Abrir PDF ↗</a>
+        <a class="badge-btn" id="modal-sapl" href="#" target="_blank" rel="noopener">SAPL ↗</a>
+        <a class="badge-btn" id="modal-pdf" href="#" target="_blank" rel="noopener">PDF ↗</a>
         <button class="btn-ghost" id="modal-close" type="button">Fechar</button>
       </div>
     </div>
@@ -1307,11 +1305,20 @@ def generate_site(
     }});
 
     const searchInput = document.getElementById("q");
+    let ftTimer = null;
     searchInput.addEventListener("input", e => {{
-      state.q = e.target.value;
-      state.page = 1;
-      renderFilterBar();
-      renderTable();
+      if (activeView === "audit") {{
+        state.q = e.target.value;
+        state.page = 1;
+        renderFilterBar();
+        renderTable();
+      }} else {{
+        catState.q = e.target.value;
+        catState.page = 1;
+        renderCatalog();
+        clearTimeout(ftTimer);
+        ftTimer = setTimeout(() => runFullTextSearch(catState.q), 180);
+      }}
     }});
     document.getElementById("prev-btn").addEventListener("click", () => {{
       if (state.page > 1) {{ state.page--; renderTable(); }}
@@ -1369,7 +1376,7 @@ def generate_site(
     async function loadCatalog() {{
       if (catState.laws || catState.loading) return;
       catState.loading = true;
-      document.getElementById("law-tbody").innerHTML = `<tr><td colspan="6" class="empty">Carregando catálogo de leis...</td></tr>`;
+      document.getElementById("law-tbody").innerHTML = `<tr><td colspan="5" class="empty">Carregando catálogo de leis...</td></tr>`;
       try {{
         const res = await fetch("laws.json");
         if (!res.ok) throw new Error(res.statusText);
@@ -1378,7 +1385,7 @@ def generate_site(
         const sel = document.getElementById("law-ano");
         sel.innerHTML = `<option value="0">Todos os anos</option>` + years.map(y => `<option value="${{y}}">${{y}}</option>`).join("");
       }} catch (err) {{
-        document.getElementById("law-tbody").innerHTML = `<tr><td colspan="6" class="empty">Não foi possível carregar laws.json.</td></tr>`;
+        document.getElementById("law-tbody").innerHTML = `<tr><td colspan="5" class="empty">Não foi possível carregar laws.json.</td></tr>`;
       }} finally {{
         catState.loading = false;
         renderCatalog();
@@ -1448,7 +1455,7 @@ def generate_site(
       document.getElementById("cat-law-meta").textContent = `${{fmt(total)}} / ${{fmt(catState.laws.length)}} leis${{statusSuffix}}`;
       const tbody = document.getElementById("law-tbody");
       if (!slice.length) {{
-        tbody.innerHTML = `<tr><td colspan="6" class="empty">Nenhuma lei encontrada com esses filtros.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="5" class="empty">Nenhuma lei encontrada com esses filtros.</td></tr>`;
       }} else {{
         tbody.innerHTML = slice.map(l => {{
           const label = `${{l.t}} ${{l.n}}/${{l.y}}`;
@@ -1458,24 +1465,23 @@ def generate_site(
           const achHtml = l.f > 0
             ? `<button class="badge-btn" data-audit-q="${{esc(label)}}" type="button">${{l.f}}</button>`
             : `<span style="color:var(--text-muted)">0</span>`;
-          const txtHtml = l.x
-            ? `<button class="badge-btn" data-open-id="${{l.id}}" type="button">Ler texto</button>`
-            : `<span class="badge muted">Sem texto</span>`;
           return `
             <tr>
               <td class="norma">
-                <a href="${{esc(l.u)}}" target="_blank" rel="noopener">${{esc(label)}}</a>
-                <span class="tipo">${{esc(l.t)}}</span>
+                <a href="${{esc(l.u || "#")}}" data-open-id="${{l.id}}">${{esc(label)}}</a>
               </td>
               <td class="num" style="white-space:nowrap">${{esc(l.d || String(l.y))}}</td>
               <td>${{esc(l.e || "(sem ementa)")}}</td>
               <td>${{statusHtml}}</td>
               <td class="r">${{achHtml}}</td>
-              <td class="r">${{txtHtml}}</td>
             </tr>`;
         }}).join("");
-        tbody.querySelectorAll("[data-open-id]").forEach(btn => {{
-          btn.addEventListener("click", () => openLawModal(Number(btn.dataset.openId)));
+        tbody.querySelectorAll("[data-open-id]").forEach(link => {{
+          link.addEventListener("click", e => {{
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+            e.preventDefault();
+            openLawModal(Number(link.dataset.openId));
+          }});
         }});
         tbody.querySelectorAll("[data-audit-q]").forEach(btn => {{
           btn.addEventListener("click", () => {{
@@ -1484,7 +1490,6 @@ def generate_site(
             state.ano = 0;
             state.q = btn.dataset.auditQ;
             state.page = 1;
-            searchInput.value = state.q;
             setView("audit");
             render();
           }});
@@ -1501,12 +1506,19 @@ def generate_site(
       const label = `${{law.t}} ${{law.n}}/${{law.y}}`;
       document.getElementById("modal-title").textContent = label + (law.d ? ` · ${{law.d}}` : "");
       document.getElementById("modal-sub").textContent = law.e || "";
+      const saplLink = document.getElementById("modal-sapl");
+      if (law.u) {{ saplLink.href = law.u; saplLink.style.display = ""; }}
+      else {{ saplLink.style.display = "none"; }}
       const pdfLink = document.getElementById("modal-pdf");
       if (law.p) {{ pdfLink.href = law.p; pdfLink.style.display = ""; }}
       else {{ pdfLink.style.display = "none"; }}
       const body = document.getElementById("modal-body");
-      body.textContent = "Carregando texto integral...";
       modal.showModal();
+      if (!law.x) {{
+        body.textContent = "Texto não extraído para esta norma. Consulte no SAPL ou no PDF oficial.";
+        return;
+      }}
+      body.textContent = "Carregando texto integral...";
       let yearMap = txtCache.get(law.y);
       if (!yearMap) {{
         yearMap = fetch(`txt/${{law.y}}.json`).then(r => r.ok ? r.json() : {{}}).catch(() => ({{}}));
@@ -1530,7 +1542,10 @@ def generate_site(
       document.getElementById("view-catalog").style.display = isAudit ? "none" : "";
       document.getElementById("audit-nav-cats").style.display = isAudit ? "" : "none";
       document.getElementById("audit-nav-tipos").style.display = isAudit ? "" : "none";
-      document.querySelector(".search-box").style.display = isAudit ? "" : "none";
+      searchInput.value = isAudit ? state.q : catState.q;
+      searchInput.placeholder = isAudit
+        ? "Filtrar norma, detalhe, trecho, teorema..."
+        : "Buscar número, ementa ou texto integral das leis...";
       document.getElementById("tab-audit").classList.toggle("active", isAudit);
       document.getElementById("tab-catalog").classList.toggle("active", !isAudit);
       if (isAudit) {{
@@ -1555,15 +1570,6 @@ def generate_site(
       setView("catalog");
     }});
 
-    const lawSearchInput = document.getElementById("law-q");
-    let ftTimer = null;
-    lawSearchInput.addEventListener("input", e => {{
-      catState.q = e.target.value;
-      catState.page = 1;
-      renderCatalog();
-      clearTimeout(ftTimer);
-      ftTimer = setTimeout(() => runFullTextSearch(catState.q), 180);
-    }});
     document.getElementById("law-tipo").addEventListener("change", e => {{
       catState.tipo = e.target.value;
       catState.page = 1;
@@ -1592,12 +1598,9 @@ def generate_site(
       if (e.target === e.currentTarget) e.currentTarget.close();
     }});
     document.addEventListener("keydown", e => {{
-      if (e.key === "/") {{
-        const target = activeView === "audit" ? searchInput : lawSearchInput;
-        if (document.activeElement !== target) {{
-          e.preventDefault();
-          target.focus();
-        }}
+      if (e.key === "/" && document.activeElement !== searchInput) {{
+        e.preventDefault();
+        searchInput.focus();
       }}
     }});
     if (DATA.catalog_count > 0 && location.hash !== "#auditoria") {{
