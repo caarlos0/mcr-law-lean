@@ -5,13 +5,47 @@ from __future__ import annotations
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
+import threading
 from pathlib import Path
 
 RE_BAD_ART_HEAD = re.compile(r"(?m)^\s*Art(?:igo)?\.?\s+[a-z]\b")
 RE_BASE_ART = re.compile(r"(?m)^\s*Art(?:igo)?\.?\s*(\d{1,3})(?:\s*[º°o])?[\.,\s\-–—]")
 RE_PLACEHOLDER_LEI = re.compile(r"^\s*Lei\s+proveniente\s+do\(a\)\s+", re.IGNORECASE)
 RE_PLACEHOLDER_HTML = re.compile(r"^\s*<html\b", re.IGNORECASE)
+RE_KEEP_PREFIX = re.compile(
+    r"^(Art\.|§|Parágrafo|LEI|DECRETO|EMENDA|RESOLUÇÃO|[IVXLCDM]+[\.\-–\s]|[a-z]\)|R\$|\d+[\.\-)/])",
+    re.IGNORECASE,
+)
+
+_VISION_LOCK = threading.Lock()
+_VISION_BIN: Path | None = None
+_VISION_CHECKED = False
+
+
+def _is_noisy_ocr_line(line: str) -> bool:
+    s = line.strip()
+    if not s or RE_KEEP_PREFIX.match(s):
+        return False
+    tokens = s.split()
+    alnum = sum(c.isalnum() for c in s)
+    digits = sum(c.isdigit() for c in s)
+    if len(s) <= 12 and not re.search(r"[A-Za-zÀ-ÿ]{4,}", s) and digits < 2:
+        return True
+    symbols = sum(1 for c in s if c in "|=[]{}<>~^`\\/*+@#$%&")
+    if symbols >= 2 and (symbols / max(len(s), 1) >= 0.08 or len(s) < 35):
+        return True
+    if len(s) >= 6 and alnum / len(s) < 0.5:
+        return True
+    word_tokens = [re.sub(r"[^A-Za-zÀ-ÿ0-9]", "", t) for t in tokens]
+    short = sum(1 for t in word_tokens if len(t) <= 2)
+    long_words = sum(1 for t in word_tokens if len(t) >= 4 and t.isalpha())
+    if len(tokens) >= 3 and short / len(tokens) >= 0.65 and long_words == 0:
+        return True
+    if len(tokens) >= 4 and short / len(tokens) >= 0.72 and long_words <= 1:
+        return True
+    return False
 
 
 def is_placeholder_text(text: str) -> bool:
@@ -34,6 +68,12 @@ def looks_like_bad_ocr(text: str) -> bool:
         return True
     if RE_BAD_ART_HEAD.search(text):
         return True
+    lines = [l for l in text.splitlines() if l.strip()]
+    if len(lines) >= 8:
+        noisy = sum(1 for l in lines if _is_noisy_ocr_line(l))
+        ratio = noisy / len(lines)
+        if (len(lines) >= 15 and ratio >= 0.18) or ratio >= 0.25:
+            return True
     nums = sorted({int(m.group(1)) for m in RE_BASE_ART.finditer(text) if 1 <= int(m.group(1)) <= 200})
     if len(nums) >= 4:
         max_n = nums[-1]
@@ -43,8 +83,56 @@ def looks_like_bad_ocr(text: str) -> bool:
     return False
 
 
+def _ensure_vision_ocr_bin() -> Path | None:
+    """Compile scripts/vision_ocr.swift once on macOS and return the binary path."""
+    global _VISION_BIN, _VISION_CHECKED
+    if _VISION_CHECKED:
+        return _VISION_BIN
+    with _VISION_LOCK:
+        if _VISION_CHECKED:
+            return _VISION_BIN
+        _VISION_CHECKED = True
+        if sys.platform != "darwin":
+            return None
+        swiftc = shutil.which("swiftc")
+        src = Path(__file__).resolve().parent / "vision_ocr.swift"
+        if not swiftc or not src.exists():
+            return None
+        out = Path(tempfile.gettempdir()) / "mcr_vision_ocr"
+        if not out.exists() or out.stat().st_mtime < src.stat().st_mtime:
+            res = subprocess.run(
+                [swiftc, "-O", str(src), "-o", str(out)],
+                capture_output=True,
+                check=False,
+            )
+            if res.returncode != 0:
+                return None
+        _VISION_BIN = out
+        return _VISION_BIN
+
+
+def _vision_ocr_pdf(pdf_path: Path, max_pages: int = 30, dpi: int = 200) -> str | None:
+    bin_path = _ensure_vision_ocr_bin()
+    if not bin_path:
+        return None
+    proc = subprocess.run(
+        [str(bin_path), str(pdf_path), str(max_pages), str(dpi)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0 or not proc.stdout:
+        return None
+    combined = proc.stdout.strip()
+    return combined if len(combined) >= 40 else None
+
+
 def _ocr_pdf(pdf_path: Path, lang: str = "por", max_pages: int = 30, dpi: int = 220) -> str | None:
-    """Render PDF pages with pdftoppm and run tesseract OCR."""
+    """Run Apple Vision OCR on macOS, falling back to pdftoppm + tesseract."""
+    vision_text = _vision_ocr_pdf(pdf_path, max_pages=max_pages, dpi=min(dpi, 200))
+    if vision_text:
+        return vision_text
+
     pdftoppm = shutil.which("pdftoppm")
     tesseract = shutil.which("tesseract")
     if not pdftoppm or not tesseract:
