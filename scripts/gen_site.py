@@ -1129,8 +1129,8 @@ def generate_site(
     }}
     .cat-pct {{ color: var(--text-muted); font-size: 11.5px; }}
     .glossary-disclosure {{
-      margin-top: 28px;
-      border-top: 1px solid var(--border);
+      flex: 0 0 100%;
+      min-width: 0;
       border-bottom: 1px solid var(--border);
     }}
     .glossary-summary {{
@@ -2209,11 +2209,11 @@ def generate_site(
           <button class="nav-link active" id="tab-home" type="button" aria-current="page">
             <span>Início</span>
           </button>
-          <button class="nav-link" id="tab-catalog" type="button" style="display:none">
-            <span>Catálogo de leis</span><span class="nav-count" id="tab-catalog-count"></span>
-          </button>
           <button class="nav-link" id="tab-audit" type="button">
             <span>Auditoria</span><span class="nav-count" id="tab-audit-count"></span>
+          </button>
+          <button class="nav-link" id="tab-catalog" type="button" style="display:none">
+            <span>Catálogo de leis</span><span class="nav-count" id="tab-catalog-count"></span>
           </button>
         </div>
       </nav>
@@ -2318,15 +2318,6 @@ def generate_site(
             <a href="{REPO_URL}" target="_blank" rel="noopener">Ver provas em Lean 4.36</a>
           </div>
         </div>
-        <details class="glossary-disclosure" id="home-glossary-disclosure">
-          <summary class="glossary-summary">
-            <span class="glossary-summary-main">
-              <span class="glossary-summary-title">O que significa cada categoria</span>
-              <span class="glossary-summary-meta" id="glossary-count">LC 95/1998 · LC 107/2001</span>
-            </span>
-          </summary>
-          <div class="glossary" id="glossary"></div>
-        </details>
       </section>
     </main>
 
@@ -2529,6 +2520,15 @@ def generate_site(
     </main>
 
     <footer class="site-foot">
+      <details class="glossary-disclosure">
+        <summary class="glossary-summary">
+          <span class="glossary-summary-main">
+            <span class="glossary-summary-title">O que significa cada categoria</span>
+            <span class="glossary-summary-meta" id="glossary-count">LC 95/1998 · LC 107/2001</span>
+          </span>
+        </summary>
+        <div class="glossary" id="glossary"></div>
+      </details>
       <span>Fonte: <a href="https://sapl.marechalcandidorondon.pr.leg.br/" target="_blank" rel="noopener">SAPL Câmara Municipal</a></span>
       <span>Código: <a href="{REPO_URL}" target="_blank" rel="noopener">GitHub</a></span>
     </footer>

@@ -1973,7 +1973,7 @@ III - terceiro.
         self.assertGreaterEqual(test_pos, 0)
         self.assertGreater(fixtures_pos, test_pos)
 
-    def test_generate_site_home_view_and_minimal_footer(self) -> None:
+    def test_generate_site_home_view_and_shared_footer(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             res_dir = root / "resultados"
@@ -2009,12 +2009,12 @@ III - terceiro.
             generate_site(res_dir, out_html, data_dir=root / "missing-data")
             html = out_html.read_text(encoding="utf-8")
 
-            # Sidebar order: Início first under Visão, before Catálogo and Auditoria
+            # Primary nav order: Início, Auditoria, Catálogo
             idx_home = html.index('id="tab-home"')
-            idx_cat = html.index('id="tab-catalog"')
             idx_audit = html.index('id="tab-audit"')
-            self.assertLess(idx_home, idx_cat)
-            self.assertLess(idx_cat, idx_audit)
+            idx_cat = html.index('id="tab-catalog"')
+            self.assertLess(idx_home, idx_audit)
+            self.assertLess(idx_audit, idx_cat)
 
             # Extract Home, Audit, and shared footer blocks
             home_match = re.search(r'<main class="content" id="view-home">(.*?)</main>', html, re.S)
@@ -2028,6 +2028,9 @@ III - terceiro.
             home_html = home_match.group(1)
             audit_html = audit_match.group(1)
             foot_html = foot_match.group(1)
+
+            # Shared footer follows the last <main>
+            self.assertGreater(html.index('<footer class="site-foot">'), html.rindex("</main>"))
 
             # Home headings, plain-language disclaimer, and CTA hash anchors
             self.assertRegex(home_html, r"<h1>.+?</h1>")
@@ -2063,35 +2066,36 @@ III - terceiro.
             self.assertNotIn("↗", home_html)
             self.assertNotIn("→", home_html)
 
-            # Glossary lives once inside a closed-by-default <details> in #home-explanations, not in Audit
+            # Methodology stays in #home-explanations; glossary lives once in the shared footer
             self.assertEqual(html.count('id="glossary"'), 1)
-            self.assertIn('id="glossary"', home_html)
-            explanations_match = re.search(
-                r'<section[^>]*id="home-explanations"[^>]*>(.*?)</section>',
-                home_html,
-                re.S,
-            )
-            self.assertIsNotNone(explanations_match)
-            explanations_html = explanations_match.group(1)
-            details_match = re.search(r"<details\b([^>]*)>(.*?)</details>", explanations_html, re.S)
-            self.assertIsNotNone(details_match)
-            self.assertNotRegex(details_match.group(1), r"\bopen\b")
-            self.assertIn("<summary", details_match.group(2))
-            self.assertIn("O que significa cada categoria", details_match.group(2))
-            self.assertIn('id="glossary"', details_match.group(2))
+            self.assertEqual(html.count('id="glossary-count"'), 1)
+            self.assertNotIn('id="home-glossary-disclosure"', html)
+            mains = re.findall(r"<main\b[^>]*>(.*?)</main>", html, re.S)
+            self.assertEqual(len(mains), 3)
+            for main_html in mains:
+                self.assertNotIn('id="glossary"', main_html)
+                self.assertNotIn('id="glossary-count"', main_html)
             self.assertIn("LC 95/1998", home_html)
             self.assertIn("LC 107/2001", home_html)
             self.assertIn("LexML URN", home_html)
             self.assertIn("decide +kernel", home_html)
-            self.assertNotIn('id="glossary"', audit_html)
             self.assertNotIn("<footer", audit_html)
 
-            # Minimal sidebar footer: source + repo links only, no explanatory block
+            # Shared footer: closed glossary disclosure plus source and repo links, no methodology block
+            details_matches = re.findall(r"<details\b([^>]*)>(.*?)</details>", foot_html, re.S)
+            self.assertEqual(len(details_matches), 1)
+            details_attrs, details_body = details_matches[0]
+            self.assertNotRegex(details_attrs, r"\bopen\b")
+            self.assertIn("<summary", details_body)
+            self.assertIn("O que significa cada categoria", details_body)
+            self.assertIn('id="glossary"', details_body)
+            self.assertIn('id="glossary-count"', details_body)
+            self.assertIn("LC 95/1998", details_body)
+            self.assertIn("LC 107/2001", details_body)
             self.assertIn("SAPL Câmara Municipal", foot_html)
             self.assertIn("GitHub", foot_html)
             self.assertNotIn("Padrão:", foot_html)
             self.assertNotIn("Prova:", foot_html)
-            self.assertNotIn("LC 95/1998", foot_html)
             self.assertNotIn("decide +kernel", foot_html)
 
             # Routing and search/shortcut guards
@@ -3819,11 +3823,19 @@ const plain = v => JSON.parse(JSON.stringify(v));
             self.assertIn("border: none;", home_stat_css.group(1))
             self.assertIn("border-radius: 0;", home_stat_css.group(1))
 
-            # Unboxed Home legislature slot and explanations with closed-by-default 1-column glossary
+            # Unboxed Home legislature slot and explanations; closed-by-default 1-column glossary in footer
             self.assertIn('<section class="home-legislature" id="home-legislature-panel"', html)
             self.assertIn('<section class="home-explanations" id="home-explanations"', html)
             self.assertNotIn('<section class="home-grid">', html)
-            self.assertIn('<details class="glossary-disclosure" id="home-glossary-disclosure">', html)
+            self.assertIn('<details class="glossary-disclosure">', html)
+            self.assertNotIn('id="home-glossary-disclosure"', html)
+            glossary_disclosure_css = re.search(r"\.glossary-disclosure\s*\{([^}]*)\}", css)
+            self.assertIsNotNone(glossary_disclosure_css)
+            self.assertIn("flex: 0 0 100%;", glossary_disclosure_css.group(1))
+            self.assertIn("min-width: 0;", glossary_disclosure_css.group(1))
+            self.assertNotIn("margin-top:", glossary_disclosure_css.group(1))
+            self.assertNotIn("border-top:", glossary_disclosure_css.group(1))
+            self.assertIn("border-bottom: 1px solid var(--border);", glossary_disclosure_css.group(1))
             glossary_css = re.search(r"\.glossary\s*\{([^}]*)\}", css)
             glossary_list_css = re.search(r"\.glossary-list\s*\{([^}]*)\}", css)
             self.assertIsNotNone(glossary_css)
