@@ -9,12 +9,21 @@ Usage:
 from __future__ import annotations
 
 import argparse
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import contextmanager
+import hashlib
 import json
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
+import threading
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-POSIX fallback
+    fcntl = None
 
 from scripts.analyze import Achado, analyze_corpus, write_results
 from scripts.extract_text import extract_pdf_text, is_placeholder_text, looks_like_bad_ocr
@@ -91,6 +100,48 @@ def _run_lake_build(repo_root: Path) -> int:
     return res.returncode
 
 
+_PUBLISH_LOCKS_GUARD = threading.Lock()
+_PUBLISH_LOCKS: dict[str, threading.Lock] = {}
+
+
+@contextmanager
+def _repo_publish_lock(repo_root: Path) -> Iterator[None]:
+    """Serialize output generation, Lean verification, and promotion per checkout."""
+    key = hashlib.sha256(str(repo_root.resolve()).encode("utf-8")).hexdigest()[:16]
+    with _PUBLISH_LOCKS_GUARD:
+        thread_lock = _PUBLISH_LOCKS.setdefault(key, threading.Lock())
+    with thread_lock:
+        if fcntl is None:
+            yield
+            return
+        lock_path = Path(tempfile.gettempdir()) / f"mcr-law-lean-{key}.lock"
+        with lock_path.open("a+", encoding="utf-8") as fh:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+
+
+def _lean_outputs_digest(repo_root: Path) -> str:
+    """Hash generated BrLaw/Achados.lean and BrLaw/Achados/*.lean to detect mid-build mutations."""
+    h = hashlib.sha256()
+    root_file = repo_root / "BrLaw" / "Achados.lean"
+    achados_dir = repo_root / "BrLaw" / "Achados"
+    paths: list[Path] = []
+    if root_file.exists():
+        paths.append(root_file)
+    if achados_dir.is_dir():
+        paths.extend(sorted(achados_dir.glob("*.lean")))
+    for p in paths:
+        rel = p.relative_to(repo_root).as_posix()
+        h.update(rel.encode("utf-8"))
+        h.update(b"\0")
+        h.update(p.read_bytes())
+        h.update(b"\0")
+    return h.hexdigest()
+
+
 def emit_and_verify_outputs(
     achados: list[Achado],
     summary: dict,
@@ -111,57 +162,68 @@ def emit_and_verify_outputs(
     build_lean = lean_builder or _run_lake_build
     docs_index = repo_root / "docs" / "index.html"
 
-    write_results(achados, summary, out_dir)
-    print("      Summary:", json.dumps(summary, ensure_ascii=False), flush=True)
+    with _repo_publish_lock(repo_root):
+        write_results(achados, summary, out_dir)
+        print("      Summary:", json.dumps(summary, ensure_ascii=False), flush=True)
 
-    print("[4/5] Generating Lean 4 theorem candidates...", flush=True)
-    try:
-        n_theorems = gen_lean(out_dir / "achados.json", repo_root, module_name)
-    except Exception as exc:
-        gen_site(out_dir, docs_index)
-        print(f"      Error generating Lean modules: {exc}", file=sys.stderr, flush=True)
-        return 1
-    print(f"      Generated {n_theorems} Lean theorem candidates in BrLaw/Achados/", flush=True)
+        print("[4/5] Generating Lean 4 theorem candidates...", flush=True)
+        try:
+            n_theorems = gen_lean(out_dir / "achados.json", repo_root, module_name)
+        except Exception as exc:
+            gen_site(out_dir, docs_index)
+            print(f"      Error generating Lean modules: {exc}", file=sys.stderr, flush=True)
+            return 1
+        print(f"      Generated {n_theorems} Lean theorem candidates in BrLaw/Achados/", flush=True)
 
-    print("[5/5] Generating static dashboard...", flush=True)
-    n_rows = gen_site(out_dir, docs_index)
-    print(f"      Generated docs/index.html ({n_rows} findings, evidencia=structurally_checked)", flush=True)
+        print("[5/5] Generating static dashboard...", flush=True)
+        n_rows = gen_site(out_dir, docs_index)
+        print(f"      Generated docs/index.html ({n_rows} findings, evidencia=structurally_checked)", flush=True)
 
-    if n_theorems != len(achados):
+        if n_theorems != len(achados):
+            print(
+                f"      Error: generated declaration count ({n_theorems}) does not match findings ({len(achados)}).",
+                file=sys.stderr,
+                flush=True,
+            )
+            return 1
+
+        if not verify_lean:
+            print(
+                "      Next: run `lake build` (or `task analyze -- --verify-lean`) to check encoded propositions with the Lean 4 kernel.",
+                flush=True,
+            )
+            return 0
+
+        digest_before = _lean_outputs_digest(repo_root)
+        print("[6/6] Verifying generated propositions with `lake build`...", flush=True)
+        rc = build_lean(repo_root)
+        if rc != 0:
+            print(
+                f"      Lean build failed (exit {rc}); findings remain structurally_checked.",
+                file=sys.stderr,
+                flush=True,
+            )
+            return rc
+
+        digest_after = _lean_outputs_digest(repo_root)
+        if digest_after != digest_before:
+            print(
+                "      Error: generated Lean modules changed during `lake build`; findings remain structurally_checked.",
+                file=sys.stderr,
+                flush=True,
+            )
+            return 1
+
+        for item in achados:
+            item.evidencia = "kernel_verified"
+        write_results(achados, summary, out_dir)
+        n_rows = gen_site(out_dir, docs_index)
         print(
-            f"      Error: generated declaration count ({n_theorems}) does not match findings ({len(achados)}).",
-            file=sys.stderr,
-            flush=True,
-        )
-        return 1
-
-    if not verify_lean:
-        print(
-            "      Next: run `lake build` (or `task analyze -- --verify-lean`) to check encoded propositions with the Lean 4 kernel.",
+            f"      Verified {n_theorems} encoded propositions with Lean 4 kernel; "
+            f"promoted {n_rows} findings to kernel_verified.",
             flush=True,
         )
         return 0
-
-    print("[6/6] Verifying generated propositions with `lake build`...", flush=True)
-    rc = build_lean(repo_root)
-    if rc != 0:
-        print(
-            f"      Lean build failed (exit {rc}); findings remain structurally_checked.",
-            file=sys.stderr,
-            flush=True,
-        )
-        return rc
-
-    for item in achados:
-        item.evidencia = "kernel_verified"
-    write_results(achados, summary, out_dir)
-    n_rows = gen_site(out_dir, docs_index)
-    print(
-        f"      Verified {n_theorems} encoded propositions with Lean 4 kernel; "
-        f"promoted {n_rows} findings to kernel_verified.",
-        flush=True,
-    )
-    return 0
 
 
 def main() -> None:

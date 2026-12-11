@@ -585,11 +585,6 @@ def generate_site(
       color: var(--text-muted);
       line-height: 1.5;
     }}
-    .sidebar-foot code {{
-      font-family: var(--mono);
-      font-size: 10.5px;
-      color: var(--text-secondary);
-    }}
     .main {{ display: flex; flex-direction: column; min-width: 0; }}
     .topbar {{
       height: 48px;
@@ -938,11 +933,140 @@ def generate_site(
       padding: 0 2px;
       border-radius: 2px;
     }}
+    .home-hero {{
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 20px 22px;
+    }}
+    .home-hero h1 {{
+      margin: 0;
+      font-size: 20px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      line-height: 1.25;
+    }}
+    .home-lead {{
+      margin: 8px 0 0;
+      font-size: 13.5px;
+      line-height: 1.55;
+      color: var(--text-secondary);
+      max-width: 72ch;
+    }}
+    .home-actions {{
+      margin-top: 14px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }}
+    .btn-primary, .btn-secondary {{
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 12px;
+      border-radius: 6px;
+      font-size: 12.5px;
+      font-weight: 500;
+      text-decoration: none;
+    }}
+    .btn-primary {{
+      background: var(--accent);
+      border: 1px solid var(--accent);
+      color: #fff;
+    }}
+    .btn-primary:hover {{
+      color: #fff;
+      border-color: var(--accent);
+      opacity: 0.92;
+    }}
+    .btn-secondary {{
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }}
+    .btn-secondary:hover {{
+      background: var(--surface-hover);
+      border-color: var(--border-strong);
+      color: var(--accent);
+    }}
+    .home-grid {{
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+    }}
+    .home-card {{
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px 18px;
+    }}
+    .home-card h2 {{
+      margin: 0 0 6px;
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }}
+    .home-card p {{
+      margin: 0;
+      font-size: 13px;
+      line-height: 1.55;
+      color: var(--text-secondary);
+    }}
+    .home-card p + p {{ margin-top: 8px; }}
+    .home-disclaimer {{
+      font-size: 12px;
+      color: var(--text-muted);
+    }}
+    .home-details {{
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+    }}
+    .home-details summary {{
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      list-style: none;
+      font-size: 12.5px;
+      font-weight: 600;
+    }}
+    .home-details summary::-webkit-details-marker {{ display: none; }}
+    .home-details summary::before {{
+      content: "▸";
+      color: var(--text-muted);
+      font-size: 11px;
+    }}
+    .home-details[open] summary::before {{ content: "▾"; }}
+    .home-details summary .panel-meta {{ margin-left: auto; }}
+    .home-details summary:hover {{ background: var(--surface-hover); }}
+    .home-details[open] summary {{ border-bottom: 1px solid var(--border); }}
+    .home-method {{
+      padding: 12px 14px;
+      border-top: 1px solid var(--border);
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 10px 18px;
+      font-size: 12px;
+      color: var(--text-secondary);
+      line-height: 1.5;
+    }}
+    .home-method strong {{ color: var(--text); font-weight: 600; }}
+    .home-method code {{
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text);
+      background: var(--surface-subtle);
+      padding: 1px 4px;
+      border-radius: 3px;
+    }}
     @media (max-width: 960px) {{
       .shell {{ grid-template-columns: 1fr; }}
       aside {{ position: static; height: auto; border-right: none; border-bottom: 1px solid var(--border); }}
       .stats {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
-      .grid-2 {{ grid-template-columns: 1fr; }}
+      .grid-2, .home-grid {{ grid-template-columns: 1fr; }}
       .topbar-sub, .topbar-sep, .kernel-pill {{ display: none; }}
     }}
   </style>
@@ -957,45 +1081,115 @@ def generate_site(
 
       <div class="nav-group">
         <div class="nav-title">Visão</div>
+        <button class="nav-item active" id="tab-home" type="button">
+          <span>Início</span>
+        </button>
         <button class="nav-item" id="tab-catalog" type="button" style="display:none">
           <span>Catálogo de leis</span><span class="nav-count" id="tab-catalog-count"></span>
         </button>
-        <button class="nav-item active" id="tab-audit" type="button">
+        <button class="nav-item" id="tab-audit" type="button">
           <span>Auditoria</span><span class="nav-count" id="tab-audit-count"></span>
         </button>
       </div>
 
-      <div class="nav-group" id="audit-nav-cats">
+      <div class="nav-group" id="audit-nav-cats" style="display:none">
         <div class="nav-title">Categorias</div>
         <div id="nav-cats"></div>
       </div>
 
-      <div class="nav-group" id="audit-nav-tipos">
+      <div class="nav-group" id="audit-nav-tipos" style="display:none">
         <div class="nav-title">Tipo de norma</div>
         <div id="nav-tipos"></div>
       </div>
 
       <div class="sidebar-foot">
-        Fonte: SAPL Câmara Municipal<br />
-        Padrão: LC 95/1998 &amp; LexML URN<br />
-        Proposições: <code>decide +kernel</code><br />
+        Fonte: <a href="https://sapl.marechalcandidorondon.pr.leg.br/" target="_blank" rel="noopener">SAPL Câmara Municipal ↗</a><br />
         Código: <a href="{REPO_URL}" target="_blank" rel="noopener">GitHub ↗</a>
       </div>
     </aside>
 
     <div class="main">
       <header class="topbar">
-        <span class="topbar-title" id="topbar-title">Auditoria Legislativa</span>
+        <span class="topbar-title" id="topbar-title">Início</span>
         <span class="topbar-sep">/</span>
         <span class="topbar-sub">Marechal Cândido Rondon, PR</span>
-        <div class="search-box">
+        <div class="search-box" id="search-box" style="display:none">
           <input id="q" type="search" placeholder="Filtrar norma, detalhe, trecho, teorema..." />
           <span class="kbd">/</span>
         </div>
         <a class="kernel-pill" href="{REPO_URL}" target="_blank" rel="noopener" style="text-decoration:none"><span class="kernel-dot"></span>Lean 4.36 · 0 sorry ↗</a>
       </header>
 
-      <main class="content" id="view-audit">
+      <main class="content" id="view-home">
+        <section class="home-hero">
+          <h1>Legislação de Marechal Cândido Rondon em linguagem clara</h1>
+          <p class="home-lead">
+            Este site reúne as leis públicas da Câmara Municipal de Marechal Cândido Rondon (PR)
+            para pesquisa rápida e aplica conferências automáticas que apontam inconsistências
+            objetivas nos textos oficiais.
+          </p>
+          <div class="home-actions">
+            <a class="btn-primary" id="home-cta-catalog" href="#catalogo" style="display:none">Explorar catálogo de leis</a>
+            <a class="btn-secondary" id="home-cta-audit" href="#auditoria">Ver auditoria</a>
+          </div>
+        </section>
+
+        <section class="home-grid">
+          <article class="home-card">
+            <h2>O que este projeto faz</h2>
+            <p>
+              Coleta as leis públicas do SAPL da Câmara, extrai o texto para consulta aberta e confere
+              regras objetivas (datas impossíveis, artigos duplicados, somas orçamentárias erradas e
+              citações a leis revogadas).
+            </p>
+          </article>
+
+          <article class="home-card">
+            <h2>O que é Lean?</h2>
+            <p>
+              Lean é um programa que confere demonstrações lógicas e matemáticas passo a passo, sem
+              aceitar atalhos. Aqui, cada inconsistência vira uma checagem automática que o Lean
+              valida sozinho a partir dos dados extraídos.
+            </p>
+          </article>
+
+          <article class="home-card">
+            <h2>O que é um achado?</h2>
+            <p>
+              É uma inconsistência objetiva encontrada no texto ou no cadastro de uma lei, como citar
+              uma norma já revogada ou repetir o número de um artigo.
+            </p>
+            <p class="home-disclaimer">
+              Um achado não decide se uma lei é válida ou inválida e não substitui decisão judicial
+              nem parecer jurídico oficial.
+            </p>
+          </article>
+        </section>
+
+        <details class="home-details" id="home-explanations">
+          <summary>
+            <span>O que significa cada categoria</span>
+            <span class="panel-meta">LC 95/1998 · LC 107/2001</span>
+          </summary>
+          <div class="panel-body glossary" id="glossary"></div>
+          <div class="home-method">
+            <div>
+              <strong>Padrão (LC 95/1998, LC 107/2001 e LexML URN):</strong>
+              As Leis Complementares federais 95/1998 e 107/2001 definem como leis brasileiras devem
+              ser escritas, numeradas e revogadas. Cada norma também recebe um código padronizado
+              (LexML URN) para organizar as referências.
+            </div>
+            <div>
+              <strong>Prova (<code>decide +kernel</code>):</strong>
+              Cada achado é checado pelo núcleo do Lean 4 com <code>decide +kernel</code>, sem etapas
+              puladas (<code>0 sorry</code>), garantindo que a regra realmente se aplica ao texto
+              extraído do SAPL.
+            </div>
+          </div>
+        </details>
+      </main>
+
+      <main class="content" id="view-audit" style="display:none">
         <section class="stats" id="stats"></section>
 
         <section class="grid-2">
@@ -1076,14 +1270,6 @@ def generate_site(
             </div>
           </div>
         </section>
-
-        <footer class="panel">
-          <div class="panel-head">
-            <span class="panel-title">O que significa cada categoria</span>
-            <span class="panel-meta">LC 95/1998 · LC 107/2001</span>
-          </div>
-          <div class="panel-body glossary" id="glossary"></div>
-        </footer>
       </main>
 
       <main class="content" id="view-catalog" style="display:none">
@@ -1204,6 +1390,19 @@ def generate_site(
       return {{ isAudit: true, hasQuery: true, lawId: num }};
     }}
 
+    function parseHashRoute(hash) {{
+      const raw = String(hash || "").replace(/^#/, "");
+      const qIdx = raw.indexOf("?");
+      const base = qIdx === -1 ? raw : raw.slice(0, qIdx);
+      if (base === "" || base === "inicio") return {{ view: "home" }};
+      if (base === "catalogo") return {{ view: "catalog" }};
+      if (base === "auditoria") {{
+        const audit = parseAuditLawId(hash);
+        return {{ view: "audit", hasQuery: audit.hasQuery, lawId: audit.lawId }};
+      }}
+      return {{ view: "home" }};
+    }}
+
     function esc(s) {{
       return String(s ?? "")
         .replace(/&/g, "&amp;")
@@ -1232,6 +1431,22 @@ def generate_site(
     const TOPICS = DATA.topics || {{}};
     function topicLabel(k) {{ return TOPICS[k] || k || "Outros"; }}
 
+    function achadosSummarySub(list) {{
+      const verifiedCount = list.filter(r => r.evidencia === "kernel_verified").length;
+      if (verifiedCount > 0) {{
+        return `${{verifiedCount.toLocaleString("pt-BR")}} / ${{list.length.toLocaleString("pt-BR")}} proposições verificadas pelo Lean`;
+      }}
+      const checkedCount = list.filter(r => r.evidencia === "structurally_checked").length;
+      if (checkedCount > 0) {{
+        return `${{checkedCount.toLocaleString("pt-BR")}} / ${{list.length.toLocaleString("pt-BR")}} checados pelo analisador`;
+      }}
+      const extractedCount = list.filter(r => r.evidencia === "source_extracted").length;
+      if (extractedCount > 0) {{
+        return `${{extractedCount.toLocaleString("pt-BR")}} / ${{list.length.toLocaleString("pt-BR")}} dados extraídos`;
+      }}
+      return "0 proposições verificadas pelo Lean";
+    }}
+
     function renderStats() {{
       const total = resumo.normas_no_catalogo || 0;
       const comTexto = resumo.normas_com_texto || 0;
@@ -1241,10 +1456,7 @@ def generate_site(
       const ach = resumo.total_achados || rows.length;
       const ocr = (resumo.extracao && resumo.extracao.ocr) || 0;
       const highCount = rows.filter(r => catSev(r.categoria) === "high").length;
-      const verifiedCount = rows.filter(r => r.evidencia === "kernel_verified").length;
-      const achSub = verifiedCount > 0
-        ? `${{verifiedCount.toLocaleString("pt-BR")}} / ${{rows.length.toLocaleString("pt-BR")}} proposições verificadas pelo Lean`
-        : "Checados pelo analisador (sem verificação do Lean)";
+      const achSub = achadosSummarySub(rows);
 
       const tiles = [
         ["Normas no catálogo", total.toLocaleString("pt-BR"), "SAPL", "neu", "LO, LC, LOM e Emendas"],
@@ -1593,7 +1805,7 @@ def generate_site(
         state.page = 1;
         renderFilterBar();
         renderTable();
-      }} else {{
+      }} else if (activeView === "catalog") {{
         catState.q = e.target.value;
         catState.page = 1;
         renderCatalog();
@@ -1615,7 +1827,7 @@ def generate_site(
       "seus","suas","esta","este","isto","isso","aquele","aquela","entre",
       "sobre","ate","sem","sob","aos","foi","sao","ser","tem","ter","num","numa"
     ]);
-    let activeView = "audit";
+    let activeView = "home";
     const catState = {{
       laws: null,
       loading: false,
@@ -1905,38 +2117,69 @@ def generate_site(
     }}
 
     function setView(view) {{
+      const modal = document.getElementById("law-modal");
+      if (modal && modal.open) modal.close();
       activeView = view;
+      const isHome = view === "home";
       const isAudit = view === "audit";
-      document.getElementById("topbar-title").textContent = isAudit ? "Auditoria Legislativa" : "Catálogo Legislativo";
+      const isCatalog = view === "catalog";
+      document.getElementById("topbar-title").textContent = isHome
+        ? "Início"
+        : isAudit
+          ? "Auditoria Legislativa"
+          : "Catálogo Legislativo";
+      document.getElementById("view-home").style.display = isHome ? "" : "none";
       document.getElementById("view-audit").style.display = isAudit ? "" : "none";
-      document.getElementById("view-catalog").style.display = isAudit ? "none" : "";
+      document.getElementById("view-catalog").style.display = isCatalog ? "" : "none";
       document.getElementById("audit-nav-cats").style.display = isAudit ? "" : "none";
       document.getElementById("audit-nav-tipos").style.display = isAudit ? "" : "none";
-      searchInput.value = isAudit ? state.q : catState.q;
-      searchInput.placeholder = isAudit
-        ? "Filtrar norma, detalhe, trecho, teorema..."
-        : "Buscar número, ementa ou texto integral das leis...";
+      document.getElementById("search-box").style.display = isHome ? "none" : "";
+      if (!isHome) {{
+        searchInput.value = isAudit ? state.q : catState.q;
+        searchInput.placeholder = isAudit
+          ? "Filtrar norma, detalhe, trecho, teorema..."
+          : "Buscar número, ementa ou texto integral das leis...";
+      }} else if (document.activeElement === searchInput) {{
+        searchInput.blur();
+      }}
+      document.getElementById("tab-home").classList.toggle("active", isHome);
       document.getElementById("tab-audit").classList.toggle("active", isAudit);
-      document.getElementById("tab-catalog").classList.toggle("active", !isAudit);
+      document.getElementById("tab-catalog").classList.toggle("active", isCatalog);
       if (isAudit) {{
         renderYearChart();
         renderLawsByYearChart();
-      }} else if (catState.laws) {{
-        renderCatalog();
-      }} else {{
-        document.getElementById("law-tbody").innerHTML = `<tr><td colspan="5" class="empty">Carregando catálogo de leis...</td></tr>`;
-        loadCatalog().catch(() => {{
-          if (activeView === "catalog") {{
-            document.getElementById("law-tbody").innerHTML = `<tr><td colspan="5" class="empty">Não foi possível carregar laws.json.</td></tr>`;
-          }}
-        }});
+      }} else if (isCatalog) {{
+        if (catState.laws) {{
+          renderCatalog();
+        }} else {{
+          document.getElementById("law-tbody").innerHTML = `<tr><td colspan="5" class="empty">Carregando catálogo de leis...</td></tr>`;
+          loadCatalog().catch(() => {{
+            if (activeView === "catalog") {{
+              document.getElementById("law-tbody").innerHTML = `<tr><td colspan="5" class="empty">Não foi possível carregar laws.json.</td></tr>`;
+            }}
+          }});
+        }}
       }}
     }}
 
     function applyHashRoute(hash = location.hash) {{
-      const route = parseAuditLawId(hash);
-      if (!route.isAudit) {{
-        setView(DATA.catalog_count > 0 ? "catalog" : "audit");
+      const route = parseHashRoute(hash);
+      if (route.view === "home") {{
+        setView("home");
+        return;
+      }}
+      if (route.view === "catalog") {{
+        if (DATA.catalog_count > 0) {{
+          setView("catalog");
+          return;
+        }}
+        history.replaceState(null, "", "#auditoria");
+        if (state.lei !== 0) {{
+          state.lei = 0;
+          state.page = 1;
+        }}
+        setView("audit");
+        render();
         return;
       }}
       if (route.lawId > 0) {{
@@ -1966,24 +2209,23 @@ def generate_site(
       render();
     }}
 
+    function navigateHash(targetHash) {{
+      if (location.hash === targetHash) {{
+        applyHashRoute(targetHash);
+      }} else {{
+        location.hash = targetHash;
+      }}
+    }}
+
     document.getElementById("tab-audit-count").textContent = fmt(DATA.rows.length);
     if (DATA.catalog_count > 0) {{
       document.getElementById("tab-catalog").style.display = "";
       document.getElementById("tab-catalog-count").textContent = fmt(DATA.catalog_count);
+      document.getElementById("home-cta-catalog").style.display = "";
     }}
-    document.getElementById("tab-audit").addEventListener("click", () => {{
-      if (location.hash !== "#auditoria") history.replaceState(null, "", "#auditoria");
-      if (state.lei !== 0) {{
-        state.lei = 0;
-        state.page = 1;
-        render();
-      }}
-      setView("audit");
-    }});
-    document.getElementById("tab-catalog").addEventListener("click", () => {{
-      history.replaceState(null, "", "#");
-      setView("catalog");
-    }});
+    document.getElementById("tab-home").addEventListener("click", () => navigateHash("#inicio"));
+    document.getElementById("tab-catalog").addEventListener("click", () => navigateHash("#catalogo"));
+    document.getElementById("tab-audit").addEventListener("click", () => navigateHash("#auditoria"));
 
     document.getElementById("law-tema").addEventListener("change", e => {{
       catState.tema = e.target.value;
@@ -2032,6 +2274,7 @@ def generate_site(
       }}
     }});
     document.addEventListener("keydown", e => {{
+      if (activeView === "home") return;
       if (e.key === "/" && document.activeElement !== searchInput) {{
         e.preventDefault();
         searchInput.focus();
