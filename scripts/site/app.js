@@ -787,8 +787,32 @@
       return `${pct.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
     }
 
+    const DONUT_DETAIL_PLACEHOLDER = "Passe o cursor ou navegue com Tab sobre um item para ver os detalhes.";
+    const donutControllers = new Map();
+
+    function clearAllDonutDetails(fromEscape = false) {
+      for (const ctrl of donutControllers.values()) {
+        ctrl.clear(fromEscape);
+      }
+    }
+
+    function buildDonutArcPath(cx, cy, r, startAngle, sweep) {
+      const clampedSweep = Math.min(sweep, 2 * Math.PI - 0.0001);
+      const endAngle = startAngle + clampedSweep;
+      const x1 = cx + r * Math.cos(startAngle);
+      const y1 = cy + r * Math.sin(startAngle);
+      const x2 = cx + r * Math.cos(endAngle);
+      const y2 = cy + r * Math.sin(endAngle);
+      const largeArc = clampedSweep > Math.PI ? 1 : 0;
+      return `M ${x1.toFixed(3)} ${y1.toFixed(3)} A ${r} ${r} 0 ${largeArc} 1 ${x2.toFixed(3)} ${y2.toFixed(3)}`;
+    }
+
     function renderDonutChart(el, config) {
       if (!el) return;
+      if (donutControllers.has(el)) {
+        donutControllers.get(el).clear(false);
+        donutControllers.delete(el);
+      }
       const total = Number(config.total || 0);
       const rawSlices = Array.isArray(config.slices) ? config.slices : [];
       const positiveSlices = rawSlices.filter(s => Number(s.value) > 0);
@@ -807,64 +831,63 @@
       const r = 56;
       const cx = 76;
       const cy = 76;
-      const circ = 2 * Math.PI * r;
-      let offset = 0;
+      const sliceEntries = positiveSlices.map((s, idx) => {
+        const key = String(s.key !== undefined && s.key !== null ? s.key : idx);
+        return {
+          key,
+          label: s.label,
+          value: Number(s.value),
+          color: s.color,
+          href: s.href || "",
+          title: s.title || "",
+          valText: fmt(s.value),
+          pctText: formatPctPtBr(s.value, total),
+        };
+      });
+
       const svgSegments = [];
-      if (positiveSlices.length === 1) {
+      if (sliceEntries.length === 1) {
+        const s = sliceEntries[0];
         svgSegments.push(
-          `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${positiveSlices[0].color}" stroke-width="22" />`
+          `<circle class="donut-segment" data-donut-key="${esc(s.key)}" cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${s.color}" stroke-width="22" pointer-events="stroke" />`
         );
       } else {
-        for (const s of positiveSlices) {
-          const frac = Math.max(0, Math.min(1, Number(s.value) / total));
-          const len = frac * circ;
+        let angle = -Math.PI / 2;
+        for (const s of sliceEntries) {
+          const frac = Math.max(0, Math.min(1, s.value / total));
+          const sweep = frac * 2 * Math.PI;
+          const d = buildDonutArcPath(cx, cy, r, angle, sweep);
           svgSegments.push(
-            `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${s.color}" stroke-width="22" stroke-dasharray="${len.toFixed(2)} ${(circ - len).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 ${cx} ${cy})" />`
+            `<path class="donut-segment" data-donut-key="${esc(s.key)}" d="${d}" fill="none" stroke="${s.color}" stroke-width="22" stroke-linecap="butt" pointer-events="stroke" />`
           );
-          offset += len;
+          angle += sweep;
         }
       }
 
-      const legendItemsHtml = positiveSlices.map(s => {
-        const valText = fmt(s.value);
-        const pctText = formatPctPtBr(s.value, total);
+      const sliceByKey = new Map();
+      const legendItemsHtml = sliceEntries.map(s => {
+        sliceByKey.set(s.key, s);
         const inner = `
           <span class="donut-swatch" style="background:${s.color}" aria-hidden="true"></span>
           <span class="donut-label">${esc(s.label)}</span>
-          <span class="donut-val">${valText}</span>
-          <span class="donut-pct">${pctText}</span>
+          <span class="donut-val">${s.valText}</span>
+          <span class="donut-pct">${s.pctText}</span>
         `;
         if (s.href) {
           const titleAttr = s.title ? ` title="${esc(s.title)}"` : "";
-          return `<li class="donut-legend-item"><a class="donut-legend-link" href="${esc(s.href)}"${titleAttr}>${inner}</a></li>`;
+          return `<li class="donut-legend-item"><a class="donut-legend-link donut-legend-row" data-donut-key="${esc(s.key)}" href="${esc(s.href)}"${titleAttr}>${inner}</a></li>`;
         }
-        return `<li class="donut-legend-item"><div class="donut-legend-static">${inner}</div></li>`;
+        return `<li class="donut-legend-item"><div class="donut-legend-static donut-legend-row" data-donut-key="${esc(s.key)}" tabindex="0">${inner}</div></li>`;
       }).join("");
 
-      const tailItems = Array.isArray(config.tailItems) ? config.tailItems : [];
-      const tailHtml = tailItems.length
-        ? `<details class="donut-tail-details">
-            <summary class="donut-tail-summary">${esc(config.tailSummary || `Ver ${tailItems.length} outras categorias`)}</summary>
-            <ul class="donut-tail-list">${tailItems.map(t => `
-              <li class="donut-legend-item">
-                <a class="donut-legend-link" href="${esc(t.href)}"${t.title ? ` title="${esc(t.title)}"` : ""}>
-                  <span class="donut-swatch" style="background:var(--chart-muted)" aria-hidden="true"></span>
-                  <span class="donut-label">${esc(t.label)}</span>
-                  <span class="donut-val">${fmt(t.value)}</span>
-                  <span class="donut-pct">${formatPctPtBr(t.value, total)}</span>
-                </a>
-              </li>
-            `).join("")}</ul>
-          </details>`
-        : "";
-
+      const figureClass = config.stacked ? "donut-figure donut-figure--stacked" : "donut-figure";
       el.innerHTML = `
-        <figure class="donut-figure" aria-label="${esc(config.ariaLabel || "")}">
+        <figure class="${figureClass}" aria-label="${esc(config.ariaLabel || "")}">
           ${warningHtml}
           <div class="donut-layout">
             <div class="donut-wrap">
               <svg class="donut-svg" viewBox="0 0 152 152" aria-hidden="true">
-                <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="var(--surface-subtle)" stroke-width="22" />
+                <circle class="donut-track" cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="var(--surface-subtle)" stroke-width="22" />
                 ${svgSegments.join("")}
               </svg>
               <div class="donut-center" aria-hidden="true">
@@ -872,20 +895,169 @@
                 <span class="donut-total-label">${esc(config.totalLabel || "")}</span>
               </div>
             </div>
+            <div class="donut-detail is-empty" data-donut-detail aria-hidden="true">
+              <span class="donut-detail-placeholder">${esc(DONUT_DETAIL_PLACEHOLDER)}</span>
+            </div>
             <ul class="donut-legend">${legendItemsHtml}</ul>
           </div>
           ${noteHtml}
-          ${tailHtml}
         </figure>
       `;
+
+      const figure = typeof el.querySelector === "function" ? el.querySelector(".donut-figure") : null;
+      const detailEl = typeof el.querySelector === "function" ? el.querySelector("[data-donut-detail]") : null;
+      const segments = typeof el.querySelectorAll === "function" ? [...el.querySelectorAll(".donut-segment")] : [];
+      const rowEls = typeof el.querySelectorAll === "function" ? [...el.querySelectorAll(".donut-legend-row")] : [];
+      if (!figure || !detailEl) return;
+
+      const segByKey = new Map();
+      for (const seg of segments) {
+        const k = seg.getAttribute("data-donut-key");
+        if (k !== null) segByKey.set(k, seg);
+      }
+      const rowByKey = new Map();
+      for (const rowEl of rowEls) {
+        const k = rowEl.getAttribute("data-donut-key");
+        if (k !== null) rowByKey.set(k, rowEl);
+      }
+
+      let hoveredKey = null;
+      let focusedKey = null;
+      let dismissedByEscape = false;
+      let activeKey = null;
+
+      function setActive(nextKey) {
+        const resolved = nextKey !== null && sliceByKey.has(nextKey) ? nextKey : null;
+        if (resolved === activeKey) return;
+        if (activeKey !== null) {
+          const prevSeg = segByKey.get(activeKey);
+          const prevRow = rowByKey.get(activeKey);
+          if (prevSeg) prevSeg.classList.remove("is-active");
+          if (prevRow) prevRow.classList.remove("is-active");
+        }
+        activeKey = resolved;
+        figure.classList.toggle("has-active", activeKey !== null);
+        if (activeKey !== null) {
+          const s = sliceByKey.get(activeKey);
+          const nextSeg = segByKey.get(activeKey);
+          const nextRow = rowByKey.get(activeKey);
+          if (nextSeg) nextSeg.classList.add("is-active");
+          if (nextRow) nextRow.classList.add("is-active");
+          detailEl.classList.remove("is-empty");
+          detailEl.classList.add("is-active");
+          detailEl.setAttribute("data-active-key", activeKey);
+          detailEl.innerHTML = `
+            <div class="donut-detail-head">
+              <span class="donut-swatch" style="background:${s.color}" aria-hidden="true"></span>
+              <span class="donut-detail-label">${esc(s.label)}</span>
+            </div>
+            <div class="donut-detail-metrics">
+              <span class="donut-detail-val">${s.valText}</span>
+              <span class="donut-detail-pct">${s.pctText}</span>
+            </div>
+          `;
+        } else {
+          detailEl.classList.add("is-empty");
+          detailEl.classList.remove("is-active");
+          detailEl.removeAttribute("data-active-key");
+          detailEl.innerHTML = `<span class="donut-detail-placeholder">${esc(DONUT_DETAIL_PLACEHOLDER)}</span>`;
+        }
+      }
+
+      for (const seg of segments) {
+        const k = seg.getAttribute("data-donut-key");
+        if (k === null) continue;
+        seg.addEventListener("mouseenter", () => {
+          hoveredKey = k;
+          dismissedByEscape = false;
+          setActive(k);
+        });
+      }
+
+      for (const rowEl of rowEls) {
+        const k = rowEl.getAttribute("data-donut-key");
+        if (k === null) continue;
+        rowEl.addEventListener("mouseenter", () => {
+          hoveredKey = k;
+          dismissedByEscape = false;
+          setActive(k);
+        });
+        rowEl.addEventListener("focus", () => {
+          focusedKey = k;
+          dismissedByEscape = false;
+          setActive(k);
+        });
+        rowEl.addEventListener("blur", () => {
+          if (focusedKey === k) {
+            focusedKey = null;
+            dismissedByEscape = false;
+          }
+          setActive(hoveredKey);
+        });
+      }
+
+      figure.addEventListener("mouseleave", () => {
+        hoveredKey = null;
+        setActive(focusedKey !== null && !dismissedByEscape ? focusedKey : null);
+      });
+
+      donutControllers.set(el, {
+        clear(fromEscape) {
+          hoveredKey = null;
+          if (fromEscape && focusedKey !== null) {
+            dismissedByEscape = true;
+          } else {
+            focusedKey = null;
+            dismissedByEscape = false;
+          }
+          setActive(null);
+        },
+      });
     }
 
-    const CAT_DONUT_COLORS = [
-      "var(--chart-1)",
-      "var(--chart-2)",
-      "var(--chart-3)",
-      "var(--chart-4)",
-    ];
+    const CAT_DONUT_COLOR_BY_ID = {
+      formatacao_artigo_lc95: "var(--cat-1)",
+      clausula_revogacao_generica: "var(--cat-2)",
+      salto_numeracao_inciso: "var(--cat-3)",
+      inciso_duplicado: "var(--cat-4)",
+      remissao_norma_revogada: "var(--cat-5)",
+      salto_numeracao_artigo: "var(--cat-6)",
+      paragrafo_unico_numerado: "var(--cat-7)",
+      numeral_extenso_divergente: "var(--cat-8)",
+      paragrafo_unico_com_numerado: "var(--cat-9)",
+      alinea_duplicada: "var(--cat-10)",
+      salto_numeracao_alinea: "var(--cat-11)",
+      numeracao_duplicada: "var(--cat-12)",
+      publicacao_anterior_sancao: "var(--cat-13)",
+      salto_numeracao_paragrafo: "var(--cat-14)",
+      paragrafo_duplicado: "var(--cat-15)",
+      remissao_futura: "var(--cat-16)",
+      data_impossivel: "var(--cat-17)",
+      revogacao_duplicada: "var(--cat-18)",
+      hierarquia_normativa: "var(--cat-19)",
+      quorum_insuficiente: "var(--cat-20)",
+      credito_adicional_soma_incorreta: "var(--cat-21)",
+      remissao_artigo_inexistente: "var(--cat-22)",
+      remissao_artigo_revogado: "var(--cat-23)",
+      multa_faixa_invertida: "var(--cat-24)",
+      multa_faixas_incompativeis: "var(--cat-25)",
+      prazo_vencido_na_publicacao: "var(--cat-26)",
+      palavra_repetida: "var(--cat-27)",
+    };
+
+    function categoryColor(cat) {
+      const key = String(cat || "");
+      if (Object.prototype.hasOwnProperty.call(CAT_DONUT_COLOR_BY_ID, key)) {
+        return CAT_DONUT_COLOR_BY_ID[key];
+      }
+      let h = 2166136261;
+      for (let i = 0; i < key.length; i += 1) {
+        h ^= key.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      const hue = (h >>> 0) % 360;
+      return `hsl(${hue} 52% var(--cat-fallback-l))`;
+    }
 
     function renderCatChart() {
       const counts = {};
@@ -903,43 +1075,24 @@
           : `${fmt(entries.length)} categorias`;
       }
 
-      const topEntries = entries.slice(0, 4);
-      const tailEntries = entries.slice(4);
-      const slices = topEntries.map(([cat, n], idx) => ({
+      const slices = entries.map(([cat, n]) => ({
+        key: cat,
         label: catLabel(cat),
         value: n,
-        color: CAT_DONUT_COLORS[idx % CAT_DONUT_COLORS.length],
+        color: categoryColor(cat),
         href: buildFindingsHash({ cat }),
         title: catDesc(cat),
       }));
-      let tailItems = [];
-      let note = "";
-      if (tailEntries.length > 0) {
-        const tailSum = tailEntries.reduce((acc, [, n]) => acc + n, 0);
-        slices.push({
-          label: "Outras categorias",
-          value: tailSum,
-          color: "var(--chart-muted)",
-          href: "",
-        });
-        tailItems = tailEntries.map(([cat, n]) => ({
-          label: catLabel(cat),
-          value: n,
-          href: buildFindingsHash({ cat }),
-          title: catDesc(cat),
-        }));
-        note = `Top 4 categorias em destaque; as demais ${fmt(tailEntries.length)} agrupadas em Outras categorias. Selecione qualquer categoria para filtrar os achados.`;
-      } else if (entries.length > 0) {
-        note = "Selecione qualquer categoria para filtrar os achados.";
-      }
+      const note = entries.length > 0
+        ? "Selecione qualquer categoria para filtrar os achados."
+        : "";
 
       renderDonutChart(document.getElementById("cat-chart"), {
         ariaLabel: "Distribuição de achados por categoria",
         total,
         totalLabel: total === 1 ? "achado" : "achados",
         slices,
-        tailItems,
-        tailSummary: `Ver ${fmt(tailEntries.length)} outras categorias`,
+        stacked: true,
         note,
         emptyMessage: "Nenhum achado registrado.",
       });
@@ -2981,6 +3134,7 @@
       setNavState("tab-catalog", isCatalog);
       if (!isAudit) {
         hideYearTooltip();
+        clearAllDonutDetails(false);
       }
       if (!isFindings) {
         setAuditRouteStatus("");
@@ -3363,6 +3517,7 @@
     document.addEventListener("keydown", e => {
       if (e.key === "Escape") {
         hideYearTooltip();
+        clearAllDonutDetails(true);
         return;
       }
       if (activeView !== "findings" && activeView !== "catalog") return;

@@ -3453,8 +3453,44 @@ for (const badHash of [
 
             grid_css = re.search(r"\.charts-grid\s*\{([^}]*)\}", html)
             self.assertIsNotNone(grid_css)
-            self.assertIn("align-items: stretch;", grid_css.group(1))
-            self.assertNotIn("align-items: start;", grid_css.group(1))
+            self.assertIn("align-items: start;", grid_css.group(1))
+            self.assertNotIn("align-items: stretch;", grid_css.group(1))
+
+            # All 27 category tokens exist in light and dark themes with >= 3:1 contrast
+            def hex_lum(h: str) -> float:
+                h = h.lstrip("#")
+                rgb = [int(h[i : i + 2], 16) / 255.0 for i in (0, 2, 4)]
+                lin = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb]
+                return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+            def contrast_ratio(a: str, b: str) -> float:
+                la, lb = hex_lum(a), hex_lum(b)
+                hi, lo = max(la, lb), min(la, lb)
+                return (hi + 0.05) / (lo + 0.05)
+
+            dark_block_m = re.search(
+                r"@media\s*\(prefers-color-scheme:\s*dark\)\s*\{\s*:root\s*\{([^}]*)\}",
+                html,
+                re.S,
+            )
+            self.assertIsNotNone(dark_block_m)
+            light_block_m = re.search(r":root\s*\{([^}]*)\}", html, re.S)
+            self.assertIsNotNone(light_block_m)
+            light_css = light_block_m.group(1)
+            dark_css = dark_block_m.group(1)
+            light_bg = re.search(r"--surface-subtle:\s*(#[0-9A-Fa-f]{6})", light_css).group(1)
+            light_panel = re.search(r"--surface:\s*(#[0-9A-Fa-f]{6})", light_css).group(1)
+            dark_bg = re.search(r"--surface-subtle:\s*(#[0-9A-Fa-f]{6})", dark_css).group(1)
+            dark_panel = re.search(r"--surface:\s*(#[0-9A-Fa-f]{6})", dark_css).group(1)
+            for idx in range(1, 28):
+                lm = re.search(rf"--cat-{idx}:\s*(#[0-9A-Fa-f]{{6}})", light_css)
+                dm = re.search(rf"--cat-{idx}:\s*(#[0-9A-Fa-f]{{6}})", dark_css)
+                self.assertIsNotNone(lm, f"missing light --cat-{idx}")
+                self.assertIsNotNone(dm, f"missing dark --cat-{idx}")
+                self.assertGreaterEqual(contrast_ratio(lm.group(1), light_bg), 3.0, f"light track --cat-{idx}")
+                self.assertGreaterEqual(contrast_ratio(lm.group(1), light_panel), 3.0, f"light panel --cat-{idx}")
+                self.assertGreaterEqual(contrast_ratio(dm.group(1), dark_bg), 3.0, f"dark track --cat-{idx}")
+                self.assertGreaterEqual(contrast_ratio(dm.group(1), dark_panel), 3.0, f"dark panel --cat-{idx}")
 
             stats_css = re.search(r"\.stats\s*\{([^}]*)\}", html)
             self.assertIsNotNone(stats_css)
@@ -9914,6 +9950,101 @@ assert.ok(fallbackAuditItems[1].includes("Marcio Rauber"), fallbackAuditItems[1]
             }
             html_zero = build_site("zero", [], resumo_zero, with_catalog=False)
 
+            # 5. 18 observed registered categories (including 1-finding slices) and rank-swapped variant
+            eighteen_counts = [
+                ("formatacao_artigo_lc95", 886),
+                ("clausula_revogacao_generica", 248),
+                ("salto_numeracao_inciso", 166),
+                ("inciso_duplicado", 119),
+                ("remissao_norma_revogada", 107),
+                ("salto_numeracao_artigo", 91),
+                ("paragrafo_unico_numerado", 28),
+                ("numeral_extenso_divergente", 24),
+                ("paragrafo_unico_com_numerado", 20),
+                ("alinea_duplicada", 15),
+                ("salto_numeracao_alinea", 15),
+                ("numeracao_duplicada", 11),
+                ("publicacao_anterior_sancao", 11),
+                ("salto_numeracao_paragrafo", 11),
+                ("paragrafo_duplicado", 3),
+                ("remissao_futura", 2),
+                ("data_impossivel", 1),
+                ("revogacao_duplicada", 1),
+            ]
+            achados_18 = []
+            idx_18 = 0
+            for cat, count in eighteen_counts:
+                for _ in range(count):
+                    idx_18 += 1
+                    achados_18.append(
+                        {
+                            "id": f"MCR-18-{idx_18:05d}",
+                            "categoria": cat,
+                            "norma_origem": "LO 5001/2022",
+                            "urn_origem": urn_by_sid[1001],
+                            "norma_alvo": "",
+                            "url_origem": "https://example.org/1001",
+                            "url_alvo": "",
+                            "origem_sapl_id": 1001,
+                            "ano": 2022,
+                            "tipo": "LO",
+                            "tema": "administrativo",
+                            "detalhe": f"Detalhe 18-{idx_18}",
+                            "trecho": "",
+                            "teorema": f"t18_{idx_18}",
+                        }
+                    )
+            resumo_18 = {
+                "normas_no_catalogo": 100,
+                "normas_com_texto": 80,
+                "normas_revogadas_detectadas": 5,
+                "total_achados": len(achados_18),
+                "por_categoria": dict(eighteen_counts),
+                "por_extracao": {"verificada_no_kernel": len(achados_18)},
+                "extracao": {"cached_none": 10, "none": 0, "no_pdf": 10, "placeholder": 0},
+            }
+            html_18 = build_site("eighteen", achados_18, resumo_18)
+
+            # Swap counts between formatacao_artigo_lc95 (rank 1) and data_impossivel (rank 17)
+            swapped_counts = [
+                ("data_impossivel", 20),
+                ("revogacao_duplicada", 10),
+                ("formatacao_artigo_lc95", 1),
+            ]
+            achados_18_swapped = []
+            idx_sw = 0
+            for cat, count in swapped_counts:
+                for _ in range(count):
+                    idx_sw += 1
+                    achados_18_swapped.append(
+                        {
+                            "id": f"MCR-SW-{idx_sw:05d}",
+                            "categoria": cat,
+                            "norma_origem": "LO 5001/2022",
+                            "urn_origem": urn_by_sid[1001],
+                            "norma_alvo": "",
+                            "url_origem": "https://example.org/1001",
+                            "url_alvo": "",
+                            "origem_sapl_id": 1001,
+                            "ano": 2022,
+                            "tipo": "LO",
+                            "tema": "administrativo",
+                            "detalhe": f"Detalhe SW-{idx_sw}",
+                            "trecho": "",
+                            "teorema": f"tsw_{idx_sw}",
+                        }
+                    )
+            resumo_18_swapped = {
+                "normas_no_catalogo": 100,
+                "normas_com_texto": 80,
+                "normas_revogadas_detectadas": 5,
+                "total_achados": len(achados_18_swapped),
+                "por_categoria": dict(swapped_counts),
+                "por_extracao": {"verificada_no_kernel": len(achados_18_swapped)},
+                "extracao": {"cached_none": 10, "none": 0, "no_pdf": 10, "placeholder": 0},
+            }
+            html_18_swapped = build_site("eighteen_swapped", achados_18_swapped, resumo_18_swapped)
+
             probe = root / "probe_split.mjs"
             probe.write_text(
                 rf"""
@@ -9942,6 +10073,10 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
     const classes = new Set();
     let _html = "";
     let _clearBtns = [];
+    let _donutFigure = null;
+    let _donutDetail = null;
+    let _donutSegments = [];
+    let _donutRows = [];
     const el = {{
       id,
       hidden: false,
@@ -9956,6 +10091,32 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
           b.dataset.clear = m[1];
           return b;
         }});
+        if (_html.includes('class="donut-figure')) {{
+          _donutFigure = makeEl(`${{id}}-figure`);
+          _donutDetail = makeEl(`${{id}}-detail`);
+          _donutDetail.classList.add("is-empty");
+          _donutSegments = [..._html.matchAll(/<(path|circle)[^>]*class="donut-segment"[^>]*data-donut-key="([^"]+)"[^>]*>/g)].map(m => {{
+            const s = makeEl(`${{id}}-seg-${{m[2]}}`);
+            s.setAttribute("data-donut-key", m[2]);
+            s.tagName = m[1].toUpperCase();
+            return s;
+          }});
+          _donutRows = [..._html.matchAll(/<(a|div)[^>]*class="[^"]*donut-legend-row[^"]*"[^>]*data-donut-key="([^"]+)"([^>]*)>/g)].map(m => {{
+            const r = makeEl(`${{id}}-row-${{m[2]}}`);
+            r.setAttribute("data-donut-key", m[2]);
+            r.tagName = m[1].toUpperCase();
+            const hrefM = m[3].match(/href="([^"]+)"/);
+            if (hrefM) r.setAttribute("href", hrefM[1]);
+            const tabM = m[3].match(/tabindex="([^"]+)"/);
+            if (tabM) r.setAttribute("tabindex", tabM[1]);
+            return r;
+          }});
+        }} else {{
+          _donutFigure = null;
+          _donutDetail = null;
+          _donutSegments = [];
+          _donutRows = [];
+        }}
       }},
       style: {{ display: "" }},
       dataset: {{}},
@@ -9977,8 +10138,15 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
       dispatchEvent(type, ev = {{}}) {{
         for (const fn of listeners.get(type) || []) fn(ev);
       }},
+      querySelector(sel) {{
+        if (sel === ".donut-figure") return _donutFigure;
+        if (sel === "[data-donut-detail]") return _donutDetail;
+        return null;
+      }},
       querySelectorAll(sel) {{
         if (sel === "button[data-clear]") return _clearBtns;
+        if (sel === ".donut-segment") return _donutSegments;
+        if (sel === ".donut-legend-row") return _donutRows;
         return [];
       }},
       contains() {{ return false; }},
@@ -10073,7 +10241,7 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
   }};
 }}
 
-// 1. Category donut (>5 cats -> top 4 + Outras categorias + <details> links) and 5-bucket extraction donut
+// 1. Category donut (all 6 categories rendered individually, no Outras categorias / <details>) and 5-bucket extraction donut + shared hover/focus interactivity
 {{
   const app = runDashboard({json.dumps(str(html_6))}, "#auditoria");
   assert.equal(app.evalExpr("activeView"), "audit");
@@ -10083,23 +10251,128 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
   assert.equal(app.getEl("view-findings").style.display, "none");
   assert.equal(app.getEl("tab-findings-count").textContent, "10");
 
-  const catHtml = app.getEl("cat-chart").innerHTML;
-  assert.match(catHtml, /<svg class="donut-svg"/);
-  assert.match(catHtml, /Outras categorias/);
-  assert.match(catHtml, /<details class="donut-tail-details">/);
+  const catEl = app.getEl("cat-chart");
+  const catHtml = catEl.innerHTML;
+  assert.match(catHtml, /<svg class="donut-svg"[^>]*aria-hidden="true"/);
+  assert.doesNotMatch(catHtml, /Outras categorias/);
+  assert.doesNotMatch(catHtml, /<details/);
+  assert.doesNotMatch(catHtml, /stroke-dasharray=/);
+  assert.equal([...catHtml.matchAll(/<path class="donut-segment"/g)].length, 6);
+  assert.equal([...catHtml.matchAll(/stroke-linecap="butt"/g)].length, 6);
+  assert.equal([...catHtml.matchAll(/pointer-events="stroke"/g)].length, 6);
+  assert.equal([...catHtml.matchAll(/<a class="donut-legend-link donut-legend-row"/g)].length, 6);
   assert.match(catHtml, /href="#achados\?cat=remissao_norma_revogada"/);
+  assert.match(catHtml, /href="#achados\?cat=data_impossivel"/);
+  assert.match(catHtml, /href="#achados\?cat=lacuna_numeracao"/);
+  assert.match(catHtml, /href="#achados\?cat=alteracao_lei_revogada"/);
   assert.match(catHtml, /href="#achados\?cat=vigencia_inconsistente"/);
   assert.match(catHtml, /href="#achados\?cat=multa_contraditoria"/);
-  assert.equal([...catHtml.matchAll(/stroke-dasharray=/g)].length, 5);
+  assert.match(catHtml, /30,0%/);
+  assert.match(catHtml, /10,0%/);
+  // SVG segments must not be in tab order (no duplicate tab targets)
+  assert.doesNotMatch(catHtml, /<path[^>]*tabindex=/);
 
-  const extHtml = app.getEl("extraction-chart").innerHTML;
-  assert.match(extHtml, /<svg class="donut-svg"/);
+  // Bidirectional hover & focus on category donut
+  const catFigure = catEl.querySelector(".donut-figure");
+  const catDetail = catEl.querySelector("[data-donut-detail]");
+  const catSegs = catEl.querySelectorAll(".donut-segment");
+  const catRows = catEl.querySelectorAll(".donut-legend-row");
+  assert.equal(catSegs.length, 6);
+  assert.equal(catRows.length, 6);
+  assert.equal(catDetail.classList.contains("is-empty"), true);
+
+  // Segment -> legend row activation
+  const seg0 = catSegs[0];
+  const row0 = catRows[0];
+  seg0.dispatchEvent("mouseenter");
+  assert.equal(catFigure.classList.contains("has-active"), true);
+  assert.equal(seg0.classList.contains("is-active"), true);
+  assert.equal(row0.classList.contains("is-active"), true);
+  assert.equal(catDetail.getAttribute("data-active-key"), "remissao_norma_revogada");
+  assert.match(catDetail.innerHTML, /Norma revogada/);
+  assert.match(catDetail.innerHTML, /30,0%/);
+
+  // Legend row -> segment activation
+  const seg5 = catSegs[5];
+  const row5 = catRows[5];
+  row5.dispatchEvent("mouseenter");
+  assert.equal(seg0.classList.contains("is-active"), false);
+  assert.equal(row0.classList.contains("is-active"), false);
+  assert.equal(seg5.classList.contains("is-active"), true);
+  assert.equal(row5.classList.contains("is-active"), true);
+  assert.equal(catDetail.getAttribute("data-active-key"), "vigencia_inconsistente");
+  assert.match(catDetail.innerHTML, /vigencia_inconsistente/);
+  assert.match(catDetail.innerHTML, /10,0%/);
+
+  // Focus on row1, hover row5, then mouseleave restores focused row1
+  const seg1 = catSegs[1];
+  const row1 = catRows[1];
+  row1.dispatchEvent("focus");
+  assert.equal(catDetail.getAttribute("data-active-key"), "data_impossivel");
+  row5.dispatchEvent("mouseenter");
+  assert.equal(catDetail.getAttribute("data-active-key"), "vigencia_inconsistente");
+  catFigure.dispatchEvent("mouseleave");
+  assert.equal(catDetail.getAttribute("data-active-key"), "data_impossivel");
+  assert.equal(seg1.classList.contains("is-active"), true);
+  assert.equal(row1.classList.contains("is-active"), true);
+
+  // Escape dismisses active detail and mouseleave does NOT resurrect dismissed focus
+  app.sandbox.document.dispatchEvent("keydown", {{ key: "Escape" }});
+  assert.equal(catFigure.classList.contains("has-active"), false);
+  assert.equal(catDetail.classList.contains("is-empty"), true);
+  assert.equal(catDetail.getAttribute("data-active-key"), null);
+  catFigure.dispatchEvent("mouseleave");
+  assert.equal(catDetail.classList.contains("is-empty"), true);
+
+  // Blur clears focus cleanly
+  row1.dispatchEvent("focus");
+  assert.equal(catDetail.getAttribute("data-active-key"), "data_impossivel");
+  row1.dispatchEvent("blur");
+  assert.equal(catDetail.classList.contains("is-empty"), true);
+
+  // Extraction donut: static rows are focusable and support bidirectional hover/focus
+  const extEl = app.getEl("extraction-chart");
+  const extHtml = extEl.innerHTML;
+  assert.match(extHtml, /<svg class="donut-svg"[^>]*aria-hidden="true"/);
   assert.match(extHtml, /Texto extraído/);
   assert.match(extHtml, /PDF sem texto \/ ilegível/);
   assert.match(extHtml, /PDF indisponível no SAPL/);
   assert.match(extHtml, /Stub de migração/);
   assert.match(extHtml, /Sem link de PDF/);
   assert.doesNotMatch(extHtml, /motivo não informado/);
+
+  const extFigure = extEl.querySelector(".donut-figure");
+  const extDetail = extEl.querySelector("[data-donut-detail]");
+  const extSegs = extEl.querySelectorAll(".donut-segment");
+  const extRows = extEl.querySelectorAll(".donut-legend-row");
+  assert.equal(extSegs.length, 5);
+  assert.equal(extRows.length, 5);
+  assert.equal(extRows[0].getAttribute("tabindex"), "0");
+  extRows[1].dispatchEvent("focus");
+  assert.equal(extFigure.classList.contains("has-active"), true);
+  assert.equal(extSegs[1].classList.contains("is-active"), true);
+  assert.equal(extRows[1].classList.contains("is-active"), true);
+  assert.match(extDetail.innerHTML, /PDF sem texto \/ ilegível/);
+  assert.match(extDetail.innerHTML, /12,0%/);
+
+  // Rerender resets previous donut state cleanly
+  app.evalExpr("renderCatChart()");
+  const freshCatDetail = app.getEl("cat-chart").querySelector("[data-donut-detail]");
+  assert.equal(freshCatDetail.classList.contains("is-empty"), true);
+
+  // Route change leaving #auditoria clears active donut details and filters findings via category link href
+  app.getEl("cat-chart").querySelectorAll(".donut-segment")[0].dispatchEvent("mouseenter");
+  assert.equal(app.getEl("cat-chart").querySelector("[data-donut-detail]").classList.contains("is-active"), true);
+  app.fireHash("#achados?cat=multa_contraditoria");
+  assert.equal(app.evalExpr("activeView"), "findings");
+  assert.equal(app.evalExpr("state.cat"), "multa_contraditoria");
+  assert.equal(app.evalExpr("filteredRows().length"), 1);
+  assert.equal(app.getEl("cat-chart").querySelector("[data-donut-detail]").classList.contains("is-empty"), true);
+  assert.equal(extDetail.classList.contains("is-empty"), true);
+
+  // Return to #auditoria for remaining routing checks
+  app.fireHash("#auditoria");
+  assert.equal(app.evalExpr("activeView"), "audit");
 
   // "/" shortcut on #auditoria does NOT focus #q or #law-q
   app.sandbox.document.activeElement = null;
@@ -10192,6 +10465,37 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
   const extHtml = app.getEl("extraction-chart").innerHTML;
   assert.doesNotMatch(extHtml, /<svg/);
   assert.doesNotMatch(extHtml, /NaN/);
+}}
+
+// 5. 18-category distribution (including 1-finding slices): no Outras categorias, 18 unique stable-by-ID colors, zero-count registry entries omitted
+{{
+  const app18 = runDashboard({json.dumps(str(html_18))}, "#auditoria");
+  const catHtml18 = app18.getEl("cat-chart").innerHTML;
+  assert.equal(app18.getEl("cat-meta").textContent, "18 categorias");
+  assert.doesNotMatch(catHtml18, /Outras categorias/);
+  assert.doesNotMatch(catHtml18, /<details/);
+  // Zero-count registered category must NOT be materialized
+  assert.doesNotMatch(catHtml18, /hierarquia_normativa/);
+  assert.doesNotMatch(catHtml18, /palavra_repetida/);
+
+  const segMatches18 = [...catHtml18.matchAll(/<path class="donut-segment" data-donut-key="([^"]+)"[^>]*stroke="([^"]+)"/g)];
+  assert.equal(segMatches18.length, 18);
+  const colorByCat18 = new Map(segMatches18.map(m => [m[1], m[2]]));
+  // All 18 categories must have distinct colors (no palette recycling)
+  assert.equal(new Set(colorByCat18.values()).size, 18);
+  // 1-finding slices must have valid arc paths and direct drill-down links
+  assert.match(catHtml18, /href="#achados\?cat=data_impossivel"/);
+  assert.match(catHtml18, /href="#achados\?cat=revogacao_duplicada"/);
+
+  // Rank-independent stable colors: swapping counts keeps exact same color per category ID
+  const appSwapped = runDashboard({json.dumps(str(html_18_swapped))}, "#auditoria");
+  const catHtmlSwapped = appSwapped.getEl("cat-chart").innerHTML;
+  const segMatchesSwapped = [...catHtmlSwapped.matchAll(/<path class="donut-segment" data-donut-key="([^"]+)"[^>]*stroke="([^"]+)"/g)];
+  assert.equal(segMatchesSwapped.length, 3);
+  const colorByCatSwapped = new Map(segMatchesSwapped.map(m => [m[1], m[2]]));
+  assert.equal(colorByCatSwapped.get("formatacao_artigo_lc95"), colorByCat18.get("formatacao_artigo_lc95"));
+  assert.equal(colorByCatSwapped.get("data_impossivel"), colorByCat18.get("data_impossivel"));
+  assert.equal(colorByCatSwapped.get("revogacao_duplicada"), colorByCat18.get("revogacao_duplicada"));
 }}
 """,
                 encoding="utf-8",
