@@ -8,11 +8,19 @@ from datetime import date
 import hashlib
 import json
 import re
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields as dataclass_fields
 from pathlib import Path
 from typing import Literal
+import unicodedata
 
-from scripts.desig import decode_alinea, decode_artigo, decode_inciso, decode_paragrafo
+from scripts.desig import (
+    decode_alinea,
+    decode_artigo,
+    decode_inciso,
+    decode_paragrafo,
+    encode_artigo,
+    encode_paragrafo,
+)
 from scripts.legislaturas import compute_legislature_aggregates
 from scripts.parse_norma import ParsedArtigo, ParsedNorma, TextSpan
 from scripts.quorum import (
@@ -96,6 +104,206 @@ def decode_written_date_strict(quote: str) -> tuple[int, int, int] | None:
     if mes is None:
         return None
     return (int(dia_tok), mes, int(ano_tok))
+
+
+SUPPORTED_TIPO_SIGLA = frozenset(("LO", "LC", "LOM", "ELO", "DEC", "RES", "DL"))
+
+# Whitespace and digit classes matching `BrLaw.Evidencia` (`ehEspaco` and ASCII `Char.isDigit`).
+_LEAN_WS = r"[ \t\n\r\u00a0]"
+
+
+def _compile_lean_strict_re(pattern: str) -> re.Pattern[str]:
+    return re.compile(pattern.replace(r"\s", _LEAN_WS).replace(r"\d", "[0-9]"), re.IGNORECASE)
+
+
+_STRICT_ART_HEAD_RE = _compile_lean_strict_re(
+    r"^\s*art(?:igo)?\.?\s*(\d{1,4})(?:\s*[º°o])?(?:\s*-\s*([a-z]))?(?:[\. \t\n\r\u00a0,;\-–—:]|$)"
+)
+
+_STRICT_CITACAO_RE = _compile_lean_strict_re(
+    r"^\s*"
+    r"(?:(?:§\s*(?P<par1>\d{1,3})(?:\s*[º°o])?(?:\s*-\s*(?P<par1_suf>[A-Za-z]))?|"
+    r"(?P<par1_u>par[áa]grafo\s+[úu]nico))\s*,?\s*d[oa]\s+)?"
+    r"(?:art(?:igo)?\.?\s*(?P<art>\d{1,4})(?:\s*[º°o])?(?:\s*-\s*(?P<art_suf>[A-Za-z]))?\s*,?\s*"
+    r"(?:(?:§\s*(?P<par2>\d{1,3})(?:\s*[º°o])?(?:\s*-\s*(?P<par2_suf>[A-Za-z]))?|"
+    r"(?P<par2_u>par[áa]grafo\s+[úu]nico))\s*,?\s*)?"
+    r"d[oa]\s+)?"
+    r"(?P<tipo>lei\s+complementar|lei\s+municipal|lei\s+ordin[áa]ria|lei)\s+"
+    r"(?:n[º°o\.]*\s*)?(?P<num>\d{1,5}(?:\.\d{3})?)"
+    r"(?:\s*/\s*(?P<y_slash>\d{2,4})|"
+    r"\s*,?\s*de\s+(?P<w_dia>\d{1,2})(?:\s*[º°])?\s+de\s+(?P<w_mes>[A-Za-zçÇáéíóúâêôãõ]+)\s+de\s+(?P<w_ano>\d{4}))"
+    r"\s*$"
+)
+
+_STRICT_REVOGA_ARTIGO_RE = _compile_lean_strict_re(
+    r"^\s*(?:ficam?\s+revogad[ao]s?|revogam?-se|revogando-se|revoga)\s+"
+    r"(?:(?:o|a)\s+)?art(?:igo)?\.?\s*(?P<art>\d{1,4})(?:\s*[º°o])?(?:\s*-\s*(?P<art_suf>[A-Za-z]))?\s*,?\s+"
+    r"d[oa]\s+(?P<tipo>lei\s+complementar|lei\s+municipal|lei\s+ordin[áa]ria|lei)\s+"
+    r"(?:n[º°o\.]*\s*)?(?P<num>\d{1,5}(?:\.\d{3})?)"
+    r"(?:\s*/\s*(?P<y_slash>\d{2,4})|"
+    r"\s*,?\s*de\s+(?P<w_dia>\d{1,2})(?:\s*[º°])?\s+de\s+(?P<w_mes>[A-Za-zçÇáéíóúâêôãõ]+)\s+de\s+(?P<w_ano>\d{4}))"
+    r"\s*\.\s*$"
+)
+
+_STRICT_REVOGA_NORMA_RE = _compile_lean_strict_re(
+    r"^\s*(?:ficam?\s+revogad[ao]s?|revogam?-se|revogando-se|revoga|"
+    r"(?:revogadas?|revogando(?:-se)?)\s+as\s+disposi[çc][õo]es\s+em\s+contr[áa]rio\s*,?\s*(?:em\s+especial|especialmente))\s*"
+    r"(?:,?\s*(?:na\s+[íi]ntegra|integralmente|em\s+seu\s+inteiro\s+teor|em\s+sua\s+totalidade|totalmente)\s*,?\s*)?"
+    r"(?:(?:a|o)\s+)?(?P<tipo>lei\s+complementar|lei\s+municipal|lei\s+ordin[áa]ria|lei)\s+"
+    r"(?:n[º°o\.]*\s*)?(?P<num>\d{1,5}(?:\.\d{3})?)"
+    r"(?:\s*/\s*(?P<y_slash>\d{2,4})|"
+    r"\s*,?\s*de\s+(?P<w_dia>\d{1,2})(?:\s*[º°])?\s+de\s+(?P<w_mes>[A-Za-zçÇáéíóúâêôãõ]+)\s+de\s+(?P<w_ano>\d{4}))"
+    r"\s*\.\s*$"
+)
+
+
+def _strip_ascii_lower(text: str) -> str:
+    return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii").lower()
+
+
+def _valid_iso_date_int(iso: str | None) -> int | None:
+    if not iso or len(iso) != 10 or iso[4] != "-" or iso[7] != "-":
+        return None
+    y_s, m_s, d_s = iso[0:4], iso[5:7], iso[8:10]
+    if not (y_s.isdigit() and m_s.isdigit() and d_s.isdigit()):
+        return None
+    y, m, d = int(y_s), int(m_s), int(d_s)
+    if not _date_valid(d, m, y):
+        return None
+    return y * 10000 + m * 100 + d
+
+
+def _parse_positive_norm_num(raw: str) -> int | None:
+    cleaned = raw.strip().replace(".", "")
+    if not cleaned or not cleaned.isdigit():
+        return None
+    val = int(cleaned)
+    return val if val > 0 else None
+
+
+def _decode_norm_year_and_date(
+    y_slash: str | None,
+    w_dia: str | None,
+    w_mes: str | None,
+    w_ano: str | None,
+) -> tuple[int, int | None] | None:
+    if y_slash is not None:
+        val = int(y_slash)
+        if len(y_slash) == 2:
+            ano = 1900 + val if val >= 50 else 2000 + val
+            return ano, None
+        if len(y_slash) == 4 and 1800 <= val <= 2999:
+            return val, None
+        return None
+    if w_dia and w_mes and w_ano:
+        mes = STRICT_MONTHS_PT.get(_strip_ascii_lower(w_mes))
+        if mes is None:
+            return None
+        dia, ano = int(w_dia), int(w_ano)
+        if not (1800 <= ano <= 2999 and _date_valid(dia, mes, ano)):
+            return None
+        return ano, ano * 10000 + mes * 100 + dia
+    return None
+
+
+def decode_citation_strict(quote: str) -> dict | None:
+    """Decode a cross-reference quote matching `BrLaw.Evidencia.decodificarCitacao`."""
+    m = _STRICT_CITACAO_RE.match(quote)
+    if not m:
+        return None
+    if (m.group("par1") or m.group("par1_u")) and (m.group("par2") or m.group("par2_u")):
+        return None
+    num = _parse_positive_norm_num(m.group("num"))
+    if num is None:
+        return None
+    yd = _decode_norm_year_and_date(m.group("y_slash"), m.group("w_dia"), m.group("w_mes"), m.group("w_ano"))
+    if yd is None:
+        return None
+    ano, data_escrita = yd
+    tipo = "LC" if "complementar" in _strip_ascii_lower(m.group("tipo")) else "LO"
+    art = 0
+    if m.group("art"):
+        art_n = int(m.group("art"))
+        if art_n <= 0:
+            return None
+        art = encode_artigo(art_n, m.group("art_suf").upper() if m.group("art_suf") else None)
+    par = 0
+    if m.group("par1_u") or m.group("par2_u"):
+        par = encode_paragrafo(unico=True)
+    elif m.group("par1"):
+        par_n = int(m.group("par1"))
+        if par_n <= 0:
+            return None
+        par = encode_paragrafo(par_n, m.group("par1_suf").upper() if m.group("par1_suf") else None)
+    elif m.group("par2"):
+        par_n = int(m.group("par2"))
+        if par_n <= 0:
+            return None
+        par = encode_paragrafo(par_n, m.group("par2_suf").upper() if m.group("par2_suf") else None)
+    return {
+        "tipo": tipo,
+        "numero": num,
+        "ano": ano,
+        "artigo": art,
+        "paragrafo": par,
+        "data_escrita": data_escrita,
+    }
+
+
+def decode_repeal_clause_strict(quote: str) -> dict | None:
+    """Decode an operative repeal clause matching `BrLaw.Evidencia.decodificarClausulaRevogacao`."""
+    m = _STRICT_REVOGA_ARTIGO_RE.match(quote)
+    if m:
+        num = _parse_positive_norm_num(m.group("num"))
+        yd = _decode_norm_year_and_date(m.group("y_slash"), m.group("w_dia"), m.group("w_mes"), m.group("w_ano"))
+        art_n = int(m.group("art"))
+        if num is None or yd is None or art_n <= 0:
+            return None
+        ano, data_escrita = yd
+        tipo = "LC" if "complementar" in _strip_ascii_lower(m.group("tipo")) else "LO"
+        art = encode_artigo(art_n, m.group("art_suf").upper() if m.group("art_suf") else None)
+        return {"tipo": tipo, "numero": num, "ano": ano, "artigo": art, "data_escrita": data_escrita}
+    m = _STRICT_REVOGA_NORMA_RE.match(quote)
+    if m:
+        num = _parse_positive_norm_num(m.group("num"))
+        yd = _decode_norm_year_and_date(m.group("y_slash"), m.group("w_dia"), m.group("w_mes"), m.group("w_ano"))
+        if num is None or yd is None:
+            return None
+        ano, data_escrita = yd
+        tipo = "LC" if "complementar" in _strip_ascii_lower(m.group("tipo")) else "LO"
+        return {"tipo": tipo, "numero": num, "ano": ano, "artigo": 0, "data_escrita": data_escrita}
+    return None
+
+
+def _article_header_span(span: TextSpan | None) -> TextSpan | None:
+    """Slice an article-line TextSpan down to its exact heading (`Art. 1º`, `Art. 14-A.`)."""
+    if span is None:
+        return None
+    m = _STRICT_ART_HEAD_RE.match(span.trecho_exato)
+    if not m:
+        return None
+    head = span.trecho_exato[: m.end()].rstrip()
+    if not head:
+        return None
+    return TextSpan(
+        inicio=span.inicio,
+        fim=span.inicio + len(head),
+        linha_inicio=span.linha_inicio,
+        linha_fim=span.linha_inicio,
+        trecho_exato=head,
+    )
+
+
+def decode_article_header_strict(quote: str) -> int | None:
+    """Decode an article heading matching `BrLaw.Evidencia.decodificarCabecalhoArtigo`."""
+    m = _STRICT_ART_HEAD_RE.fullmatch(quote.strip())
+    if not m:
+        return None
+    n = int(m.group(1))
+    if n <= 0:
+        return None
+    suf = m.group(2).upper() if m.group(2) else None
+    return encode_artigo(n, suf)
 
 
 MAX_RECORTE_CODEPOINTS = 8192
@@ -1058,6 +1266,32 @@ def catalog_field_evidence(meta: NormaMeta, field_name: str, papel: str) -> Evid
     )
 
 
+def catalog_record_evidence(
+    meta: NormaMeta,
+    prefix: str,
+    *,
+    include_pub: bool = False,
+    include_materia: bool = False,
+) -> list[EvidenciaFonte]:
+    """Emit all required named-role catalog field evidences for `BrLaw.Evidencia.EvidenciaCatalogo`."""
+    evs = [
+        catalog_field_evidence(meta, "source_id", f"{prefix}_source_id"),
+        catalog_field_evidence(meta, "urn", f"{prefix}_urn"),
+        catalog_field_evidence(meta, "tipo_sigla", f"{prefix}_tipo_sigla"),
+        catalog_field_evidence(meta, "numero", f"{prefix}_numero"),
+        catalog_field_evidence(meta, "ano", f"{prefix}_ano"),
+        catalog_field_evidence(meta, "data", f"{prefix}_data"),
+    ]
+    if include_pub and meta.data_publicacao:
+        evs.append(catalog_field_evidence(meta, "data_publicacao", f"{prefix}_data_publicacao"))
+    if include_materia and meta.materia_id is not None:
+        evs.append(catalog_field_evidence(meta, "materia_id", f"{prefix}_materia_id"))
+    return evs
+
+
+_NORMA_META_FIELDS = frozenset(f.name for f in dataclass_fields(NormaMeta))
+
+
 def resolve_catalog_evidence(
     catalog_path: Path,
     ev: EvidenciaFonte | dict,
@@ -1065,8 +1299,9 @@ def resolve_catalog_evidence(
     """Resolve a `catalogo_sapl` evidence locator against a saved `catalog.json` array.
 
     Selects the unique record matching `catalog.json?source_id=<id>`, reconstructs
-    its canonical UTF-8 sorted-key JSON string, verifies its SHA-256 and exact slice,
-    and resolves the RFC 6901 `ponteiro_json` field pointer on that record.
+    its canonical UTF-8 sorted-key JSON string (filling default `NormaMeta` fields
+    when omitted on disk), verifies its SHA-256 and exact slice, and resolves the
+    RFC 6901 `ponteiro_json` field pointer on that record.
     """
     ev_dict = asdict(ev) if isinstance(ev, EvidenciaFonte) else ev
     snapshot = str(ev_dict.get("snapshot", ""))
@@ -1084,10 +1319,24 @@ def resolve_catalog_evidence(
     matches = [rec for rec in records if isinstance(rec, dict) and rec.get("source_id") == source_id]
     if len(matches) != 1:
         raise KeyError(f"Expected 1 record with source_id={source_id} in {catalog_path}, found {len(matches)}")
-    record = matches[0]
+    raw_record = matches[0]
 
+    record = raw_record
     canonical = json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    if digest != ev_dict["sha256"] and set(raw_record.keys()).issubset(_NORMA_META_FIELDS):
+        try:
+            normalized = asdict(NormaMeta(**raw_record))
+        except TypeError:
+            normalized = None
+        if normalized is not None:
+            norm_canonical = json.dumps(normalized, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+            norm_digest = hashlib.sha256(norm_canonical.encode("utf-8")).hexdigest()
+            if norm_digest == ev_dict["sha256"]:
+                record = normalized
+                canonical = norm_canonical
+                digest = norm_digest
+
     if digest != ev_dict["sha256"]:
         raise ValueError(f"Catalog SHA-256 mismatch for source_id={source_id}: {digest} != {ev_dict['sha256']}")
 
@@ -1102,12 +1351,21 @@ def resolve_catalog_evidence(
     pointer = str(ev_dict.get("ponteiro_json", ""))
     if not pointer.startswith("/"):
         raise ValueError(f"Invalid JSON pointer in catalog evidence: {pointer!r}")
+    tokens = [t.replace("~1", "/").replace("~0", "~") for t in pointer[1:].split("/")]
     cur: object = record
-    for raw_token in pointer[1:].split("/"):
-        token = raw_token.replace("~1", "/").replace("~0", "~")
+    for token in tokens:
         if not isinstance(cur, dict) or token not in cur:
             raise KeyError(f"JSON pointer {pointer!r} not found on source_id={source_id}")
         cur = cur[token]
+    if len(tokens) == 1:
+        expected_entry = (
+            f"{json.dumps(tokens[0], ensure_ascii=False)}:"
+            f"{json.dumps(cur, ensure_ascii=False, sort_keys=True, separators=(',', ':'))}"
+        )
+        if ev_dict["trecho_exato"] != expected_entry:
+            raise ValueError(
+                f"Catalog pointer {pointer!r} does not match slice {ev_dict['trecho_exato']!r}"
+            )
     return canonical, cur
 
 
@@ -1216,6 +1474,39 @@ def quorum_config_evidence(
     )
 
 
+def resolve_quorum_config_evidence(
+    config_path: Path,
+    ev: EvidenciaFonte | dict,
+) -> tuple[str, dict]:
+    """Resolve a `config_quorum` evidence locator against a saved quorum config JSON file."""
+    ev_dict = asdict(ev) if isinstance(ev, EvidenciaFonte) else ev
+    raw = json.loads(config_path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        raise ValueError(f"Expected JSON object in {config_path}")
+
+    candidates = [raw, asdict(QuorumConfig.from_dict(raw))]
+    matched_canonical: str | None = None
+    matched_dict: dict | None = None
+    for cand in candidates:
+        canonical = json.dumps(cand, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        if hashlib.sha256(canonical.encode("utf-8")).hexdigest() == ev_dict["sha256"]:
+            matched_canonical = canonical
+            matched_dict = cand
+            break
+    if matched_canonical is None or matched_dict is None:
+        raw_canonical = json.dumps(raw, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        raw_digest = hashlib.sha256(raw_canonical.encode("utf-8")).hexdigest()
+        raise ValueError(f"Quorum config SHA-256 mismatch: {raw_digest} != {ev_dict['sha256']}")
+
+    inicio = int(ev_dict["inicio"])
+    fim = int(ev_dict["fim"])
+    if matched_canonical[inicio:fim] != ev_dict["trecho_exato"]:
+        raise ValueError(
+            f"Quorum config slice mismatch: {matched_canonical[inicio:fim]!r} != {ev_dict['trecho_exato']!r}"
+        )
+    return matched_canonical, matched_dict
+
+
 def text_span_evidence(
     meta: NormaMeta,
     parsed: ParsedNorma,
@@ -1267,6 +1558,7 @@ class Achado:
     evidencia: Evidencia = "structurally_checked"
     evidencias: list[EvidenciaFonte] = field(default_factory=list)
     extracao: str = "nao_verificada"
+    extracao_motivo: str = ""
 
 
 def _is_leap(year: int) -> bool:
@@ -1334,6 +1626,59 @@ def _scope_label(art_desig: int, par_desig: int = 0, inc_desig: int = 0) -> str:
     return ", ".join(parts)
 
 
+def _resolve_as_of_date(catalog: list[NormaMeta], as_of_date: int | str | None) -> int:
+    """Resolve a deterministic fixed cutoff date (YYYYMMDD), never using the system clock."""
+    if isinstance(as_of_date, int) and not isinstance(as_of_date, bool):
+        y, rem = divmod(as_of_date, 10000)
+        m, d = divmod(rem, 100)
+        if not (1800 <= y <= 9999 and _date_valid(d, m, y)):
+            raise ValueError(f"Invalid as_of_date integer: {as_of_date}")
+        return as_of_date
+    if isinstance(as_of_date, str):
+        parsed = _valid_iso_date_int(as_of_date)
+        if parsed is None:
+            raise ValueError(f"Invalid as_of_date ISO string: {as_of_date!r}")
+        return parsed
+    dates: list[int] = []
+    for meta in catalog:
+        d1 = _valid_iso_date_int(meta.data)
+        if d1 is not None:
+            dates.append(d1)
+        d2 = _valid_iso_date_int(meta.data_publicacao)
+        if d2 is not None:
+            dates.append(d2)
+    return max(dates) if dates else 99991231
+
+
+def _catalog_meta_verifiable(meta: NormaMeta) -> bool:
+    return (
+        meta.source_id > 0
+        and bool(meta.urn)
+        and meta.tipo_sigla.upper() in SUPPORTED_TIPO_SIGLA
+        and _parse_positive_norm_num(meta.numero) is not None
+        and 1800 <= meta.ano <= 2999
+        and _valid_iso_date_int(meta.data) is not None
+    )
+
+
+def _decoded_key_matches_meta(decoded: dict, meta: NormaMeta) -> bool:
+    num = _parse_positive_norm_num(meta.numero)
+    if num is None:
+        return False
+    if (
+        decoded["tipo"] != meta.tipo_sigla.upper()
+        or decoded["numero"] != num
+        or decoded["ano"] != meta.ano
+    ):
+        return False
+    data_escrita = decoded.get("data_escrita")
+    if data_escrita is not None:
+        meta_date = _valid_iso_date_int(meta.data)
+        if meta_date is None or data_escrita != meta_date:
+            return False
+    return True
+
+
 def analyze_corpus(
     catalog: list[NormaMeta],
     parsed_by_urn: dict[str, ParsedNorma],
@@ -1343,20 +1688,27 @@ def analyze_corpus(
     quorum_config_source: str | None = None,
     votacoes_source: str | None = None,
     usable_text_source_ids: Collection[int] | None = None,
+    as_of_date: int | str | None = None,
 ) -> tuple[list[Achado], dict]:
     """Analyze parsed norms and return (findings, summary)."""
+    data_corte = _resolve_as_of_date(catalog, as_of_date)
     by_key: dict[tuple[str, str, int], NormaMeta] = {}
+    by_key_all: dict[tuple[str, str, int], list[NormaMeta]] = {}
     urn_source_ids: dict[str, set[int]] = {}
     for meta in catalog:
-        by_key[_norm_key(meta.tipo_sigla, meta.numero, meta.ano)] = meta
+        k = _norm_key(meta.tipo_sigla, meta.numero, meta.ano)
+        by_key[k] = meta
+        by_key_all.setdefault(k, []).append(meta)
         urn_source_ids.setdefault(meta.urn, set()).add(meta.source_id)
+
+    def _is_unique_key(meta: NormaMeta) -> bool:
+        return len(by_key_all.get(_norm_key(meta.tipo_sigla, meta.numero, meta.ano), ())) == 1
 
     # 1. Propagate explicit repeals across the corpus
     revogada_norma: dict[str, list[str]] = {}
-    revogada_norma_eventos: dict[str, list[tuple[int, NormaMeta, str, TextSpan | None]]] = {}
+    revogada_norma_eventos: dict[str, list[tuple[int, NormaMeta, str, TextSpan | None, bool]]] = {}
     revogado_artigo: dict[tuple[str, int], list[str]] = {}
-    revogado_artigo_eventos: dict[tuple[str, int], list[tuple[NormaMeta, TextSpan | None]]] = {}
-
+    revogado_artigo_eventos: dict[tuple[str, int], list[tuple[int, NormaMeta, TextSpan | None, bool]]] = {}
     for meta in catalog:
         parsed = parsed_by_urn.get(meta.urn)
         if not parsed:
@@ -1370,10 +1722,14 @@ def analyze_corpus(
                 continue
             if rev.artigo == 0:
                 revogada_norma.setdefault(target.urn, []).append(meta.urn)
-                revogada_norma_eventos.setdefault(target.urn, []).append((meta_date, meta, rev.snippet, rev.span))
+                revogada_norma_eventos.setdefault(target.urn, []).append(
+                    (meta_date, meta, rev.snippet, rev.span, rev.clausula_inicio_provado)
+                )
             else:
                 revogado_artigo.setdefault((target.urn, rev.artigo), []).append(meta.urn)
-                revogado_artigo_eventos.setdefault((target.urn, rev.artigo), []).append((meta, rev.span))
+                revogado_artigo_eventos.setdefault((target.urn, rev.artigo), []).append(
+                    (meta_date, meta, rev.span, rev.clausula_inicio_provado)
+                )
 
     achados: list[Achado] = []
     seq = 0
@@ -1428,28 +1784,65 @@ def analyze_corpus(
 
     # 1b. Double repeals: a norm repealed in whole by two laws on strictly different dates
     for target_urn, events in revogada_norma_eventos.items():
-        by_repealer: dict[str, tuple[int, NormaMeta, str, TextSpan | None]] = {}
-        for ev_date, ev_meta, ev_snip, ev_span in events:
+        by_repealer: dict[str, tuple[int, NormaMeta, str, TextSpan | None, bool]] = {}
+        for ev_date, ev_meta, ev_snip, ev_span, ev_proven in events:
             if ev_date > 0 and ev_meta.urn not in by_repealer:
-                by_repealer[ev_meta.urn] = (ev_date, ev_meta, ev_snip, ev_span)
+                by_repealer[ev_meta.urn] = (ev_date, ev_meta, ev_snip, ev_span, ev_proven)
         ordered = sorted(by_repealer.values(), key=lambda x: (x[0], x[1].urn))
         if len(ordered) >= 2:
-            first_date, first_meta, _, first_span = ordered[0]
+            first_date, first_meta, _, first_span, first_proven = ordered[0]
             target_meta = next((m for m in catalog if m.urn == target_urn), None)
             if target_meta is None:
                 continue
             label_alvo = f"{target_meta.tipo_sigla} {target_meta.numero}/{target_meta.ano}"
             label_first = f"{first_meta.tipo_sigla} {first_meta.numero}/{first_meta.ano}"
-            for sec_date, sec_meta, sec_snip, sec_span in ordered[1:]:
+            for sec_date, sec_meta, sec_snip, sec_span, sec_proven in ordered[1:]:
                 if first_date < sec_date:
                     aid, thm = next_id("rev_dup")
                     label_sec = f"{sec_meta.tipo_sigla} {sec_meta.numero}/{sec_meta.ano}"
                     evidencias = [
+                        *catalog_record_evidence(target_meta, "cat_alvo"),
                         text_span_evidence(first_meta, parsed_by_urn[first_meta.urn], first_span, "primeira_revogacao"),
-                        catalog_field_evidence(first_meta, "data", "data_primeira_revogacao"),
+                        *catalog_record_evidence(first_meta, "cat_rev1"),
                         text_span_evidence(sec_meta, parsed_by_urn[sec_meta.urn], sec_span, "segunda_revogacao"),
-                        catalog_field_evidence(sec_meta, "data", "data_segunda_revogacao"),
+                        *catalog_record_evidence(sec_meta, "cat_rev2"),
                     ]
+                    dec1 = (
+                        decode_repeal_clause_strict(first_span.trecho_exato) if (first_span and first_proven) else None
+                    )
+                    dec2 = decode_repeal_clause_strict(sec_span.trecho_exato) if (sec_span and sec_proven) else None
+                    extracao_mode = "nao_verificada"
+                    extracao_motivo = ""
+                    if not (_is_unique_key(target_meta) and _is_unique_key(first_meta) and _is_unique_key(sec_meta)):
+                        extracao_motivo = "chave_catalogo_ambigua"
+                    elif not (
+                        _catalog_meta_verifiable(target_meta)
+                        and _catalog_meta_verifiable(first_meta)
+                        and _catalog_meta_verifiable(sec_meta)
+                    ):
+                        extracao_motivo = "catalogo_incompleto_ou_invalido"
+                    elif (
+                        first_meta.urn == sec_meta.urn
+                        or first_meta.urn == target_meta.urn
+                        or sec_meta.urn == target_meta.urn
+                    ):
+                        extracao_motivo = "emissor_invalido"
+                    elif (
+                        dec1 is None
+                        or dec2 is None
+                        or dec1["artigo"] != 0
+                        or dec2["artigo"] != 0
+                        or not _decoded_key_matches_meta(dec1, target_meta)
+                        or not _decoded_key_matches_meta(dec2, target_meta)
+                    ):
+                        extracao_motivo = "clausula_revogacao_nao_decodificavel"
+                    elif (
+                        _valid_iso_date_int(first_meta.data) != first_date
+                        or _valid_iso_date_int(sec_meta.data) != sec_date
+                    ):
+                        extracao_motivo = "data_invalida"
+                    else:
+                        extracao_mode = "verificada_no_kernel"
                     achados.append(
                         Achado(
                             id=aid,
@@ -1466,9 +1859,14 @@ def analyze_corpus(
                             detalhe=f"{label_alvo} já revogada por {label_first} ({first_date}) e revogada novamente em {sec_date}",
                             trecho=sec_snip,
                             teorema=thm,
-                            payload={"primeira": first_date, "segunda": sec_date},
+                            payload={
+                                "primeira": first_date,
+                                "segunda": sec_date,
+                                "base_data": "sancaoCatalogo",
+                            },
                             evidencias=evidencias,
-                            extracao="nao_verificada",
+                            extracao=extracao_mode,
+                            extracao_motivo=extracao_motivo,
                         )
                     )
 
@@ -2538,9 +2936,32 @@ def analyze_corpus(
                 aid, thm = next_id("rem_fut")
                 evidencias = [
                     text_span_evidence(meta, parsed, rem.span, "remissao_origem"),
-                    catalog_field_evidence(meta, "data", "data_origem"),
-                    catalog_field_evidence(target, "data", "data_alvo"),
+                    *catalog_record_evidence(meta, "cat_origem"),
+                    *catalog_record_evidence(target, "cat_alvo"),
                 ]
+                dec_cit = decode_citation_strict(rem.span.trecho_exato) if rem.span else None
+                extracao_mode = "nao_verificada"
+                extracao_motivo = ""
+                if not _is_unique_key(target):
+                    extracao_motivo = "chave_catalogo_ambigua"
+                elif not (_catalog_meta_verifiable(meta) and _catalog_meta_verifiable(target)):
+                    extracao_motivo = "catalogo_incompleto_ou_invalido"
+                elif meta.urn == target.urn:
+                    extracao_motivo = "auto_remissao"
+                elif (
+                    dec_cit is None
+                    or dec_cit["artigo"] != rem.artigo
+                    or dec_cit["paragrafo"] != rem.paragrafo
+                    or not _decoded_key_matches_meta(dec_cit, target)
+                ):
+                    extracao_motivo = "citacao_nao_decodificavel_ou_conflito_data"
+                elif (
+                    _valid_iso_date_int(meta.data) != data_sancao_int
+                    or _valid_iso_date_int(target.data) != target_date_int
+                ):
+                    extracao_motivo = "data_invalida"
+                else:
+                    extracao_mode = "verificada_no_kernel"
                 achados.append(
                     Achado(
                         id=aid,
@@ -2557,28 +2978,100 @@ def analyze_corpus(
                         detalhe=f"Norma de {data_sancao_int} cita norma posterior {label_alvo} ({target_date_int})",
                         trecho=rem.snippet,
                         teorema=thm,
-                        payload={"data_origem": data_sancao_int, "data_alvo": target_date_int},
+                        payload={
+                            "data_origem": data_sancao_int,
+                            "data_alvo": target_date_int,
+                            "artigo": rem.artigo,
+                            "paragrafo": rem.paragrafo,
+                        },
                         evidencias=evidencias,
-                        extracao="nao_verificada",
+                        extracao=extracao_mode,
+                        extracao_motivo=extracao_motivo,
                     )
                 )
 
             if target.urn in revogada_norma:
                 if meta.urn in revogada_norma[target.urn] or target.urn in self_repealed_targets:
                     continue
+                if (
+                    target_parsed is not None
+                    and target_parsed.self_revogada_ref is not None
+                    and target_parsed.self_revogada_ref == _norm_key(meta.tipo_sigla, meta.numero, meta.ano)
+                ):
+                    continue
                 if any(k in snip_low for k in ("revogad", "revoga ", "revoga-se", "revogam", "revogando")):
                     continue
                 aid, thm = next_id("rem_norma_rev")
+                operative_evs = sorted(
+                    (
+                        (ev_date, ev_meta, ev_span, ev_proven)
+                        for ev_date, ev_meta, _, ev_span, ev_proven in revogada_norma_eventos.get(target.urn, [])
+                        if ev_meta.urn != meta.urn
+                        and ev_meta.urn != target.urn
+                        and ev_span is not None
+                        and ev_meta.urn in parsed_by_urn
+                    ),
+                    key=lambda x: (x[0] if x[0] > 0 else 99999999, x[1].urn),
+                )
                 evidencias = [text_span_evidence(meta, parsed, rem.span, "remissao_origem")]
-                if target_parsed and target_parsed.self_revogada_span is not None:
+                extracao_mode = "nao_verificada"
+                extracao_motivo = ""
+                resultado_temporal = "dataDesconhecida"
+                rev_date_chosen = 0
+
+                if operative_evs:
+                    rev_date_chosen, rev_meta, rev_span, rev_proven = operative_evs[0]
+                    evidencias.extend(catalog_record_evidence(meta, "cat_origem"))
+                    evidencias.extend(catalog_record_evidence(target, "cat_alvo"))
                     evidencias.append(
-                        text_span_evidence(target, target_parsed, target_parsed.self_revogada_span, "revogacao_alvo")
+                        text_span_evidence(rev_meta, parsed_by_urn[rev_meta.urn], rev_span, "revogacao_alvo")
                     )
-                elif revogada_norma_eventos.get(target.urn):
-                    _, rev_meta, _, rev_span = revogada_norma_eventos[target.urn][0]
-                    if rev_span is not None and rev_meta.urn in parsed_by_urn:
+                    evidencias.extend(catalog_record_evidence(rev_meta, "cat_revogadora"))
+                    orig_d = _valid_iso_date_int(meta.data)
+                    rev_d = _valid_iso_date_int(rev_meta.data)
+                    if orig_d is not None and rev_d is not None:
+                        if rev_d > data_corte:
+                            resultado_temporal = "revogadaAposCorte"
+                        elif rev_d <= orig_d:
+                            resultado_temporal = "jaQuebradaNaOrigem"
+                        else:
+                            resultado_temporal = "quebrouEmVida"
+                    dec_cit = decode_citation_strict(rem.span.trecho_exato) if rem.span else None
+                    dec_rev = decode_repeal_clause_strict(rev_span.trecho_exato) if rev_proven else None
+                    if not (_is_unique_key(target) and _is_unique_key(rev_meta)):
+                        extracao_motivo = "chave_catalogo_ambigua"
+                    elif not (
+                        _catalog_meta_verifiable(meta)
+                        and _catalog_meta_verifiable(target)
+                        and _catalog_meta_verifiable(rev_meta)
+                    ):
+                        extracao_motivo = "catalogo_incompleto_ou_invalido"
+                    elif resultado_temporal == "revogadaAposCorte":
+                        extracao_motivo = "revogada_apos_corte"
+                    elif resultado_temporal not in ("jaQuebradaNaOrigem", "quebrouEmVida"):
+                        extracao_motivo = "data_desconhecida"
+                    elif (
+                        dec_cit is None
+                        or dec_cit["artigo"] != rem.artigo
+                        or dec_cit["paragrafo"] != rem.paragrafo
+                        or not _decoded_key_matches_meta(dec_cit, target)
+                    ):
+                        extracao_motivo = "citacao_nao_decodificavel_ou_conflito_data"
+                    elif (
+                        dec_rev is None
+                        or dec_rev["artigo"] != 0
+                        or not _decoded_key_matches_meta(dec_rev, target)
+                    ):
+                        extracao_motivo = "clausula_revogacao_nao_decodificavel"
+                    else:
+                        extracao_mode = "verificada_no_kernel"
+                else:
+                    extracao_motivo = "cabecalho_consolidado_sem_clausula_operativa"
+                    if target_parsed and target_parsed.self_revogada_span is not None:
                         evidencias.append(
-                            text_span_evidence(rev_meta, parsed_by_urn[rev_meta.urn], rev_span, "revogacao_alvo")
+                            text_span_evidence(
+                                target, target_parsed, target_parsed.self_revogada_span, "revogacao_alvo"
+                            )
                         )
                 achados.append(
                     Achado(
@@ -2603,9 +3096,14 @@ def analyze_corpus(
                             "anexos_opacos": False,
                             "remissao": {"artigo": rem.artigo, "paragrafo": rem.paragrafo, "inciso": 0},
                             "esperado": "normaRevogada",
+                            "base_data": "sancaoCatalogo",
+                            "data_corte": data_corte,
+                            "resultado_temporal": resultado_temporal,
+                            "data_revogacao": rev_date_chosen,
                         },
                         evidencias=evidencias,
-                        extracao="nao_verificada",
+                        extracao=extracao_mode,
+                        extracao_motivo=extracao_motivo,
                     )
                 )
                 continue
@@ -2686,21 +3184,94 @@ def analyze_corpus(
                         },
                         evidencias=evidencias,
                         extracao="nao_verificada",
+                        extracao_motivo="ausencia_sem_cobertura_integral_no_kernel",
                     )
                 )
             elif target_art is not None and art_revoked:
                 aid, thm = next_id("rem_art_rev")
+                operative_art_evs = sorted(
+                    (
+                        (ev_date, ev_meta, ev_span, ev_proven)
+                        for ev_date, ev_meta, ev_span, ev_proven in revogado_artigo_eventos.get(
+                            (target.urn, rem.artigo), []
+                        )
+                        if ev_meta.urn != meta.urn
+                        and ev_meta.urn != target.urn
+                        and ev_span is not None
+                        and ev_meta.urn in parsed_by_urn
+                    ),
+                    key=lambda x: (x[0] if x[0] > 0 else 99999999, x[1].urn),
+                )
+                target_art_head_span = _article_header_span(target_art.span)
                 evidencias = [text_span_evidence(meta, parsed, rem.span, "remissao_origem")]
-                if target_art.span is not None:
+                if target_art_head_span is not None:
+                    evidencias.append(
+                        text_span_evidence(target, target_parsed, target_art_head_span, "artigo_alvo_revogado")
+                    )
+                elif target_art.span is not None:
                     evidencias.append(
                         text_span_evidence(target, target_parsed, target_art.span, "artigo_alvo_revogado")
                     )
-                if revogado_artigo_eventos.get((target.urn, rem.artigo)):
-                    rev_meta, rev_span = revogado_artigo_eventos[(target.urn, rem.artigo)][0]
-                    if rev_span is not None and rev_meta.urn in parsed_by_urn:
-                        evidencias.append(
-                            text_span_evidence(rev_meta, parsed_by_urn[rev_meta.urn], rev_span, "revogacao_artigo_alvo")
-                        )
+                extracao_mode = "nao_verificada"
+                extracao_motivo = ""
+                resultado_temporal = "dataDesconhecida"
+                rev_art_date = 0
+
+                if operative_art_evs:
+                    rev_art_date, rev_meta, rev_span, rev_proven = operative_art_evs[0]
+                    evidencias.extend(catalog_record_evidence(meta, "cat_origem"))
+                    evidencias.extend(catalog_record_evidence(target, "cat_alvo"))
+                    evidencias.append(
+                        text_span_evidence(rev_meta, parsed_by_urn[rev_meta.urn], rev_span, "revogacao_artigo_alvo")
+                    )
+                    evidencias.extend(catalog_record_evidence(rev_meta, "cat_revogadora"))
+                    orig_d = _valid_iso_date_int(meta.data)
+                    rev_d = _valid_iso_date_int(rev_meta.data)
+                    if orig_d is not None and rev_d is not None:
+                        if rev_d > data_corte:
+                            resultado_temporal = "revogadaAposCorte"
+                        elif rev_d <= orig_d:
+                            resultado_temporal = "jaQuebradaNaOrigem"
+                        else:
+                            resultado_temporal = "quebrouEmVida"
+                    dec_cit = decode_citation_strict(rem.span.trecho_exato) if rem.span else None
+                    dec_rev = decode_repeal_clause_strict(rev_span.trecho_exato) if rev_proven else None
+                    dec_art = (
+                        decode_article_header_strict(target_art_head_span.trecho_exato)
+                        if target_art_head_span is not None
+                        else None
+                    )
+                    if not (_is_unique_key(target) and _is_unique_key(rev_meta)):
+                        extracao_motivo = "chave_catalogo_ambigua"
+                    elif not (
+                        _catalog_meta_verifiable(meta)
+                        and _catalog_meta_verifiable(target)
+                        and _catalog_meta_verifiable(rev_meta)
+                    ):
+                        extracao_motivo = "catalogo_incompleto_ou_invalido"
+                    elif resultado_temporal == "revogadaAposCorte":
+                        extracao_motivo = "revogada_apos_corte"
+                    elif resultado_temporal not in ("jaQuebradaNaOrigem", "quebrouEmVida"):
+                        extracao_motivo = "data_desconhecida"
+                    elif dec_art != rem.artigo:
+                        extracao_motivo = "cabecalho_artigo_nao_decodificavel"
+                    elif (
+                        dec_cit is None
+                        or dec_cit["artigo"] != rem.artigo
+                        or dec_cit["paragrafo"] != rem.paragrafo
+                        or not _decoded_key_matches_meta(dec_cit, target)
+                    ):
+                        extracao_motivo = "citacao_nao_decodificavel_ou_conflito_data"
+                    elif (
+                        dec_rev is None
+                        or dec_rev["artigo"] != rem.artigo
+                        or not _decoded_key_matches_meta(dec_rev, target)
+                    ):
+                        extracao_motivo = "clausula_revogacao_artigo_nao_decodificavel"
+                    else:
+                        extracao_mode = "verificada_no_kernel"
+                else:
+                    extracao_motivo = "marcador_inline_sem_data"
                 achados.append(
                     Achado(
                         id=aid,
@@ -2724,9 +3295,14 @@ def analyze_corpus(
                             "anexos_opacos": False,
                             "remissao": {"artigo": rem.artigo, "paragrafo": rem.paragrafo, "inciso": 0},
                             "esperado": "artigoRevogado",
+                            "base_data": "sancaoCatalogo",
+                            "data_corte": data_corte,
+                            "resultado_temporal": resultado_temporal,
+                            "data_revogacao": rev_art_date,
                         },
                         evidencias=evidencias,
-                        extracao="nao_verificada",
+                        extracao=extracao_mode,
+                        extracao_motivo=extracao_motivo,
                     )
                 )
 
@@ -2746,9 +3322,11 @@ def analyze_corpus(
             else ([r for r in votacoes if isinstance(r, dict)] if isinstance(votacoes, list) else [])
         )
         vote_by_id: dict[int, dict] = {}
+        vote_id_counts: dict[int, int] = {}
         for rec in raw_vote_records:
             vid = rec.get("id")
             if isinstance(vid, int) and not isinstance(vid, bool) and vid > 0:
+                vote_id_counts[vid] = vote_id_counts.get(vid, 0) + 1
                 vote_by_id[vid] = rec
         votacoes_label = votacoes_source or "votacoes.json"
         config_label = quorum_config_source or "quorum_config.json"
@@ -2772,9 +3350,16 @@ def analyze_corpus(
                 }
                 if rnd.get("turno"):
                     payload["turno"] = rnd["turno"]
-                quorum_evidencias = [catalog_field_evidence(meta, "urn", "norma_quorum")]
-                vote_rec = vote_by_id.get(rnd["votacao_id"]) if rnd.get("votacao_id") is not None else None
-                if vote_rec is None:
+                vid = rnd.get("votacao_id")
+                has_unique_vote_id = (
+                    isinstance(vid, int)
+                    and not isinstance(vid, bool)
+                    and vid > 0
+                    and vote_id_counts.get(vid, 0) == 1
+                )
+                vote_rec = vote_by_id.get(vid) if has_unique_vote_id else None
+                fallback_vote_rec = vote_rec
+                if fallback_vote_rec is None:
                     for rec in raw_vote_records:
                         raw_mid = rec["materia"] if "materia" in rec else rec.get("materia_id")
                         rec_sim = rec["numero_votos_sim"] if "numero_votos_sim" in rec else rec.get("sim")
@@ -2790,11 +3375,27 @@ def analyze_corpus(
                             and rec_nao == rnd["nao"]
                             and (rec_abs if rec_abs is not None else 0) == rnd["abstencoes"]
                         ):
-                            vote_rec = rec
+                            fallback_vote_rec = rec
                             break
-                if vote_rec is not None:
+                extracao_mode = "nao_verificada"
+                extracao_motivo = ""
+                if not has_unique_vote_id or vote_rec is None:
+                    extracao_motivo = "votacao_sem_id_unico"
+                elif quorum_config is None:
+                    extracao_motivo = "config_quorum_ausente"
+                elif not _catalog_meta_verifiable(meta):
+                    extracao_motivo = "catalogo_incompleto_ou_invalido"
+                elif not isinstance(entry.get("materia_id"), int) or entry["materia_id"] <= 0:
+                    extracao_motivo = "materia_invalida"
+                else:
+                    extracao_mode = "verificada_no_kernel"
+
+                quorum_evidencias = [
+                    *catalog_record_evidence(meta, "cat_norma", include_materia=True),
+                ]
+                if fallback_vote_rec is not None:
                     quorum_evidencias.append(
-                        vote_record_evidence(meta, vote_rec, votacoes_source=votacoes_label)
+                        vote_record_evidence(meta, fallback_vote_rec, votacoes_source=votacoes_label)
                     )
                 if quorum_config is not None:
                     quorum_evidencias.append(
@@ -2825,6 +3426,8 @@ def analyze_corpus(
                         teorema=thm,
                         payload=payload,
                         evidencias=quorum_evidencias,
+                        extracao=extracao_mode,
+                        extracao_motivo=extracao_motivo,
                     )
                 )
 
@@ -3138,6 +3741,7 @@ def analyze_corpus(
         "total_achados": len(achados),
         "por_categoria": by_cat,
         "por_extracao": by_extracao,
+        "data_corte": data_corte,
         "revogadas": revogadas_map,
         "faixas_multa": fine_audit,
         "achados_por_legislatura": achados_por_legislatura,

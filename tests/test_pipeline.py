@@ -28,8 +28,10 @@ from scripts.analyze import (
     EVIDENCIA_VALUES,
     analyze_corpus,
     canonical_catalog_record,
+    catalog_record_evidence,
     decode_repeated_word_pair_strict,
     resolve_catalog_evidence,
+    resolve_quorum_config_evidence,
     resolve_vote_evidence,
     verify_coexistencia_paragrafo_unico_strict,
     verify_duplicado_recorte_strict,
@@ -285,9 +287,9 @@ Art. 3º Esta lei entra em vigor na data de sua publicação.
             lean_code = (root / "BrLaw" / "Achados" / "Mcr.lean").read_text(encoding="utf-8")
             self.assertIn("decide +kernel", lean_code)
             self.assertIn("BrLaw.Evidencia.DataExtraidaConfere", lean_code)
-            self.assertIn("BrLaw.Evidencia.RegraSobreDadosExtraidos", lean_code)
-            self.assertIn(".normaRevogada", lean_code)
-            self.assertIn(".artigoInexistente", lean_code)
+            self.assertIn("BrLaw.Evidencia.RemissaoNormaRevogadaConfere", lean_code)
+            self.assertNotIn("BrLaw.Evidencia.RemissaoArtigoInexistenteConfere", lean_code)
+            self.assertIn("RegraSobreDadosExtraidos", lean_code)
 
             site_rows = generate_site(out_dir, root / "docs" / "index.html")
             self.assertEqual(site_rows, len(achados))
@@ -443,8 +445,8 @@ Art. 4º Revogam-se as disposições em contrário.
             lean_code = (root / "BrLaw" / "Achados" / "Mcr.lean").read_text(encoding="utf-8")
             self.assertIn("BrLaw.Regras.podeAlterar", lean_code)
             self.assertIn("BrLaw.Evidencia.CoexistenciaParagrafoUnicoConfere", lean_code)
-            self.assertIn("BrLaw.Regras.revogacaoDuplicada", lean_code)
-            self.assertIn("BrLaw.Regras.remissaoFutura", lean_code)
+            self.assertIn("BrLaw.Evidencia.RevogacaoDuplicadaConfere", lean_code)
+            self.assertIn("BrLaw.Evidencia.RemissaoFuturaConfere", lean_code)
             self.assertIn("BrLaw.Evidencia.CreditoAdicionalSomaIncorretaExtraidaConfere", lean_code)
             self.assertIn("BrLaw.Evidencia.PublicacaoAnteriorSancaoExtraidaConfere", lean_code)
             self.assertIn("BrLaw.Regras.clausulaRevogacaoGenericaProibida", lean_code)
@@ -825,7 +827,21 @@ Art. 2º Esta Lei entra em vigor na data de sua publicação.
         self.assertEqual(summary["quorum"]["desconhecido"], 1)
 
         ev_by_papel = {ev.papel: ev for ev in qa.evidencias}
-        self.assertEqual(set(ev_by_papel.keys()), {"norma_quorum", "votacao_sapl", "config_quorum"})
+        self.assertEqual(
+            set(ev_by_papel.keys()),
+            {
+                "cat_norma_source_id",
+                "cat_norma_urn",
+                "cat_norma_tipo_sigla",
+                "cat_norma_numero",
+                "cat_norma_ano",
+                "cat_norma_data",
+                "cat_norma_materia_id",
+                "votacao_sapl",
+                "config_quorum",
+            },
+        )
+        self.assertEqual(qa.extracao, "verificada_no_kernel")
         vote_ev = ev_by_papel["votacao_sapl"]
         cfg_ev = ev_by_papel["config_quorum"]
         self.assertEqual(vote_ev.tipo_fonte, "votacao_sapl")
@@ -877,7 +893,7 @@ Art. 2º Esta Lei entra em vigor na data de sua publicação.
             self.assertIn("tipoFonte := .configQuorum", lean_code)
             self.assertIn("votacoes.json?id=7002", lean_code)
             self.assertIn(
-                "(BrLaw.Quorum.avaliar .maioriaAbsoluta (some 13) (some ⟨6, 5, 1⟩) = .insuficiente) := by decide +kernel",
+                "BrLaw.Quorum.QuorumInsuficienteConfere",
                 lean_code,
             )
 
@@ -6918,6 +6934,7 @@ _TIPO_INFO = {
     "LC": (2, "Lei Complementar"),
     "LOM": (3, "Lei Orgânica"),
     "ELO": (11, "Emenda à Lei Orgânica"),
+    "DL": (12, "Decreto Legislativo"),
 }
 
 
@@ -6988,7 +7005,7 @@ def _build_negative_control_cases() -> list[dict]:
         {
             "name": "revogacao_duplicada",
             "categoria": "revogacao_duplicada",
-            "lean_token": "BrLaw.Regras.revogacaoDuplicada",
+            "lean_token": "BrLaw.Evidencia.RevogacaoDuplicadaConfere",
             "bad": [
                 (lc_target, "Art. 1º Norma base.\n"),
                 (lc_rep1, "Art. 1º Fica revogada a Lei Complementar nº 10/2010.\n"),
@@ -7017,7 +7034,7 @@ def _build_negative_control_cases() -> list[dict]:
             "expect": {
                 "norma_origem": "LC 30/2018",
                 "norma_alvo": "LC 10/2010",
-                "payload": {"primeira": 20150301, "segunda": 20180615},
+                "payload_subset": {"primeira": 20150301, "segunda": 20180615, "base_data": "sancaoCatalogo"},
             },
         },
         {
@@ -7315,7 +7332,7 @@ def _build_negative_control_cases() -> list[dict]:
         {
             "name": "remissao_futura",
             "categoria": "remissao_futura",
-            "lean_token": "BrLaw.Regras.remissaoFutura",
+            "lean_token": "BrLaw.Evidencia.RemissaoFuturaConfere",
             "bad": [
                 (
                     _make_meta(900, "LO", "900", "2018-06-15", data_publicacao="2018-06-16"),
@@ -7335,13 +7352,13 @@ def _build_negative_control_cases() -> list[dict]:
             "expect": {
                 "norma_origem": "LO 900/2018",
                 "norma_alvo": "LO 5400/2022",
-                "payload": {"data_origem": 20180615, "data_alvo": 20220120},
+                "payload_subset": {"data_origem": 20180615, "data_alvo": 20220120},
             },
         },
         {
             "name": "remissao_norma_revogada",
             "categoria": "remissao_norma_revogada",
-            "lean_token": ".normaRevogada",
+            "lean_token": "BrLaw.Evidencia.RemissaoNormaRevogadaConfere",
             "bad": [
                 (lc_target, "Art. 1º Norma antiga.\n"),
                 (lc_rep1, "Art. 1º Fica revogada, na íntegra, a Lei Complementar nº 10/2010.\n"),
@@ -7460,7 +7477,7 @@ def _build_negative_control_cases() -> list[dict]:
         {
             "name": "remissao_artigo_revogado_external_repeal",
             "categoria": "remissao_artigo_revogado",
-            "lean_token": ".artigoRevogado",
+            "lean_token": "BrLaw.Evidencia.RemissaoArtigoRevogadoConfere",
             "bad": [
                 (
                     lc_target,
@@ -7773,7 +7790,7 @@ def _build_negative_control_cases() -> list[dict]:
         {
             "name": "quorum_insuficiente",
             "categoria": "quorum_insuficiente",
-            "lean_token": "BrLaw.Quorum.avaliar .maioriaAbsoluta (some 13) (some ⟨6, 5, 1⟩) = .insuficiente",
+            "lean_token": "BrLaw.Quorum.QuorumInsuficienteConfere",
             "quorum_config": {"membros": 13, "regras_por_tipo": {"LC": "maioriaAbsoluta"}},
             "votacoes_bad": [
                 {
@@ -14216,6 +14233,519 @@ assert.equal(vm.runInContext("catState.sort + ':' + catState.dir", ov.ctx), "nor
             )
             res = subprocess.run([node, str(harness)], capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, res.stderr or res.stdout)
+
+
+class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
+    """Focused tests for issue #57 source-bound kernel witnesses and fail-closed guards."""
+
+    def test_parse_norma_self_revogada_and_closing_clause(self) -> None:
+        text = (
+            "LEI COMPLEMENTAR Nº 10/2010\n"
+            "(Revogada pela Lei Complementar nº 20/2015)\n"
+            "Art. 1º Primeira regra.\n"
+            "Art. 2º Segunda regra.\n"
+            "Art. 3º Esta lei entra em vigor na data de sua publicação.\n"
+        )
+        parsed = parse_norma_text(text)
+        self.assertTrue(parsed.self_revogada)
+        self.assertIsNotNone(parsed.self_revogada_span)
+        assert parsed.self_revogada_span is not None
+        self.assertIn("Revogada pela Lei Complementar nº 20/2015", parsed.self_revogada_span.trecho_exato)
+        self.assertEqual(parsed.self_revogada_ref, ("LC", "20", 2015))
+        self.assertIsNotNone(parsed.closing_clause_span)
+        assert parsed.closing_clause_span is not None
+        self.assertIn("entra em vigor", parsed.closing_clause_span.trecho_exato)
+
+    def test_resolve_catalog_evidence_normalizes_defaults_and_checks_pointer(self) -> None:
+        meta = _make_meta(701, "LC", "10", "2010-05-10", data_publicacao="2010-05-11")
+        evs = catalog_record_evidence(meta, "cat_alvo")
+        by_papel = {ev.papel: ev for ev in evs}
+        # Raw catalog entry omitting `materia_id` must normalize to the same canonical record
+        raw_entry = {
+            "urn": meta.urn,
+            "source_id": meta.source_id,
+            "tipo_id": meta.tipo_id,
+            "tipo_sigla": meta.tipo_sigla,
+            "tipo_descricao": meta.tipo_descricao,
+            "numero": meta.numero,
+            "ano": meta.ano,
+            "data": meta.data,
+            "data_publicacao": meta.data_publicacao,
+            "ementa": meta.ementa,
+            "url_norma": meta.url_norma,
+            "url_pdf": meta.url_pdf,
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            cat_path = Path(tmp) / "catalog.json"
+            cat_path.write_text(json.dumps([raw_entry]), encoding="utf-8")
+            res_ok, detail_ok = resolve_catalog_evidence(cat_path, asdict(by_papel["cat_alvo_data"]))
+            self.assertTrue(res_ok, detail_ok)
+            self.assertEqual(detail_ok, "2010-05-10")
+
+            # Tampered pointer must fail closed even if slice/hash remain valid
+            bad_ptr = asdict(by_papel["cat_alvo_data"])
+            bad_ptr["ponteiro_json"] = "/ano"
+            with self.assertRaises(ValueError):
+                resolve_catalog_evidence(cat_path, bad_ptr)
+
+    def test_resolve_quorum_config_evidence(self) -> None:
+        cfg = {"membros": 13, "regras_por_tipo": {"LC": "maioriaAbsoluta"}}
+        lc = _make_meta(702, "LC", "151", "2024-04-12", materia_id=9002)
+        vot = [
+            {
+                "id": 7002,
+                "materia": 9002,
+                "numero_votos_sim": 6,
+                "numero_votos_nao": 5,
+                "numero_votos_abstencoes": 1,
+                "resultado_nome": "Aprovado",
+                "resultado_natureza": "A",
+            }
+        ]
+        achados, _ = analyze_corpus([lc], {}, quorum_config=cfg, votacoes=vot)
+        qa = next(a for a in achados if a.categoria == "quorum_insuficiente")
+        cfg_ev = next(ev for ev in qa.evidencias if ev.papel == "config_quorum")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = Path(tmp) / "quorum_config.json"
+            cfg_path.write_text(json.dumps(cfg), encoding="utf-8")
+            ok, detail_ok = resolve_quorum_config_evidence(cfg_path, asdict(cfg_ev))
+            self.assertTrue(ok, detail_ok)
+
+            cfg_path.write_text(json.dumps({"membros": 15, "regras_por_tipo": {"LC": "maioriaAbsoluta"}}), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                resolve_quorum_config_evidence(cfg_path, asdict(cfg_ev))
+
+    def test_fail_closed_cross_ref_and_quorum_guards(self) -> None:
+        # 1. Duplicate catalog key (LC, 10, 2010) must fail closed on promotion
+        lc10_a = _make_meta(10, "LC", "10", "2010-05-10")
+        lc10_b = _make_meta(11, "LC", "10", "2010-05-12")
+        lc_rep = _make_meta(20, "LC", "20", "2015-03-01")
+        lc_src = _make_meta(30, "LC", "30", "2020-08-10")
+        ach_dup, _ = _run_fixture(
+            [
+                (lc10_a, "Art. 1º Base A.\n"),
+                (lc10_b, "Art. 1º Base B.\n"),
+                (lc_rep, "Art. 1º Fica revogada, na íntegra, a Lei Complementar nº 10/2010.\n"),
+                (lc_src, "Art. 1º Aplica-se a Lei Complementar nº 10/2010.\n"),
+            ]
+        )
+        rem_dup = [a for a in ach_dup if a.categoria == "remissao_norma_revogada"]
+        self.assertTrue(rem_dup)
+        self.assertEqual(rem_dup[0].extracao, "nao_verificada")
+        self.assertEqual(rem_dup[0].extracao_motivo, "chave_catalogo_ambigua")
+
+        # 2. Written date conflicting with catalog date must fail closed
+        lo_fut = _make_meta(50, "LO", "5400", "2022-01-20")
+        lo_src = _make_meta(51, "LO", "900", "2018-06-15")
+        ach_date_conflict, _ = _run_fixture(
+            [
+                (lo_src, "Art. 1º Aplica-se a Lei nº 5400, de 25 de janeiro de 2022.\n"),
+                (lo_fut, "Art. 1º Norma posterior.\n"),
+            ]
+        )
+        rem_fut = [a for a in ach_date_conflict if a.categoria == "remissao_futura"]
+        self.assertEqual(len(rem_fut), 1)
+        self.assertEqual(rem_fut[0].extracao, "nao_verificada")
+
+        # 3. Consolidated-header-only repeal without operative repealer stays nao_verificada
+        lc_hdr = _make_meta(60, "LC", "60", "2010-05-10")
+        lc_ref_hdr = _make_meta(61, "LC", "61", "2020-08-10")
+        ach_hdr, _ = _run_fixture(
+            [
+                (lc_hdr, "(Revogada pela Lei Complementar nº 99/2015)\nArt. 1º Base.\n"),
+                (lc_ref_hdr, "Art. 1º Aplica-se a Lei Complementar nº 60/2010.\n"),
+            ]
+        )
+        rem_hdr = [a for a in ach_hdr if a.categoria == "remissao_norma_revogada"]
+        self.assertEqual(len(rem_hdr), 1)
+        self.assertEqual(rem_hdr[0].extracao, "nao_verificada")
+        self.assertEqual(rem_hdr[0].extracao_motivo, "cabecalho_consolidado_sem_clausula_operativa")
+
+        # 4. Fixed as_of_date before repeal date -> revogadaAposCorte, does not promote
+        lc_t = _make_meta(70, "LC", "70", "2010-05-10")
+        lc_r = _make_meta(71, "LC", "71", "2025-03-01")
+        lc_s = _make_meta(72, "LC", "72", "2020-08-10")
+        ach_cutoff, summary_cutoff = analyze_corpus(
+            [lc_t, lc_r, lc_s],
+            {
+                lc_t.urn: parse_norma_text("Art. 1º Base.\n"),
+                lc_r.urn: parse_norma_text("Art. 1º Fica revogada, na íntegra, a Lei Complementar nº 70/2010.\n"),
+                lc_s.urn: parse_norma_text("Art. 1º Aplica-se a Lei Complementar nº 70/2010.\n"),
+            },
+            as_of_date="2024-01-01",
+        )
+        self.assertEqual(summary_cutoff["data_corte"], 20240101)
+        rem_cut = [a for a in ach_cutoff if a.categoria == "remissao_norma_revogada"]
+        self.assertEqual(len(rem_cut), 1)
+        self.assertEqual(rem_cut[0].extracao, "nao_verificada")
+        self.assertEqual(rem_cut[0].extracao_motivo, "revogada_apos_corte")
+
+        # 5. Inline undated (Revogado) article marker without external repealer stays nao_verificada
+        lc_art = _make_meta(80, "LC", "80", "2010-05-10")
+        lc_ref_art = _make_meta(81, "LC", "81", "2024-06-15")
+        ach_inline, _ = _run_fixture(
+            [
+                (lc_art, "Art. 1º Um.\nArt. 2º (Revogado)\nArt. 3º Vigência.\n"),
+                (lc_ref_art, "Art. 1º Aplica-se o art. 2º da Lei Complementar nº 80/2010.\n"),
+            ]
+        )
+        rem_inline = [a for a in ach_inline if a.categoria == "remissao_artigo_revogado"]
+        self.assertEqual(len(rem_inline), 1)
+        self.assertEqual(rem_inline[0].extracao, "nao_verificada")
+        self.assertEqual(rem_inline[0].extracao_motivo, "marcador_inline_sem_data")
+
+        # 6. Quorum with duplicate vote ID fails closed
+        lc_q = _make_meta(90, "LC", "90", "2024-04-12", materia_id=9900)
+        cfg = {"membros": 13, "regras_por_tipo": {"LC": "maioriaAbsoluta"}}
+        dup_vots = [
+            {
+                "id": 9901,
+                "materia": 9900,
+                "numero_votos_sim": 6,
+                "numero_votos_nao": 5,
+                "numero_votos_abstencoes": 1,
+                "resultado_nome": "Aprovado",
+                "resultado_natureza": "A",
+            },
+            {
+                "id": 9901,
+                "materia": 9900,
+                "numero_votos_sim": 6,
+                "numero_votos_nao": 5,
+                "numero_votos_abstencoes": 1,
+                "resultado_nome": "Aprovado",
+                "resultado_natureza": "A",
+            },
+        ]
+        ach_q, _ = analyze_corpus([lc_q], {}, quorum_config=cfg, votacoes=dup_vots)
+        qa_dup = [a for a in ach_q if a.categoria == "quorum_insuficiente"]
+        self.assertEqual(qa_dup, [])
+
+        # 7. Qualified whole-law repeal must not be clipped or promoted to verificada_no_kernel (P1 #1)
+        lo_base = _make_meta(100, "LO", "10", "2010-05-10")
+        lo_qual = _make_meta(101, "LO", "20", "2015-03-01")
+        lo_src = _make_meta(102, "LO", "30", "2020-08-10")
+        ach_qual, _ = _run_fixture(
+            [
+                (lo_base, "Art. 1º Regra base.\n"),
+                (lo_qual, "Art. 1º Fica revogada a Lei nº 10/2010 apenas quanto aos benefícios fiscais.\n"),
+                (lo_src, "Art. 1º Aplica-se a Lei nº 10/2010.\n"),
+            ]
+        )
+        rem_qual = [a for a in ach_qual if a.categoria == "remissao_norma_revogada"]
+        self.assertEqual(len(rem_qual), 1)
+        self.assertEqual(rem_qual[0].extracao, "nao_verificada")
+        rev_evs = [e for e in rem_qual[0].evidencias if e.papel == "revogacao_alvo"]
+        self.assertTrue(rev_evs)
+        self.assertIn("apenas quanto aos benefícios fiscais", rev_evs[0].trecho_exato)
+
+        ach_unqual, _ = _run_fixture(
+            [
+                (lo_base, "Art. 1º Regra base.\n"),
+                (lo_qual, "Art. 1º Fica revogada a Lei nº 10/2010.\n"),
+                (lo_src, "Art. 1º Aplica-se a Lei nº 10/2010.\n"),
+            ]
+        )
+        rem_unqual = [a for a in ach_unqual if a.categoria == "remissao_norma_revogada"]
+        self.assertEqual(len(rem_unqual), 1)
+        self.assertEqual(rem_unqual[0].extracao, "verificada_no_kernel")
+
+        # 7b. Negated, semicolon-ended, and scan-truncated repeal clauses fail closed
+        for label, rep_text, ref_text, expect_prefix in (
+            ("negacao_inicio", "Não fica revogada a Lei nº 10/2010.\n", "Art. 1º Aplica-se a Lei nº 10/2010.\n", "Não "),
+            (
+                "negacao_artigo",
+                "Art. 1º Não fica revogada a Lei nº 10/2010.\n",
+                "Art. 1º Aplica-se a Lei nº 10/2010.\n",
+                "Não ",
+            ),
+            (
+                "negacao_atras_401_espacos",
+                "Não" + (" " * 401) + "fica revogada a Lei nº 10/2010.\n",
+                "Art. 1º Aplica-se a Lei nº 10/2010.\n",
+                None,
+            ),
+            (
+                "ponto_e_virgula_ressalva",
+                "Art. 1º Fica revogada a Lei nº 10/2010; fica ressalvado o art. 2º da mesma lei.\n",
+                "Art. 1º Aplica-se o art. 2º da Lei nº 10/2010.\n",
+                None,
+            ),
+            (
+                "linha_em_branco",
+                "Art. 1º Fica revogada a Lei nº 10/2010\n\napenas quanto aos benefícios fiscais.\n",
+                "Art. 1º Aplica-se a Lei nº 10/2010.\n",
+                None,
+            ),
+            (
+                "limite_400_chars",
+                "Art. 1º Fica revogada a Lei nº 10/2010" + (" " * 420) + "apenas quanto aos benefícios fiscais.\n",
+                "Art. 1º Aplica-se a Lei nº 10/2010.\n",
+                None,
+            ),
+            (
+                "proposta_rejeitada_citacao_aspas",
+                "Art. 1º Fica rejeitada a seguinte proposta: “A medida produz efeitos imediatos. Fica revogada a Lei nº 10/2010.”\n",
+                "Art. 1º Aplica-se a Lei nº 10/2010.\n",
+                "Fica rejeitada",
+            ),
+            (
+                "proposta_rejeitada_multilinha_aspas",
+                "Art. 1º Fica rejeitada a seguinte proposta:\n“A medida produz efeitos imediatos.\nArt. 2º Fica revogada a Lei nº 10/2010.”\n",
+                "Art. 1º Aplica-se a Lei nº 10/2010.\n",
+                None,
+            ),
+            (
+                "proposta_rejeitada_aspas_simples_multilinha",
+                "Art. 1º Fica rejeitada a seguinte proposta:\n‘A medida produz efeitos imediatos.\nArt. 2º Fica revogada a Lei nº 10/2010.\nArt. 3º Outra disposição.’\n",
+                "Art. 1º Aplica-se a Lei nº 10/2010.\n",
+                None,
+            ),
+            (
+                "proposta_rejeitada_aspas_simples_retas",
+                "Art. 1º Fica rejeitada a seguinte proposta:\n'A medida produz efeitos imediatos.\nArt. 2º Fica revogada a Lei nº 10/2010.\nArt. 3º Outra disposição.'\n",
+                "Art. 1º Aplica-se a Lei nº 10/2010.\n",
+                None,
+            ),
+            (
+                "proposta_rejeitada_aspas_simples_apostrofo",
+                "Art. 1º Fica rejeitada a seguinte proposta:\n‘Local: James’ Bar.\nArt. 2º Fica revogada a Lei nº 10/2010.\nArt. 3º Outra disposição.’\n",
+                "Art. 1º Aplica-se a Lei nº 10/2010.\n",
+                None,
+            ),
+            (
+                "proposta_rejeitada_aspas_simples_minuto",
+                "Art. 1º Fica rejeitada a seguinte proposta:\n'Coordenada 54° 02' oeste.\nArt. 2º Fica revogada a Lei nº 10/2010.\nArt. 3º Outra disposição.'\n",
+                "Art. 1º Aplica-se a Lei nº 10/2010.\n",
+                None,
+            ),
+            (
+                "proposta_rejeitada_aspas_duplas_polegada",
+                'Art. 1º Fica rejeitada a seguinte proposta:\n"Art. 2º O tubo mede 12" de diâmetro.\nArt. 3º Fica revogada a Lei nº 10/2010.\nArt. 4º Outra disposição."\n',
+                "Art. 1º Aplica-se a Lei nº 10/2010.\n",
+                None,
+            ),
+            (
+                "proposta_rejeitada_guillemet_nao_fechado",
+                "Art. 1º Fica rejeitada a seguinte proposta:\n«A medida produz efeitos imediatos.\nArt. 2º Fica revogada a Lei nº 10/2010.\nArt. 3º Outra disposição.»\n",
+                "Art. 1º Aplica-se a Lei nº 10/2010.\n",
+                None,
+            ),
+            (
+                "inciso_condicional_caput",
+                "Art. 1º Se for constatada fraude, aplicam-se as seguintes medidas:\nI - Fica revogada a Lei nº 10/2010.\n",
+                "Art. 1º Aplica-se a Lei nº 10/2010.\n",
+                "Se for constatada fraude",
+            ),
+            (
+                "paragrafo_condicional_caput",
+                "Art. 1º Se for constatada fraude, aplicam-se as seguintes medidas:\n§ 1º Fica revogada a Lei nº 10/2010.\n",
+                "Art. 1º Aplica-se a Lei nº 10/2010.\n",
+                "Se for constatada fraude",
+            ),
+            (
+                "abreviacao_condicional_etc",
+                "Em caso de fraude, omissão etc. fica revogada a Lei nº 10/2010.\n",
+                "Art. 1º Aplica-se a Lei nº 10/2010.\n",
+                "Em caso de fraude",
+            ),
+            (
+                "abreviacao_desconhecida_minuscula",
+                "Salvo decisão adm. fica revogada a Lei nº 10/2010.\n",
+                "Art. 1º Aplica-se a Lei nº 10/2010.\n",
+                "Salvo decisão",
+            ),
+            (
+                "digitos_nao_ascii_revogacao",
+                "Art. 1º Fica revogada a Lei nº 10/٢٠١٠.\n",
+                "Art. 1º Aplica-se a Lei nº 10/2010.\n",
+                None,
+            ),
+            (
+                "digitos_nao_ascii_citacao",
+                "Art. 1º Fica revogada a Lei nº 10/2010.\n",
+                "Art. 1º Aplica-se a Lei nº 10/٢٠١٠.\n",
+                None,
+            ),
+            (
+                "espaco_unicode_nao_suportado",
+                "Art. 1º Fica revogada a Lei\u2003nº 10/2010.\n",
+                "Art. 1º Aplica-se a Lei nº 10/2010.\n",
+                None,
+            ),
+        ):
+            with self.subTest(repeal_guard=label):
+                ach_guard, _ = _run_fixture(
+                    [
+                        (lo_base, "Art. 1º Regra base.\nArt. 2º Regra ressalvada.\n"),
+                        (lo_qual, rep_text),
+                        (lo_src, ref_text),
+                    ]
+                )
+                rem_guard = [a for a in ach_guard if a.categoria == "remissao_norma_revogada"]
+                self.assertEqual(len(rem_guard), 1)
+                self.assertEqual(rem_guard[0].extracao, "nao_verificada")
+                if expect_prefix is not None:
+                    rev_evs_g = [e for e in rem_guard[0].evidencias if e.papel == "revogacao_alvo"]
+                    self.assertTrue(rev_evs_g)
+                    self.assertTrue(
+                        rev_evs_g[0].trecho_exato.startswith(expect_prefix),
+                        rev_evs_g[0].trecho_exato,
+                    )
+
+        # 7b1. Balanced guillemet quotation in a prior article does not block a later repeal witness (P2)
+        ach_guil, _ = _run_fixture(
+            [
+                (lo_base, "Art. 1º Regra base.\n"),
+                (
+                    lo_qual,
+                    "Art. 1º Fica instituído o programa «Cidade Limpa».\nArt. 2º Fica revogada a Lei nº 10/2010.\n",
+                ),
+                (lo_src, "Art. 1º Aplica-se a Lei nº 10/2010.\n"),
+            ]
+        )
+        rem_guil = [a for a in ach_guil if a.categoria == "remissao_norma_revogada"]
+        self.assertEqual(len(rem_guil), 1)
+        self.assertEqual(rem_guil[0].extracao, "verificada_no_kernel")
+
+        # 7b2. Nonbreaking space (U+00A0) in repeal clause verifies identically in Python and Lean (P2)
+        ach_nbsp, _ = _run_fixture(
+            [
+                (lo_base, "Art. 1º Regra base.\n"),
+                (lo_qual, "Art. 1º Fica revogada a Lei\u00a0nº 10/2010.\n"),
+                (lo_src, "Art. 1º Aplica-se a Lei nº 10/2010.\n"),
+            ]
+        )
+        rem_nbsp = [a for a in ach_nbsp if a.categoria == "remissao_norma_revogada"]
+        self.assertEqual(len(rem_nbsp), 1)
+        self.assertEqual(rem_nbsp[0].extracao, "verificada_no_kernel")
+        rem_nbsp[0].id = "NBSP-00001"
+        rem_nbsp[0].teorema = "nbsp_repeal_witness"
+        nbsp_lean, nbsp_count = _render_module("NbspRepealCheck", [asdict(rem_nbsp[0])])
+        self.assertEqual(nbsp_count, 1)
+        self.assertIn("BrLaw.Evidencia.RemissaoNormaRevogadaConfere", nbsp_lean)
+        if os.environ.get("RUN_LEAN_FIXTURES") == "1":
+            lake = _require_lean_fixture_lake(self, "verify U+00A0 repeal witness under Lean kernel")
+            repo_root = Path(__file__).resolve().parent.parent
+            with tempfile.TemporaryDirectory() as tmp:
+                nbsp_file = Path(tmp) / "nbsp_repeal.lean"
+                nbsp_file.write_text(nbsp_lean, encoding="utf-8")
+                res_nbsp = subprocess.run(
+                    [lake, "env", "lean", str(nbsp_file)],
+                    cwd=repo_root,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(res_nbsp.returncode, 0, res_nbsp.stdout + "\n" + res_nbsp.stderr)
+
+        # 7c. Configured DL quorum shortfall generates a valid Lean kernel witness (P2)
+        dl_q = _make_meta(120, "DL", "12", "2024-05-10", materia_id=9920)
+        dl_cfg = {"membros": 13, "regras_por_tipo": {"DL": "maioriaAbsoluta"}}
+        dl_vots = [
+            {
+                "id": 9921,
+                "materia": 9920,
+                "numero_votos_sim": 6,
+                "numero_votos_nao": 5,
+                "numero_votos_abstencoes": 1,
+                "resultado_nome": "Aprovado",
+                "resultado_natureza": "A",
+            }
+        ]
+        ach_dl, _ = analyze_corpus([dl_q], {}, quorum_config=dl_cfg, votacoes=dl_vots)
+        qa_dl = [a for a in ach_dl if a.categoria == "quorum_insuficiente"]
+        self.assertEqual(len(qa_dl), 1)
+        self.assertEqual(qa_dl[0].extracao, "verificada_no_kernel")
+        qa_dl[0].id = "DL-00001"
+        qa_dl[0].teorema = "dl_quorum_shortfall"
+        dl_lean, dl_count = _render_module("DlQuorumCheck", [asdict(qa_dl[0])])
+        self.assertEqual(dl_count, 1)
+        self.assertIn("BrLaw.Quorum.QuorumInsuficienteConfere", dl_lean)
+        if os.environ.get("RUN_LEAN_FIXTURES") == "1":
+            lake = _require_lean_fixture_lake(self, "verify DL quorum witness under Lean kernel")
+            repo_root = Path(__file__).resolve().parent.parent
+            with tempfile.TemporaryDirectory() as tmp:
+                dl_file = Path(tmp) / "dl_quorum.lean"
+                dl_file.write_text(dl_lean, encoding="utf-8")
+                res_dl = subprocess.run(
+                    [lake, "env", "lean", str(dl_file)],
+                    cwd=repo_root,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(res_dl.returncode, 0, res_dl.stdout + "\n" + res_dl.stderr)
+
+        # 8. Uppercase final article (`ART. 4º`) must never be certified as missing in the kernel (P1 #2)
+        lo_upper = _make_meta(110, "LO", "40", "2010-05-10")
+        lo_ref_upper = _make_meta(111, "LO", "41", "2020-08-10")
+        ach_upper, _ = _run_fixture(
+            [
+                (
+                    lo_upper,
+                    "Art. 1º Primeira regra.\n"
+                    "Art. 2º Segunda regra.\n"
+                    "Art. 3º Terceira regra.\n"
+                    "ART. 4º Esta Lei entra em vigor na data de sua publicação.\n",
+                ),
+                (lo_ref_upper, "Art. 1º Aplica-se o art. 4º da Lei nº 40/2010.\n"),
+            ]
+        )
+        rem_upper = [a for a in ach_upper if a.categoria == "remissao_artigo_inexistente"]
+        for finding in rem_upper:
+            self.assertEqual(finding.extracao, "nao_verificada")
+            self.assertEqual(finding.extracao_motivo, "ausencia_sem_cobertura_integral_no_kernel")
+            forged = asdict(finding)
+            forged["extracao"] = "verificada_no_kernel"
+            with self.assertRaises(ValueError):
+                _render_module("ForgedMissingArt", [forged])
+
+    def test_five_witness_categories_tampering_under_lean(self) -> None:
+        lake = _require_lean_fixture_lake(self, "verify tampering rejection for all 5 new kernel witness categories")
+        cases_by_name = {c["name"]: c for c in _build_negative_control_cases()}
+        targets = [
+            ("revogacao_duplicada", "20150301 20180615", "20150301 20150301"),
+            ("remissao_futura", "20180615 20220120", "20220120 20180615"),
+            ("remissao_norma_revogada", ".jaQuebradaNaOrigem", ".vigente"),
+            ("remissao_artigo_revogado_external_repeal", " 200 0 .jaQuebradaNaOrigem", " 200 0 .vigente"),
+            ("quorum_insuficiente", " 13 7 6 5 1 9801 8101 :=", " 13 7 7 5 1 9801 8101 :="),
+        ]
+        repo_root = Path(__file__).resolve().parent.parent
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, old_tok, new_tok in targets:
+                with self.subTest(case=name):
+                    case = cases_by_name[name]
+                    achados, _ = _run_fixture(
+                        case["bad"],
+                        quorum_config=case.get("quorum_config"),
+                        votacoes=case.get("votacoes_bad"),
+                    )
+                    finding = next(a for a in achados if a.categoria == case["categoria"])
+                    self.assertEqual(finding.extracao, "verificada_no_kernel")
+                    finding.id = "TM-00001"
+                    finding.teorema = f"tm_{name}"
+                    content, count = _render_module("TamperCheck", [asdict(finding)])
+                    self.assertEqual(count, 1)
+
+                    good_file = Path(tmp) / f"{name}_good.lean"
+                    good_file.write_text(content, encoding="utf-8")
+                    ok = subprocess.run([lake, "env", "lean", str(good_file)], cwd=repo_root, capture_output=True, text=True)
+                    self.assertEqual(ok.returncode, 0, ok.stdout + "\n" + ok.stderr)
+
+                    tampered = content.replace(old_tok, new_tok, 1)
+                    self.assertNotEqual(tampered, content, f"Replacement token {old_tok!r} not found in {name}")
+                    # Prove the tampered claim is strictly false in the kernel (¬ P := by decide +kernel)
+                    negated = re.sub(
+                        r"(theorem tm_\w+ : )(.+)( := by decide \+kernel)",
+                        r"\1¬ (\2)\3",
+                        tampered,
+                        count=1,
+                    )
+                    self.assertNotEqual(negated, tampered)
+                    bad_file = Path(tmp) / f"{name}_neg.lean"
+                    bad_file.write_text(negated, encoding="utf-8")
+                    neg_ok = subprocess.run([lake, "env", "lean", str(bad_file)], cwd=repo_root, capture_output=True, text=True)
+                    self.assertEqual(neg_ok.returncode, 0, f"Expected kernel to prove ¬(tampered {name}):\n{neg_ok.stdout}\n{neg_ok.stderr}")
 
 
 if __name__ == "__main__":

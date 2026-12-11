@@ -67,6 +67,20 @@ RE_SELF_REVOGADA = re.compile(
     r"\(\s*Revogad[oa]\s+pela\s+(?:Lei\s+Complementar|Lei\s+Municipal|Lei\s+Ordin[áa]ria|Lei)\b",
     re.IGNORECASE,
 )
+RE_SELF_REVOGADA_FULL = re.compile(
+    r"\(\s*Revogad[oa]\s+pela\s+"
+    r"(Lei\s+Complementar|Lei\s+Municipal|Lei\s+Ordin[áa]ria|Lei)\s+"
+    r"(?:n[º°o\.]*\s*)?(\d{1,5}(?:\.\d{3})?)"
+    r"(?:\s*/\s*(\d{2,4})|\s*,?\s*de\s+\d{1,2}\s+de\s+[a-zçáéíóúâêôãõ]+\s+de\s+(\d{4}))"
+    r"[^()\n]{0,80}\)",
+    re.IGNORECASE,
+)
+RE_CLOSING_CLAUSE = re.compile(
+    r"(?:entra(?:r[áa])?\s+em\s+vigor|"
+    r"revog(?:am-se|adas?)\s+as\s+disposi[çc][õo]es\s+em\s+contr[áa]rio|"
+    r"data\s+de\s+sua\s+publica[çc][ãa]o)",
+    re.IGNORECASE,
+)
 
 RE_CONSOLIDATED_HISTORY = re.compile(
     r"Leis\.org\s*-|Download:\s*Anexo\s*-|"
@@ -628,6 +642,7 @@ class ParsedRevogacao:
     artigo: int  # 0 = whole norm
     snippet: str
     span: TextSpan | None = None
+    clausula_inicio_provado: bool = True
 
 
 @dataclass
@@ -733,9 +748,11 @@ class ParsedNorma:
     anexos_opacos: bool = False
     self_revogada: bool = False
     self_revogada_span: TextSpan | None = None
+    self_revogada_ref: tuple[str, str, int] | None = None
     has_consolidated_history: bool = False
     has_duplicate_scan: bool = False
     has_closing_clause: bool = False
+    closing_clause_span: TextSpan | None = None
     has_ocr_noise: bool = False
     has_unparsed_artigo: bool = False
     has_truncation: bool = False
@@ -1143,6 +1160,125 @@ def _extract_article_fine_ranges(
     return ranges
 
 
+_CLAUSE_ABBREVS = frozenset(
+    ("art", "arts", "n", "no", "nos", "inc", "par", "lc", "lo", "fl", "fls", "p", "etc", "obs", "ex", "cf", "nro", "num")
+)
+_RE_LEADING_ARTICLE_HEADING = re.compile(
+    r"^[ \t]*art(?:igo)?\.?\s*\d{1,4}(?:\s*[º°o])?(?:\s*-\s*[A-Z])?\s*(?:[-–—.]\s*)?",
+    re.IGNORECASE,
+)
+_RE_CLAUSE_BOUNDARY_LINE = re.compile(
+    r"^[ \t]*(?:"
+    r"art(?:igo)?\.?\s*\d|"
+    r"§\s*\d|"
+    r"par[áa]grafo\s+[úu]nico\b|"
+    r"[IVXLCDM]{1,10}(?:-[A-Z])?[ \t]*(?:[-–—]|\.|(?:\)))(?=\s|$)|"
+    r"[a-z](?:-[A-Z])?\)(?=\s|$)|"
+    r"['\".,;:|\-`]*\s*(?:gabinete\s+do\s+prefeito|pa[çc]o\s+municipal|sala\s+das\s+sess[õo]es)\b"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def _is_sentence_dot(text: str, pos: int) -> bool:
+    """Return True if text[pos] == '.' is a sentence terminator rather than a thousands or abbrev dot."""
+    if pos + 1 < len(text) and text[pos + 1].isdigit():
+        return False
+    word_start = pos
+    while word_start > 0 and text[word_start - 1].isalpha():
+        word_start -= 1
+    if word_start < pos and text[word_start:pos].lower() in _CLAUSE_ABBREVS:
+        return False
+    return True
+
+
+_CLOSING_QUOTES = frozenset(('"', "”", "»", "’", "'"))
+
+
+_AMBIGUOUS_QUOTES = frozenset(('"', "“", "”", "‘"))
+
+
+def _inside_unclosed_quote(text: str, pos: int) -> bool:
+    """Return True if ``pos`` is inside an unclosed guillemet or preceded by an ambiguous quote.
+
+    Guillemets (``«``/``»``) have distinct opening and closing glyphs and do not double as
+    apostrophes, arcminute marks, or inch marks, so balanced guillemet pairs in prior articles do
+    not block later repeals (unmatched ``«`` or ``»`` still fail closed). Double and single quote
+    glyphs (``"``, ``“``, ``”``, ``‘``, ``’``, ``'``) are ambiguous with inch/arcsecond marks,
+    arcminute marks, and trailing apostrophes, so any occurrence before ``pos`` fails closed
+    (ignoring only intra-word apostrophes with letters on both sides).
+    """
+    guillemet = 0
+    prefix = text[:pos]
+    for i, ch in enumerate(prefix):
+        if ch == "«":
+            guillemet += 1
+        elif ch == "»":
+            if guillemet == 0:
+                return True
+            guillemet -= 1
+        elif ch in _AMBIGUOUS_QUOTES:
+            return True
+        elif ch in ("'", "’"):
+            if not (i > 0 and i + 1 < len(prefix) and prefix[i - 1].isalpha() and prefix[i + 1].isalpha()):
+                return True
+    return guillemet > 0
+
+
+def _find_operative_clause_start(text: str, match_start: int, max_scan: int = 400) -> tuple[int, bool]:
+    """Scan backward from a repeal verb to an unquoted top-level ``Art.`` heading at line start.
+
+    Returns ``(start_offset, boundary_proven)``. Only a top-level article heading outside any open
+    quotation proves an independent operative start; child provisions (``§``, ``Parágrafo único``,
+    incisos, alíneas), bare sentence periods, and unheaded prose fail closed so governing parent
+    conditions, quoted proposals, and preceding negations are never clipped.
+    """
+    floor = max(0, match_start - max_scan)
+    pos = match_start - 1
+    while pos >= floor:
+        ch = text[pos]
+        if ch == "\n" or pos == floor:
+            line_start = pos + 1 if ch == "\n" else pos
+            if line_start == 0 or text[line_start - 1] == "\n":
+                m_head = _RE_LEADING_ARTICLE_HEADING.match(text[line_start:match_start])
+                if m_head:
+                    start = line_start + m_head.end()
+                    while start < match_start and text[start].isspace():
+                        start += 1
+                    return start, not _inside_unclosed_quote(text, line_start)
+        pos -= 1
+    start = floor
+    while start < match_start and text[start].isspace():
+        start += 1
+    return start, False
+
+
+def _extend_operative_clause_end(text: str, match_end: int, max_scan: int = 400) -> int:
+    """Extend a repeal match end to the end of its operative clause so qualifiers are never clipped."""
+    limit = min(len(text), match_end + max_scan)
+    pos = match_end
+    while pos < limit:
+        ch = text[pos]
+        if ch == ";":
+            return pos + 1
+        if ch == "." and _is_sentence_dot(text, pos):
+            return pos + 1
+        if ch == "\n":
+            nxt = pos + 1
+            while nxt < limit and text[nxt] in (" ", "\t", "\r"):
+                nxt += 1
+            if nxt >= limit or text[nxt] == "\n":
+                break
+            line_end = text.find("\n", nxt, limit)
+            next_line = text[nxt : line_end if line_end != -1 else limit]
+            if _RE_CLAUSE_BOUNDARY_LINE.match(next_line):
+                break
+        pos += 1
+    while pos > match_end and text[pos - 1].isspace():
+        pos -= 1
+    return pos
+
+
 def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma:
     """Parse a law's extracted text into structured articles, references, repeals, and text facts."""
     parsed = ParsedNorma(
@@ -1159,13 +1295,41 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
     body_text = text[: anexo_match.start()] if anexo_match else text
 
     # Check header (first 800 chars) for explicit consolidated repeal notice
-    self_rev_m = RE_SELF_REVOGADA.search(body_text[:800])
+    self_rev_full_m = RE_SELF_REVOGADA_FULL.search(body_text[:800])
+    self_rev_m = self_rev_full_m or RE_SELF_REVOGADA.search(body_text[:800])
     parsed.self_revogada = bool(self_rev_m)
     if self_rev_m:
         parsed.self_revogada_span = _make_span(text, line_starts, self_rev_m.start(), self_rev_m.end())
+    if self_rev_full_m:
+        rev_ano = _norm_year(self_rev_full_m.group(3), self_rev_full_m.group(4))
+        if rev_ano is not None:
+            parsed.self_revogada_ref = (
+                _norm_tipo(self_rev_full_m.group(1)),
+                _norm_num(self_rev_full_m.group(2)),
+                rev_ano,
+            )
     parsed.has_consolidated_history = bool(RE_CONSOLIDATED_HISTORY.search(text))
-    tail_norm = _strip_accents(body_text[-1500:])
+    tail_start = max(0, len(body_text) - 1500)
+    tail_text = body_text[tail_start:]
+    tail_norm = _strip_accents(tail_text)
     parsed.has_closing_clause = any(k in tail_norm for k in ("vigor", "publica", "revog"))
+    close_m = RE_CLOSING_CLAUSE.search(tail_text)
+    if close_m:
+        abs_s = tail_start + close_m.start()
+        abs_e = tail_start + close_m.end()
+        line_s = body_text.rfind("\n", tail_start, abs_s)
+        line_s = tail_start if line_s == -1 else line_s + 1
+        line_e = body_text.find("\n", abs_e)
+        if line_e == -1:
+            line_e = len(body_text)
+        while line_s < line_e and body_text[line_s].isspace():
+            line_s += 1
+        while line_e > line_s and body_text[line_e - 1].isspace():
+            line_e -= 1
+        if line_e - line_s > 240:
+            line_s, line_e = abs_s, abs_e
+        if line_e > line_s:
+            parsed.closing_clause_span = _make_span(text, line_starts, line_s, line_e)
 
     # 1. Articles and paragraphs (stop at signature block so attached Estatutos/Protocolos are not merged)
     sig_match = RE_SIGNATURE_END.search(body_text)
@@ -1449,6 +1613,10 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
         ano = _norm_year(m.group(5), m.group(6))
         if ano is None:
             continue
+        clause_start, clause_start_proven = _find_operative_clause_start(body_text, m.start())
+        clause_end = _extend_operative_clause_end(body_text, m.end())
+        if clause_end < len(body_text) and body_text[clause_end] in _CLOSING_QUOTES:
+            clause_start_proven = False
         repeal_spans.append((m.start(), m.end()))
         parsed.revogacoes.append(
             ParsedRevogacao(
@@ -1456,8 +1624,9 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
                 target_numero=_norm_num(m.group(4)),
                 target_ano=ano,
                 artigo=encode_artigo(int(m.group(1)), m.group(2)),
-                snippet=_snippet(body_text, m.start(), m.end()),
-                span=_make_span(text, line_starts, m.start(), m.end()),
+                snippet=_snippet(body_text, clause_start, clause_end),
+                span=_make_span(text, line_starts, clause_start, clause_end),
+                clausula_inicio_provado=clause_start_proven,
             )
         )
 
@@ -1467,6 +1636,10 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
         ano = _norm_year(m.group(3), m.group(4))
         if ano is None:
             continue
+        clause_start, clause_start_proven = _find_operative_clause_start(body_text, m.start())
+        clause_end = _extend_operative_clause_end(body_text, m.end())
+        if clause_end < len(body_text) and body_text[clause_end] in _CLOSING_QUOTES:
+            clause_start_proven = False
         repeal_spans.append((m.start(), m.end()))
         parsed.revogacoes.append(
             ParsedRevogacao(
@@ -1474,8 +1647,9 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
                 target_numero=_norm_num(m.group(2)),
                 target_ano=ano,
                 artigo=0,
-                snippet=_snippet(body_text, m.start(), m.end()),
-                span=_make_span(text, line_starts, m.start(), m.end()),
+                snippet=_snippet(body_text, clause_start, clause_end),
+                span=_make_span(text, line_starts, clause_start, clause_end),
+                clausula_inicio_provado=clause_start_proven,
             )
         )
 
