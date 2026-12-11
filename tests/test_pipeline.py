@@ -257,15 +257,12 @@ Art. 3º Esta lei entra em vigor na data de sua publicação.
 
             node = shutil.which("node")
             if node:
-                theme_m = re.search(r'<script id="theme-init">\n(.*?)\n  </script>', html, re.S)
-                self.assertIsNotNone(theme_m)
                 app_m = re.search(r"<script>\n(.*?)\n  </script>", html, re.S)
                 self.assertIsNotNone(app_m)
-                for name, script_src in (("theme-init.js", theme_m.group(1)), ("dashboard.js", app_m.group(1))):
-                    js_file = root / name
-                    js_file.write_text(script_src, encoding="utf-8")
-                    res = subprocess.run([node, "--check", str(js_file)], capture_output=True, text=True)
-                    self.assertEqual(res.returncode, 0, res.stderr)
+                js_file = root / "dashboard.js"
+                js_file.write_text(app_m.group(1), encoding="utf-8")
+                res = subprocess.run([node, "--check", str(js_file)], capture_output=True, text=True)
+                self.assertEqual(res.returncode, 0, res.stderr)
 
     def test_evidence_snapshot_fingerprint_ignores_invalid_or_missing_source_ids(self) -> None:
         valid_ev = {
@@ -3131,25 +3128,53 @@ const plain = v => JSON.parse(JSON.stringify(v));
             self.assertIn("feTurbulence", css)
             self.assertIn(".hand-rule", html)
 
-            # Light/dark theme tokens + early init script
-            self.assertIn('<script id="theme-init">', html)
-            self.assertIn(':root[data-theme="light"]', css)
-            self.assertIn(':root[data-theme="dark"]', css)
-            self.assertIn("@media (prefers-color-scheme: dark)", css)
-            self.assertIn('id="theme-toggle"', html)
+            # Automatic light/dark theme tokens via prefers-color-scheme (no manual switcher)
+            self.assertRegex(css, r":root\s*\{\s*color-scheme:\s*light;")
+            self.assertRegex(
+                css,
+                r"@media\s*\(prefers-color-scheme:\s*dark\)\s*\{\s*:root\s*\{\s*color-scheme:\s*dark;",
+            )
+            self.assertNotIn("theme-init", html)
+            self.assertNotIn("theme-toggle", html)
+            self.assertNotIn("data-theme", html)
+            self.assertNotIn("mcr-theme", html)
 
-            # Floating pill nav replaces sidebar
+            # Floating pill nav replaces sidebar and stays a single-row pill on mobile
             self.assertIn('class="nav-wrap"', html)
             self.assertIn('class="nav-pill"', html)
+            self.assertNotIn("nav-brand", html)
             self.assertNotIn('class="sidebar"', html)
             self.assertNotIn('id="audit-nav-cats"', html)
             self.assertNotIn('id="audit-nav-tipos"', html)
             self.assertNotIn('id="nav-cats"', html)
             self.assertNotIn('id="nav-tipos"', html)
 
-            # Home KPI strip and native <details> disclosure
+            mobile_nav_match = re.search(r"@media\s*\(max-width:\s*640px\)\s*\{(.*?)\n    \}", css, re.S)
+            self.assertIsNotNone(mobile_nav_match)
+            mobile_nav_css = mobile_nav_match.group(1)
+            self.assertRegex(mobile_nav_css, r"\.nav-pill\s*\{[^}]*border-radius:\s*var\(--radius-pill\);")
+            self.assertRegex(mobile_nav_css, r"\.nav-pill\s*\{[^}]*padding:\s*5px;")
+            self.assertRegex(mobile_nav_css, r"\.nav-pill\s*\{[^}]*flex-wrap:\s*nowrap;")
+            self.assertRegex(mobile_nav_css, r"\.nav-links\s*\{[^}]*flex-wrap:\s*nowrap;")
+            self.assertRegex(mobile_nav_css, r"\.nav-links\s*\{[^}]*overflow-x:\s*auto;")
+            self.assertRegex(mobile_nav_css, r"\.nav-link\s*\{[^}]*min-height:\s*44px;")
+            self.assertRegex(mobile_nav_css, r"\.nav-link:focus-visible\s*\{[^}]*outline-offset:\s*-2px;")
+            self.assertNotRegex(css, r"\.nav-pill\s*\{[^}]*border-radius:\s*var\(--radius-panel\);")
+            self.assertNotRegex(css, r"\.nav-link\.active\s*\{[^}]*text-decoration:\s*underline;")
+            self.assertNotRegex(css, r"\.home-hero\s+h1\s*\{[^}]*max-width:")
+            self.assertNotRegex(css, r"\.home-lead\s*\{[^}]*max-width:")
+            self.assertIn('<div class="findings-list" id="tbody"></div>', html)
+            self.assertRegex(
+                css,
+                r"\.evidence-list\s*\{[^}]*grid-template-columns:\s*repeat\(auto-fit,\s*minmax\(min\(100%,\s*260px\),\s*1fr\)\);",
+            )
+            self.assertRegex(css, r"\.evidence-item\s*\{[^}]*min-width:\s*0;")
+            self.assertIn('<tr class="law-row" data-open-id=', html)
+
+            # Home KPI strip and always-visible explanations panel
             self.assertIn('id="home-stats"', html)
-            self.assertIn('<details class="home-details" id="home-explanations">', html)
+            self.assertIn('<section class="panel" id="home-explanations">', html)
+            self.assertNotIn('<details class="home-details"', html)
 
             # Consistent dropdown toolbars above tables in both Auditoria and Catálogo
             for el_id in ("audit-cat", "audit-tipo", "audit-ano", "q", "law-tema", "law-tipo", "law-ano", "law-status", "law-q"):
@@ -3227,13 +3252,9 @@ basePayload.rows[0].origin_law_id = 1001;
 function runApp(opts = {{}}) {{
   const payloadObj = structuredClone(opts.payload || basePayload);
   const elements = new Map();
-  const storage = new Map(Object.entries(opts.storage || {{}}));
-  const blockStorage = !!opts.blockStorage;
-  const prefersDark = !!opts.prefersDark;
   const reducedMotion = !!opts.reducedMotion;
   const rafQueue = [];
   const ioInstances = [];
-  const docDataset = {{}};
 
   function parseCountEls(html) {{
     const found = [];
@@ -3349,22 +3370,10 @@ function runApp(opts = {{}}) {{
   const locationObj = {{ hash: opts.hash ?? "#inicio" }};
   const timers = [];
 
-  const localStorageStub = {{
-    getItem(k) {{
-      if (blockStorage) throw new Error("blocked");
-      return storage.has(k) ? storage.get(k) : null;
-    }},
-    setItem(k, v) {{
-      if (blockStorage) throw new Error("blocked");
-      storage.set(k, String(v));
-    }},
-  }};
-
   let nowMs = 1000;
   const sandbox = {{
     console,
     URLSearchParams,
-    localStorage: localStorageStub,
     performance: {{ now: () => nowMs }},
     setTimeout(fn, ms) {{
       const entry = {{ id: timers.length + 1, fn, ms, cleared: false }};
@@ -3398,9 +3407,6 @@ function runApp(opts = {{}}) {{
     history: {{ replaceState(_s, _t, url) {{ locationObj.hash = url; }} }},
     document: {{
       activeElement: null,
-      documentElement: {{
-        dataset: docDataset,
-      }},
       getElementById: getEl,
       addEventListener(type, fn) {{
         if (!docListeners.has(type)) docListeners.set(type, []);
@@ -3415,11 +3421,7 @@ function runApp(opts = {{}}) {{
       innerHeight: 800,
       matchMedia(q) {{
         return {{
-          matches: q.includes("prefers-color-scheme: dark")
-            ? prefersDark
-            : q.includes("prefers-reduced-motion")
-              ? reducedMotion
-              : false,
+          matches: q.includes("prefers-reduced-motion") ? reducedMotion : false,
           addEventListener() {{}},
         }};
       }},
@@ -3440,8 +3442,6 @@ function runApp(opts = {{}}) {{
     sandbox,
     ctx,
     getEl,
-    storage,
-    docDataset,
     timers,
     rafQueue,
     ioInstances,
@@ -3457,31 +3457,7 @@ function runApp(opts = {{}}) {{
   }};
 }}
 
-// 1. Theme toggle: OS dark default, persistence, and blocked-storage fallback
-{{
-  const app = runApp({{ prefersDark: true, hash: "#inicio" }});
-  const btn = app.getEl("theme-toggle");
-  assert.equal(btn.getAttribute("aria-pressed"), "true");
-
-  btn.dispatchEvent("click");
-  assert.equal(app.docDataset.theme, "light");
-  assert.equal(app.storage.get("mcr-theme"), "light");
-  assert.equal(btn.getAttribute("aria-pressed"), "false");
-
-  btn.dispatchEvent("click");
-  assert.equal(app.docDataset.theme, "dark");
-  assert.equal(app.storage.get("mcr-theme"), "dark");
-  assert.equal(btn.getAttribute("aria-pressed"), "true");
-}}
-{{
-  const app = runApp({{ blockStorage: true, prefersDark: false, hash: "#inicio" }});
-  const btn = app.getEl("theme-toggle");
-  btn.dispatchEvent("click");
-  assert.equal(app.docDataset.theme, "dark");
-  assert.equal(btn.getAttribute("aria-pressed"), "true");
-}}
-
-// 2. Count-up stats: IntersectionObserver + rAF settle at exact fmt() value, and reduced-motion instant fallback
+// 1. Count-up stats: IntersectionObserver + rAF settle at exact fmt() value, and reduced-motion instant fallback
 {{
   const app = runApp({{ hash: "#inicio", reducedMotion: false }});
   assert.ok(app.ioInstances.length >= 1);
@@ -4751,7 +4727,7 @@ class TestNegativeControlsAndEvidence(unittest.TestCase):
             html = out_html.read_text(encoding="utf-8")
             self.assertNotIn("Achados verificados", html)
             self.assertNotIn("Teoremas verificados", html)
-            self.assertIn("Ver proposição em Lean", html)
+            self.assertNotIn("Ver proposição em Lean", html)
             self.assertIn("Evidência não registrada", html)
             self.assertIn("ev-badge", html)
 
