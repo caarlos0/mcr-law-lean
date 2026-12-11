@@ -24,6 +24,7 @@ tasks:
         RUN_LEAN_FIXTURES=1 uv run python -m unittest -v
         tests.test_pipeline.TestParseAnalyzeAndGenLean.test_verified_evidence_theorems_under_lean
         tests.test_pipeline.TestNegativeControlsAndEvidence.test_negative_control_theorems_under_lean
+        tests.test_pipeline.TestNegativeControlsAndEvidence.test_verify_lean_cli_publishes_kernel_verified
 
   build:
     desc: Build Lean 4 core and verify all generated theorems
@@ -36,9 +37,9 @@ tasks:
       - uv run python -m scripts.run_mcr --tipos {{.TIPOS}} {{.CLI_ARGS}}
 
   analyze:
-    desc: Re-analyze cached texts and regenerate Lean theorems and dashboard
+    desc: Re-analyze cached texts, verify Lean theorems, and regenerate dashboard
     cmds:
-      - uv run python -m scripts.run_mcr --tipos {{.TIPOS}} --skip-fetch --skip-download --no-ocr {{.CLI_ARGS}}
+      - uv run python -m scripts.run_mcr --tipos {{.TIPOS}} --skip-fetch --skip-download --no-ocr --verify-lean {{.CLI_ARGS}}
 
   reocr:
     desc: Re-OCR cached texts that fail quality checks and regenerate outputs
@@ -69,4 +70,4 @@ tasks:
     cmds:
       - task: test
       - task: test-lean-fixtures
-      - uv run python -m scripts.run_mcr --tipos {{.TIPOS}} --skip-fetch --skip-download --no-ocr --verify-lean
+      - task: analyze

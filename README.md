@@ -10,7 +10,7 @@ Adapts the approach of [`dg996/dvns-law`](https://github.com/dg996/dvns-law) and
 
 [Editable SVG](docs/pipeline-infographic.svg)
 
-Dashed lines mark two direct paths: catalog metadata checks that do not require PDF text extraction, and structural findings published to the dashboard without running the Lean 4 kernel gate (`task analyze -- --verify-lean` promotes rows to `kernel_verified` only after `lake build` succeeds on the exact generated modules).
+Dashed lines mark two direct paths: catalog metadata checks that do not require PDF text extraction, and structural findings published to the dashboard without running the Lean 4 kernel gate (`task analyze`, or direct `python3 -m scripts.run_mcr --verify-lean`, promotes rows to `kernel_verified` only after `lake build` succeeds on the exact generated modules).
 
 Real example from the cached text snapshot of LO 2157/1989 ([SAPL record 12952](https://sapl.marechalcandidorondon.pr.leg.br/norma/12952), line 145): the extracted quote `31 de novembro de 1989` feeds a `DataExtraidaConfere` proposition where Lean checks both that the cached quote decodes to `(31, 11, 1989)` (`decodificarDataExtenso`) and that November has no day 31 (`dataValida 31 11 1989 = false`). Neither check authenticates the official PDF, OCR output, or SAPL metadata; confirming those still requires inspecting the source. See [Source evidence and proof scope](#source-evidence-and-proof-scope).
 
@@ -51,19 +51,13 @@ Without `pdftotext`, run via `uv`:
 uv run python -m scripts.run_mcr --tipos 2
 ```
 
-3. Check the generated propositions with the Lean 4 kernel:
+3. Re-analyze the cached corpus, verify the generated propositions with the Lean 4 kernel, and regenerate the dashboard with `kernel_verified` statuses (requires an existing cache and Lean installed):
 
 ```bash
-lake build
+task analyze
 ```
 
-Or run analysis, Lean generation, kernel verification, and dashboard generation together so verified findings are promoted to `kernel_verified`:
-
-```bash
-task analyze -- --verify-lean
-```
-
-Standalone `task site` regenerates `docs/index.html` from `resultados/achados.json` and preserves each finding's persisted `evidencia` status without upgrading it.
+Direct `python3 -m scripts.run_mcr` calls without `--verify-lean` emit structural findings (`structurally_checked`). Standalone `lake build` checks the generated Lean modules without publishing statuses to `resultados/` or `docs/index.html`. Standalone `task site` regenerates `docs/index.html` from `resultados/achados.json` and preserves each finding's persisted `evidencia` status without upgrading it.
 
 ## Source evidence and proof scope
 
@@ -99,7 +93,7 @@ Each finding records an `evidencia` status describing the stage of the encoded c
 Legacy or unrecognized values render as **Evidência não registrada** and are never upgraded automatically.
 
 **Trust boundary:** `PDF / OCR / SAPL -> Python parser & analyzer -> encoded Lean 4 propositions`.
-The Lean kernel verifies only the mathematical/logical proposition over the values emitted by Python. Source URLs and short snippets (`trecho`, sometimes the `ementa`) provide review context, not formal source binding. Default `task analyze` emits `structurally_checked`; only `task analyze -- --verify-lean` promotes rows to `kernel_verified` after `lake build` succeeds on the exact generated modules.
+The Lean kernel verifies only the mathematical/logical proposition over the values emitted by Python. Source URLs and short snippets (`trecho`, sometimes the `ementa`) provide review context, not formal source binding. Direct `python3 -m scripts.run_mcr` without `--verify-lean` emits `structurally_checked`, and standalone `lake build` checks modules without publishing statuses; `task analyze` (or passing `--verify-lean` directly) promotes rows to `kernel_verified` only after `lake build` succeeds on the exact generated modules, and `task site` preserves persisted statuses.
 
 ## Written-out numerals check
 
