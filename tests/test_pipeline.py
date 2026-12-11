@@ -2124,6 +2124,35 @@ III - terceiro.
                         f"Tampered ArtigoFormatacaoLC95Confere ({mut_name}) unexpectedly compiled",
                     )
 
+            # High-symbol canonical Roman numeral (288 = CCLXXXVIII) must compile in Lean without fuel truncation.
+            meta_288 = self._mk_meta(91288, data="2024-06-15", ano=2024)
+            txt_288 = (
+                "Art. 1º Regra:\n"
+                "CCLXXXVIII - primeiro item duzentos e oitenta e oito;\n"
+                "CCLXXXVIII - segundo item duzentos e oitenta e oito.\n"
+            )
+            ach_288, _ = analyze_corpus([meta_288], {meta_288.urn: parse_norma_text(txt_288)})
+            dup_288 = [a for a in ach_288 if a.categoria == "inciso_duplicado"]
+            self.assertEqual(len(dup_288), 1)
+            self.assertEqual(dup_288[0].extracao, "verificada_no_kernel")
+            code_288, count_288 = _render_module("Roman288", [asdict(dup_288[0])])
+            self.assertEqual(count_288, 1)
+            self.assertIn("BrLaw.Evidencia.DuplicadoExtraidoConfere", code_288)
+            self.assertIn(".inciso [28800]", code_288)
+            lean_288 = root / "BrLaw" / "Achados" / "Roman288.lean"
+            lean_288.write_text(code_288, encoding="utf-8")
+            ok_288 = subprocess.run(
+                [lake, "env", "lean", str(lean_288)],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(
+                ok_288.returncode,
+                0,
+                f"Expected CCLXXXVIII DuplicadoExtraidoConfere theorem to compile:\n{ok_288.stdout}\n{ok_288.stderr}",
+            )
+
     def test_sequence_duplicate_and_repeated_word_verified_and_tampered(self) -> None:
         cases = [
             (
@@ -2221,6 +2250,23 @@ III - terceiro.
                 with self.assertRaises(ValueError):
                     _render_module("TamperedQuote", [tampered_quote])
 
+                # Metadata-only tampering (leaving a valid quote intact) must raise ValueError
+                metadata_mutations = [
+                    ("zero_span", {"inicio": 0, "fim": 0}),
+                    ("wrong_urn", {"urn": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2024-06-15;999999"}),
+                    ("wrong_source_id", {"source_id": 999999}),
+                    ("wrong_snapshot", {"snapshot": "missing.txt"}),
+                    ("short_sha256", {"sha256": "x"}),
+                ]
+                if expects_recorte:
+                    metadata_mutations.append(("mismatched_companion_sha256", {"sha256": "0" * 64}))
+                for mut_label, patch in metadata_mutations:
+                    with self.subTest(categoria=cat, metadata_tamper=mut_label):
+                        tampered_meta = json.loads(json.dumps(item))
+                        tampered_meta["evidencias"][-1].update(patch)
+                        with self.assertRaises(ValueError):
+                            _render_module(f"Tampered_{mut_label}", [tampered_meta])
+
                 if expects_recorte:
                     # Dropping recorte_estrutural while keeping verificada_no_kernel must raise
                     missing_recorte = json.loads(json.dumps(item))
@@ -2229,6 +2275,14 @@ III - terceiro.
                     ]
                     with self.assertRaises(ValueError):
                         _render_module("MissingRecorte", [missing_recorte])
+
+                    # Dropping companion evidence so recorte_estrutural stands alone must raise
+                    recorte_only = json.loads(json.dumps(item))
+                    recorte_only["evidencias"] = [
+                        ev for ev in recorte_only["evidencias"] if ev["papel"] == "recorte_estrutural"
+                    ]
+                    with self.assertRaises(ValueError):
+                        _render_module("RecorteOnly", [recorte_only])
 
     def test_sequence_duplicate_and_repeated_word_fail_closed_controls(self) -> None:
         # 1. paragrafo_unico_numerado without closing boundary fails closed; with signature or ANEXO succeeds

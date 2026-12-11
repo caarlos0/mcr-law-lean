@@ -410,15 +410,17 @@ private def tabelaRomana : List (Nat × String) :=
     (100, "C"), (90, "XC"), (50, "L"), (40, "XL"),
     (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I") ]
 
+private def repetirTexto (s : String) : Nat → String
+  | 0 => ""
+  | n + 1 => s ++ repetirTexto s n
+
 private def natParaRomano (n : Nat) : String :=
-  let rec emitir (rem : Nat) (tab : List (Nat × String)) (fuel : Nat) (acc : String) : String :=
-    match fuel, tab with
-    | 0, _ => acc
-    | _, [] => acc
-    | fuel + 1, (v, sym) :: rest =>
-      if rem ≥ v then emitir (rem - v) ((v, sym) :: rest) fuel (acc ++ sym)
-      else emitir rem rest fuel acc
-  emitir n tabelaRomana 20 ""
+  let rec emitir (rem : Nat) : List (Nat × String) → String
+    | [] => ""
+    | (v, sym) :: rest =>
+      let q := rem / v
+      repetirTexto sym q ++ emitir (rem % v) rest
+  emitir n tabelaRomana
 
 /-- Decodifica estritamente um algarismo romano canônico em maiúsculas no intervalo `1..3999`
     usando fold subtrativo e validação de ida-e-volta canônica. -/
@@ -1057,6 +1059,8 @@ example : decodificarCabecalhoParagrafo "§ 1º Primeiro." = some 100 := by deci
 example : decodificarCabecalhoParagrafo "Parágrafo único. Único." = some 1 := by decide
 example : decodificarCabecalhoParagrafo "Parágrafo único do art. 2º." = none := by decide
 example : decodificarRomanoCanonico "XIV" = some 14 := by decide
+example : decodificarRomanoCanonico "CCLXXXVIII" = some 288 := by decide
+example : decodificarRomanoCanonico "MMMDCCCLXXXVIII" = some 3888 := by decide
 example : decodificarRomanoCanonico "IIV" = none := by decide
 example : decodificarCabecalhoInciso "IV - quarto;" = some 400 := by decide
 example : decodificarCabecalhoInciso "IIV - inválido;" = none := by decide

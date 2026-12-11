@@ -131,7 +131,47 @@ def _fonte_trecho_lit(ev: dict) -> str:
     )
 
 
-def _find_recorte_evidence(evidencias: list[dict], item_id: str) -> dict:
+def _validate_text_source_locator(ev: dict, item: dict, item_id: str, label: str) -> None:
+    quote = str(ev.get("trecho_exato") or "")
+    digest = str(ev.get("sha256") or "")
+    urn = str(ev.get("urn") or "")
+    snapshot = str(ev.get("snapshot") or "")
+    sid = ev.get("source_id")
+    if not quote or not urn or not snapshot:
+        raise ValueError(f"Verified claim {item_id} has incomplete {label} source evidence")
+    if len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+        raise ValueError(f"Verified claim {item_id} has invalid {label} sha256: {digest!r}")
+    if type(sid) is not int or sid <= 0:
+        raise ValueError(f"Verified claim {item_id} has invalid {label} source_id: {sid!r}")
+    if snapshot != f"txt/{sid}.txt":
+        raise ValueError(
+            f"Verified claim {item_id} {label} snapshot {snapshot!r} does not match txt/{sid}.txt"
+        )
+    urn_origem = str(item.get("urn_origem") or "")
+    if urn_origem and urn != urn_origem:
+        raise ValueError(
+            f"Verified claim {item_id} {label} urn {urn!r} disagrees with urn_origem {urn_origem!r}"
+        )
+    inicio = ev.get("inicio")
+    fim = ev.get("fim")
+    if type(inicio) is not int or type(fim) is not int or inicio < 0 or fim - inicio != len(quote):
+        raise ValueError(
+            f"Verified claim {item_id} {label} span [{inicio}, {fim}) does not match quote length {len(quote)}"
+        )
+    linha_inicio = ev.get("linha_inicio")
+    linha_fim = ev.get("linha_fim")
+    if (
+        type(linha_inicio) is not int
+        or type(linha_fim) is not int
+        or linha_inicio < 1
+        or linha_fim < linha_inicio
+    ):
+        raise ValueError(
+            f"Verified claim {item_id} {label} line range [{linha_inicio}, {linha_fim}] is invalid"
+        )
+
+
+def _find_recorte_evidence(evidencias: list[dict], item: dict, item_id: str) -> dict:
     recortes = [ev for ev in evidencias if ev.get("papel") == "recorte_estrutural"]
     if len(recortes) != 1:
         raise ValueError(
@@ -142,10 +182,20 @@ def _find_recorte_evidence(evidencias: list[dict], item_id: str) -> dict:
         raise ValueError(
             f"Verified structural claim {item_id} 'recorte_estrutural' must use tipo_fonte='texto_extraido'"
         )
-    quote = str(recorte.get("trecho_exato") or "")
-    digest = str(recorte.get("sha256") or "")
-    if not quote or not digest:
-        raise ValueError(f"Verified structural claim {item_id} has incomplete 'recorte_estrutural' evidence")
+    _validate_text_source_locator(recorte, item, item_id, "recorte_estrutural")
+    companions = [
+        ev for ev in evidencias if ev is not recorte and ev.get("tipo_fonte") == "texto_extraido"
+    ]
+    if not companions:
+        raise ValueError(
+            f"Verified structural claim {item_id} is missing companion text evidence for 'recorte_estrutural'"
+        )
+    for comp in companions:
+        for field_name in ("urn", "source_id", "snapshot", "sha256"):
+            if comp.get(field_name) != recorte.get(field_name):
+                raise ValueError(
+                    f"Verified structural claim {item_id} 'recorte_estrutural' disagrees with companion evidence on {field_name!r}"
+                )
     return recorte
 
 
@@ -257,10 +307,8 @@ def _validate_item_evidence(item: dict) -> tuple[str, list[dict]]:
             ev0 = evidencias[0]
             if ev0.get("tipo_fonte") != "texto_extraido" or ev0.get("papel") != "palavra_repetida":
                 raise ValueError(f"Verified claim {item_id} has invalid palavra_repetida evidence")
+            _validate_text_source_locator(ev0, item, item_id, "palavra_repetida")
             quote = str(ev0.get("trecho_exato") or "")
-            digest = str(ev0.get("sha256") or "")
-            if not quote or not digest:
-                raise ValueError(f"Verified claim {item_id} has incomplete source evidence")
             payload = item["payload"]
             palavras = payload.get("palavras") or []
             if len(palavras) != 2 or not palavras[0] or palavras[0] != palavras[1]:
@@ -271,7 +319,7 @@ def _validate_item_evidence(item: dict) -> tuple[str, list[dict]]:
                     f"Verified claim {item_id} quote {quote!r} decodes to {decoded_pair}, expected {(palavras[0], palavras[1])}"
                 )
         elif cat in _DUP_CATEGORY_TIPO:
-            recorte = _find_recorte_evidence(evidencias, item_id)
+            recorte = _find_recorte_evidence(evidencias, item, item_id)
             tipo = _DUP_CATEGORY_TIPO[cat]
             payload = item["payload"]
             dups = [int(d) for d in payload.get("duplicados") or []]
@@ -280,7 +328,7 @@ def _validate_item_evidence(item: dict) -> tuple[str, list[dict]]:
                     f"Verified duplicate claim {item_id} ({cat}) failed strict structural verification for {dups}"
                 )
         elif cat in _SALTO_CATEGORY_TIPO:
-            recorte = _find_recorte_evidence(evidencias, item_id)
+            recorte = _find_recorte_evidence(evidencias, item, item_id)
             tipo = _SALTO_CATEGORY_TIPO[cat]
             payload = item["payload"]
             ant = int(payload["anterior"])
@@ -290,7 +338,7 @@ def _validate_item_evidence(item: dict) -> tuple[str, list[dict]]:
                     f"Verified gap claim {item_id} ({cat}) failed strict structural verification for ({ant}, {post})"
                 )
         elif cat == "paragrafo_unico_com_numerado":
-            recorte = _find_recorte_evidence(evidencias, item_id)
+            recorte = _find_recorte_evidence(evidencias, item, item_id)
             payload = item["payload"]
             pars = [int(p) for p in payload.get("paragrafos") or []]
             if not verify_coexistencia_paragrafo_unico_strict(str(recorte["trecho_exato"]), pars):
@@ -298,7 +346,7 @@ def _validate_item_evidence(item: dict) -> tuple[str, list[dict]]:
                     f"Verified claim {item_id} ({cat}) failed strict structural verification for {pars}"
                 )
         elif cat == "paragrafo_unico_numerado":
-            recorte = _find_recorte_evidence(evidencias, item_id)
+            recorte = _find_recorte_evidence(evidencias, item, item_id)
             art = int(item["artigo"])
             if not verify_paragrafo_unico_numerado_strict(str(recorte["trecho_exato"]), art):
                 raise ValueError(
@@ -380,7 +428,7 @@ def _render_module(
                     f'"{p1}" "{p2}" := by decide +kernel'
                 )
             elif cat in _DUP_CATEGORY_TIPO:
-                recorte = _find_recorte_evidence(evidencias, item["id"])
+                recorte = _find_recorte_evidence(evidencias, item, item["id"])
                 ev_lit = _fonte_trecho_lit(recorte)
                 tipo = _DUP_CATEGORY_TIPO[cat]
                 dups = ", ".join(str(int(d)) for d in payload["duplicados"])
@@ -390,7 +438,7 @@ def _render_module(
                     f".{tipo} [{dups}] := by decide +kernel"
                 )
             elif cat in _SALTO_CATEGORY_TIPO:
-                recorte = _find_recorte_evidence(evidencias, item["id"])
+                recorte = _find_recorte_evidence(evidencias, item, item["id"])
                 ev_lit = _fonte_trecho_lit(recorte)
                 tipo = _SALTO_CATEGORY_TIPO[cat]
                 lines.append(f"def {thm}_evidencia : BrLaw.Evidencia.FonteTrecho := {ev_lit}")
@@ -399,7 +447,7 @@ def _render_module(
                     f".{tipo} {int(payload['anterior'])} {int(payload['posterior'])} := by decide +kernel"
                 )
             elif cat == "paragrafo_unico_com_numerado":
-                recorte = _find_recorte_evidence(evidencias, item["id"])
+                recorte = _find_recorte_evidence(evidencias, item, item["id"])
                 ev_lit = _fonte_trecho_lit(recorte)
                 ps = ", ".join(str(int(p)) for p in payload["paragrafos"])
                 lines.append(f"def {thm}_evidencia : BrLaw.Evidencia.FonteTrecho := {ev_lit}")
@@ -408,7 +456,7 @@ def _render_module(
                     f"[{ps}] := by decide +kernel"
                 )
             elif cat == "paragrafo_unico_numerado":
-                recorte = _find_recorte_evidence(evidencias, item["id"])
+                recorte = _find_recorte_evidence(evidencias, item, item["id"])
                 ev_lit = _fonte_trecho_lit(recorte)
                 lines.append(f"def {thm}_evidencia : BrLaw.Evidencia.FonteTrecho := {ev_lit}")
                 lines.append(
