@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import unicodedata
@@ -280,10 +281,11 @@ def generate_catalog_assets(
         txt_path = txt_dir / f"{sid}.txt"
         text = ""
         if txt_path.exists():
-            raw = txt_path.read_text(encoding="utf-8", errors="replace").strip()
-            if raw and not is_placeholder_text(raw):
-                text = raw
-                txt_by_year.setdefault(ano, {})[str(sid)] = text
+            raw = txt_path.read_text(encoding="utf-8", errors="replace")
+            trimmed = raw.strip()
+            if trimmed and not is_placeholder_text(trimmed):
+                text = trimmed
+                txt_by_year.setdefault(ano, {})[str(sid)] = raw
 
         tokens = _tokenize(f"{numero} {ementa}")
         if text:
@@ -367,6 +369,11 @@ THEME_TOKENS: dict[str, tuple[str, str]] = {
     "--neg": ("#8A352B", "#FFC1B3"),
     "--neg-bg": ("#F5DAD3", "#382623"),
     "--chart-secondary": ("#40634A", "#AFC79A"),
+    "--mark-finding-bg": ("#F6DFD2", "#472C22"),
+    "--mark-finding-underline": ("#853F2E", "#F0AF95"),
+    "--mark-finding-selected-bg": ("#EAC3AE", "#61392B"),
+    "--mark-search-bg": ("#DCEBD3", "#263D2B"),
+    "--mark-search-underline": ("#31543C", "#BED6AD"),
     "--backdrop": ("rgba(27,22,17,.58)", "rgba(0,0,0,.72)"),
     "--radius-control": ("6px", "6px"),
     "--radius-panel": ("8px", "8px"),
@@ -402,21 +409,43 @@ def _index_lean_theorems(repo_root: Path) -> dict[str, str]:
 def _compact_evidence(evidencias: list[dict] | None) -> list[dict]:
     out: list[dict] = []
     for ev in evidencias or []:
-        out.append(
-            {
-                "papel": ev.get("papel", ""),
-                "tipo_fonte": ev.get("tipo_fonte", ""),
-                "snapshot": ev.get("snapshot", ""),
-                "sha256": ev.get("sha256", ""),
-                "trecho_exato": (ev.get("trecho_exato") or "")[:320],
-                "inicio": int(ev.get("inicio", 0)),
-                "fim": int(ev.get("fim", 0)),
-                "linha_inicio": int(ev.get("linha_inicio", 1)),
-                "linha_fim": int(ev.get("linha_fim", 1)),
-                "ponteiro_json": ev.get("ponteiro_json") or "",
-            }
-        )
+        tipo_fonte = ev.get("tipo_fonte", "")
+        item = {
+            "papel": ev.get("papel", ""),
+            "tipo_fonte": tipo_fonte,
+            "snapshot": ev.get("snapshot", ""),
+            "sha256": ev.get("sha256", ""),
+            "trecho_exato": (ev.get("trecho_exato") or "")[:320],
+            "inicio": int(ev.get("inicio", 0)),
+            "fim": int(ev.get("fim", 0)),
+            "linha_inicio": int(ev.get("linha_inicio", 1)),
+            "linha_fim": int(ev.get("linha_fim", 1)),
+            "ponteiro_json": ev.get("ponteiro_json") or "",
+        }
+        if tipo_fonte == "texto_extraido":
+            raw_sid = ev.get("source_id")
+            if isinstance(raw_sid, int) and not isinstance(raw_sid, bool) and raw_sid > 0:
+                item["source_id"] = raw_sid
+        out.append(item)
     return out
+
+
+def _evidence_snapshot_fingerprint(rows: list[dict]) -> str:
+    h = hashlib.sha256()
+    for r in rows:
+        row_id = str(r.get("id") or "")
+        for idx, ev in enumerate(r.get("evidencias") or []):
+            if ev.get("tipo_fonte") != "texto_extraido":
+                continue
+            sid = ev.get("source_id")
+            if not (isinstance(sid, int) and not isinstance(sid, bool) and sid > 0):
+                continue
+            h.update(
+                f"{row_id}|{idx}|{sid}|{ev.get('sha256', '')}|{ev.get('inicio', 0)}|{ev.get('fim', 0)}\n".encode(
+                    "utf-8"
+                )
+            )
+    return h.hexdigest()[:12]
 
 
 def _compact_rows(
@@ -490,6 +519,7 @@ def generate_site(
     rows = _compact_rows(achados, theorem_urls, topic_by_norma, origin_law_ids)
 
     resumo_embed = {k: v for k, v in resumo.items() if k != "revogadas"}
+    evidence_fingerprint = _evidence_snapshot_fingerprint(rows)
     payload_json = json.dumps(
         {
             "resumo": resumo_embed,
@@ -499,6 +529,7 @@ def generate_site(
             "evidence_unknown": EVIDENCE_UNKNOWN,
             "topics": TOPIC_LABELS,
             "catalog_count": catalog_count,
+            "evidence_fingerprint": evidence_fingerprint,
         },
         ensure_ascii=False,
     ).replace("</", "<\\/")
@@ -1215,6 +1246,26 @@ def generate_site(
       font-size: 11px;
       color: var(--text-muted);
     }}
+    .evidence-actions {{
+      margin-top: 4px;
+    }}
+    .evidence-link {{
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--accent);
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }}
+    .evidence-link:hover {{
+      color: var(--text);
+    }}
+    .route-status {{
+      color: var(--accent);
+      background: var(--accent-soft);
+    }}
     .table-foot {{
       padding: 10px 16px;
       border-top: 1px solid var(--border);
@@ -1284,6 +1335,10 @@ def generate_site(
       color: var(--text);
       overflow: hidden;
     }}
+    dialog.law-modal[open] {{
+      display: flex;
+      flex-direction: column;
+    }}
     dialog.law-modal::backdrop {{ background: var(--backdrop); }}
     .modal-head {{
       padding: 14px 16px;
@@ -1293,6 +1348,7 @@ def generate_site(
       align-items: flex-start;
       justify-content: space-between;
       gap: 12px;
+      flex: 0 0 auto;
     }}
     .modal-head-info {{ min-width: 0; flex: 1 1 260px; }}
     .modal-actions {{
@@ -1303,10 +1359,81 @@ def generate_site(
     }}
     .modal-title {{ font-size: 15px; font-weight: 600; color: var(--text); }}
     .modal-sub {{ font-size: 12.5px; color: var(--text-secondary); margin-top: 3px; }}
+    .modal-findings {{
+      flex: 0 0 auto;
+      padding: 10px 16px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-subtle);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }}
+    .modal-findings[hidden] {{ display: none; }}
+    .modal-findings-head {{
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+    }}
+    .modal-findings-title {{
+      font-weight: 600;
+      color: var(--text);
+    }}
+    .modal-status {{
+      font-size: 11.5px;
+      color: var(--text-secondary);
+    }}
+    .modal-jump-list {{
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      max-height: 112px;
+      overflow-y: auto;
+    }}
+    .modal-jump-list[hidden] {{ display: none; }}
+    .jump-item {{
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 9px;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-control);
+      background: var(--surface);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 11.5px;
+      line-height: 1.3;
+      cursor: pointer;
+      transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+    }}
+    .jump-item:hover {{
+      background: var(--surface-hover);
+      border-color: var(--accent);
+    }}
+    .jump-item.is-selected {{
+      background: var(--mark-finding-selected-bg);
+      border-color: var(--accent);
+      color: var(--text);
+      font-weight: 600;
+    }}
+    .jump-item:focus-visible {{
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }}
+    .jump-id {{
+      font-family: var(--mono);
+      font-weight: 600;
+    }}
+    .jump-meta {{
+      color: var(--text-secondary);
+    }}
     .modal-body {{
+      flex: 1 1 auto;
+      min-height: 0;
       padding: 16px;
       overflow-y: auto;
-      max-height: calc(86vh - 96px);
       white-space: pre-wrap;
       font-family: var(--mono);
       font-size: 12.5px;
@@ -1314,10 +1441,32 @@ def generate_site(
       color: var(--text-secondary);
     }}
     .modal-body mark {{
-      background: var(--accent-soft);
+      background: var(--mark-search-bg);
       color: var(--text);
-      padding: 0 3px;
-      border-radius: 3px;
+      padding: 0;
+      border-radius: 2px;
+      text-decoration: underline;
+      text-decoration-color: var(--mark-search-underline);
+      text-decoration-thickness: 1.5px;
+      text-underline-offset: 2px;
+    }}
+    .modal-body mark.law-mark-finding {{
+      background: var(--mark-finding-bg);
+      text-decoration-color: var(--mark-finding-underline);
+    }}
+    .modal-body mark.law-mark-finding.law-mark-search {{
+      background: var(--mark-finding-bg);
+      text-decoration-style: double;
+      text-decoration-color: var(--mark-search-underline);
+    }}
+    .modal-body mark.law-mark.is-selected {{
+      background: var(--mark-finding-selected-bg);
+      text-decoration-color: var(--accent);
+      text-decoration-thickness: 2px;
+    }}
+    .modal-body mark.law-mark:focus {{
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
     }}
     .home-hero {{
       background: var(--surface);
@@ -1686,6 +1835,7 @@ def generate_site(
           </div>
         </div>
         <div class="toolbar" id="active-filters" style="display:none"></div>
+        <div class="evidence-note route-status" id="audit-route-status" role="status" aria-live="polite" hidden></div>
         <div class="table-scroll">
           <table>
             <colgroup>
@@ -1816,6 +1966,13 @@ def generate_site(
         <button class="btn-ghost" id="modal-close" type="button">Fechar</button>
       </div>
     </div>
+    <div class="modal-findings" id="modal-findings" hidden>
+      <div class="modal-findings-head">
+        <span class="modal-findings-title" id="modal-findings-title"></span>
+        <span class="modal-status" id="modal-status" role="status" aria-live="polite"></span>
+      </div>
+      <div class="modal-jump-list" id="modal-jump-list" role="list" aria-label="Trechos de achados nesta norma"></div>
+    </div>
     <div class="modal-body" id="modal-body" aria-busy="false">Carregando...</div>
   </dialog>
 
@@ -1840,12 +1997,51 @@ def generate_site(
     const validAuditCats = new Set();
     const validAuditTipos = new Set();
     const validAuditYears = new Set();
+    const evidenceByLawId = new Map();
+    const evidenceByKey = new Map();
+    const EVIDENCE_FINGERPRINT = typeof DATA.evidence_fingerprint === "string" ? DATA.evidence_fingerprint : "";
     for (const r of rows) {{
       if (r.categoria) validAuditCats.add(r.categoria);
       if (r.tipo) validAuditTipos.add(r.tipo);
       if (Number.isInteger(Number(r.ano)) && Number(r.ano) > 0) validAuditYears.add(Number(r.ano));
       if (Number.isSafeInteger(r.origin_law_id) && r.origin_law_id > 0 && !originLawLabels.has(r.origin_law_id)) {{
         originLawLabels.set(r.origin_law_id, r.norma_origem || `Norma #${{r.origin_law_id}}`);
+      }}
+      const evs = Array.isArray(r.evidencias) ? r.evidencias : [];
+      for (let evIdx = 0; evIdx < evs.length; evIdx++) {{
+        const ev = evs[evIdx];
+        if (!ev || ev.tipo_fonte !== "texto_extraido") continue;
+        const sid = ev.source_id;
+        const sha = typeof ev.sha256 === "string" ? ev.sha256.trim().toLowerCase() : "";
+        const inicio = ev.inicio;
+        const fim = ev.fim;
+        if (
+          !Number.isSafeInteger(sid) || sid <= 0 ||
+          !/^[0-9a-f]{{64}}$/.test(sha) ||
+          !Number.isSafeInteger(inicio) || !Number.isSafeInteger(fim) ||
+          inicio < 0 || fim <= inicio
+        ) continue;
+        const key = `${{r.id}}:${{evIdx}}`;
+        const entry = {{
+          key,
+          rowId: r.id,
+          evIndex: evIdx,
+          sourceId: sid,
+          categoria: r.categoria || "",
+          papel: ev.papel || "",
+          sha256: sha,
+          inicio,
+          fim,
+          linha_inicio: Number.isSafeInteger(ev.linha_inicio) && ev.linha_inicio >= 1 ? ev.linha_inicio : 1,
+          linha_fim: Number.isSafeInteger(ev.linha_fim) && ev.linha_fim >= 1 ? ev.linha_fim : 1,
+        }};
+        evidenceByKey.set(key, entry);
+        let list = evidenceByLawId.get(sid);
+        if (!list) {{
+          list = [];
+          evidenceByLawId.set(sid, list);
+        }}
+        list.push(entry);
       }}
     }}
 
@@ -1907,6 +2103,23 @@ def generate_site(
       return `#auditoria?${{params.toString()}}`;
     }}
 
+    function auditPassageHref(findingId, evIndex) {{
+      const params = new URLSearchParams();
+      params.set("trecho", `${{findingId}}:${{evIndex}}`);
+      if (EVIDENCE_FINGERPRINT) params.set("rev", EVIDENCE_FINGERPRINT);
+      return `#auditoria?${{params.toString()}}`;
+    }}
+
+    function buildAuditHash(opts = {{}}) {{
+      const params = new URLSearchParams();
+      if (opts.lawId > 0) params.set("lei", String(opts.lawId));
+      if (opts.cat) params.set("categoria", opts.cat);
+      if (opts.tipo) params.set("tipo", opts.tipo);
+      if (opts.ano > 0) params.set("ano", String(opts.ano));
+      const qs = params.toString();
+      return qs ? `#auditoria?${{qs}}` : "#auditoria";
+    }}
+
     function parseAuditLawId(hash) {{
       const raw = String(hash || "").replace(/^#/, "");
       const qIdx = raw.indexOf("?");
@@ -1940,7 +2153,30 @@ def generate_site(
         const tipo = validAuditTipos.has(tipoParam) ? tipoParam : "";
         const anoNum = /^[1-9]\\d*$/.test(anoParam) ? Number(anoParam) : 0;
         const ano = validAuditYears.has(anoNum) ? anoNum : 0;
-        return {{ view: "audit", hasQuery: audit.hasQuery, lawId: audit.lawId, cat, tipo, ano }};
+        const hasTrecho = params.has("trecho");
+        const trechoParam = (params.get("trecho") || "").trim();
+        const revParam = (params.get("rev") || "").trim();
+        let trechoKey = "";
+        let trechoStale = false;
+        if (hasTrecho) {{
+          const validFormat = /^[^:]+:(?:0|[1-9]\\d*)$/.test(trechoParam);
+          const validRev = !!EVIDENCE_FINGERPRINT && revParam === EVIDENCE_FINGERPRINT;
+          if (validFormat && validRev && evidenceByKey.has(trechoParam)) {{
+            trechoKey = trechoParam;
+          }} else {{
+            trechoStale = true;
+          }}
+        }}
+        return {{
+          view: "audit",
+          hasQuery: audit.hasQuery,
+          lawId: audit.lawId,
+          cat,
+          tipo,
+          ano,
+          trechoKey,
+          trechoStale,
+        }};
       }}
       return {{ view: "home" }};
     }}
@@ -2762,7 +2998,7 @@ def generate_site(
             ? `<a href="${{esc(r.url_prova)}}" target="_blank" rel="noopener" title="Ver proposição em Lean (${{esc(r.teorema)}})">${{esc(r.id)}} ↗</a>`
             : esc(r.id);
           const origemHtml = r.origin_law_id != null
-            ? `<a href="${{esc(r.url_origem || "#")}}" target="_blank" rel="noopener" data-open-id="${{r.origin_law_id}}">${{esc(r.norma_origem)}}</a>`
+            ? `<a href="${{esc(r.url_origem || "#")}}" target="_blank" rel="noopener" data-open-id="${{r.origin_law_id}}" data-finding-id="${{esc(r.id)}}">${{esc(r.norma_origem)}}</a>`
             : `<a href="${{esc(r.url_origem)}}" target="_blank" rel="noopener">${{esc(r.norma_origem)}}</a>`;
           const alvoHtml = r.norma_alvo && r.norma_alvo !== r.norma_origem
             ? `<span style="color:var(--text-muted);margin:0 5px">→</span><a href="${{esc(r.url_alvo)}}" target="_blank" rel="noopener">${{esc(r.norma_alvo)}}</a>`
@@ -2770,12 +3006,20 @@ def generate_site(
           const scopeHtml = renderScopeBadge(r);
           const evs = Array.isArray(r.evidencias) ? r.evidencias : [];
           const evidenceHtml = evs.length
-            ? `<div class="evidence-list">${{evs.map(ev => `
+            ? `<div class="evidence-list">${{evs.map((ev, evIdx) => {{
+                const evKey = `${{r.id}}:${{evIdx}}`;
+                const canOpenPassage = DATA.catalog_count > 0 && evidenceByKey.has(evKey);
+                const actionHtml = canOpenPassage
+                  ? `<div class="evidence-actions"><a class="evidence-link" href="${{esc(auditPassageHref(r.id, evIdx))}}" data-open-id="${{ev.source_id}}" data-evidence-key="${{esc(evKey)}}">Ver trecho na norma</a></div>`
+                  : "";
+                return `
                 <div class="evidence-item">
                   <div class="evidence-quote">“${{esc(ev.trecho_exato)}}”</div>
                   <div class="evidence-meta" title="${{esc(ev.sha256 ? `SHA-256: ${{ev.sha256}}` : "")}}">${{esc(formatEvidenceLoc(ev))}}</div>
+                  ${{actionHtml}}
                 </div>
-              `).join("")}}</div>`
+              `;
+              }}).join("")}}</div>`
             : (r.trecho ? `<div class="snippet">${{esc(r.trecho)}}</div>` : "");
           return `
           <tr>
@@ -3147,20 +3391,357 @@ def generate_site(
       e.preventDefault();
       const id = Number(link.dataset.openId);
       const fromCatalog = e.currentTarget.id === "law-tbody";
+      const rawHref = link.getAttribute("href") || "";
+      const evidenceKey = link.dataset.evidenceKey || "";
+      const findingId = link.dataset.findingId || "";
       openLawModal(id, {{
         fromCatalog,
-        fallbackTitle: link.textContent.trim(),
-        fallbackUrl: link.getAttribute("href") || "",
+        findingId,
+        evidenceKey,
+        fallbackTitle: evidenceKey ? "" : link.textContent.trim(),
+        fallbackUrl: rawHref && !rawHref.startsWith("#") ? rawHref : "",
       }});
     }}
     document.getElementById("tbody").addEventListener("click", onLawLinkClick);
     document.getElementById("law-tbody").addEventListener("click", onLawLinkClick);
 
+    function formatLineLabel(entry) {{
+      return entry.linha_inicio === entry.linha_fim
+        ? `L${{entry.linha_inicio}}`
+        : `L${{entry.linha_inicio}}-${{entry.linha_fim}}`;
+    }}
+
+    async function sha256Hex(text) {{
+      if (
+        typeof crypto === "undefined" ||
+        !crypto ||
+        !crypto.subtle ||
+        typeof crypto.subtle.digest !== "function" ||
+        typeof TextEncoder === "undefined"
+      ) {{
+        return null;
+      }}
+      try {{
+        const bytes = new TextEncoder().encode(text);
+        const buf = await crypto.subtle.digest("SHA-256", bytes);
+        return Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, "0")).join("");
+      }} catch (_err) {{
+        return null;
+      }}
+    }}
+
+    function mapCodePointOffsetsToUtf16(text, entries) {{
+      const needed = new Set();
+      for (const e of entries) {{
+        needed.add(e.inicio);
+        needed.add(e.fim);
+      }}
+      const cpToU16 = new Map();
+      if (needed.has(0)) cpToU16.set(0, 0);
+      let cp = 0;
+      let u16 = 0;
+      while (u16 < text.length) {{
+        const code = text.charCodeAt(u16);
+        const step = (code >= 0xD800 && code <= 0xDBFF && u16 + 1 < text.length)
+          ? ((text.charCodeAt(u16 + 1) >= 0xDC00 && text.charCodeAt(u16 + 1) <= 0xDFFF) ? 2 : 1)
+          : 1;
+        u16 += step;
+        cp += 1;
+        if (needed.has(cp)) cpToU16.set(cp, u16);
+      }}
+      return {{ codePointLength: cp, cpToU16 }};
+    }}
+
+    function findSearchRanges(text, tokens) {{
+      const ranges = [];
+      if (!tokens || !tokens.length) return ranges;
+      const pat = tokens.map(t => t.replace(/[.*+?^${{}}()|[\\]\\\\]/g, "\\\\$&")).join("|");
+      if (!pat) return ranges;
+      const re = new RegExp(pat, "gi");
+      let m;
+      while ((m = re.exec(text)) !== null) {{
+        if (m[0].length === 0) {{
+          re.lastIndex++;
+          continue;
+        }}
+        ranges.push({{ start: m.index, end: m.index + m[0].length }});
+      }}
+      return ranges;
+    }}
+
+    function renderLawTextWithHighlights(body, text, verifiedEntries, searchRanges) {{
+      const firstMarkByKey = new Map();
+      const marksByKey = new Map();
+      if (!verifiedEntries.length && !searchRanges.length) {{
+        body.textContent = text;
+        return {{ firstMarkByKey, marksByKey }};
+      }}
+
+      const startsByPos = new Map();
+      const endsByPos = new Map();
+      const searchDelta = new Map();
+      const posSet = new Set([0, text.length]);
+
+      for (const ev of verifiedEntries) {{
+        posSet.add(ev.start);
+        posSet.add(ev.end);
+        let sList = startsByPos.get(ev.start);
+        if (!sList) {{ sList = []; startsByPos.set(ev.start, sList); }}
+        sList.push(ev);
+        let eList = endsByPos.get(ev.end);
+        if (!eList) {{ eList = []; endsByPos.set(ev.end, eList); }}
+        eList.push(ev);
+      }}
+      for (const sr of searchRanges) {{
+        if (sr.start < 0 || sr.end > text.length || sr.start >= sr.end) continue;
+        posSet.add(sr.start);
+        posSet.add(sr.end);
+        searchDelta.set(sr.start, (searchDelta.get(sr.start) || 0) + 1);
+        searchDelta.set(sr.end, (searchDelta.get(sr.end) || 0) - 1);
+      }}
+
+      const positions = Array.from(posSet).sort((a, b) => a - b);
+      const activeEvs = new Set();
+      let activeSearch = 0;
+      const segments = [];
+
+      for (let i = 0; i < positions.length; i++) {{
+        const pos = positions[i];
+        const ending = endsByPos.get(pos);
+        if (ending) {{
+          for (const ev of ending) activeEvs.delete(ev);
+        }}
+        if (searchDelta.has(pos)) {{
+          activeSearch += searchDelta.get(pos);
+        }}
+        const starting = startsByPos.get(pos);
+        if (starting) {{
+          for (const ev of starting) activeEvs.add(ev);
+        }}
+        if (i + 1 < positions.length) {{
+          const nextPos = positions[i + 1];
+          if (nextPos > pos) {{
+            const evs = Array.from(activeEvs).sort((a, b) => (
+              a.rowId < b.rowId ? -1 : a.rowId > b.rowId ? 1 : a.evIndex - b.evIndex
+            ));
+            const hasSearch = activeSearch > 0;
+            const sig = (hasSearch ? "S|" : "N|") + evs.map(e => e.key).join(",");
+            const prev = segments.length ? segments[segments.length - 1] : null;
+            if (prev && prev.sig === sig && prev.end === pos) {{
+              prev.end = nextPos;
+            }} else {{
+              segments.push({{ start: pos, end: nextPos, evs, hasSearch, sig }});
+            }}
+          }}
+        }}
+      }}
+
+      body.textContent = "";
+      const container = typeof document.createDocumentFragment === "function"
+        ? document.createDocumentFragment()
+        : body;
+
+      for (const seg of segments) {{
+        const slice = text.slice(seg.start, seg.end);
+        if (!seg.evs.length && !seg.hasSearch) {{
+          container.appendChild(document.createTextNode(slice));
+          continue;
+        }}
+        const mark = document.createElement("mark");
+        mark.textContent = slice;
+        const classes = ["law-mark"];
+        if (seg.evs.length) classes.push("law-mark-finding");
+        if (seg.hasSearch) classes.push("law-mark-search");
+        mark.className = classes.join(" ");
+        if (seg.evs.length) {{
+          const findingIds = [...new Set(seg.evs.map(e => e.rowId))];
+          const cats = [...new Set(seg.evs.map(e => e.categoria).filter(Boolean))];
+          const evKeys = seg.evs.map(e => e.key);
+          mark.setAttribute("data-finding-ids", findingIds.join(","));
+          mark.setAttribute("data-evidence-keys", evKeys.join(","));
+          if (cats.length) mark.setAttribute("data-finding-cats", cats.join(","));
+          const tip = seg.evs
+            .map(e => `${{e.rowId}} · ${{catLabel(e.categoria)}}${{e.papel ? ` (${{e.papel}})` : ""}}`)
+            .join(" | ");
+          mark.setAttribute("title", tip);
+          for (const ev of seg.evs) {{
+            if (!firstMarkByKey.has(ev.key)) firstMarkByKey.set(ev.key, mark);
+            let list = marksByKey.get(ev.key);
+            if (!list) {{
+              list = [];
+              marksByKey.set(ev.key, list);
+            }}
+            list.push(mark);
+          }}
+        }}
+        container.appendChild(mark);
+      }}
+
+      if (container !== body) {{
+        body.appendChild(container);
+      }}
+      return {{ firstMarkByKey, marksByKey }};
+    }}
+
     let modalReqSeq = 0;
     let modalOpener = null;
+    let closingModalFromRoute = false;
+    let modalFirstMarkByKey = new Map();
+    let modalMarksByKey = new Map();
+    let modalJumpButtonsByKey = new Map();
+    let modalEntriesByKey = new Map();
+    let modalSelectedKey = "";
+    let modalFocusedMark = null;
+
+    function setAuditRouteStatus(message) {{
+      const el = document.getElementById("audit-route-status");
+      if (!el) return;
+      if (message) {{
+        el.textContent = message;
+        el.hidden = false;
+      }} else {{
+        el.textContent = "";
+        el.hidden = true;
+      }}
+    }}
+
+    function resetModalFindings() {{
+      modalFirstMarkByKey = new Map();
+      modalMarksByKey = new Map();
+      modalJumpButtonsByKey = new Map();
+      modalEntriesByKey = new Map();
+      modalSelectedKey = "";
+      modalFocusedMark = null;
+      const box = document.getElementById("modal-findings");
+      const title = document.getElementById("modal-findings-title");
+      const status = document.getElementById("modal-status");
+      const list = document.getElementById("modal-jump-list");
+      if (title) title.textContent = "";
+      if (status) status.textContent = "";
+      if (list) {{
+        list.textContent = "";
+        list.hidden = true;
+      }}
+      if (box) box.hidden = true;
+    }}
+
+    function setModalStatus(message) {{
+      const box = document.getElementById("modal-findings");
+      const status = document.getElementById("modal-status");
+      if (status) status.textContent = message || "";
+      if (box && message) box.hidden = false;
+    }}
+
+    function selectEvidencePassage(evKey, opts = {{}}) {{
+      if (!modalFirstMarkByKey.has(evKey)) return false;
+      if (modalSelectedKey) {{
+        for (const m of modalMarksByKey.get(modalSelectedKey) || []) {{
+          if (m.classList) m.classList.toggle("is-selected", false);
+        }}
+        const prevBtn = modalJumpButtonsByKey.get(modalSelectedKey);
+        if (prevBtn) {{
+          if (prevBtn.classList) prevBtn.classList.toggle("is-selected", false);
+          prevBtn.removeAttribute("aria-current");
+        }}
+      }}
+      if (modalFocusedMark) {{
+        modalFocusedMark.removeAttribute("tabindex");
+        modalFocusedMark = null;
+      }}
+
+      modalSelectedKey = evKey;
+      for (const m of modalMarksByKey.get(evKey) || []) {{
+        if (m.classList) m.classList.toggle("is-selected", true);
+      }}
+      const btn = modalJumpButtonsByKey.get(evKey);
+      if (btn) {{
+        if (btn.classList) btn.classList.toggle("is-selected", true);
+        btn.setAttribute("aria-current", "true");
+      }}
+
+      const firstMark = modalFirstMarkByKey.get(evKey);
+      firstMark.setAttribute("tabindex", "-1");
+      modalFocusedMark = firstMark;
+      if (typeof firstMark.scrollIntoView === "function") {{
+        firstMark.scrollIntoView({{
+          behavior: prefersReducedMotion() ? "auto" : "smooth",
+          block: "center",
+        }});
+      }}
+      if (opts.focusMark !== false && typeof firstMark.focus === "function") {{
+        try {{
+          firstMark.focus({{ preventScroll: true }});
+        }} catch (_err) {{
+          firstMark.focus();
+        }}
+      }}
+      const entry = modalEntriesByKey.get(evKey);
+      if (entry) {{
+        const parts = [entry.rowId, catLabel(entry.categoria)];
+        if (entry.papel) parts.push(entry.papel);
+        parts.push(formatLineLabel(entry));
+        setModalStatus(`Trecho selecionado: ${{parts.join(" · ")}}`);
+      }}
+      return true;
+    }}
+
+    function renderModalFindings(verifiedEntries, statusMessage) {{
+      const box = document.getElementById("modal-findings");
+      const title = document.getElementById("modal-findings-title");
+      const status = document.getElementById("modal-status");
+      const list = document.getElementById("modal-jump-list");
+      modalJumpButtonsByKey = new Map();
+      modalEntriesByKey = new Map();
+      if (!box || !list) return;
+
+      if (!verifiedEntries.length) {{
+        if (title) title.textContent = "";
+        list.textContent = "";
+        list.hidden = true;
+        if (status) status.textContent = statusMessage || "";
+        box.hidden = !statusMessage;
+        return;
+      }}
+
+      if (title) {{
+        title.textContent = verifiedEntries.length === 1
+          ? "1 trecho destacado nesta norma"
+          : `${{fmt(verifiedEntries.length)}} trechos destacados nesta norma`;
+      }}
+      if (status) status.textContent = statusMessage || "";
+      list.textContent = "";
+      list.hidden = false;
+
+      for (const entry of verifiedEntries) {{
+        modalEntriesByKey.set(entry.key, entry);
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "jump-item";
+        btn.setAttribute("role", "listitem");
+        btn.setAttribute("data-evidence-key", entry.key);
+        const idSpan = document.createElement("span");
+        idSpan.className = "jump-id";
+        idSpan.textContent = entry.rowId;
+        const metaParts = [catLabel(entry.categoria)];
+        if (entry.papel) metaParts.push(entry.papel);
+        metaParts.push(formatLineLabel(entry));
+        const metaSpan = document.createElement("span");
+        metaSpan.className = "jump-meta";
+        metaSpan.textContent = metaParts.join(" · ");
+        btn.appendChild(idSpan);
+        btn.appendChild(metaSpan);
+        btn.addEventListener("click", () => selectEvidencePassage(entry.key, {{ focusMark: true }}));
+        modalJumpButtonsByKey.set(entry.key, btn);
+        list.appendChild(btn);
+      }}
+      box.hidden = false;
+    }}
+
     async function openLawModal(id, opts = {{}}) {{
       const seq = ++modalReqSeq;
       const fromCatalog = !!opts.fromCatalog;
+      const requestedEvidenceKey = opts.evidenceKey || "";
+      const requestedFindingId = opts.findingId || "";
       const fallbackTitle = opts.fallbackTitle || "";
       const fallbackUrl = opts.fallbackUrl && opts.fallbackUrl !== "#" ? opts.fallbackUrl : "";
       const modal = document.getElementById("law-modal");
@@ -3174,6 +3755,7 @@ def generate_site(
       if (!modal.open && document.activeElement) {{
         modalOpener = document.activeElement;
       }}
+      resetModalFindings();
 
       function resetLinks(saplUrl) {{
         achadosLink.removeAttribute("href");
@@ -3200,15 +3782,18 @@ def generate_site(
         try {{
           await loadCatalog();
         }} catch (_err) {{
-          if (seq !== modalReqSeq) return;
+          if (seq !== modalReqSeq || !modal.open) return;
           body.setAttribute("aria-busy", "false");
           subEl.textContent = "Não foi possível carregar os metadados do catálogo.";
           body.textContent = fallbackUrl
             ? "Não foi possível carregar laws.json. Use o link SAPL acima para abrir o documento oficial."
             : "Não foi possível carregar laws.json.";
+          if (requestedEvidenceKey) {{
+            setModalStatus("Não foi possível carregar os metadados para localizar o trecho solicitado.");
+          }}
           return;
         }}
-        if (seq !== modalReqSeq) return;
+        if (seq !== modalReqSeq || !modal.open) return;
       }}
 
       const law = (catState.laws || []).find(l => l.id === id);
@@ -3220,6 +3805,9 @@ def generate_site(
         body.textContent = fallbackUrl
           ? "Esta norma não foi encontrada em laws.json. Use o link SAPL acima para abrir o documento oficial."
           : "Esta norma não foi encontrada em laws.json.";
+        if (requestedEvidenceKey) {{
+          setModalStatus("Não foi possível localizar o trecho solicitado porque esta norma não consta no catálogo.");
+        }}
         if (!modal.open) modal.showModal();
         return;
       }}
@@ -3241,25 +3829,108 @@ def generate_site(
       if (!law.x) {{
         body.setAttribute("aria-busy", "false");
         body.textContent = "Texto não extraído para esta norma. Consulte no SAPL ou no PDF oficial.";
+        if (requestedEvidenceKey) {{
+          setModalStatus("Não foi possível localizar o trecho solicitado porque o texto desta norma não foi extraído.");
+        }}
         return;
       }}
       body.setAttribute("aria-busy", "true");
       body.innerHTML = renderModalSkeleton("Carregando texto integral...");
-      let yearMap = txtCache.get(law.y);
-      if (!yearMap) {{
-        yearMap = fetch(`txt/${{law.y}}.json`).then(r => r.ok ? r.json() : {{}}).catch(() => ({{}}));
-        txtCache.set(law.y, yearMap);
+      let yearMapPromise = txtCache.get(law.y);
+      if (!yearMapPromise) {{
+        yearMapPromise = fetch(`txt/${{law.y}}.json`)
+          .then(r => {{
+            if (!r.ok) throw new Error(`HTTP ${{r.status}}`);
+            return r.json();
+          }})
+          .catch(err => {{
+            txtCache.delete(law.y);
+            throw err;
+          }});
+        txtCache.set(law.y, yearMapPromise);
       }}
-      const resolved = await yearMap;
-      if (seq !== modalReqSeq) return;
-      const text = resolved[String(law.id)] || "Texto não disponível.";
-      let html = esc(text);
-      if (fromCatalog && catState.ftTokens.length) {{
-        const pat = catState.ftTokens.map(t => t.replace(/[.*+?^${{}}()|[\\]\\\\]/g, "\\\\$&")).join("|");
-        if (pat) html = html.replace(new RegExp(`(${{pat}})`, "gi"), "<mark>$1</mark>");
+      let resolved;
+      try {{
+        resolved = await yearMapPromise;
+      }} catch (_err) {{
+        if (seq !== modalReqSeq || !modal.open) return;
+        body.setAttribute("aria-busy", "false");
+        body.textContent = "Não foi possível carregar o texto desta norma.";
+        if (requestedEvidenceKey) {{
+          setModalStatus("Não foi possível carregar o texto para localizar o trecho solicitado.");
+        }}
+        return;
       }}
+      if (seq !== modalReqSeq || !modal.open) return;
+      const rawText = resolved && typeof resolved === "object" ? resolved[String(law.id)] : undefined;
+      if (typeof rawText !== "string") {{
+        body.setAttribute("aria-busy", "false");
+        body.textContent = "Texto não disponível.";
+        if (requestedEvidenceKey) {{
+          setModalStatus("Texto indisponível para localizar o trecho solicitado.");
+        }}
+        return;
+      }}
+
+      const candidates = evidenceByLawId.get(law.id) || [];
+      let digestHex = null;
+      if (candidates.length) {{
+        digestHex = await sha256Hex(rawText);
+        if (seq !== modalReqSeq || !modal.open) return;
+      }}
+
+      const verifiedEntries = [];
+      if (candidates.length && digestHex) {{
+        const {{ codePointLength, cpToU16 }} = mapCodePointOffsetsToUtf16(rawText, candidates);
+        for (const cand of candidates) {{
+          if (cand.sourceId !== law.id) continue;
+          if (cand.sha256 !== digestHex) continue;
+          if (
+            !Number.isSafeInteger(cand.inicio) || !Number.isSafeInteger(cand.fim) ||
+            cand.inicio < 0 || cand.fim <= cand.inicio || cand.fim > codePointLength
+          ) continue;
+          const uStart = cpToU16.get(cand.inicio);
+          const uEnd = cpToU16.get(cand.fim);
+          if (uStart === undefined || uEnd === undefined || uStart >= uEnd) continue;
+          verifiedEntries.push({{ ...cand, start: uStart, end: uEnd }});
+        }}
+        verifiedEntries.sort((a, b) => (
+          a.start - b.start ||
+          a.end - b.end ||
+          (a.rowId < b.rowId ? -1 : a.rowId > b.rowId ? 1 : a.evIndex - b.evIndex)
+        ));
+      }}
+
+      const searchRanges = fromCatalog && catState.ftTokens.length
+        ? findSearchRanges(rawText, catState.ftTokens)
+        : [];
+
+      const rendered = renderLawTextWithHighlights(body, rawText, verifiedEntries, searchRanges);
+      modalFirstMarkByKey = rendered.firstMarkByKey;
+      modalMarksByKey = rendered.marksByKey;
       body.setAttribute("aria-busy", "false");
-      body.innerHTML = html;
+
+      let statusMessage = "";
+      if (candidates.length && !digestHex && (requestedEvidenceKey || requestedFindingId)) {{
+        statusMessage = "Verificação criptográfica indisponível neste navegador; exibindo o texto sem destaques de achados.";
+      }}
+      renderModalFindings(verifiedEntries, statusMessage);
+
+      if (requestedEvidenceKey) {{
+        if (!selectEvidencePassage(requestedEvidenceKey, {{ focusMark: true }})) {{
+          setModalStatus(
+            statusMessage ||
+            "Não foi possível localizar o trecho solicitado com correspondência exata nesta versão do texto."
+          );
+        }}
+      }} else if (requestedFindingId) {{
+        const firstForRow = verifiedEntries.find(e => e.rowId === requestedFindingId);
+        if (firstForRow) {{
+          selectEvidencePassage(firstForRow.key, {{ focusMark: true }});
+        }} else if (statusMessage) {{
+          setModalStatus(statusMessage);
+        }}
+      }}
     }}
 
     function triggerViewEnter(el) {{
@@ -3279,7 +3950,11 @@ def generate_site(
 
     function setView(view) {{
       const modal = document.getElementById("law-modal");
-      if (modal && modal.open) modal.close();
+      if (modal && modal.open) {{
+        closingModalFromRoute = true;
+        modal.close();
+        closingModalFromRoute = false;
+      }}
       cancelCountUps();
       activeView = view;
       const isHome = view === "home";
@@ -3294,7 +3969,10 @@ def generate_site(
       setNavState("tab-home", isHome);
       setNavState("tab-audit", isAudit);
       setNavState("tab-catalog", isCatalog);
-      if (!isAudit) hideYearTooltip();
+      if (!isAudit) {{
+        hideYearTooltip();
+        setAuditRouteStatus("");
+      }}
       if (!isCatalog) setCatalogBusy(false);
       if (isHome) {{
         triggerViewEnter(homeEl);
@@ -3342,6 +4020,47 @@ def generate_site(
         }}
         setView("audit");
         render();
+        return;
+      }}
+      if (route.trechoStale) {{
+        const cleaned = buildAuditHash({{
+          lawId: route.lawId,
+          cat: route.cat,
+          tipo: route.tipo,
+          ano: route.ano,
+        }});
+        if (String(hash || "") !== cleaned) {{
+          history.replaceState(null, "", cleaned);
+        }}
+        state.cat = route.cat;
+        state.tipo = route.tipo;
+        state.ano = route.ano;
+        state.lei = route.lawId;
+        state.page = 1;
+        setView("audit");
+        render();
+        setAuditRouteStatus("O link do trecho solicitado não corresponde a esta versão dos achados.");
+        return;
+      }}
+      setAuditRouteStatus("");
+      if (route.trechoKey) {{
+        const entry = evidenceByKey.get(route.trechoKey);
+        if (route.lawId > 0 || route.cat || route.tipo || route.ano) {{
+          state.q = "";
+          state.cat = route.cat;
+          state.tipo = route.tipo;
+          state.ano = route.ano;
+          state.lei = route.lawId;
+          state.page = 1;
+        }}
+        setView("audit");
+        render();
+        if (entry && DATA.catalog_count > 0) {{
+          openLawModal(entry.sourceId, {{
+            fromCatalog: false,
+            evidenceKey: entry.key,
+          }});
+        }}
         return;
       }}
       if (route.lawId > 0) {{
@@ -3436,8 +4155,23 @@ def generate_site(
     }});
     document.getElementById("law-modal").addEventListener("close", () => {{
       modalReqSeq++;
+      resetModalFindings();
       const body = document.getElementById("modal-body");
       if (body) body.setAttribute("aria-busy", "false");
+      if (!closingModalFromRoute) {{
+        const hash = String(location.hash || "");
+        if (hash.startsWith("#auditoria?") && new URLSearchParams(hash.slice("#auditoria?".length)).has("trecho")) {{
+          const cleaned = buildAuditHash({{
+            lawId: state.lei,
+            cat: state.cat,
+            tipo: state.tipo,
+            ano: state.ano,
+          }});
+          if (hash !== cleaned) {{
+            history.replaceState(null, "", cleaned);
+          }}
+        }}
+      }}
       if (modalOpener && modalOpener.isConnected !== false && typeof modalOpener.focus === "function") {{
         modalOpener.focus();
       }}
