@@ -9,6 +9,7 @@ import urllib.error
 from pathlib import Path
 from unittest import mock
 
+from scripts.analyze import analyze_corpus
 from scripts.quorum import (
     evaluate_corpus_quorum,
     evaluate_vote,
@@ -19,9 +20,11 @@ from scripts.quorum import (
 )
 from scripts.sources.sapl import (
     MCR_CONFIG,
+    NormaMeta,
     fetch_votacoes_materias,
     load_catalog,
     load_votacoes_cache,
+    load_votacoes_cache_data,
     save_votacoes_cache,
 )
 
@@ -107,11 +110,12 @@ class TestQuorumFixturesAndSaplCache(unittest.TestCase):
         self.assertEqual(by_norma["LC 151/2024"]["status"], "insuficiente")
         self.assertTrue(by_norma["LC 151/2024"]["aprovado_sapl"])
 
-        # ELO 25/2024: two rounds (sim=5 then sim=8); must NOT sum (5+8=13); latest round sim=8 < 9 -> insuficiente
+        # ELO 25/2024: two rounds (sim=5 then sim=8); must NOT sum (5+8=13); round 1 already fails -> insuficiente
         self.assertEqual(by_norma["ELO 25/2024"]["status"], "insuficiente")
-        self.assertEqual(by_norma["ELO 25/2024"]["votacao_id"], 7004)
-        self.assertEqual(by_norma["ELO 25/2024"]["sim"], 8)
+        self.assertEqual(by_norma["ELO 25/2024"]["votacao_id"], 7003)
+        self.assertEqual(by_norma["ELO 25/2024"]["sim"], 5)
         self.assertEqual(by_norma["ELO 25/2024"]["registros_na_materia"], 2)
+        self.assertEqual([t["turno"] for t in by_norma["ELO 25/2024"]["turnos"]], ["1_turno", "2_turno"])
 
         # LC 152/2024: total 14 > 13 -> dadosInvalidos
         self.assertEqual(by_norma["LC 152/2024"]["status"], "dadosInvalidos")
@@ -192,6 +196,209 @@ class TestQuorumFixturesAndSaplCache(unittest.TestCase):
             save_votacoes_cache(cache, cache_path)
             loaded = load_votacoes_cache(cache_path)
             self.assertEqual([r["id"] for r in loaded], [10, 11])
+            loaded_bundle = load_votacoes_cache_data(cache_path)
+            self.assertEqual(loaded_bundle["incomplete_materia_ids"], [200])
+
+    def test_multi_round_failing_first_round_not_hidden_by_passing_second(self) -> None:
+        elo = NormaMeta(
+            urn="urn:lex:br;parana;marechal.candido.rondon:municipal:emenda.lei.organica:2024-08-01;26",
+            source_id=1601,
+            tipo_id=11,
+            tipo_sigla="ELO",
+            tipo_descricao="Emenda à Lei Orgânica",
+            numero="26",
+            ano=2024,
+            data="2024-08-01",
+            data_publicacao="2024-08-02",
+            ementa="ELO com 1º turno abaixo do quórum e 2º turno aprovado.",
+            url_norma="https://sapl.example.invalid/norma/1601",
+            url_pdf=None,
+            materia_id=9101,
+        )
+        unlabeled = NormaMeta(
+            urn="urn:lex:br;parana;marechal.candido.rondon:municipal:emenda.lei.organica:2024-08-05;27",
+            source_id=1602,
+            tipo_id=11,
+            tipo_sigla="ELO",
+            tipo_descricao="Emenda à Lei Orgânica",
+            numero="27",
+            ano=2024,
+            data="2024-08-05",
+            data_publicacao="2024-08-06",
+            ementa="ELO com múltiplos registros sem identificação de turno.",
+            url_norma="https://sapl.example.invalid/norma/1602",
+            url_pdf=None,
+            materia_id=9102,
+        )
+        missing_second = NormaMeta(
+            urn="urn:lex:br;parana;marechal.candido.rondon:municipal:emenda.lei.organica:2024-08-10;28",
+            source_id=1603,
+            tipo_id=11,
+            tipo_sigla="ELO",
+            tipo_descricao="Emenda à Lei Orgânica",
+            numero="28",
+            ano=2024,
+            data="2024-08-10",
+            data_publicacao="2024-08-11",
+            ementa="ELO com apenas 1º turno registrado.",
+            url_norma="https://sapl.example.invalid/norma/1603",
+            url_pdf=None,
+            materia_id=9103,
+        )
+
+        config = {"membros": 13, "regras_por_tipo": {"ELO": "doisTercos"}}
+        votacoes = [
+            {
+                "id": 8101,
+                "materia": 9101,
+                "data_hora": "2024-07-20T19:00:00Z",
+                "numero_votos_sim": 8,
+                "numero_votos_nao": 4,
+                "numero_votos_abstencoes": 1,
+                "resultado_nome": "Aprovado em 1º turno",
+                "resultado_natureza": "A",
+            },
+            {
+                "id": 8102,
+                "materia": 9101,
+                "data_hora": "2024-07-30T19:00:00Z",
+                "numero_votos_sim": 10,
+                "numero_votos_nao": 3,
+                "numero_votos_abstencoes": 0,
+                "resultado_nome": "Aprovado em 2º turno",
+                "resultado_natureza": "A",
+            },
+            {
+                "id": 8201,
+                "materia": 9102,
+                "data_hora": "2024-08-01T19:00:00Z",
+                "numero_votos_sim": 7,
+                "numero_votos_nao": 4,
+                "numero_votos_abstencoes": 0,
+                "resultado_nome": "Aprovado",
+                "resultado_natureza": "A",
+            },
+            {
+                "id": 8202,
+                "materia": 9102,
+                "data_hora": "2024-08-02T19:00:00Z",
+                "numero_votos_sim": 10,
+                "numero_votos_nao": 3,
+                "numero_votos_abstencoes": 0,
+                "resultado_nome": "Aprovado",
+                "resultado_natureza": "A",
+            },
+            {
+                "id": 8301,
+                "materia": 9103,
+                "data_hora": "2024-08-08T19:00:00Z",
+                "numero_votos_sim": 10,
+                "numero_votos_nao": 3,
+                "numero_votos_abstencoes": 0,
+                "resultado_nome": "Aprovado em 1º turno",
+                "resultado_natureza": "A",
+            },
+        ]
+
+        report = evaluate_corpus_quorum([elo, unlabeled, missing_second], quorum_config=config, votacoes=votacoes)
+        by_norma = {r["norma"]: r for r in report["registros"]}
+
+        self.assertEqual(by_norma["ELO 26/2024"]["status"], "insuficiente")
+        self.assertTrue(by_norma["ELO 26/2024"]["aprovado_sapl"])
+        self.assertEqual(by_norma["ELO 26/2024"]["votacao_id"], 8101)
+        self.assertEqual(by_norma["ELO 26/2024"]["sim"], 8)
+        self.assertEqual(
+            [(t["turno"], t["status"]) for t in by_norma["ELO 26/2024"]["turnos"]],
+            [("1_turno", "insuficiente"), ("2_turno", "atingiu")],
+        )
+
+        self.assertEqual(by_norma["ELO 27/2024"]["status"], "desconhecido")
+        self.assertEqual(by_norma["ELO 27/2024"]["motivo"], "turnos_nao_identificados")
+
+        self.assertEqual(by_norma["ELO 28/2024"]["status"], "desconhecido")
+        self.assertEqual(by_norma["ELO 28/2024"]["motivo"], "turno_ausente")
+
+        achados, _ = analyze_corpus([elo, unlabeled, missing_second], {}, quorum_config=config, votacoes=votacoes)
+        quorum_achados = [a for a in achados if a.categoria == "quorum_insuficiente"]
+        self.assertEqual(len(quorum_achados), 1)
+        self.assertEqual(quorum_achados[0].norma_origem, "ELO 26/2024")
+        self.assertEqual(quorum_achados[0].payload["votacao_id"], 8101)
+
+    def test_incomplete_paginated_fetch_stays_desconhecido_live_and_after_cache_reload(self) -> None:
+        lc = NormaMeta(
+            urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:2024-09-01;160",
+            source_id=1701,
+            tipo_id=2,
+            tipo_sigla="LC",
+            tipo_descricao="Lei Complementar",
+            numero="160",
+            ano=2024,
+            data="2024-09-01",
+            data_publicacao="2024-09-02",
+            ementa="LC com falha na página 2 da coleta SAPL.",
+            url_norma="https://sapl.example.invalid/norma/1701",
+            url_pdf=None,
+            materia_id=300,
+        )
+        config = {"membros": 13, "regras_por_tipo": {"LC": "maioriaAbsoluta"}}
+
+        page1_url = f"{MCR_CONFIG.base_url}/api/sessao/registrovotacao/?format=json&materia=300&page_size=100"
+        page2_url = f"{MCR_CONFIG.base_url}/api/sessao/registrovotacao/?format=json&materia=300&page=2"
+        tipos_url = f"{MCR_CONFIG.base_url}/api/sessao/tiporesultadovotacao/?format=json&page_size=100"
+
+        def fake_get_json(url: str, timeout: int = 30) -> dict:
+            if url == tipos_url:
+                return {
+                    "results": [{"id": 1, "nome": "Aprovado", "natureza": "A"}],
+                    "pagination": {"links": {"next": None}},
+                }
+            if url == page1_url:
+                return {
+                    "results": [
+                        {
+                            "id": 901,
+                            "materia": 300,
+                            "numero_votos_sim": 6,
+                            "numero_votos_nao": 5,
+                            "numero_votos_abstencoes": 0,
+                            "tipo_resultado_votacao": 1,
+                        }
+                    ],
+                    "pagination": {"links": {"next": page2_url}},
+                }
+            if url == page2_url:
+                raise TimeoutError("page 2 timed out")
+            raise AssertionError(f"Unexpected URL: {url}")
+
+        with mock.patch("scripts.sources.sapl._get_json", side_effect=fake_get_json), mock.patch(
+            "scripts.sources.sapl.time.sleep"
+        ):
+            live_bundle = fetch_votacoes_materias(MCR_CONFIG, [300])
+
+        self.assertEqual(live_bundle["incomplete_materia_ids"], [300])
+        self.assertEqual(len(live_bundle["records"]), 1)
+        self.assertEqual(len(live_bundle["errors"]), 1)
+
+        live_report = evaluate_corpus_quorum([lc], quorum_config=config, votacoes=live_bundle)
+        self.assertEqual(live_report["registros"][0]["status"], "desconhecido")
+        self.assertEqual(live_report["registros"][0]["motivo"], "coleta_incompleta")
+        self.assertEqual(live_report["registros"][0]["registros_na_materia"], 1)
+
+        live_achados, _ = analyze_corpus([lc], {}, quorum_config=config, votacoes=live_bundle)
+        self.assertEqual([a for a in live_achados if a.categoria == "quorum_insuficiente"], [])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cache_path = Path(tmp) / "votacoes.json"
+            save_votacoes_cache(live_bundle, cache_path)
+            reloaded_bundle = load_votacoes_cache_data(cache_path)
+
+        self.assertEqual(reloaded_bundle["incomplete_materia_ids"], [300])
+        reloaded_report = evaluate_corpus_quorum([lc], quorum_config=config, votacoes=reloaded_bundle)
+        self.assertEqual(reloaded_report["registros"][0]["status"], "desconhecido")
+        self.assertEqual(reloaded_report["registros"][0]["motivo"], "coleta_incompleta")
+
+        reloaded_achados, _ = analyze_corpus([lc], {}, quorum_config=config, votacoes=reloaded_bundle)
+        self.assertEqual([a for a in reloaded_achados if a.categoria == "quorum_insuficiente"], [])
 
 
 if __name__ == "__main__":

@@ -30,7 +30,7 @@ from scripts.sources.sapl import (
     fetch_votacoes_materias,
     iter_normas,
     load_catalog,
-    load_votacoes_cache,
+    load_votacoes_cache_data,
     save_catalog,
     save_votacoes_cache,
 )
@@ -180,7 +180,7 @@ def main() -> None:
 
     print("[3/4] Analyzing corpus...", flush=True)
     quorum_config = load_quorum_config(Path(args.quorum_config)) if args.quorum_config else None
-    votacoes: list[dict] | None = None
+    votacoes_bundle: dict | None = None
     quorum_report: dict | None = None
     if quorum_config is not None:
         votacoes_path = Path(args.votacoes) if args.votacoes else (data_dir / "votacoes.json")
@@ -190,18 +190,19 @@ def main() -> None:
                 f"      Fetching SAPL vote records for {len(selected_materias)} selected matters...",
                 flush=True,
             )
-            cache = fetch_votacoes_materias(MCR_CONFIG, selected_materias)
-            save_votacoes_cache(cache, votacoes_path)
-            votacoes = cache["records"]
+            votacoes_bundle = fetch_votacoes_materias(MCR_CONFIG, selected_materias)
+            save_votacoes_cache(votacoes_bundle, votacoes_path)
         else:
-            votacoes = load_votacoes_cache(votacoes_path)
-        quorum_report = evaluate_corpus_quorum(catalog, quorum_config=quorum_config, votacoes=votacoes)
+            votacoes_bundle = load_votacoes_cache_data(votacoes_path)
+        quorum_report = evaluate_corpus_quorum(
+            catalog, quorum_config=quorum_config, votacoes=votacoes_bundle
+        )
 
     achados, summary = analyze_corpus(
         catalog,
         parsed_by_urn,
         quorum_config=quorum_config,
-        votacoes=votacoes,
+        votacoes=votacoes_bundle,
     )
     counts["sem_url_pdf"] = sum(1 for m in catalog if not m.url_pdf)
     summary["extracao"] = counts

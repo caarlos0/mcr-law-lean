@@ -254,33 +254,85 @@ def fetch_votacoes_materias(
             if url:
                 time.sleep(cfg.delay_seconds)
 
+    incomplete_materia_ids = sorted(
+        {
+            mid
+            for err in errors
+            if (mid := _parse_optional_int_id(err.get("materia_id"))) is not None
+        }
+    )
+
     return {
         "fetched_materia_ids": selected,
+        "incomplete_materia_ids": incomplete_materia_ids,
         "records": ordered_records,
         "errors": errors,
     }
 
 
+def _collect_incomplete_materia_ids(cache_data: dict) -> list[int]:
+    ids: set[int] = set()
+    for raw_id in cache_data.get("incomplete_materia_ids") or []:
+        mid = _parse_optional_int_id(raw_id)
+        if mid is not None:
+            ids.add(mid)
+    for err in cache_data.get("errors") or []:
+        if isinstance(err, dict):
+            mid = _parse_optional_int_id(err.get("materia_id"))
+            if mid is not None:
+                ids.add(mid)
+    return sorted(ids)
+
+
 def save_votacoes_cache(cache_data: dict | list[dict], path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     if isinstance(cache_data, list):
-        payload = {"fetched_materia_ids": [], "records": cache_data, "errors": []}
+        payload = {
+            "fetched_materia_ids": [],
+            "incomplete_materia_ids": [],
+            "records": cache_data,
+            "errors": [],
+        }
     else:
         payload = {
             "fetched_materia_ids": list(cache_data.get("fetched_materia_ids") or []),
+            "incomplete_materia_ids": _collect_incomplete_materia_ids(cache_data),
             "records": list(cache_data.get("records") or []),
             "errors": list(cache_data.get("errors") or []),
         }
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def load_votacoes_cache(path: Path) -> list[dict]:
-    """Load cached SAPL vote records offline. Returns [] if cache file is missing."""
+def load_votacoes_cache_data(path: Path) -> dict:
+    """Load cached SAPL vote bundle offline, preserving incomplete matter IDs and errors."""
+    empty = {
+        "fetched_materia_ids": [],
+        "incomplete_materia_ids": [],
+        "records": [],
+        "errors": [],
+    }
     if not path.exists():
-        return []
+        return empty
     raw = json.loads(path.read_text(encoding="utf-8"))
     if isinstance(raw, list):
-        return [r for r in raw if isinstance(r, dict)]
+        return {
+            **empty,
+            "records": [r for r in raw if isinstance(r, dict)],
+        }
     if isinstance(raw, dict):
-        return [r for r in (raw.get("records") or []) if isinstance(r, dict)]
-    return []
+        return {
+            "fetched_materia_ids": [
+                mid
+                for raw_id in (raw.get("fetched_materia_ids") or [])
+                if (mid := _parse_optional_int_id(raw_id)) is not None
+            ],
+            "incomplete_materia_ids": _collect_incomplete_materia_ids(raw),
+            "records": [r for r in (raw.get("records") or []) if isinstance(r, dict)],
+            "errors": [e for e in (raw.get("errors") or []) if isinstance(e, dict)],
+        }
+    return empty
+
+
+def load_votacoes_cache(path: Path) -> list[dict]:
+    """Load cached SAPL vote records offline. Returns [] if cache file is missing."""
+    return load_votacoes_cache_data(path)["records"]

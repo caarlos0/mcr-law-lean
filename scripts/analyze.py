@@ -72,7 +72,8 @@ def analyze_corpus(
     catalog: list[NormaMeta],
     parsed_by_urn: dict[str, ParsedNorma],
     quorum_config: QuorumConfig | dict | None = None,
-    votacoes: list[dict] | None = None,
+    votacoes: list[dict] | dict | None = None,
+    incomplete_materia_ids: list[int] | set[int] | None = None,
 ) -> tuple[list[Achado], dict]:
     """Analyze parsed norms and return (findings, summary)."""
     by_key: dict[tuple[str, str, int], NormaMeta] = {}
@@ -708,6 +709,7 @@ def analyze_corpus(
             catalog,
             quorum_config=quorum_config,
             votacoes=votacoes,
+            incomplete_materia_ids=incomplete_materia_ids,
         )
         quorum_summary = quorum_report["resumo"]
         for entry in quorum_report["registros"]:

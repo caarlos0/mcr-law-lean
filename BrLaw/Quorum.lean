@@ -12,6 +12,8 @@ da casa legislativa (`membros : Nat`) e avalia registros de votação separadame
   votos registrados (`totalRegistrado = sim + nao + abstencoes`), que não pode exceder o total
   de membros, mas não contam como votos válidos nem reduzem o denominador do quórum.
 * **Registro ausente (`none`)**: sempre resulta em `.desconhecido`, nunca em `.insuficiente`.
+* **Estratégia de prova**: teoremas simbólicos gerais sobre `Nat` arbitrário usam `omega` da
+  stdlib (exceção intencional à regra de `decide +kernel`, reservada a exemplos e achados concretos).
 -/
 namespace BrLaw.Quorum
 

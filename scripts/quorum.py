@@ -7,7 +7,9 @@ mirrors `BrLaw/Quorum.lean` thresholds and semantics, and writes `resultados/quo
 from __future__ import annotations
 
 import json
+import re
 import unicodedata
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -340,21 +342,186 @@ def _index_votacoes_by_materia(votacoes: list[dict[str, Any]] | None) -> dict[in
     return by_materia
 
 
-def _select_vote_for_materia(records: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """Deterministically pick the final vote record for a matter without summing rounds."""
-    if not records:
-        return None
-    return records[-1]
+_ROUND_1_RE = re.compile(
+    r"\b(?:1\s*[oº°]?|primeir[oa])\s+(?:turno|votacao|discussao)\b"
+)
+_ROUND_2_RE = re.compile(
+    r"\b(?:2\s*[oº°]?|segund[oa])\s+(?:turno|votacao|discussao)\b"
+)
+_ROUND_SINGLE_RE = re.compile(
+    r"\b(?:(?:turno|votacao|discussao)\s+unic[oa]|unic[oa]\s+(?:turno|votacao|discussao))\b"
+)
+
+
+def _extract_round(rec: dict[str, Any]) -> str | None:
+    """Identify the passage round (`1_turno`, `2_turno`, `turno_unico`) or `None`."""
+    explicit = rec.get("turno")
+    if isinstance(explicit, int) and not isinstance(explicit, bool):
+        if explicit == 1:
+            return "1_turno"
+        if explicit == 2:
+            return "2_turno"
+    elif isinstance(explicit, str) and explicit.strip():
+        norm = _normalize_ascii(explicit.strip())
+        if norm in ("1", "1o", "1_turno", "primeiro", "primeiro_turno") or _ROUND_1_RE.search(norm):
+            return "1_turno"
+        if norm in ("2", "2o", "2_turno", "segundo", "segundo_turno") or _ROUND_2_RE.search(norm):
+            return "2_turno"
+        if norm in ("unico", "turno_unico") or _ROUND_SINGLE_RE.search(norm):
+            return "turno_unico"
+
+    for key in ("resultado_nome", "resultado", "observacao", "__str__"):
+        raw = rec.get(key)
+        if not isinstance(raw, str) or not raw.strip():
+            continue
+        norm = _normalize_ascii(raw)
+        has_1 = bool(_ROUND_1_RE.search(norm))
+        has_2 = bool(_ROUND_2_RE.search(norm))
+        has_single = bool(_ROUND_SINGLE_RE.search(norm))
+        if sum((has_1, has_2, has_single)) == 1:
+            if has_1:
+                return "1_turno"
+            if has_2:
+                return "2_turno"
+            return "turno_unico"
+    return None
+
+
+def _extract_votacoes_input(
+    votacoes: list[dict[str, Any]] | dict[str, Any] | None,
+    incomplete_materia_ids: Iterable[int] | None = None,
+) -> tuple[list[dict[str, Any]], set[int]]:
+    records: list[dict[str, Any]] = []
+    incomplete: set[int] = set()
+
+    if isinstance(votacoes, dict):
+        records = [r for r in (votacoes.get("records") or []) if isinstance(r, dict)]
+        for raw_id in votacoes.get("incomplete_materia_ids") or []:
+            mid, ok = _parse_pos_int(raw_id)
+            if ok and mid is not None:
+                incomplete.add(mid)
+        for err in votacoes.get("errors") or []:
+            if isinstance(err, dict):
+                mid, ok = _parse_pos_int(err.get("materia_id"))
+                if ok and mid is not None:
+                    incomplete.add(mid)
+    elif isinstance(votacoes, list):
+        records = [r for r in votacoes if isinstance(r, dict)]
+
+    if incomplete_materia_ids is not None:
+        for raw_id in incomplete_materia_ids:
+            mid, ok = _parse_pos_int(raw_id)
+            if ok and mid is not None:
+                incomplete.add(mid)
+
+    return records, incomplete
+
+
+def _evaluate_materia_votes(
+    regra: str,
+    membros_val: int,
+    matter_votes: list[dict[str, Any]],
+) -> tuple[dict[str, Any], dict[str, Any] | None, str, bool | None, list[dict[str, Any]]]:
+    """Evaluate all passage rounds for a matter without summing across rounds.
+
+    Returns `(evaluation, selected_vote, resultado_sapl, aprovado_sapl, turnos)`.
+    """
+    limiar = limiar_quorum(regra, membros_val)
+    if not matter_votes:
+        return evaluate_vote(regra, membros_val, None), None, "", None, []
+
+    round_items: list[tuple[dict[str, Any], str | None, dict[str, Any], str, bool | None, dict[str, Any]]] = []
+    for rec in matter_votes:
+        turno = _extract_round(rec)
+        ev = evaluate_vote(regra, membros_val, rec)
+        res_sapl, aprov_sapl = _extract_sapl_outcome(rec)
+        vid, vid_ok = _parse_pos_int(rec.get("id"))
+        turno_entry = {
+            "turno": turno,
+            "votacao_id": vid if vid_ok else None,
+            "sim": ev["sim"],
+            "nao": ev["nao"],
+            "abstencoes": ev["abstencoes"],
+            "votos_validos": ev["votos_validos"],
+            "total_registrado": ev["total_registrado"],
+            "resultado_sapl": res_sapl,
+            "aprovado_sapl": aprov_sapl,
+            "status": ev["status"],
+            "motivo": ev["motivo"],
+        }
+        round_items.append((rec, turno, ev, res_sapl, aprov_sapl, turno_entry))
+
+    turnos = [item[5] for item in round_items]
+
+    if len(round_items) == 1:
+        rec, turno, ev, res_sapl, aprov_sapl, _ = round_items[0]
+        if turno in ("1_turno", "2_turno"):
+            if ev["status"] == "dadosInvalidos" or (
+                ev["status"] == "insuficiente" and aprov_sapl is True
+            ):
+                return ev, rec, res_sapl, aprov_sapl, turnos
+            return (
+                _vote_result(
+                    "desconhecido",
+                    "turno_ausente",
+                    regra=regra,
+                    membros=membros_val,
+                    limiar=limiar,
+                ),
+                None,
+                "",
+                None,
+                turnos,
+            )
+        return ev, rec, res_sapl, aprov_sapl, turnos
+
+    round_labels = [item[1] for item in round_items]
+    if (
+        any(lbl is None for lbl in round_labels)
+        or "turno_unico" in round_labels
+        or len(set(round_labels)) != len(round_labels)
+    ):
+        return (
+            _vote_result(
+                "desconhecido",
+                "turnos_nao_identificados",
+                regra=regra,
+                membros=membros_val,
+                limiar=limiar,
+            ),
+            None,
+            "",
+            None,
+            turnos,
+        )
+
+    for rec, _, ev, res_sapl, aprov_sapl, _ in round_items:
+        if ev["status"] == "dadosInvalidos":
+            return ev, rec, res_sapl, aprov_sapl, turnos
+    for rec, _, ev, res_sapl, aprov_sapl, _ in round_items:
+        if ev["status"] == "insuficiente" and aprov_sapl is True:
+            return ev, rec, res_sapl, aprov_sapl, turnos
+    for rec, _, ev, res_sapl, aprov_sapl, _ in round_items:
+        if ev["status"] == "desconhecido":
+            return ev, rec, res_sapl, aprov_sapl, turnos
+    for rec, _, ev, res_sapl, aprov_sapl, _ in round_items:
+        if ev["status"] == "insuficiente":
+            return ev, rec, res_sapl, aprov_sapl, turnos
+
+    rec, _, ev, res_sapl, aprov_sapl, _ = round_items[-1]
+    return ev, rec, res_sapl, aprov_sapl, turnos
 
 
 def evaluate_corpus_quorum(
     catalog: list[NormaMeta],
     quorum_config: QuorumConfig | dict[str, Any] | None = None,
-    votacoes: list[dict[str, Any]] | None = None,
+    votacoes: list[dict[str, Any]] | dict[str, Any] | None = None,
+    incomplete_materia_ids: Iterable[int] | None = None,
 ) -> dict[str, Any]:
     """Evaluate quorum compliance for every norm in `catalog` and return a structured report."""
     cfg = coerce_quorum_config(quorum_config)
-    votes_by_materia = _index_votacoes_by_materia(votacoes)
+    vote_records, incomplete_ids = _extract_votacoes_input(votacoes, incomplete_materia_ids)
+    votes_by_materia = _index_votacoes_by_materia(vote_records)
 
     counts = {
         "total_avaliadas": 0,
@@ -375,6 +542,7 @@ def evaluate_corpus_quorum(
         membros_val, membros_ok = _parse_pos_int(raw_membros)
         selected_vote: dict[str, Any] | None = None
         matter_votes: list[dict[str, Any]] = []
+        turnos: list[dict[str, Any]] = []
         resultado_sapl = ""
         aprovado_sapl: bool | None = None
 
@@ -402,12 +570,20 @@ def evaluate_corpus_quorum(
                 membros=membros_val,
                 limiar=limiar_quorum(regra, membros_val),
             )
+        elif materia_id in incomplete_ids:
+            matter_votes = votes_by_materia.get(materia_id, [])
+            ev = _vote_result(
+                "desconhecido",
+                "coleta_incompleta",
+                regra=regra,
+                membros=membros_val,
+                limiar=limiar_quorum(regra, membros_val),
+            )
         else:
             matter_votes = votes_by_materia.get(materia_id, [])
-            selected_vote = _select_vote_for_materia(matter_votes)
-            if selected_vote is not None:
-                resultado_sapl, aprovado_sapl = _extract_sapl_outcome(selected_vote)
-            ev = evaluate_vote(regra, membros_val, selected_vote)
+            ev, selected_vote, resultado_sapl, aprovado_sapl, turnos = _evaluate_materia_votes(
+                regra, membros_val, matter_votes
+            )
 
         votacao_id = None
         if selected_vote is not None:
@@ -440,6 +616,7 @@ def evaluate_corpus_quorum(
                 "status": status,
                 "motivo": ev["motivo"],
                 "registros_na_materia": len(matter_votes),
+                "turnos": turnos,
             }
         )
 
