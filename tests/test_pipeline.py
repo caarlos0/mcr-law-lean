@@ -2034,6 +2034,9 @@ III - terceiro.
 
             # Home headings, plain-language disclaimer, and CTA hash anchors
             self.assertRegex(home_html, r"<h1>.+?</h1>")
+            self.assertNotIn("home-eyebrow", home_html)
+            self.assertNotIn("home-section-kicker", home_html)
+            self.assertNotIn("Metodologia", home_html)
             self.assertIn("O que este projeto faz", home_html)
             self.assertIn("O que é Lean?", home_html)
             intro_match = re.search(
@@ -2046,6 +2049,12 @@ III - terceiro.
             self.assertIn("O que é um achado?", home_html)
             self.assertIn("não decide se uma lei é válida ou inválida", home_html)
             self.assertIn("não substitui decisão judicial", home_html)
+            self.assertNotIn("Uma mesma norma pode ter múltiplos achados.", home_html)
+            self.assertIn("Uma mesma norma pode ter múltiplos achados.", audit_html)
+            self.assertIn(
+                "A auditoria aplica regras aos dados extraídos. Os selos indicam extração, verificação de uma proposição pelo Lean ou falta de registro. Nenhum selo garante a fidelidade do PDF, OCR ou dos metadados do SAPL.",
+                audit_html,
+            )
             self.assertIn('class="btn-primary" id="home-cta-audit" href="#auditoria"', home_html)
             self.assertIn('class="btn-secondary" id="home-cta-catalog" href="#catalogo"', home_html)
             self.assertNotIn("BrLaw", home_html)
@@ -3762,7 +3771,12 @@ const plain = v => JSON.parse(JSON.stringify(v));
                 self.assertIn(ff.strip(), {"var(--sans)", "var(--mono)", "inherit"})
             self.assertIn("body::before", css)
             self.assertIn("feTurbulence", css)
-            self.assertIn(".hand-rule", html)
+            self.assertNotIn("hand-rule", html)
+            self.assertNotIn("home-eyebrow", html)
+            self.assertNotIn("home-section-kicker", html)
+            self.assertNotIn("ev-checked", html)
+            self.assertIn('<span class="panel-title">Catálogo de leis</span>', html)
+            self.assertNotIn("Catálogo completo de leis", html)
 
             # Automatic light/dark theme tokens via prefers-color-scheme (no manual switcher)
             self.assertRegex(css, r":root\s*\{\s*color-scheme:\s*light;")
@@ -3817,11 +3831,27 @@ const plain = v => JSON.parse(JSON.stringify(v));
             self.assertRegex(css, r"\.home-hero\s+h1\s*\{[^}]*font-size:\s*clamp\(")
             self.assertRegex(css, r"\.btn-primary,\s*\.btn-secondary\s*\{[^}]*min-height:\s*44px;")
             self.assertIn('id="home-stats"', html)
+            home_stats_css = re.search(r"#home-stats\s*\{([^}]*)\}", css)
+            self.assertIsNotNone(home_stats_css)
+            self.assertNotIn("border-top:", home_stats_css.group(1))
+            self.assertNotIn("border-bottom:", home_stats_css.group(1))
+            self.assertNotIn("#home-stats .stat + .stat", css)
             home_stat_css = re.search(r"#home-stats\s+\.stat\s*\{([^}]*)\}", css)
             self.assertIsNotNone(home_stat_css)
             self.assertIn("background: transparent;", home_stat_css.group(1))
             self.assertIn("border: none;", home_stat_css.group(1))
             self.assertIn("border-radius: 0;", home_stat_css.group(1))
+            home_leg_head_css = re.search(r"#home-legislature-panel\s+\.panel-head\s*\{([^}]*)\}", css)
+            self.assertIsNotNone(home_leg_head_css)
+            self.assertIn("border-bottom: none;", home_leg_head_css.group(1))
+            home_leg_foot_css = re.search(r"#home-legislature-panel\s+\.legislature-foot\s*\{([^}]*)\}", css)
+            self.assertIsNotNone(home_leg_foot_css)
+            self.assertIn("border-top: none;", home_leg_foot_css.group(1))
+            for sel in (r"\.home-story", r"\.home-disclaimer", r"\.home-explanations"):
+                block = re.search(rf"{sel}\s*\{{([^}}]*)\}}", css)
+                self.assertIsNotNone(block)
+                self.assertNotIn("border-top:", block.group(1))
+            self.assertRegex(css, r"#stats\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);")
 
             # Unboxed Home legislature slot and explanations; closed-by-default 1-column glossary in footer
             self.assertIn('<section class="home-legislature" id="home-legislature-panel"', html)
@@ -4227,6 +4257,17 @@ function runApp(opts = {{}}) {{
   assert.equal(targets[0].textContent, "120");
   assert.equal(targets[3].textContent, "105");
 }}
+{{
+  const app = runApp({{ hash: "#auditoria", reducedMotion: false }});
+  const io = app.ioInstances[app.ioInstances.length - 1];
+  const targets = app.getEl("stats").querySelectorAll("[data-count-target]");
+  assert.equal(targets.length, 1);
+  io.cb(targets.map(target => ({{ isIntersecting: true, target }})));
+  assert.equal(targets[0].textContent, "0");
+  app.flushRaf(200);
+  app.flushRaf(600);
+  assert.equal(targets[0].textContent, "105");
+}}
 
 // 3. Auditoria dropdown filters, pagination (10/page), chips, clear-all, deep links, and search isolation
 {{
@@ -4403,6 +4444,7 @@ function runApp(opts = {{}}) {{
   }});
   await new Promise(r => setImmediate(r));
   assert.equal(app.getEl("catalog-results").getAttribute("aria-busy"), "false");
+  assert.equal(app.getEl("cat-law-meta").textContent, "2 leis");
   assert.match(app.getEl("law-tbody").innerHTML, /Alpha/);
 
   // Trigger query 1 ("tributo"), fire its debounced timer so shard fetch starts
@@ -4448,6 +4490,7 @@ function runApp(opts = {{}}) {{
   await new Promise(r => setImmediate(r));
   assert.equal(app.evalExpr("catState.ftError"), false);
   assert.equal(app.evalExpr("catState.ftIds.has(2)"), true);
+  assert.equal(app.getEl("cat-law-meta").textContent, "1 / 2 leis");
 }}
 
 // 5. Catálogo pagination (10/page): full, partial, empty, disabled states, unchanged hash, and filter reset with >10 matches
@@ -6037,12 +6080,39 @@ class TestNegativeControlsAndEvidence(unittest.TestCase):
                     "teorema": "thm_4",
                     "evidencia": "unexpected_value",
                 },
+                {
+                    "id": "MCR-00005",
+                    "categoria": "palavra_repetida",
+                    "grau": "certo",
+                    "norma_origem": "LO 5/2024",
+                    "url_origem": "https://example.org/5",
+                    "norma_alvo": "LO 5/2024",
+                    "url_alvo": "https://example.org/5",
+                    "detalhe": "default checked without scope",
+                    "trecho": "t5",
+                    "teorema": "thm_5",
+                    "evidencia": "structurally_checked",
+                },
+                {
+                    "id": "MCR-00006",
+                    "categoria": "palavra_repetida",
+                    "grau": "certo",
+                    "norma_origem": "LO 6/2024",
+                    "url_origem": "https://example.org/6",
+                    "norma_alvo": "LO 6/2024",
+                    "url_alvo": "https://example.org/6",
+                    "detalhe": "default checked with scope",
+                    "trecho": "t6",
+                    "teorema": "thm_6",
+                    "evidencia": "structurally_checked",
+                    "extracao": "verificada_no_kernel",
+                },
             ]
             resumo = {
-                "normas_no_catalogo": 4,
-                "normas_com_texto": 4,
+                "normas_no_catalogo": 6,
+                "normas_com_texto": 6,
                 "normas_revogadas_detectadas": 0,
-                "total_achados": 4,
+                "total_achados": 6,
                 "revogadas": {},
             }
             (res_dir / "achados.json").write_text(json.dumps(achados), encoding="utf-8")
@@ -6062,12 +6132,95 @@ class TestNegativeControlsAndEvidence(unittest.TestCase):
                     "MCR-00002": "kernel_verified",
                     "MCR-00003": "",
                     "MCR-00004": "unexpected_value",
+                    "MCR-00005": "structurally_checked",
+                    "MCR-00006": "structurally_checked",
                 },
             )
             self.assertEqual(payload["evidence"]["source_extracted"][0], EVIDENCE_META["source_extracted"][0])
+            self.assertEqual(payload["evidence"]["structurally_checked"][0], "")
             self.assertEqual(payload["evidence_unknown"][0], "Evidência não registrada")
+            self.assertNotIn("Regra checada pelo analisador", html)
+            self.assertNotIn("ev-checked", html)
             legacy_row = next(r for r in payload["rows"] if r["id"] == "MCR-00003")
             self.assertEqual(legacy_row["extracao"], "")
+
+            node = shutil.which("node")
+            if node:
+                app_scripts = re.findall(r"<script>(.*?)</script>", html, re.S)
+                self.assertTrue(app_scripts)
+                probe = root / "probe_evidencia.mjs"
+                probe.write_text(
+                    f"""
+import assert from "node:assert/strict";
+import vm from "node:vm";
+
+const elements = new Map();
+function getEl(id) {{
+  if (!elements.has(id)) {{
+    elements.set(id, {{
+      id,
+      innerHTML: "",
+      textContent: "",
+      value: "",
+      hidden: false,
+      disabled: false,
+      style: {{}},
+      dataset: {{}},
+      classList: {{ toggle() {{}}, add() {{}}, remove() {{}} }},
+      setAttribute() {{}},
+      getAttribute() {{ return null; }},
+      removeAttribute() {{}},
+      addEventListener() {{}},
+      querySelectorAll() {{ return []; }},
+      querySelector() {{ return null; }},
+      getBoundingClientRect() {{ return {{ width: 640, height: 220 }}; }},
+    }});
+  }}
+  return elements.get(id);
+}}
+getEl("law-data").textContent = {json.dumps(json.dumps(payload))};
+const sandbox = {{
+  console,
+  URLSearchParams,
+  document: {{
+    getElementById: getEl,
+    querySelectorAll() {{ return []; }},
+    querySelector() {{ return null; }},
+    addEventListener() {{}},
+  }},
+  window: {{
+    addEventListener() {{}},
+    innerWidth: 1200,
+    matchMedia() {{ return {{ matches: true }}; }},
+  }},
+  location: {{ hash: "#auditoria" }},
+  history: {{ replaceState() {{}} }},
+  requestAnimationFrame(fn) {{ fn(); }},
+  setTimeout,
+  clearTimeout,
+}};
+vm.runInNewContext({json.dumps(app_scripts[-1])}, sandbox);
+const cards = [...getEl("tbody").innerHTML.matchAll(/<article class="finding-card">([\\s\\S]*?)<\\/article>/g)].map(m => m[1]);
+const byCardId = Object.fromEntries(cards.map(c => [c.match(/finding-id num">([^<]+)</)[1], c]));
+
+// source_extracted, kernel_verified, legacy missing, and unknown keep ev-badge + ev-desc
+for (const id of ["MCR-00001", "MCR-00002", "MCR-00003", "MCR-00004"]) {{
+  assert.match(byCardId[id], /<footer class="finding-foot">/);
+  assert.match(byCardId[id], /class="badge ev-badge /);
+  assert.match(byCardId[id], /class="ev-desc"/);
+}}
+// structurally_checked without scope omits footer, ev-badge, and ev-desc completely
+assert.doesNotMatch(byCardId["MCR-00005"], /<footer class="finding-foot">/);
+assert.doesNotMatch(byCardId["MCR-00005"], /ev-badge|ev-desc/);
+// structurally_checked with scope keeps footer and scope badge, omits ev-badge and ev-desc
+assert.match(byCardId["MCR-00006"], /<footer class="finding-foot">/);
+assert.match(byCardId["MCR-00006"], /Decodificação no kernel pendente/);
+assert.doesNotMatch(byCardId["MCR-00006"], /ev-badge|ev-desc/);
+""",
+                    encoding="utf-8",
+                )
+                res = subprocess.run([node, str(probe)], capture_output=True, text=True)
+                self.assertEqual(res.returncode, 0, res.stderr)
             self.assertEqual(legacy_row["evidencias"], [])
 
             node = shutil.which("node")
@@ -6422,7 +6575,8 @@ class TestNegativeControlsAndEvidence(unittest.TestCase):
             self.assertIn("BrLaw/Achados/Mcr.lean#L", rows[0]["url_prova"])
             badges_default = _probe_row_badges(html_path, rows[0], root)
             if badges_default is not None:
-                self.assertEqual(badges_default["evLabel"], "Regra checada pelo analisador")
+                self.assertEqual(badges_default["evLabel"], "")
+                self.assertEqual(badges_default["evClass"], "muted")
                 self.assertEqual(badges_default["scopeClass"], "muted")
                 self.assertEqual(badges_default["scopeLabel"], "Decodificação no kernel pendente")
                 self.assertNotIn("verificada no kernel", badges_default["scopeLabel"].lower())
@@ -6494,7 +6648,8 @@ class TestNegativeControlsAndEvidence(unittest.TestCase):
             self.assertEqual(failed_rows[0]["evidencia"], "structurally_checked")
             badges_failed = _probe_row_badges(html_path, failed_rows[0], root)
             if badges_failed is not None:
-                self.assertEqual(badges_failed["evLabel"], "Regra checada pelo analisador")
+                self.assertEqual(badges_failed["evLabel"], "")
+                self.assertEqual(badges_failed["evClass"], "muted")
                 self.assertEqual(badges_failed["scopeClass"], "muted")
                 self.assertEqual(badges_failed["scopeLabel"], "Decodificação no kernel pendente")
                 self.assertNotIn("verificada no kernel", badges_failed["scopeLabel"].lower())
@@ -7341,7 +7496,7 @@ function runApp(opts = {{}}) {{
   }};
 }}
 
-// 1. Home & Auditoria KPI '36 críticos' pill is a native <a> to #auditoria?sev=high (no arrows); others stay spans; no .stat-sub subtitles
+// 1. Home renders 4 KPI tiles (with passive spans + clickable '36 críticos'); Auditoria #stats renders only Achados tile; no .stat-sub subtitles
 {{
   const droppedSubtitles = [
     "stat-sub",
@@ -7354,12 +7509,15 @@ function runApp(opts = {{}}) {{
     "dados extraídos",
   ];
   const app = runApp({{ hash: "#inicio" }});
-  for (const id of ["home-stats", "stats"]) {{
-    const html = app.getEl(id).innerHTML;
+  const homeHtml = app.getEl("home-stats").innerHTML;
+  const auditHtml = app.getEl("stats").innerHTML;
+  assert.equal([...homeHtml.matchAll(/class="stat"/g)].length, 4);
+  assert.equal([...auditHtml.matchAll(/class="stat"/g)].length, 1);
+  assert.match(homeHtml, /<span class="delta neu">SAPL<\\/span>/);
+  assert.doesNotMatch(auditHtml, /Normas no catálogo|Textos extraídos|Normas revogadas|>SAPL</);
+  for (const [id, html] of [["home-stats", homeHtml], ["stats", auditHtml]]) {{
     assert.match(html, /<a class="delta neg delta-link" href="#auditoria\\?sev=high"[^>]*>36 críticos<\\/a>/);
     assert.doesNotMatch(html, /[↗→]/);
-    // Non-critical tiles remain passive spans
-    assert.match(html, /<span class="delta neu">SAPL<\\/span>/);
     for (const s of droppedSubtitles) {{
       assert.equal(html.includes(s), false, `${{id}} must not render ${{s}}`);
     }}
@@ -7380,8 +7538,10 @@ function runApp(opts = {{}}) {{
     }}
   }}
 
-  // 0 críticos stays a passive span
+  // 0 críticos stays a passive span in both Home (4 tiles) and Auditoria (1 tile)
   const zeroApp = runApp({{ hash: "#inicio", payload: ZERO_PAYLOAD }});
+  assert.equal([...zeroApp.getEl("home-stats").innerHTML.matchAll(/class="stat"/g)].length, 4);
+  assert.equal([...zeroApp.getEl("stats").innerHTML.matchAll(/class="stat"/g)].length, 1);
   for (const id of ["home-stats", "stats"]) {{
     const html = zeroApp.getEl(id).innerHTML;
     assert.match(html, /<span class="delta pos">0 críticos<\\/span>/);
@@ -8418,7 +8578,12 @@ assert.ok(barItems[2].includes('<span class="legislature-bar-count">1</span>'), 
 assert.ok(barItems[2].includes('style="width:50.00%"'), barItems[2]);
 
 assert.ok(!homeChart.innerHTML.includes("Período não identificado"));
-assert.ok(homeMeta.textContent.includes("Top 3 de 16 legislaturas"));
+assert.equal(homeMeta.textContent, "Top 3 de 16 legislaturas");
+assert.ok(!homeMeta.textContent.includes("Dados até"));
+assert.equal(full.getEl("legislature-meta").textContent, "Top 3 de 16 legislaturas");
+assert.ok(!full.getEl("legislature-meta").textContent.includes("Dados até"));
+assert.ok(homeSource.innerHTML.includes("Dados até"));
+assert.ok(source.innerHTML.includes("Dados até"));
 assert.ok(homeSource.innerHTML.includes("SAPL (legislaturas oficiais)"));
 assert.ok(homeSource.innerHTML.includes("Prefeitura (galeria de prefeitos)"));
 assert.ok(!homeSource.innerHTML.includes("↗"));
@@ -8429,6 +8594,8 @@ assert.ok(!full.html.includes('id="home-legislature-metric-rate"'));
 // Audit toggle reveals all 16 legislatures + Período não identificado (17 rows)
 toggle.click();
 assert.equal(toggle.getAttribute("aria-expanded"), "true");
+assert.equal(full.getEl("legislature-meta").textContent, "17 períodos");
+assert.ok(!full.getEl("legislature-meta").textContent.includes("Dados até"));
 const expandedRows = [...tbody.innerHTML.matchAll(/<tr>([\\s\\S]*?)<\\/tr>/g)].map(m => m[1]);
 assert.equal(expandedRows.length, 17);
 for (const rowHtml of expandedRows) {{
