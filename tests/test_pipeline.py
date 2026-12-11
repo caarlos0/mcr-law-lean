@@ -9607,7 +9607,13 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
             "Art. 1º Fica autorizada a criação de cargo de auxiliar de escritório com vencimentos mensais de Cr$ 380,00.\n"
             "Art. 2º Fica aberto crédito adicional especial no valor de Cr$ 4.560,00 (quatro mil, quinhentos e sessenta cruzeiros)."
         )
+        mutated_salary_candidate = (
+            "GABINETE PREFEITO MUNICIPAL DE MARECHAL CÂNDIDO RONDON, EM 17 DE AGOSTO DE 1972.\n"
+            "Art. 1º Fica autorizada a criação de cargo de auxiliar de escritório com vencimentos mensais de Cr$ 880,00.\n"
+            "Art. 2º Fica aberto crédito adicional especial no valor de Cr$ 4.560,00 (quatro mil, quinhentos e sessenta cruzeiros)."
+        )
         truncated_candidate = "Art. 1º Texto truncado curto demais para substituir a lei completa."
+        verified_fields = ["Cr$ 4.560,00", "17 de agosto de 1972"]
 
         self.assertEqual(run_mcr._parse_source_ids(["13663", "10, 20"]), {13663, 10, 20})
 
@@ -9636,6 +9642,23 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
                     pages_with_text=1,
                     warnings=[],
                     text_sha256=hashlib.sha256(clean_candidate.encode("utf-8")).hexdigest(),
+                ),
+            )
+            mutated_salary_result = ExtractionResult(
+                text=mutated_salary_candidate,
+                method="ocr",
+                provenance=ExtractionProvenance(
+                    source_pdf_sha256="abc123",
+                    method="ocr",
+                    engine="tesseract",
+                    engine_version="tesseract 5.5.5",
+                    settings={"lang": "por", "dpi": 300, "psm": 6},
+                    pages_total=1,
+                    pages_expected=1,
+                    pages_processed=1,
+                    pages_with_text=1,
+                    warnings=[],
+                    text_sha256=hashlib.sha256(mutated_salary_candidate.encode("utf-8")).hexdigest(),
                 ),
             )
             truncated_result = ExtractionResult(
@@ -9667,7 +9690,44 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
                 ),
             )
 
-            # 1) Dry-run must not modify cached txt or write provenance sidecar or refetch PDF
+            # 1) Unverified legal value change is rejected even when overall score improves
+            unverified_report: list[dict[str, object]] = []
+            with mock.patch.object(run_mcr, "extract_pdf_text_with_provenance", return_value=good_result):
+                _urn, text, method = run_mcr._process_one(
+                    meta,
+                    pdf_dir,
+                    txt_dir,
+                    skip_download=True,
+                    ocr=True,
+                    ocr_max_pages=30,
+                    reocr_bad=True,
+                    report_out=unverified_report,
+                )
+                self.assertEqual(method, "reocr_rejected")
+                self.assertEqual(text, bad_cached)
+                self.assertEqual(txt_path.read_text(encoding="utf-8"), bad_cached)
+                self.assertEqual(unverified_report[0]["reason"], "unverified_legal_value_change")
+
+            # 2) Candidate mutating a correct legal value (Cr$ 380,00 -> Cr$ 880,00) is rejected
+            mutated_report: list[dict[str, object]] = []
+            with mock.patch.object(run_mcr, "extract_pdf_text_with_provenance", return_value=mutated_salary_result):
+                _urn, text, method = run_mcr._process_one(
+                    meta,
+                    pdf_dir,
+                    txt_dir,
+                    skip_download=True,
+                    ocr=True,
+                    ocr_max_pages=30,
+                    reocr_bad=True,
+                    verified_legal_values=verified_fields,
+                    report_out=mutated_report,
+                )
+                self.assertEqual(method, "reocr_rejected")
+                self.assertEqual(text, bad_cached)
+                self.assertEqual(txt_path.read_text(encoding="utf-8"), bad_cached)
+                self.assertEqual(mutated_report[0]["reason"], "unverified_legal_value_change")
+
+            # 3) Dry-run with verified fields must not modify cached txt or write provenance sidecar or refetch PDF
             dry_report: list[dict[str, object]] = []
             with (
                 mock.patch.object(run_mcr, "download_pdf") as dl_mock,
@@ -9682,6 +9742,7 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
                     ocr_max_pages=30,
                     reocr_bad=True,
                     dry_run=True,
+                    verified_legal_values=verified_fields,
                     report_out=dry_report,
                 )
                 dl_mock.assert_not_called()
@@ -9692,7 +9753,7 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
                 self.assertEqual(len(dry_report), 1)
                 self.assertEqual(dry_report[0]["action"], "accept")
 
-            # 2) Truncated candidate is rejected without overwriting cache
+            # 4) Truncated candidate is rejected without overwriting cache
             with mock.patch.object(run_mcr, "extract_pdf_text_with_provenance", return_value=truncated_result):
                 _urn, text, method = run_mcr._process_one(
                     meta, pdf_dir, txt_dir, skip_download=True, ocr=True, ocr_max_pages=30, reocr_bad=True
@@ -9701,7 +9762,7 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
                 self.assertEqual(text, bad_cached)
                 self.assertEqual(txt_path.read_text(encoding="utf-8"), bad_cached)
 
-            # 3) Incomplete page coverage candidate is rejected without overwriting cache
+            # 5) Incomplete page coverage candidate is rejected without overwriting cache
             with mock.patch.object(run_mcr, "extract_pdf_text_with_provenance", return_value=incomplete_result):
                 _urn, text, method = run_mcr._process_one(
                     meta, pdf_dir, txt_dir, skip_download=True, ocr=True, ocr_max_pages=30, reocr_bad=True
@@ -9709,13 +9770,20 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
                 self.assertEqual(method, "reocr_rejected")
                 self.assertEqual(txt_path.read_text(encoding="utf-8"), bad_cached)
 
-            # 4) Strictly better complete-page candidate promotes atomically and writes provenance sidecar
+            # 6) Strictly better complete-page candidate with verified fields promotes atomically and writes provenance sidecar
             with (
                 mock.patch.object(run_mcr, "download_pdf") as dl_mock,
                 mock.patch.object(run_mcr, "extract_pdf_text_with_provenance", return_value=good_result),
             ):
                 _urn, text, method = run_mcr._process_one(
-                    meta, pdf_dir, txt_dir, skip_download=False, ocr=True, ocr_max_pages=30, reocr_bad=True
+                    meta,
+                    pdf_dir,
+                    txt_dir,
+                    skip_download=False,
+                    ocr=True,
+                    ocr_max_pages=30,
+                    reocr_bad=True,
+                    verified_legal_values=verified_fields,
                 )
                 dl_mock.assert_not_called()
                 self.assertEqual(method, "reocr")
@@ -9728,6 +9796,135 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
                 self.assertEqual(saved_meta["engine"], "tesseract")
                 self.assertEqual(saved_meta["pages_expected"], 1)
                 self.assertEqual(saved_meta["pages_with_text"], 1)
+
+    def test_run_mcr_live_reports_missing_por_ocr_error(self) -> None:
+        import contextlib
+        import io
+        from unittest import mock
+        from scripts import run_mcr
+        from scripts.extract_text import ExtractionProvenance, ExtractionResult
+
+        cached_bad = (
+            "GABINETE PreFetTO MuniGiPAL DE MARECHAL CÂNDIDO RONDON, EM I7 DE AGOSTO DE I9T2.\n"
+            "Art. 1º Texto com OCR degradado.\n"
+        )
+        missing_por_result = ExtractionResult(
+            text=None,
+            method="none",
+            provenance=ExtractionProvenance(
+                source_pdf_sha256="abc123",
+                method="none",
+                engine="tesseract",
+                engine_version="tesseract 5.5.5",
+                settings={"lang": "por", "dpi": 220, "psm": 6},
+                pages_total=1,
+                pages_expected=1,
+                pages_processed=1,
+                pages_with_text=0,
+                warnings=[
+                    "tesseract_page_failed:page-1.png:Error opening data file /usr/share/tessdata/por.traineddata"
+                ],
+            ),
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_dir = root / "data" / "mcr"
+            pdf_dir = data_dir / "pdfs"
+            txt_dir = data_dir / "txt"
+            pdf_dir.mkdir(parents=True)
+            txt_dir.mkdir(parents=True)
+
+            catalog_rows = [
+                {
+                    "urn": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:1972-08-17;870",
+                    "source_id": 13663,
+                    "tipo_id": 1,
+                    "tipo_sigla": "LO",
+                    "tipo_descricao": "Lei Ordinária",
+                    "numero": "870",
+                    "ano": 1972,
+                    "data": "1972-08-17",
+                    "data_publicacao": "1972-08-17",
+                    "ementa": "Lei com cache degradado",
+                    "url_norma": "https://sapl.marechalcandidorondon.pr.leg.br/norma/13663",
+                    "url_pdf": "https://sapl.marechalcandidorondon.pr.leg.br/media/13663.pdf",
+                },
+                {
+                    "urn": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:1972-08-18;871",
+                    "source_id": 13664,
+                    "tipo_id": 1,
+                    "tipo_sigla": "LO",
+                    "tipo_descricao": "Lei Ordinária",
+                    "numero": "871",
+                    "ano": 1972,
+                    "data": "1972-08-18",
+                    "data_publicacao": "1972-08-18",
+                    "ementa": "Lei escaneada sem cache",
+                    "url_norma": "https://sapl.marechalcandidorondon.pr.leg.br/norma/13664",
+                    "url_pdf": "https://sapl.marechalcandidorondon.pr.leg.br/media/13664.pdf",
+                },
+            ]
+            (data_dir / "catalog.json").write_text(json.dumps(catalog_rows), encoding="utf-8")
+            (pdf_dir / "13663.pdf").write_bytes(b"%PDF-1.4\n13663\n")
+            (pdf_dir / "13664.pdf").write_bytes(b"%PDF-1.4\n13664\n")
+            (txt_dir / "13663.txt").write_text(cached_bad, encoding="utf-8")
+
+            # 1) Live targeted --reocr-bad surfaces missing por.traineddata and exits non-zero without touching cache
+            stderr_buf = io.StringIO()
+            stdout_buf = io.StringIO()
+            with (
+                mock.patch.object(run_mcr, "extract_pdf_text_with_provenance", return_value=missing_por_result),
+                contextlib.redirect_stdout(stdout_buf),
+                contextlib.redirect_stderr(stderr_buf),
+            ):
+                with self.assertRaises(SystemExit) as ctx:
+                    run_mcr.main(
+                        [
+                            "--skip-fetch",
+                            "--skip-download",
+                            "--reocr-bad",
+                            "--source-id",
+                            "13663",
+                            "--ocr-engine",
+                            "tesseract",
+                            "--workers",
+                            "1",
+                        ],
+                        repo_root=root,
+                    )
+            self.assertEqual(ctx.exception.code, 1)
+            self.assertIn("source_id=13663", stderr_buf.getvalue())
+            self.assertIn("por.traineddata", stderr_buf.getvalue())
+            self.assertEqual((txt_dir / "13663.txt").read_text(encoding="utf-8"), cached_bad)
+            self.assertFalse((txt_dir / "13663.notext").exists())
+
+            # 2) Live uncached --ocr does not write .notext on OCR engine failure and surfaces stderr diagnostic
+            stderr_buf = io.StringIO()
+            stdout_buf = io.StringIO()
+            with (
+                mock.patch.object(run_mcr, "extract_pdf_text_with_provenance", return_value=missing_por_result),
+                contextlib.redirect_stdout(stdout_buf),
+                contextlib.redirect_stderr(stderr_buf),
+            ):
+                with self.assertRaises(SystemExit) as ctx:
+                    run_mcr.main(
+                        [
+                            "--skip-fetch",
+                            "--skip-download",
+                            "--source-id",
+                            "13664",
+                            "--ocr-engine",
+                            "tesseract",
+                            "--workers",
+                            "1",
+                        ],
+                        repo_root=root,
+                    )
+            self.assertEqual(ctx.exception.code, 1)
+            self.assertIn("source_id=13664", stderr_buf.getvalue())
+            self.assertIn("por.traineddata", stderr_buf.getvalue())
+            self.assertFalse((txt_dir / "13664.notext").exists())
 
 
 if __name__ == "__main__":

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections import Counter
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 import hashlib
@@ -33,6 +35,26 @@ RE_DATE_DAY_SWAP = re.compile(
     re.IGNORECASE,
 )
 RE_PDFINFO_PAGES = re.compile(r"^Pages:\s+(\d+)\s*$", re.MULTILINE)
+RE_CURRENCY_VALUE = re.compile(
+    r"\b(?:R\$|Cr\$|NCz\$|Cz\$|UFIR|UFM)\s*\d[\d.]*(?:,\d{1,2})?",
+    re.IGNORECASE,
+)
+RE_WRITTEN_DATE_VALUE = re.compile(
+    r"\b\d{1,2}\s+de\s+(?:janeiro|fevereiro|mar[cç]o|abril|maio|junho|julho|ag[oô]sto|setembro|outubro|novembro|dezembro)\s+de\s+\d{4}\b",
+    re.IGNORECASE,
+)
+RE_NUMERIC_DATE_VALUE = re.compile(r"\b\d{1,2}/\d{1,2}/\d{4}\b")
+
+_OCR_ENGINE_ERROR_PREFIXES = (
+    "tesseract_page_failed:",
+    "tesseract_unavailable:",
+    "pdftoppm_failed:",
+    "pdftoppm_no_pages_rendered",
+    "vision_compile_failed:",
+    "vision_unavailable:",
+    "vision_failed:",
+    "vision_error:",
+)
 
 _MIXED_CASE_EXEMPT = frozenset(
     {
@@ -384,14 +406,50 @@ def score_ocr_quality(text: str) -> OcrQualityMetrics:
     )
 
 
+def _normalize_legal_value(value: str) -> str:
+    collapsed = re.sub(r"\s+", " ", value.strip()).lower()
+    # Normalize spacing after currency symbols like "Cr$4.560,00" -> "cr$ 4.560,00"
+    return re.sub(r"^(r\$|cr\$|ncz\$|cz\$|ufir|ufm)\s*", r"\1 ", collapsed)
+
+
+def extract_legal_values(text: str) -> dict[str, Counter[str]]:
+    """Extract normalized critical legal values (amounts, dates, article IDs) for change gating."""
+    amounts = Counter(_normalize_legal_value(m.group(0)) for m in RE_CURRENCY_VALUE.finditer(text))
+    dates = Counter(_normalize_legal_value(m.group(0)) for m in RE_WRITTEN_DATE_VALUE.finditer(text))
+    dates.update(_normalize_legal_value(m.group(0)) for m in RE_NUMERIC_DATE_VALUE.finditer(text))
+    articles = Counter(
+        f"art.{int(m.group(1))}" for m in RE_BASE_ART.finditer(text) if 1 <= int(m.group(1)) <= 200
+    )
+    return {"amounts": amounts, "dates": dates, "articles": articles}
+
+
+def ocr_engine_errors(provenance: ExtractionProvenance | None) -> list[str]:
+    """Return active OCR engine/tool failure diagnostics, excluding handled Vision->Tesseract fallbacks."""
+    if provenance is None:
+        return []
+    handled_vision_fallback = (
+        provenance.method == "ocr"
+        and provenance.engine == "tesseract"
+        and "vision_fallback_to_tesseract" in provenance.warnings
+    )
+    errors: list[str] = []
+    for warning in provenance.warnings:
+        if handled_vision_fallback and warning.startswith("vision_"):
+            continue
+        if warning.startswith(_OCR_ENGINE_ERROR_PREFIXES):
+            errors.append(warning)
+    return errors
+
+
 def should_replace_cached_text(
     existing_text: str,
     candidate_text: str | None,
     candidate_provenance: ExtractionProvenance | None = None,
+    verified_legal_values: Iterable[str] | None = None,
 ) -> tuple[bool, str, OcrQualityMetrics, OcrQualityMetrics | None]:
     """Decide whether candidate OCR output should replace existing cached text.
 
-    Rejects empty, placeholder, truncated, incomplete-page, or regressing candidates.
+    Rejects empty, placeholder, truncated, incomplete-page, regressing, or unverified legal-value changes.
     """
     existing_metrics = score_ocr_quality(existing_text)
     if not candidate_text or len(candidate_text.strip()) < 40:
@@ -421,6 +479,19 @@ def should_replace_cached_text(
 
     if existing_metrics.article_count > 0 and candidate_metrics.article_count < existing_metrics.article_count:
         return False, "regression_article_count", existing_metrics, candidate_metrics
+
+    verified_counts = Counter(_normalize_legal_value(v) for v in (verified_legal_values or ()) if v and v.strip())
+    existing_values = extract_legal_values(existing_text)
+    candidate_values = extract_legal_values(cleaned)
+    for kind in ("amounts", "dates", "articles"):
+        removed = existing_values[kind] - candidate_values[kind]
+        added = candidate_values[kind] - existing_values[kind]
+        if not removed and not added:
+            continue
+        if kind == "articles" and removed:
+            return False, "unverified_legal_value_change", existing_metrics, candidate_metrics
+        if (added - verified_counts) or sum(removed.values()) > sum(added.values()):
+            return False, "unverified_legal_value_change", existing_metrics, candidate_metrics
 
     if candidate_metrics.score <= existing_metrics.score:
         return False, "no_quality_improvement", existing_metrics, candidate_metrics

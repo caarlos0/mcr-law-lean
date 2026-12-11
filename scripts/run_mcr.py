@@ -29,6 +29,7 @@ from scripts.extract_text import (
     extract_pdf_text_with_provenance,
     is_placeholder_text,
     looks_like_bad_ocr,
+    ocr_engine_errors,
     should_replace_cached_text,
     write_provenance,
     write_text_atomic,
@@ -82,6 +83,7 @@ def _process_one(
     ocr_engine: str = "auto",
     ocr_grayscale: bool = False,
     allow_eng_fallback: bool = False,
+    verified_legal_values: list[str] | None = None,
     report_out: list[dict[str, object]] | None = None,
     report_lock: threading.Lock | None = None,
 ) -> tuple[str, str | None, str]:
@@ -134,10 +136,26 @@ def _process_one(
         if result.method == "placeholder":
             return meta.urn, None, "placeholder"
 
+        engine_errors = ocr_engine_errors(result.provenance)
+        if engine_errors:
+            _record_report(
+                {
+                    "source_id": meta.source_id,
+                    "urn": meta.urn,
+                    "action": "engine_error",
+                    "reason": "ocr_engine_failed",
+                    "errors": engine_errors,
+                    "dry_run": dry_run,
+                    "provenance": result.provenance.to_dict(),
+                }
+            )
+            return meta.urn, cached_text, "ocr_error"
+
         accepted, reason, existing_metrics, candidate_metrics = should_replace_cached_text(
             cached_text,
             result.text,
             result.provenance,
+            verified_legal_values=verified_legal_values,
         )
         _record_report(
             {
@@ -198,6 +216,21 @@ def _process_one(
         if no_text_path.exists():
             no_text_path.unlink()
         return meta.urn, result.text, result.method
+
+    engine_errors = ocr_engine_errors(result.provenance)
+    if engine_errors:
+        _record_report(
+            {
+                "source_id": meta.source_id,
+                "urn": meta.urn,
+                "action": "engine_error",
+                "reason": "ocr_engine_failed",
+                "errors": engine_errors,
+                "dry_run": dry_run,
+                "provenance": result.provenance.to_dict(),
+            }
+        )
+        return meta.urn, None, "ocr_error"
 
     if not dry_run:
         no_text_path.parent.mkdir(parents=True, exist_ok=True)
@@ -350,7 +383,7 @@ def emit_and_verify_outputs(
         return 0
 
 
-def main() -> None:
+def main(argv: list[str] | None = None, *, repo_root: Path | None = None) -> None:
     parser = argparse.ArgumentParser(description="Fetch, analyze, and generate Lean theorems for MCR laws.")
     parser.add_argument(
         "--tipos",
@@ -387,6 +420,12 @@ def main() -> None:
         action="store_true",
         help="Explicitly allow Tesseract fallback to English ('eng') when Portuguese ('por') fails (logged in provenance).",
     )
+    parser.add_argument(
+        "--verified-field",
+        action="append",
+        default=None,
+        help="Verified source legal value (e.g. 'Cr$ 4.560,00' or '17 de agosto de 1972') authorizing a changed value during re-OCR promotion.",
+    )
     parser.add_argument("--ocr-max-pages", type=int, default=30, help="Max pages per scanned PDF to OCR.")
     parser.add_argument("--workers", type=int, default=4, help="Parallel worker threads for download/OCR.")
     parser.add_argument(
@@ -409,9 +448,9 @@ def main() -> None:
         action="store_true",
         help="Opt-in: fetch SAPL sessao/registrovotacao/ records for matters selected by --quorum-config.",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
-    repo_root = Path(__file__).resolve().parent.parent
+    repo_root = repo_root or Path(__file__).resolve().parent.parent
     data_dir = repo_root / "data" / "mcr"
     pdf_dir = data_dir / "pdfs"
     txt_dir = data_dir / "txt"
@@ -444,6 +483,7 @@ def main() -> None:
         "ocr": 0,
         "reocr": 0,
         "reocr_rejected": 0,
+        "ocr_error": 0,
         "dry_run_accept": 0,
         "dry_run_reject": 0,
         "placeholder": 0,
@@ -477,7 +517,8 @@ def main() -> None:
                 ocr_engine=args.ocr_engine,
                 ocr_grayscale=args.ocr_grayscale,
                 allow_eng_fallback=args.allow_eng_fallback,
-                report_out=report_entries if (args.dry_run or meta_reocr) else None,
+                verified_legal_values=args.verified_field,
+                report_out=report_entries if (args.dry_run or use_ocr or meta_reocr) else None,
                 report_lock=report_lock,
             )
             future_to_meta[fut] = meta
@@ -497,7 +538,8 @@ def main() -> None:
             if done % 100 == 0 or done == len(work_catalog):
                 print(
                     f"      Processed {done}/{len(work_catalog)} "
-                    f"(text={len(usable_text_source_ids)}, ocr={counts['ocr']}, none={counts['none'] + counts['no_pdf']})",
+                    f"(text={len(usable_text_source_ids)}, ocr={counts['ocr']}, ocr_error={counts['ocr_error']}, "
+                    f"none={counts['none'] + counts['no_pdf']})",
                     flush=True,
                 )
 
@@ -515,6 +557,22 @@ def main() -> None:
             flush=True,
         )
         return
+
+    engine_error_entries = sorted(
+        (e for e in report_entries if e.get("action") == "engine_error"),
+        key=lambda e: int(e.get("source_id", 0)),
+    )
+    if engine_error_entries:
+        for entry in engine_error_entries:
+            err_list = entry.get("errors") or []
+            err_text = "; ".join(str(err) for err in err_list)
+            print(
+                f"      Error: OCR engine failure for source_id={entry['source_id']}: {err_text}",
+                file=sys.stderr,
+                flush=True,
+            )
+        if args.reocr_bad or target_source_ids:
+            sys.exit(1)
 
     print("[3/4] Analyzing corpus...", flush=True)
     quorum_config = load_quorum_config(Path(args.quorum_config)) if args.quorum_config else None
