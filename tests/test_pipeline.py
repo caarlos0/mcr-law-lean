@@ -968,6 +968,53 @@ Art. 2º Esta Lei entra em vigor na data de sua publicação.
             self.assertIn("BrLaw.Regras.formatacaoArtigoLC95Valida 9 true false = false", lean_code)
             self.assertNotIn("BrLaw.Evidencia.ArtigoFormatacaoLC95Confere", lean_code)
 
+        # Duplicate URN across distinct source_ids cannot prove text/metadata come from the same record.
+        shared_urn = "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2024-06-15;940"
+        meta_940 = NormaMeta(
+            urn=shared_urn,
+            source_id=940,
+            tipo_id=1,
+            tipo_sigla="LO",
+            tipo_descricao="Lei Ordinária",
+            numero="940",
+            ano=2024,
+            data="2024-06-15",
+            data_publicacao="2024-06-20",
+            ementa="Registro 940",
+            url_norma="https://sapl.marechalcandidorondon.pr.leg.br/norma/940",
+            url_pdf=None,
+        )
+        meta_941 = NormaMeta(
+            urn=shared_urn,
+            source_id=941,
+            tipo_id=1,
+            tipo_sigla="LO",
+            tipo_descricao="Lei Ordinária",
+            numero="940",
+            ano=2024,
+            data="2024-06-15",
+            data_publicacao="2024-06-20",
+            ementa="Registro 941",
+            url_norma="https://sapl.marechalcandidorondon.pr.leg.br/norma/941",
+            url_pdf=None,
+        )
+        # Simulates extract_corpus_texts overwriting URN-keyed text from source 940 with source 941.
+        parsed_by_urn_dup = {shared_urn: parse_norma_text("Art. 1º Um.\nArt. 10. Dez.\n")}
+        parsed_by_urn_dup[shared_urn] = parse_norma_text("Art. 1º Um.\nArt. 10º Dez.\n")
+        dup_achados, dup_summary = analyze_corpus([meta_940, meta_941], parsed_by_urn_dup)
+        dup_fmts = [a for a in dup_achados if a.categoria == "formatacao_artigo_lc95"]
+        self.assertEqual(len(dup_fmts), 2)
+        for a in dup_fmts:
+            self.assertEqual(a.extracao, "nao_verificada")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out_dir = root / "resultados"
+            write_results(dup_fmts, dup_summary, out_dir)
+            self.assertEqual(generate_lean(out_dir / "achados.json", root, module_name="DupUrnFallback"), 2)
+            lean_code = (root / "BrLaw" / "Achados" / "DupUrnFallback.lean").read_text(encoding="utf-8")
+            self.assertIn("BrLaw.Evidencia.RegraSobreDadosExtraidos", lean_code)
+            self.assertNotIn("BrLaw.Evidencia.ArtigoFormatacaoLC95Confere", lean_code)
+
     def test_lc95_article_gaps_vetoed_suffixes_and_duplicates(self) -> None:
         cases = [
             (
@@ -1951,6 +1998,14 @@ III - terceiro.
                 )),
                 ("mismatched_source_id", lambda it: it["evidencias"][1].__setitem__("source_id", 7002)),
                 ("mismatched_urn", lambda it: it["evidencias"][1].__setitem__("urn", meta.urn + "9")),
+                (
+                    "zero_width_heading_span",
+                    lambda it: it["evidencias"][0].__setitem__("fim", it["evidencias"][0]["inicio"]),
+                ),
+                (
+                    "zero_width_sanction_span",
+                    lambda it: it["evidencias"][1].__setitem__("fim", it["evidencias"][1]["inicio"]),
+                ),
             ]
             for mut_name, mut_fn in lc95_mutations:
                 with self.subTest(lc95_mutation=mut_name):

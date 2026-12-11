@@ -511,8 +511,10 @@ def analyze_corpus(
 ) -> tuple[list[Achado], dict]:
     """Analyze parsed norms and return (findings, summary)."""
     by_key: dict[tuple[str, str, int], NormaMeta] = {}
+    urn_source_ids: dict[str, set[int]] = {}
     for meta in catalog:
         by_key[_norm_key(meta.tipo_sigla, meta.numero, meta.ano)] = meta
+        urn_source_ids.setdefault(meta.urn, set()).add(meta.source_id)
 
     # 1. Propagate explicit repeals across the corpus
     revogada_norma: dict[str, list[str]] = {}
@@ -1024,10 +1026,12 @@ def analyze_corpus(
                     else None
                 )
                 decoded_sancao = decode_sanction_date_strict(sancao_ev.trecho_exato)
+                unambiguous_urn = len(urn_source_ids.get(meta.urn, ())) == 1
                 extracao_fmt = (
                     "verificada_no_kernel"
                     if (
-                        occ.span is not None
+                        unambiguous_urn
+                        and occ.span is not None
                         and decoded_head == (occ.numero, occ.usa_prefixo_art, occ.usa_ordinal)
                         and decoded_sancao == data_sancao_int
                         and decoded_sancao is not None

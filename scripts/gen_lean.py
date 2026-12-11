@@ -145,6 +145,22 @@ def _validate_item_evidence(item: dict) -> tuple[str, list[dict]]:
             data_urn = str(data_ev.get("urn") or "")
             if not art_quote or not art_digest or not art_urn or not data_quote or not data_digest or not data_urn:
                 raise ValueError(f"Verified claim {item_id} has incomplete source evidence")
+            for ev_label, ev_rec, ev_quote in (
+                ("heading", art_ev, art_quote),
+                ("sanction", data_ev, data_quote),
+            ):
+                inicio = ev_rec.get("inicio")
+                fim = ev_rec.get("fim")
+                if (
+                    type(inicio) is not int
+                    or type(fim) is not int
+                    or inicio < 0
+                    or fim - inicio != len(ev_quote)
+                ):
+                    raise ValueError(
+                        f"Verified claim {item_id} {ev_label} span [{inicio}, {fim}) "
+                        f"does not match quote length {len(ev_quote)}"
+                    )
             art_sid = art_ev.get("source_id")
             data_sid = data_ev.get("source_id")
             if type(art_sid) is not int or type(data_sid) is not int or art_sid != data_sid or art_urn != data_urn:
