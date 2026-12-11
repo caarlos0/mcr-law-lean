@@ -1603,10 +1603,11 @@ def generate_site(
             (LexML URN) para organizar as referências.
           </div>
           <div>
-            <strong>Prova (<code>decide +kernel</code>):</strong>
-            Cada achado é checado pelo núcleo do Lean 4 com <code>decide +kernel</code>, sem etapas
-            puladas (<code>0 sorry</code>). Parte dos achados decodifica o trecho exato no kernel; os
-            demais provam a regra sobre os dados extraídos do SAPL, com trecho e hash da fonte.
+            <strong>Proposição em Lean (<code>decide +kernel</code>):</strong>
+            As proposições codificadas em Lean 4 usam <code>decide +kernel</code> sem etapas
+            puladas (<code>0 sorry</code>): parte decodifica o trecho exato no kernel e as demais
+            checam a regra sobre os valores extraídos do SAPL. Quando disponíveis no artefato, o
+            painel exibe o trecho estruturado e o hash SHA-256 da fonte na tabela de auditoria.
             <a href="{REPO_URL}" target="_blank" rel="noopener">Ver provas em Lean 4.36 ↗</a>
           </div>
         </div>
@@ -2241,6 +2242,7 @@ def generate_site(
           const c = row.dataset.cat;
           state.cat = state.cat === c ? "" : c;
           state.page = 1;
+          syncAuditQueryHash();
           render();
         }});
       }});
@@ -2408,6 +2410,7 @@ def generate_site(
       if (achados <= 0) return false;
       state.ano = state.ano === year ? 0 : year;
       state.page = 1;
+      syncAuditQueryHash();
       render();
       const svg = document.getElementById("year-chart");
       const nextGroup = svg && typeof svg.querySelector === "function"
@@ -2688,9 +2691,18 @@ def generate_site(
       `).join("");
     }}
 
-    function clearAuditQueryHash() {{
-      if (String(location.hash || "").startsWith("#auditoria?")) {{
-        history.replaceState(null, "", "#auditoria");
+    function syncAuditQueryHash() {{
+      const hash = String(location.hash || "");
+      if (state.lei <= 0 && !hash.startsWith("#auditoria?")) return;
+      const params = new URLSearchParams();
+      if (state.lei > 0) params.set("lei", String(state.lei));
+      if (state.cat) params.set("categoria", state.cat);
+      if (state.tipo) params.set("tipo", state.tipo);
+      if (state.ano > 0) params.set("ano", String(state.ano));
+      const qs = params.toString();
+      const target = qs ? `#auditoria?${{qs}}` : "#auditoria";
+      if (hash !== target) {{
+        history.replaceState(null, "", target);
       }}
     }}
 
@@ -2717,18 +2729,16 @@ def generate_site(
         btn.addEventListener("click", () => {{
           const k = btn.dataset.clear;
           if (k === "ano") state.ano = 0;
-          else if (k === "lei") {{
-            state.lei = 0;
-            clearAuditQueryHash();
-          }} else state[k] = "";
-          if (k === "cat" || k === "tipo" || k === "ano") clearAuditQueryHash();
+          else if (k === "lei") state.lei = 0;
+          else state[k] = "";
+          if (k === "lei" || k === "cat" || k === "tipo" || k === "ano") syncAuditQueryHash();
           state.page = 1;
           render();
         }});
       }});
       document.getElementById("clear-all").addEventListener("click", () => {{
         state.q = ""; state.cat = ""; state.tipo = ""; state.ano = 0; state.lei = 0; state.page = 1;
-        clearAuditQueryHash();
+        syncAuditQueryHash();
         render();
       }});
     }}
@@ -2825,7 +2835,7 @@ def generate_site(
       auditCatSelect.addEventListener("change", e => {{
         state.cat = e.target.value;
         state.page = 1;
-        clearAuditQueryHash();
+        syncAuditQueryHash();
         render();
       }});
     }}
@@ -2834,7 +2844,7 @@ def generate_site(
       auditTipoSelect.addEventListener("change", e => {{
         state.tipo = e.target.value;
         state.page = 1;
-        clearAuditQueryHash();
+        syncAuditQueryHash();
         render();
       }});
     }}
@@ -2843,7 +2853,7 @@ def generate_site(
       auditAnoSelect.addEventListener("change", e => {{
         state.ano = Number(e.target.value) || 0;
         state.page = 1;
-        clearAuditQueryHash();
+        syncAuditQueryHash();
         render();
       }});
     }}
@@ -3336,9 +3346,9 @@ def generate_site(
       }}
       if (route.lawId > 0) {{
         state.q = "";
-        state.cat = "";
-        state.tipo = "";
-        state.ano = 0;
+        state.cat = route.cat;
+        state.tipo = route.tipo;
+        state.ano = route.ano;
         state.lei = route.lawId;
         state.page = 1;
         setView("audit");

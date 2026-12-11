@@ -2406,6 +2406,7 @@ import vm from "node:vm";
 
 const basePayload = JSON.parse({json.dumps(data_match.group(1))});
 basePayload.catalog_count = 2;
+basePayload.rows[0].origin_law_id = 1001;
 
 function runApp(opts = {{}}) {{
   const payloadObj = structuredClone(opts.payload || basePayload);
@@ -2432,12 +2433,34 @@ function runApp(opts = {{}}) {{
     return found;
   }}
 
+  function parseClearBtns(html) {{
+    const found = [];
+    const re = /data-clear="([^"]+)"/g;
+    let m;
+    while ((m = re.exec(html)) !== null) {{
+      const btnListeners = new Map();
+      const btn = {{
+        dataset: {{ clear: m[1] }},
+        addEventListener(type, fn) {{
+          if (!btnListeners.has(type)) btnListeners.set(type, []);
+          btnListeners.get(type).push(fn);
+        }},
+        dispatchEvent(type, ev = {{}}) {{
+          for (const fn of btnListeners.get(type) || []) fn(ev);
+        }},
+      }};
+      found.push(btn);
+    }}
+    return found;
+  }}
+
   function makeEl(id) {{
     const listeners = new Map();
     const classes = new Set();
     const attrs = new Map();
     let _innerHTML = "";
     let _countEls = [];
+    let _clearBtns = [];
     const el = {{
       id,
       style: {{ display: "", left: "", top: "" }},
@@ -2449,6 +2472,7 @@ function runApp(opts = {{}}) {{
       set innerHTML(v) {{
         _innerHTML = String(v);
         if (id === "home-stats" || id === "stats") _countEls = parseCountEls(_innerHTML);
+        if (id === "active-filters") _clearBtns = parseClearBtns(_innerHTML);
       }},
       open: false,
       disabled: false,
@@ -2480,6 +2504,7 @@ function runApp(opts = {{}}) {{
       }},
       querySelectorAll(sel) {{
         if (sel.includes("[data-count-target]")) return _countEls;
+        if (sel.includes("[data-clear]")) return _clearBtns;
         return [];
       }},
       querySelector() {{ return null; }},
@@ -2716,6 +2741,33 @@ function runApp(opts = {{}}) {{
   assert.equal(app.evalExpr("state.cat"), "");
   assert.equal(app.evalExpr("state.ano"), 0);
 
+  // Law-scoped deep link preserves ?lei= when changing Auditoria dropdowns and restores on reload
+  app.sandbox.location.hash = "#auditoria?lei=1001";
+  app.sandbox.window.dispatchEvent("hashchange");
+  assert.equal(app.evalExpr("state.lei"), 1001);
+  catSel.value = "lacuna_numeracao";
+  catSel.dispatchEvent("change", {{ target: catSel }});
+  tipoSel.value = "LO";
+  tipoSel.dispatchEvent("change", {{ target: tipoSel }});
+  assert.equal(app.evalExpr("state.lei"), 1001);
+  const scopedHash = app.sandbox.location.hash;
+  assert.equal(scopedHash, "#auditoria?lei=1001&categoria=lacuna_numeracao&tipo=LO");
+
+  const reloaded = runApp({{ hash: scopedHash }});
+  assert.equal(reloaded.evalExpr("state.lei"), 1001);
+  assert.equal(reloaded.evalExpr("state.cat"), "lacuna_numeracao");
+  assert.equal(reloaded.evalExpr("state.tipo"), "LO");
+
+  const leiClearBtn = reloaded.getEl("active-filters").querySelectorAll("button[data-clear]").find(
+    b => b.dataset.clear === "lei"
+  );
+  assert.ok(leiClearBtn);
+  leiClearBtn.dispatchEvent("click");
+  assert.equal(reloaded.evalExpr("state.lei"), 0);
+  assert.equal(reloaded.sandbox.location.hash, "#auditoria?categoria=lacuna_numeracao&tipo=LO");
+  reloaded.getEl("clear-all").dispatchEvent("click");
+  assert.equal(reloaded.sandbox.location.hash, "#auditoria");
+
   // Isolation between Auditoria #q and Catálogo #law-q
   app.getEl("q").value = "audit-only";
   app.getEl("q").dispatchEvent("input", {{ target: app.getEl("q") }});
@@ -2798,6 +2850,50 @@ function runApp(opts = {{}}) {{
             )
             res = subprocess.run([node, str(harness)], capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, res.stderr or res.stdout)
+
+    def test_home_method_copy_qualifies_optional_source_evidence_for_legacy_findings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            results_dir = root / "resultados"
+            results_dir.mkdir(parents=True, exist_ok=True)
+            out = root / "docs" / "index.html"
+            legacy_finding = {
+                "id": "MCR-00001",
+                "categoria": "salto_numeracao_artigo",
+                "grau": "certo",
+                "urn_origem": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-01-10;100",
+                "norma_origem": "LO 100/2020",
+                "norma_origem_id": 1001,
+                "url_origem": "https://example.org/1001",
+                "detalhe": "Salto de Art. 1 para Art. 3",
+                "trecho": "Art. 1º texto.",
+                "teorema": "thm_1",
+            }
+            (results_dir / "achados.json").write_text(
+                json.dumps([legacy_finding]),
+                encoding="utf-8",
+            )
+            (results_dir / "resumo.json").write_text(
+                json.dumps(
+                    {
+                        "normas_no_catalogo": 1,
+                        "normas_com_texto": 1,
+                        "normas_revogadas_detectadas": 0,
+                        "total_achados": 1,
+                        "normas_por_ano": {"2020": 1},
+                        "revogadas": {},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            generate_site(results_dir, out, data_dir=root / "missing-data")
+            html = out.read_text(encoding="utf-8")
+            home_start = html.index('id="view-home"')
+            home_end = html.index('id="view-audit"')
+            home_html = html[home_start:home_end]
+            self.assertIn("decide +kernel", home_html)
+            self.assertIn("Quando disponíveis no artefato", home_html)
+            self.assertNotIn("com trecho e hash da fonte.", home_html)
 
 
 EXPECTED_CATEGORIES = {
