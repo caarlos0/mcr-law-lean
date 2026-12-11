@@ -955,6 +955,290 @@ III - terceiro.
                 res = subprocess.run([node, "--check", str(js_file)], capture_output=True, text=True)
                 self.assertEqual(res.returncode, 0, res.stderr)
 
+    def test_generate_site_home_view_and_minimal_footer(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            res_dir = root / "resultados"
+            res_dir.mkdir(parents=True)
+            docs_dir = root / "docs"
+
+            achados = [
+                {
+                    "id": "MCR-00001",
+                    "categoria": "remissao_norma_revogada",
+                    "grau": "certo",
+                    "urn_origem": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-01-10;100",
+                    "norma_origem": "LO 100/2020",
+                    "url_origem": "https://example.org/norma/1001",
+                    "norma_alvo": "LO 10/2010",
+                    "url_alvo": "https://example.org/norma/10",
+                    "detalhe": "Cita norma revogada",
+                    "trecho": "Art. 1º Aplica-se a Lei 10/2010.",
+                    "teorema": "thm_1",
+                },
+            ]
+            resumo = {
+                "normas_no_catalogo": 10,
+                "normas_com_texto": 9,
+                "normas_revogadas_detectadas": 1,
+                "total_achados": 1,
+                "revogadas": {},
+            }
+            (res_dir / "achados.json").write_text(json.dumps(achados), encoding="utf-8")
+            (res_dir / "resumo.json").write_text(json.dumps(resumo), encoding="utf-8")
+
+            out_html = docs_dir / "index.html"
+            generate_site(res_dir, out_html, data_dir=root / "missing-data")
+            html = out_html.read_text(encoding="utf-8")
+
+            # Sidebar order: Início first under Visão, before Catálogo and Auditoria
+            idx_home = html.index('id="tab-home"')
+            idx_cat = html.index('id="tab-catalog"')
+            idx_audit = html.index('id="tab-audit"')
+            self.assertLess(idx_home, idx_cat)
+            self.assertLess(idx_cat, idx_audit)
+
+            # Extract Home, Audit, and sidebar footer blocks
+            home_match = re.search(r'<main class="content" id="view-home">(.*?)</main>', html, re.S)
+            audit_match = re.search(
+                r'<main class="content" id="view-audit"[^>]*>(.*?)</main>', html, re.S
+            )
+            foot_match = re.search(r'<div class="sidebar-foot">(.*?)</div>', html, re.S)
+            self.assertIsNotNone(home_match)
+            self.assertIsNotNone(audit_match)
+            self.assertIsNotNone(foot_match)
+            home_html = home_match.group(1)
+            audit_html = audit_match.group(1)
+            foot_html = foot_match.group(1)
+
+            # Home headings, plain-language disclaimer, and CTA hash anchors
+            self.assertRegex(home_html, r"<h1>.+?</h1>")
+            self.assertIn("O que este projeto faz", home_html)
+            self.assertIn("O que é Lean?", home_html)
+            self.assertIn("O que é um achado?", home_html)
+            self.assertIn("não decide se uma lei é válida ou inválida", home_html)
+            self.assertIn("não substitui decisão judicial", home_html)
+            self.assertIn('id="home-cta-catalog" href="#catalogo"', home_html)
+            self.assertIn('id="home-cta-audit" href="#auditoria"', home_html)
+            self.assertNotIn("BrLaw", home_html)
+
+            # Glossary and methodology live once inside Home, not in Audit footer
+            self.assertEqual(html.count('id="glossary"'), 1)
+            self.assertIn('id="glossary"', home_html)
+            self.assertIn("O que significa cada categoria", home_html)
+            self.assertIn("LC 95/1998", home_html)
+            self.assertIn("LC 107/2001", home_html)
+            self.assertIn("LexML URN", home_html)
+            self.assertIn("decide +kernel", home_html)
+            self.assertNotIn('id="glossary"', audit_html)
+            self.assertNotIn("<footer", audit_html)
+
+            # Minimal sidebar footer: source + repo links only, no explanatory block
+            self.assertIn("SAPL Câmara Municipal", foot_html)
+            self.assertIn("GitHub", foot_html)
+            self.assertNotIn("Padrão:", foot_html)
+            self.assertNotIn("Prova:", foot_html)
+            self.assertNotIn("LC 95/1998", foot_html)
+            self.assertNotIn("decide +kernel", foot_html)
+
+            # Routing and search/shortcut guards
+            self.assertIn("parseHashRoute", html)
+            self.assertIn("navigateHash", html)
+            self.assertIn('base === "inicio"', html)
+            self.assertIn('base === "catalogo"', html)
+            self.assertIn('if (activeView === "home") return;', html)
+
+            node = shutil.which("node")
+            if node:
+                m = re.search(r"<script>\n(.*?)\n  </script>", html, re.S)
+                self.assertIsNotNone(m)
+                js_file = root / "dashboard.js"
+                js_file.write_text(m.group(1), encoding="utf-8")
+                res = subprocess.run([node, "--check", str(js_file)], capture_output=True, text=True)
+                self.assertEqual(res.returncode, 0, res.stderr)
+
+    def test_back_from_catalog_closes_law_modal(self) -> None:
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_dir = root / "data" / "mcr"
+            (data_dir / "txt").mkdir(parents=True)
+            res_dir = root / "resultados"
+            res_dir.mkdir(parents=True)
+            docs_dir = root / "docs"
+
+            catalog = [
+                {
+                    "urn": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-02-10;100",
+                    "source_id": 101,
+                    "tipo_sigla": "LO",
+                    "numero": "100",
+                    "ano": 2020,
+                    "data": "2020-02-10",
+                    "ementa": "Lei de teste.",
+                    "url_norma": "https://example.org/norma/101",
+                    "url_pdf": None,
+                },
+            ]
+            (data_dir / "catalog.json").write_text(json.dumps(catalog), encoding="utf-8")
+            (data_dir / "txt" / "101.txt").write_text("Art. 1º Texto da lei.", encoding="utf-8")
+            (res_dir / "achados.json").write_text("[]", encoding="utf-8")
+            (res_dir / "resumo.json").write_text(
+                json.dumps(
+                    {
+                        "normas_no_catalogo": 1,
+                        "normas_com_texto": 1,
+                        "normas_revogadas_detectadas": 0,
+                        "total_achados": 0,
+                        "revogadas": {},
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            out_html = docs_dir / "index.html"
+            generate_site(res_dir, out_html, data_dir=data_dir)
+            html = out_html.read_text(encoding="utf-8")
+
+            data_match = re.search(
+                r'<script id="law-data" type="application/json">(.*?)</script>', html, re.S
+            )
+            script_match = re.search(r"<script>\n(.*?)\n  </script>", html, re.S)
+            self.assertIsNotNone(data_match)
+            self.assertIsNotNone(script_match)
+
+            laws_json = (docs_dir / "laws.json").read_text(encoding="utf-8")
+            txt_2020_json = (docs_dir / "txt" / "2020.json").read_text(encoding="utf-8")
+
+            harness = root / "test_back_modal.mjs"
+            harness.write_text(
+                f"""
+import assert from "node:assert/strict";
+import vm from "node:vm";
+
+const elements = new Map();
+function makeEl(id) {{
+  const listeners = new Map();
+  const classes = new Set();
+  const attrs = new Map();
+  const el = {{
+    id,
+    style: {{ display: "" }},
+    value: "",
+    textContent: "",
+    innerHTML: "",
+    open: false,
+    disabled: false,
+    placeholder: "",
+    parentElement: {{ clientWidth: 600 }},
+    classList: {{
+      toggle(name, force) {{
+        if (force) classes.add(name);
+        else classes.delete(name);
+      }},
+      contains(name) {{ return classes.has(name); }},
+    }},
+    addEventListener(type, fn) {{
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    }},
+    dispatchEvent(type, ev = {{}}) {{
+      for (const fn of listeners.get(type) || []) fn(ev);
+    }},
+    querySelectorAll() {{ return []; }},
+    setAttribute(k, v) {{ attrs.set(k, v); }},
+    getAttribute(k) {{ return attrs.get(k) || null; }},
+    removeAttribute(k) {{ attrs.delete(k); }},
+    getBoundingClientRect() {{ return {{ width: 600 }}; }},
+    blur() {{}},
+    focus() {{}},
+    showModal() {{ el.open = true; }},
+    close() {{
+      if (!el.open) return;
+      el.open = false;
+      el.dispatchEvent("close");
+    }},
+  }};
+  return el;
+}}
+
+function getEl(id) {{
+  if (!elements.has(id)) elements.set(id, makeEl(id));
+  return elements.get(id);
+}}
+
+getEl("law-data").textContent = {json.dumps(data_match.group(1))};
+
+const winListeners = new Map();
+const docListeners = new Map();
+const locationObj = {{ hash: "" }};
+const sandbox = {{
+  console,
+  URLSearchParams,
+  setTimeout,
+  clearTimeout,
+  location: locationObj,
+  history: {{ replaceState(_s, _t, url) {{ locationObj.hash = url; }} }},
+  document: {{
+    activeElement: null,
+    getElementById: getEl,
+    addEventListener(type, fn) {{
+      if (!docListeners.has(type)) docListeners.set(type, []);
+      docListeners.get(type).push(fn);
+    }},
+  }},
+  window: {{
+    addEventListener(type, fn) {{
+      if (!winListeners.has(type)) winListeners.set(type, []);
+      winListeners.get(type).push(fn);
+    }},
+  }},
+  fetch: async (url) => {{
+    if (url === "laws.json") {{
+      return {{ ok: true, json: async () => JSON.parse({json.dumps(laws_json)}) }};
+    }}
+    if (url === "txt/2020.json") {{
+      return {{ ok: true, json: async () => JSON.parse({json.dumps(txt_2020_json)}) }};
+    }}
+    return {{ ok: false, status: 404, json: async () => ({{}}) }};
+  }},
+}};
+
+vm.runInNewContext({json.dumps(script_match.group(1))}, sandbox);
+
+function fireHash(nextHash) {{
+  locationObj.hash = nextHash;
+  for (const fn of winListeners.get("hashchange") || []) fn();
+}}
+
+// 1. Starts on Início
+assert.equal(getEl("view-home").style.display, "");
+assert.equal(getEl("view-catalog").style.display, "none");
+assert.equal(getEl("law-modal").open, false);
+
+// 2. Follow catalog link
+fireHash("#catalogo");
+assert.equal(getEl("view-catalog").style.display, "");
+await sandbox.loadCatalog();
+
+// 3. Open law dialog
+await sandbox.openLawModal(101, {{ fromCatalog: true }});
+assert.equal(getEl("law-modal").open, true);
+
+// 4. Press browser Back to Início
+fireHash("");
+assert.equal(getEl("view-home").style.display, "");
+assert.equal(getEl("view-catalog").style.display, "none");
+assert.equal(getEl("law-modal").open, false);
+""",
+                encoding="utf-8",
+            )
+            res = subprocess.run([node, str(harness)], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr or res.stdout)
+
 
 class TestFineRangeConflicts(unittest.TestCase):
     @staticmethod
