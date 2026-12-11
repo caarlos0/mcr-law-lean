@@ -1,0 +1,11 @@
+{
+  "membros": 13,
+  "regras_por_tipo": {
+    "LC": "maioriaAbsoluta",
+    "ELO": "doisTercos"
+  },
+  "turnos_por_tipo": {
+    "LC": 1,
+    "ELO": 2
+  }
+}

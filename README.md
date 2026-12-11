@@ -52,7 +52,7 @@ lake build
 Every finding emitted by `scripts/analyze.py` carries structured source evidence (`evidencias`) and an explicit extraction status (`extracao`):
 
 - **Exact text spans (`texto_extraido`)**: Each text-based finding records the exact substring (`trecho_exato`), 0-based half-open Unicode codepoint offsets (`inicio`, `fim`), 1-based inclusive line numbers (`linha_inicio`, `linha_fim`), and the SHA-256 digest (`sha256`) of the full UTF-8 text snapshot (`data/mcr/txt/<source_id>.txt`) computed before any parser trimming.
-- **Canonical catalog snapshots (`catalogo_sapl`)**: Metadata-based findings (`publicacao_anterior_sancao`, `revogacao_duplicada`, `remissao_futura`) quote the exact field from the deterministic sorted-key JSON serialization of the SAPL catalog record (`catalog.json#/<source_id>`), recording its JSON Pointer (`ponteiro_json`), codepoint offsets, and SHA-256 digest.
+- **Canonical catalog snapshots (`catalogo_sapl`)**: Metadata-based findings (`publicacao_anterior_sancao`, `revogacao_duplicada`, `remissao_futura`, `quorum_insuficiente`) reference the SAPL catalog record by explicit source-ID selector (`catalog.json?source_id=<source_id>`, matching the object with `source_id` in the `catalog.json` array saved by `save_catalog`). Reconstruct the hashed record with `json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(",", ":"))`; each span records its RFC 6901 JSON Pointer (`ponteiro_json`, e.g. `/data`), codepoint offsets inside that canonical string, and SHA-256 digest.
 - **Kernel-verified extraction (`verificada_no_kernel` / `DataExtraidaConfere`)**: For written Portuguese dates (`<dia> de <mês> de <ano>`) in `data_impossivel`, the Lean 4 kernel decodes the quoted source text directly (`BrLaw.Evidencia.decodificarDataExtenso`) and proves the calendar rule over the decoded values. Mismatched or missing evidence fails generation.
 - **Rule proved over extracted data (`nao_verificada` / `RegraSobreDadosExtraidos`)**: For all other finding categories (and unsupported date text variants), the Lean 4 kernel proves the rule over the values extracted by the Python parser while attaching the exact source evidence records; the Python extraction step itself is not verified by the kernel.
 
@@ -63,6 +63,7 @@ The pipeline writes:
 - `resultados/achados.json` and `resultados/achados.csv`: findings with SAPL links, source evidence spans, snapshot hashes, and extraction status
 - `resultados/faixas_multa.json`: machine-readable audit evidence for extracted fine ranges and checked pairs
 - `resultados/resumo.json`: coverage and counts by category and extraction mode
+- `resultados/quorum.json`: separate quorum verification report when `--quorum-config` is supplied (keeps unavailable records as `desconhecido` and malformed counts as `dadosInvalidos`)
 - `BrLaw/Achados/Mcr001.lean`..`Mcr005.lean`: one `decide +kernel` theorem per finding (357 total)
 - `docs/index.html`: static data dashboard
 
@@ -76,6 +77,16 @@ The analyzer compares standalone numeric amounts against an immediately followin
 - **Exclusions:** Skips historic currencies (`Cr$`, `Cz$`, `NCz$`), dot-decimal BRL (e.g. `R$ 30.00`), malformed units, informal fractions (`um e meio`), ranges, signed values, and values with more than two decimal digits.
 - **OCR caveat:** Source texts may come from OCR; findings carry `grau = "provavel"` and should be confirmed against the official PDF.
 - **Kernel trust boundary:** Lean's `decide +kernel` proves the arithmetic inequality `(A : Nat) ≠ B` between the normalized integers. Extracting and parsing the Portuguese text into `A` and `B` runs in Python outside the Lean kernel.
+
+## Quorum verification
+
+`BrLaw/Quorum.lean` formalizes absolute-majority (`membros / 2 + 1`) and two-thirds (`(2 * membros + 2) / 3`) thresholds over total membership (`membros`), treating valid votes as `sim + nao` and abstentions as recorded ballots that do not reduce the denominator. General symbolic theorems over arbitrary `Nat` use stdlib `omega` (an intentional exception to the `decide +kernel` rule, which applies to concrete findings and examples).
+
+Quorum rules and total membership are supplied separately from SAPL vote records via `--quorum-config <path.json>`. Vote fetching from SAPL `sessao/registrovotacao/` is opt-in (`--fetch-votacoes`) and caches results offline in `data/mcr/votacoes.json`:
+
+```bash
+python3 -m scripts.run_mcr --tipos 2 --skip-fetch --skip-download --no-ocr --quorum-config quorum.json --fetch-votacoes
+```
 
 ## Fine-range verification
 

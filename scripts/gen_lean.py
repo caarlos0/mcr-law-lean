@@ -127,6 +127,7 @@ def _render_module(mod: str, items: list[dict]) -> tuple[str, int]:
         "import BrLaw.Historico",
         "import BrLaw.Regras",
         "import BrLaw.Evidencia",
+        "import BrLaw.Quorum",
         "",
         "/-!",
         f"# BrLaw.Achados.{mod}",
@@ -237,6 +238,13 @@ def _render_module(mod: str, items: list[dict]) -> tuple[str, int]:
                 rule_prop = f"(BrLaw.saltos [{xs}]).contains ({ant}, {post}) = true"
             elif cat == "numeral_extenso_divergente":
                 rule_prop = f"({payload['numerico']} : Nat) ≠ {payload['por_extenso']}"
+            elif cat == "quorum_insuficiente":
+                rule_prop = (
+                    f"BrLaw.Quorum.avaliar .{payload['regra']} "
+                    f"(some {payload['membros']}) "
+                    f"(some ⟨{payload['sim']}, {payload['nao']}, {payload['abstencoes']}⟩) "
+                    f"= .insuficiente"
+                )
             elif cat == "multa_faixa_invertida":
                 rule_prop = f"BrLaw.Regras.faixaOrdenada {payload['min_value']} {payload['max_value']} = false"
             elif cat == "multa_faixas_incompativeis":
@@ -353,6 +361,7 @@ def generate_lean(
         "import BrLaw.Historico",
         "import BrLaw.Regras",
         "import BrLaw.Evidencia",
+        "import BrLaw.Quorum",
     ]
     for mod in modules:
         root_lines.append(f"import BrLaw.Achados.{mod}")

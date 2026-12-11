@@ -1,6 +1,7 @@
 import BrLaw.Model
 import BrLaw.Texto
 import BrLaw.Historico
+import BrLaw.Quorum
 import BrLaw.Regras
 import BrLaw.Evidencia
 
@@ -120,6 +121,30 @@ theorem exemplo_data_variante_nao_decodificada :
 theorem exemplo_regra_sem_prova_de_extracao :
     Evidencia.RegraSobreDadosExtraidos [evidenciaDataVarianteNaoSuportada]
       (Texto.dataValida 31 4 2024 = false) := by decide +kernel
+
+theorem exemplo_quorum_maioria_absoluta_limite_12 :
+    Quorum.avaliar .maioriaAbsoluta (some 12) (some ⟨7, 5, 0⟩) = .atingiu := by decide +kernel
+
+theorem exemplo_quorum_maioria_absoluta_abaixo_12 :
+    Quorum.avaliar .maioriaAbsoluta (some 12) (some ⟨6, 6, 0⟩) = .insuficiente := by decide +kernel
+
+theorem exemplo_quorum_dois_tercos_limite_13 :
+    Quorum.avaliar .doisTercos (some 13) (some ⟨9, 3, 1⟩) = .atingiu := by decide +kernel
+
+theorem exemplo_quorum_dois_tercos_abaixo_13 :
+    Quorum.avaliar .doisTercos (some 13) (some ⟨8, 4, 1⟩) = .insuficiente := by decide +kernel
+
+theorem exemplo_quorum_total_invalido :
+    Quorum.avaliar .maioriaAbsoluta (some 13) (some ⟨8, 4, 2⟩) = .dadosInvalidos := by decide +kernel
+
+theorem exemplo_quorum_membros_zero_invalido :
+    Quorum.avaliar .maioriaAbsoluta (some 0) none = .dadosInvalidos := by decide +kernel
+
+theorem exemplo_quorum_registro_ausente :
+    Quorum.avaliar .doisTercos (some 13) none = .desconhecido := by decide +kernel
+
+theorem exemplo_quorum_membros_ausentes :
+    Quorum.avaliar .maioriaAbsoluta none (some ⟨7, 5, 0⟩) = .desconhecido := by decide +kernel
 
 theorem exemplo_multa_ordenada :
     Regras.faixaOrdenada 10000 50000 = true := by decide +kernel

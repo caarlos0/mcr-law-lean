@@ -11,6 +11,13 @@ from pathlib import Path
 
 from scripts.desig import decode_alinea, decode_artigo, decode_inciso, decode_paragrafo
 from scripts.parse_norma import ParsedArtigo, ParsedNorma, TextSpan
+from scripts.quorum import (
+    RULE_LABELS,
+    QuorumConfig,
+    eligible_approved_shortfall_rounds,
+    evaluate_corpus_quorum,
+    write_quorum_report,
+)
 from scripts.sources.sapl import NormaMeta
 
 LC95_EFFECTIVE_DATE = 19980528
@@ -111,7 +118,7 @@ def catalog_field_evidence(meta: NormaMeta, field_name: str, papel: str) -> Evid
         urn=meta.urn,
         source_id=meta.source_id,
         url=meta.url_norma,
-        snapshot=f"catalog.json#/{meta.source_id}",
+        snapshot=f"catalog.json?source_id={meta.source_id}",
         sha256=digest,
         trecho_exato=quote,
         inicio=field_start,
@@ -120,6 +127,59 @@ def catalog_field_evidence(meta: NormaMeta, field_name: str, papel: str) -> Evid
         linha_fim=1,
         ponteiro_json=f"/{field_name}",
     )
+
+
+def resolve_catalog_evidence(
+    catalog_path: Path,
+    ev: EvidenciaFonte | dict,
+) -> tuple[str, object]:
+    """Resolve a `catalogo_sapl` evidence locator against a saved `catalog.json` array.
+
+    Selects the unique record matching `catalog.json?source_id=<id>`, reconstructs
+    its canonical UTF-8 sorted-key JSON string, verifies its SHA-256 and exact slice,
+    and resolves the RFC 6901 `ponteiro_json` field pointer on that record.
+    """
+    ev_dict = asdict(ev) if isinstance(ev, EvidenciaFonte) else ev
+    snapshot = str(ev_dict.get("snapshot", ""))
+    prefix = "catalog.json?source_id="
+    if not snapshot.startswith(prefix):
+        raise ValueError(f"Unsupported catalog snapshot locator: {snapshot!r}")
+    source_id_str = snapshot[len(prefix) :]
+    if not source_id_str.isdigit():
+        raise ValueError(f"Invalid source_id in catalog locator: {snapshot!r}")
+    source_id = int(source_id_str)
+
+    records = json.loads(catalog_path.read_text(encoding="utf-8"))
+    if not isinstance(records, list):
+        raise ValueError(f"Expected JSON array in {catalog_path}")
+    matches = [rec for rec in records if isinstance(rec, dict) and rec.get("source_id") == source_id]
+    if len(matches) != 1:
+        raise KeyError(f"Expected 1 record with source_id={source_id} in {catalog_path}, found {len(matches)}")
+    record = matches[0]
+
+    canonical = json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    if digest != ev_dict["sha256"]:
+        raise ValueError(f"Catalog SHA-256 mismatch for source_id={source_id}: {digest} != {ev_dict['sha256']}")
+
+    inicio = int(ev_dict["inicio"])
+    fim = int(ev_dict["fim"])
+    if canonical[inicio:fim] != ev_dict["trecho_exato"]:
+        raise ValueError(
+            f"Catalog slice mismatch for source_id={source_id}: "
+            f"{canonical[inicio:fim]!r} != {ev_dict['trecho_exato']!r}"
+        )
+
+    pointer = str(ev_dict.get("ponteiro_json", ""))
+    if not pointer.startswith("/"):
+        raise ValueError(f"Invalid JSON pointer in catalog evidence: {pointer!r}")
+    cur: object = record
+    for raw_token in pointer[1:].split("/"):
+        token = raw_token.replace("~1", "/").replace("~0", "~")
+        if not isinstance(cur, dict) or token not in cur:
+            raise KeyError(f"JSON pointer {pointer!r} not found on source_id={source_id}")
+        cur = cur[token]
+    return canonical, cur
 
 
 def text_span_evidence(
@@ -242,6 +302,9 @@ def _scope_label(art_desig: int, par_desig: int = 0, inc_desig: int = 0) -> str:
 def analyze_corpus(
     catalog: list[NormaMeta],
     parsed_by_urn: dict[str, ParsedNorma],
+    quorum_config: QuorumConfig | dict | None = None,
+    votacoes: list[dict] | dict | None = None,
+    incomplete_materia_ids: list[int] | set[int] | None = None,
 ) -> tuple[list[Achado], dict]:
     """Analyze parsed norms and return (findings, summary)."""
     by_key: dict[tuple[str, str, int], NormaMeta] = {}
@@ -1419,6 +1482,63 @@ def analyze_corpus(
                     )
                 )
 
+    by_urn = {m.urn: m for m in catalog}
+    quorum_summary: dict | None = None
+    if quorum_config is not None or votacoes is not None:
+        quorum_report = evaluate_corpus_quorum(
+            catalog,
+            quorum_config=quorum_config,
+            votacoes=votacoes,
+            incomplete_materia_ids=incomplete_materia_ids,
+        )
+        quorum_summary = quorum_report["resumo"]
+        for entry in quorum_report["registros"]:
+            meta = by_urn.get(entry["urn"])
+            if meta is None:
+                continue
+            regra_label = RULE_LABELS.get(entry["regra"], str(entry["regra"]))
+            for rnd in eligible_approved_shortfall_rounds(entry):
+                aid, thm = next_id("quorum")
+                payload = {
+                    "regra": entry["regra"],
+                    "membros": entry["membros"],
+                    "sim": rnd["sim"],
+                    "nao": rnd["nao"],
+                    "abstencoes": rnd["abstencoes"],
+                    "limiar": entry["limiar"],
+                    "materia_id": entry["materia_id"],
+                    "votacao_id": rnd["votacao_id"],
+                }
+                if rnd.get("turno"):
+                    payload["turno"] = rnd["turno"]
+                achados.append(
+                    Achado(
+                        id=aid,
+                        categoria="quorum_insuficiente",
+                        grau="certo",
+                        urn_origem=meta.urn,
+                        norma_origem=entry["norma"],
+                        url_origem=meta.url_norma,
+                        urn_alvo=meta.urn,
+                        norma_alvo=entry["norma"],
+                        url_alvo=meta.url_norma,
+                        artigo=0,
+                        paragrafo=0,
+                        detalhe=(
+                            f"Votação aprovada com {rnd['sim']} votos sim, abaixo do limiar de "
+                            f"{entry['limiar']} ({regra_label}, {entry['membros']} membros)"
+                        ),
+                        trecho=(
+                            f"SAPL ({rnd['resultado_sapl']}): sim={rnd['sim']}, "
+                            f"nao={rnd['nao']}, abstencoes={rnd['abstencoes']} "
+                            f"(matéria {entry['materia_id']}, votação {rnd['votacao_id']})"
+                        ),
+                        teorema=thm,
+                        payload=payload,
+                        evidencias=[catalog_field_evidence(meta, "urn", "norma_quorum")],
+                    )
+                )
+
     # 6. Fine-range ordering and high-confidence incompatibility checks
     fine_audit_ranges: list[dict] = []
     fine_audit_pairs: list[dict] = []
@@ -1681,7 +1801,6 @@ def analyze_corpus(
         by_cat[a.categoria] = by_cat.get(a.categoria, 0) + 1
         by_extracao[a.extracao] = by_extracao.get(a.extracao, 0) + 1
 
-    by_urn = {m.urn: m for m in catalog}
     revogadas_map: dict[str, str] = {}
     for target_urn, revokers in revogada_norma.items():
         target_meta = by_urn.get(target_urn)
@@ -1717,10 +1836,17 @@ def analyze_corpus(
         "revogadas": revogadas_map,
         "faixas_multa": fine_audit,
     }
+    if quorum_summary is not None:
+        summary["quorum"] = quorum_summary
     return achados, summary
 
 
-def write_results(achados: list[Achado], summary: dict, out_dir: Path) -> None:
+def write_results(
+    achados: list[Achado],
+    summary: dict,
+    out_dir: Path,
+    quorum_report: dict | None = None,
+) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "achados.json").write_text(
         json.dumps([asdict(a) for a in achados], ensure_ascii=False, indent=2),
@@ -1740,6 +1866,8 @@ def write_results(achados: list[Achado], summary: dict, out_dir: Path) -> None:
         json.dumps(summary_compact, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
+    if quorum_report is not None:
+        write_quorum_report(quorum_report, out_dir)
     csv_fields = [
         "id",
         "categoria",

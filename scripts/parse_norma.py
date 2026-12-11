@@ -424,6 +424,27 @@ def _make_span(text: str, line_starts: list[int], start: int, end: int) -> TextS
     )
 
 
+def _heading_line_span(
+    text: str,
+    line_starts: list[int],
+    match_start: int,
+    match_end: int,
+    limit: int,
+) -> TextSpan:
+    """Build a TextSpan starting at the first heading character through the end of its line."""
+    head_start = match_start
+    while head_start < match_end and text[head_start].isspace():
+        head_start += 1
+    desig_end = match_end
+    while desig_end > head_start and text[desig_end - 1].isspace():
+        desig_end -= 1
+    nl = text.find("\n", max(head_start, desig_end), limit)
+    head_end = nl if nl != -1 else limit
+    if head_end > head_start and text[head_end - 1] == "\r":
+        head_end -= 1
+    return _make_span(text, line_starts, head_start, head_end)
+
+
 @dataclass
 class ParsedAlinea:
     desig: int
@@ -981,13 +1002,17 @@ def parse_norma_text(text: str) -> ParsedNorma:
     seen_artigos: dict[int, ParsedArtigo] = {}
     in_plural_amend = False
     for idx, m in enumerate(matches):
+        # Advance past leading whitespace/blank lines matched by ^\s*
+        art_head_start = m.start()
+        while art_head_start < m.end() and articles_text[art_head_start].isspace():
+            art_head_start += 1
         # Skip if preceded by an opening quote on the same line (amended text block)
-        line_start = articles_text.rfind("\n", 0, m.start()) + 1
-        line_end = articles_text.find("\n", m.start())
+        line_start = articles_text.rfind("\n", 0, art_head_start) + 1
+        line_end = articles_text.find("\n", art_head_start)
         full_line = articles_text[line_start : (line_end if line_end != -1 else len(articles_text))]
         if RE_ARTIGO_REF_LINE.match(full_line):
             continue
-        prefix = articles_text[line_start : m.start()]
+        prefix = articles_text[line_start:art_head_start]
         if '"' in prefix or "“" in prefix:
             continue
         # Skip mid-sentence line wraps (previous non-empty line ends with preposition/article)
@@ -1016,10 +1041,7 @@ def parse_norma_text(text: str) -> ParsedNorma:
         if ocr_o:
             num = num * 10
         desig = encode_artigo(num, suf)
-        art_line_end = line_end if line_end != -1 else len(articles_text)
-        if art_line_end > m.start() and articles_text[art_line_end - 1] == "\r":
-            art_line_end -= 1
-        art_span = _make_span(text, line_starts, m.start(), art_line_end)
+        art_span = _heading_line_span(text, line_starts, m.start(), m.end(), len(articles_text))
         parsed.artigos_ordem.append(desig)
         parsed.artigos_ordem_spans.append((desig, art_span))
         head_window = body[:180]
@@ -1073,8 +1095,11 @@ def parse_norma_text(text: str) -> ParsedNorma:
         par_spans: list[tuple[int, int, bool]] = []
 
         for ev_idx, (ev_start, ev_kind, cm) in enumerate(child_events):
-            c_line_start = own_body.rfind("\n", 0, ev_start) + 1
-            c_prefix = own_body[c_line_start:ev_start]
+            c_head_start = ev_start
+            while c_head_start < cm.end() and own_body[c_head_start].isspace():
+                c_head_start += 1
+            c_line_start = own_body.rfind("\n", 0, c_head_start) + 1
+            c_prefix = own_body[c_line_start:c_head_start]
             if '"' in c_prefix or "“" in c_prefix:
                 continue
             c_prev_line = own_body[max(0, c_line_start - 40) : c_line_start].rstrip()
@@ -1086,16 +1111,17 @@ def parse_norma_text(text: str) -> ParsedNorma:
                     continue
 
             ev_end = child_events[ev_idx + 1][0] if ev_idx + 1 < len(child_events) else len(own_body)
-            ev_body = own_body[ev_start:ev_end]
+            ev_body = own_body[c_head_start:ev_end]
             ev_trunc = bool(RE_TRUNCATION.search(ev_body))
             ev_rev = bool(RE_REVOGADO_INLINE.search(ev_body[:140]))
-            ev_snip = _snippet(own_body, ev_start, min(len(own_body), ev_start + 120), radius=20)
-            c_line_end_rel = own_body.find("\n", ev_start)
-            c_abs_start = m.start() + ev_start
-            c_abs_end = m.start() + (c_line_end_rel if c_line_end_rel != -1 else len(own_body))
-            if c_abs_end > c_abs_start and text[c_abs_end - 1] == "\r":
-                c_abs_end -= 1
-            ev_span = _make_span(text, line_starts, c_abs_start, c_abs_end)
+            ev_snip = _snippet(own_body, c_head_start, min(len(own_body), c_head_start + 120), radius=20)
+            ev_span = _heading_line_span(
+                text,
+                line_starts,
+                m.start() + ev_start,
+                m.start() + cm.end(),
+                m.start() + len(own_body),
+            )
 
             if ev_kind == "bad_paragrafo":
                 art_occ.has_unparsed_paragrafo = True
