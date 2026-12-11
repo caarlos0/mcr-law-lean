@@ -62,6 +62,15 @@ def inicioVedacaoRevogacaoGenerica : Dia := 20010427
 def clausulaRevogacaoGenericaProibida (dataNorma : Dia) : Bool :=
   dataNorma ≥ inicioVedacaoRevogacaoGenerica
 
+/-- Faixa de multa ordenada (valores em inteiros escalados com 2 casas decimais): `minVal ≤ maxVal`. -/
+def faixaOrdenada (minVal maxVal : Nat) : Bool :=
+  minVal ≤ maxVal
+
+/-- Compatibilidade entre duas faixas ordenadas na mesma unidade: sobreposição inclusiva
+    (`max lo1 lo2 ≤ min hi1 hi2`). -/
+def faixasCompativeis (lo1 hi1 lo2 hi2 : Nat) : Bool :=
+  faixaOrdenada lo1 hi1 && faixaOrdenada lo2 hi2 && max lo1 lo2 ≤ min hi1 hi2
+
 example : podeAlterar .leiOrdinaria .leiComplementar = false := by decide
 example : podeAlterar .leiComplementar .leiOrdinaria = true := by decide
 example : conflitoParagrafoUnico [1, 100, 200] = true := by decide
@@ -73,5 +82,11 @@ example : somaConfere 100000 [40000, 60000] = true := by decide
 example : publicacaoAnteriorSancao 20200510 20200501 = true := by decide
 example : clausulaRevogacaoGenericaProibida 20050101 = true := by decide
 example : clausulaRevogacaoGenericaProibida 19950101 = false := by decide
+example : faixaOrdenada 10000 50000 = true := by decide
+example : faixaOrdenada 25000 25000 = true := by decide
+example : faixaOrdenada 50000 10000 = false := by decide
+example : faixasCompativeis 10000 50000 30000 80000 = true := by decide
+example : faixasCompativeis 10000 50000 50000 80000 = true := by decide
+example : faixasCompativeis 10000 50000 60000 80000 = false := by decide
 
 end BrLaw.Regras
