@@ -1797,16 +1797,40 @@ assert.equal(getEl("law-modal").open, false);
             stack_pos = grid_html.find('<div class="charts-stack">')
             year_pos = grid_html.find('id="year-chart"')
             ext_pos = grid_html.find('id="extraction-chart"')
-            laws_pos = grid_html.find('id="laws-year-chart"')
-            self.assertTrue(0 < cat_pos < stack_pos < year_pos < ext_pos < laws_pos)
+            self.assertTrue(0 < cat_pos < stack_pos < year_pos < ext_pos)
+            self.assertIn("Leis publicadas e achados por ano", grid_html)
+            self.assertNotIn("laws-year-chart", html)
+            self.assertNotIn("laws-year-meta", html)
+            self.assertNotIn("renderLawsByYearChart", html)
+            self.assertNotIn("renderBarChart", html)
+
+            # Tooltip must live outside clipping .panel containers (after </main> / .shell)
+            tooltip_pos = html.find('id="year-tooltip"')
+            shell_end_pos = html.find('id="law-modal"')
+            self.assertTrue(0 < grid_match.end() < tooltip_pos < shell_end_pos)
 
             grid_css = re.search(r"\.charts-grid\s*\{([^}]*)\}", html)
             self.assertIsNotNone(grid_css)
-            self.assertIn("align-items: start;", grid_css.group(1))
+            self.assertIn("align-items: stretch;", grid_css.group(1))
+            self.assertNotIn("align-items: start;", grid_css.group(1))
 
             stack_css = re.search(r"\.charts-stack\s*\{([^}]*)\}", html)
             self.assertIsNotNone(stack_css)
-            self.assertIn("grid-template-columns: minmax(0, 1fr);", stack_css.group(1))
+            self.assertIn("display: flex;", stack_css.group(1))
+            self.assertIn("flex-direction: column;", stack_css.group(1))
+            self.assertIn("height: 100%;", stack_css.group(1))
+
+            year_panel_css = re.search(r"\.year-panel\s*\{([^}]*)\}", html)
+            self.assertIsNotNone(year_panel_css)
+            self.assertIn("flex: 1;", year_panel_css.group(1))
+
+            stats_css = re.search(r"\.stats\s*\{([^}]*)\}", html)
+            self.assertIsNotNone(stats_css)
+            self.assertIn("align-items: stretch;", stats_css.group(1))
+
+            home_grid_css = re.search(r"\.home-grid\s*\{([^}]*)\}", html)
+            self.assertIsNotNone(home_grid_css)
+            self.assertIn("align-items: stretch;", home_grid_css.group(1))
 
             media_960 = re.search(r"@media\s*\(max-width:\s*960px\)\s*\{(.*?)\n    \}", html, re.S)
             self.assertIsNotNone(media_960)
@@ -1840,6 +1864,394 @@ assert.equal(getEl("law-modal").open, false);
                 js_file.write_text(m.group(1), encoding="utf-8")
                 res = subprocess.run([node, "--check", str(js_file)], capture_output=True, text=True)
                 self.assertEqual(res.returncode, 0, res.stderr)
+
+    def test_combined_year_chart_behavior(self) -> None:
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            res_dir = root / "resultados"
+            res_dir.mkdir(parents=True)
+            achados = [
+                {
+                    "id": "A1",
+                    "categoria": "citacao_lei_revogada",
+                    "norma_origem": "LO 10/2020",
+                    "norma_alvo": "LO 1/2000",
+                    "url_origem": "https://example.org/10",
+                    "url_alvo": "https://example.org/1",
+                    "ano": 2020,
+                    "tipo": "LO",
+                    "tema": "administrativo",
+                    "detalhe": "Detalhe 2020 A",
+                    "trecho": "",
+                    "teorema": "t1",
+                },
+                {
+                    "id": "A2",
+                    "categoria": "citacao_lei_revogada",
+                    "norma_origem": "LO 11/2020",
+                    "norma_alvo": "LO 1/2000",
+                    "url_origem": "https://example.org/11",
+                    "url_alvo": "https://example.org/1",
+                    "ano": 2020,
+                    "tipo": "LO",
+                    "tema": "administrativo",
+                    "detalhe": "Detalhe 2020 B",
+                    "trecho": "",
+                    "teorema": "t2",
+                },
+                {
+                    "id": "A3",
+                    "categoria": "citacao_lei_revogada",
+                    "norma_origem": "LO 12/2022",
+                    "norma_alvo": "LO 1/2000",
+                    "url_origem": "https://example.org/12",
+                    "url_alvo": "https://example.org/1",
+                    "ano": 2022,
+                    "tipo": "LO",
+                    "tema": "administrativo",
+                    "detalhe": "Detalhe 2022",
+                    "trecho": "",
+                    "teorema": "t3",
+                },
+                {
+                    "id": "A0",
+                    "categoria": "citacao_lei_revogada",
+                    "norma_origem": "LO 0/0",
+                    "norma_alvo": "LO 1/2000",
+                    "url_origem": "https://example.org/0",
+                    "url_alvo": "https://example.org/1",
+                    "ano": 0,
+                    "tipo": "LO",
+                    "tema": "administrativo",
+                    "detalhe": "Ano invalido",
+                    "trecho": "",
+                    "teorema": "t0",
+                },
+            ]
+            resumo_full = {
+                "normas_no_catalogo": 20,
+                "normas_com_texto": 18,
+                "normas_revogadas_detectadas": 1,
+                "total_achados": len(achados),
+                "revogadas": {},
+                "normas_por_ano": {"2021": 5, "2019": 4, "2020": 8, "0": 99},
+            }
+            (res_dir / "achados.json").write_text(json.dumps(achados), encoding="utf-8")
+            (res_dir / "resumo.json").write_text(json.dumps(resumo_full), encoding="utf-8")
+
+            out_html = root / "index.html"
+            generate_site(res_dir, out_html)
+            html = out_html.read_text(encoding="utf-8")
+
+            data_match = re.search(
+                r'<script id="law-data" type="application/json">(.*?)</script>', html, re.S
+            )
+            script_match = re.search(r"<script>\n(.*?)\n  </script>", html, re.S)
+            self.assertIsNotNone(data_match)
+            self.assertIsNotNone(script_match)
+
+            harness = root / "test_year_chart.mjs"
+            harness.write_text(
+                f"""
+import assert from "node:assert/strict";
+import vm from "node:vm";
+
+function runDashboard(payloadObj) {{
+  const elements = new Map();
+  let focusedEl = null;
+
+  function parseYearGroups(html, svgEl) {{
+    const groups = [];
+    const re = /<g class="([^"]*)" data-ano="(\\d+)" data-index="(\\d+)" tabindex="([^"]*)"/g;
+    let m;
+    while ((m = re.exec(html)) !== null) {{
+      const classes = new Set(m[1].split(/\\s+/).filter(Boolean));
+      const attrs = new Map([
+        ["data-ano", m[2]],
+        ["data-index", m[3]],
+        ["tabindex", m[4]],
+      ]);
+      const listeners = new Map();
+      const g = {{
+        dataset: {{ ano: m[2], index: m[3] }},
+        classList: {{
+          add(c) {{ classes.add(c); }},
+          remove(c) {{ classes.delete(c); }},
+          contains(c) {{ return classes.has(c); }},
+        }},
+        addEventListener(type, fn) {{
+          if (!listeners.has(type)) listeners.set(type, []);
+          listeners.get(type).push(fn);
+        }},
+        dispatchEvent(type, ev = {{}}) {{
+          for (const fn of listeners.get(type) || []) fn(ev);
+        }},
+        setAttribute(k, v) {{ attrs.set(k, String(v)); }},
+        getAttribute(k) {{ return attrs.get(k) ?? null; }},
+        getBoundingClientRect() {{ return {{ left: 100 + groups.length * 40, top: 200, width: 32, height: 150 }}; }},
+        focus() {{
+          focusedEl = g;
+          sandbox.document.activeElement = g;
+          g.dispatchEvent("focus");
+        }},
+        _svg: svgEl,
+      }};
+      groups.push(g);
+    }}
+    return groups;
+  }}
+
+  function makeEl(id) {{
+    const listeners = new Map();
+    const classes = new Set();
+    const attrs = new Map();
+    let _innerHTML = "";
+    let _groups = [];
+    const el = {{
+      id,
+      style: {{ display: "", left: "", top: "" }},
+      hidden: id === "year-tooltip",
+      value: "",
+      textContent: "",
+      get innerHTML() {{ return _innerHTML; }},
+      set innerHTML(v) {{
+        _innerHTML = String(v);
+        if (id === "year-chart") _groups = parseYearGroups(_innerHTML, el);
+      }},
+      open: false,
+      disabled: false,
+      placeholder: "",
+      parentElement: {{ clientWidth: 640, clientHeight: 240 }},
+      classList: {{
+        add(name) {{ classes.add(name); }},
+        remove(name) {{ classes.delete(name); }},
+        toggle(name, force) {{
+          if (force) classes.add(name);
+          else classes.delete(name);
+        }},
+        contains(name) {{ return classes.has(name); }},
+      }},
+      addEventListener(type, fn) {{
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      }},
+      dispatchEvent(type, ev = {{}}) {{
+        for (const fn of listeners.get(type) || []) fn(ev);
+      }},
+      querySelectorAll(sel) {{
+        if (id === "year-chart" && sel === ".year-group") return _groups;
+        return [];
+      }},
+      querySelector(sel) {{
+        if (id === "year-chart") {{
+          const m = sel.match(/data-ano="(\\d+)"/);
+          if (m) return _groups.find(g => g.dataset.ano === m[1]) || null;
+        }}
+        return null;
+      }},
+      contains(node) {{
+        if (id === "year-chart") return node === el || _groups.includes(node);
+        return node === el;
+      }},
+      setAttribute(k, v) {{ attrs.set(k, String(v)); }},
+      getAttribute(k) {{ return attrs.get(k) ?? null; }},
+      removeAttribute(k) {{ attrs.delete(k); }},
+      getBoundingClientRect() {{
+        if (id === "year-tooltip") return {{ width: 220, height: 100 }};
+        return {{ width: 640, height: 240, left: 40, top: 80 }};
+      }},
+      blur() {{}},
+      focus() {{ focusedEl = el; }},
+      showModal() {{ el.open = true; }},
+      close() {{ el.open = false; }},
+    }};
+    return el;
+  }}
+
+  function getEl(id) {{
+    if (!elements.has(id)) elements.set(id, makeEl(id));
+    return elements.get(id);
+  }}
+
+  getEl("law-data").textContent = JSON.stringify(payloadObj);
+
+  const winListeners = new Map();
+  const docListeners = new Map();
+  const locationObj = {{ hash: "#auditoria" }};
+  const sandbox = {{
+    console,
+    URLSearchParams,
+    setTimeout,
+    clearTimeout,
+    location: locationObj,
+    history: {{ replaceState(_s, _t, url) {{ locationObj.hash = url; }} }},
+    document: {{
+      activeElement: null,
+      getElementById: getEl,
+      addEventListener(type, fn) {{
+        if (!docListeners.has(type)) docListeners.set(type, []);
+        docListeners.get(type).push(fn);
+      }},
+      dispatchEvent(type, ev = {{}}) {{
+        for (const fn of docListeners.get(type) || []) fn(ev);
+      }},
+    }},
+    window: {{
+      innerWidth: 1200,
+      innerHeight: 800,
+      addEventListener(type, fn) {{
+        if (!winListeners.has(type)) winListeners.set(type, []);
+        winListeners.get(type).push(fn);
+      }},
+      dispatchEvent(type, ev = {{}}) {{
+        for (const fn of winListeners.get(type) || []) fn(ev);
+      }},
+    }},
+    fetch: async () => ({{ ok: false, status: 404, json: async () => ({{}}) }}),
+  }};
+
+  const ctx = vm.createContext(sandbox);
+  vm.runInContext({json.dumps(script_match.group(1))}, ctx);
+  const getAno = () => vm.runInContext("state.ano", ctx);
+  return {{ sandbox, getEl, getAno, getFocused: () => focusedEl }};
+}}
+
+const basePayload = JSON.parse({json.dumps(data_match.group(1))});
+const plain = v => JSON.parse(JSON.stringify(v));
+
+// 1. Sorted numeric union of positive years, absent entries are 0, filters do not alter series
+{{
+  const {{ sandbox, getEl, getAno }} = runDashboard(basePayload);
+  const data = sandbox.buildYearTimelineData();
+  assert.deepEqual(plain(data.years), [2019, 2020, 2021, 2022]);
+  assert.equal(data.hasLawsSeries, true);
+  assert.deepEqual(plain(data.points), [
+    {{ year: 2019, leis: 4, achados: 0 }},
+    {{ year: 2020, leis: 8, achados: 2 }},
+    {{ year: 2021, leis: 5, achados: 0 }},
+    {{ year: 2022, leis: 0, achados: 1 }},
+  ]);
+  assert.equal(getEl("year-meta").textContent, "2019–2022");
+  assert.match(getEl("year-legend").innerHTML, /Leis publicadas/);
+  assert.match(getEl("year-legend").innerHTML, /Achados/);
+
+  // Tooltip formatting + ratio guard
+  const tip2020 = sandbox.formatYearTooltip(data.points[1], true);
+  assert.equal(tip2020.leisText, "8");
+  assert.equal(tip2020.achadosText, "2");
+  assert.equal(tip2020.ratioText, "0,25");
+  assert.match(tip2020.html, /Achados por lei publicada/);
+
+  // Zero catalog denominator omits ratio
+  const tip2022 = sandbox.formatYearTooltip(data.points[3], true);
+  assert.equal(tip2022.leisText, "0");
+  assert.equal(tip2022.achadosText, "1");
+  assert.equal(tip2022.ratioText, null);
+  assert.doesNotMatch(tip2022.html, /Achados por lei publicada/);
+
+  // Hover opens tooltip; Escape dismisses without clearing filter
+  const svg = getEl("year-chart");
+  let groups = svg.querySelectorAll(".year-group");
+  assert.equal(groups.length, 4);
+
+  // Clicking catalog-only year (2019) shows tooltip without filtering
+  groups[0].dispatchEvent("click");
+  assert.equal(getAno(), 0);
+  assert.equal(getEl("year-tooltip").hidden, false);
+  assert.match(getEl("year-tooltip").innerHTML, /2019/);
+
+  // Clicking year with findings (2020) toggles state.ano filter
+  groups[1].dispatchEvent("click");
+  assert.equal(getAno(), 2020);
+  assert.equal(sandbox.buildYearTimelineData().years.length, 4);
+  groups = svg.querySelectorAll(".year-group");
+  assert.equal(groups[1].classList.contains("is-selected"), true);
+  assert.equal(groups[0].classList.contains("is-dimmed"), true);
+
+  // Hover + Escape dismisses tooltip while keeping active year filter
+  groups[1].dispatchEvent("mouseenter", {{ clientX: 250, clientY: 300 }});
+  assert.equal(getEl("year-tooltip").hidden, false);
+  sandbox.document.dispatchEvent("keydown", {{ key: "Escape", preventDefault() {{}} }});
+  assert.equal(getEl("year-tooltip").hidden, true);
+  assert.equal(getAno(), 2020);
+
+  // Keyboard navigation: ArrowRight / ArrowLeft / Home / End and Enter/Space toggle
+  groups[1].dispatchEvent("keydown", {{ key: "ArrowRight", preventDefault() {{}} }});
+  assert.equal(sandbox.document.activeElement.dataset.ano, "2021");
+  groups[2].dispatchEvent("keydown", {{ key: "ArrowLeft", preventDefault() {{}} }});
+  assert.equal(sandbox.document.activeElement.dataset.ano, "2020");
+  groups[1].dispatchEvent("keydown", {{ key: "End", preventDefault() {{}} }});
+  assert.equal(sandbox.document.activeElement.dataset.ano, "2022");
+  groups[3].dispatchEvent("keydown", {{ key: "Home", preventDefault() {{}} }});
+  assert.equal(sandbox.document.activeElement.dataset.ano, "2019");
+  groups[0].dispatchEvent("keydown", {{ key: "ArrowRight", preventDefault() {{}} }});
+  assert.equal(sandbox.document.activeElement.dataset.ano, "2020");
+
+  // Pressing Enter on 2020 toggles filter off
+  groups[1].dispatchEvent("keydown", {{ key: "Enter", preventDefault() {{}} }});
+  assert.equal(getAno(), 0);
+
+  // Pressing Space on 2022 toggles filter on
+  groups = svg.querySelectorAll(".year-group");
+  groups[3].dispatchEvent("keydown", {{ key: " ", preventDefault() {{}} }});
+  assert.equal(getAno(), 2022);
+
+  // Touchstart -> click on a year with findings applies filter AND keeps tooltip visible with counts/ratio
+  groups = svg.querySelectorAll(".year-group");
+  groups[1].dispatchEvent("touchstart");
+  groups[1].dispatchEvent("click");
+  assert.equal(getAno(), 2020);
+  assert.equal(getEl("year-tooltip").hidden, false);
+  assert.match(getEl("year-tooltip").innerHTML, /2020/);
+  assert.match(getEl("year-tooltip").innerHTML, /0,25/);
+
+  // Resize preserves focused year on the replacement group so next arrow key keeps navigating years
+  groups = svg.querySelectorAll(".year-group");
+  groups[2].focus();
+  const oldFocused = sandbox.document.activeElement;
+  assert.equal(oldFocused.dataset.ano, "2021");
+  sandbox.window.dispatchEvent("resize");
+  const resizedGroups = svg.querySelectorAll(".year-group");
+  assert.equal(sandbox.document.activeElement, resizedGroups[2]);
+  assert.notEqual(sandbox.document.activeElement, oldFocused);
+  sandbox.document.activeElement.dispatchEvent("keydown", {{ key: "ArrowRight", preventDefault() {{}} }});
+  assert.equal(sandbox.document.activeElement, resizedGroups[3]);
+  assert.equal(sandbox.document.activeElement.dataset.ano, "2022");
+}}
+
+// 2. Absent catalog series marks unavailable and omits ratio
+{{
+  const noCatalog = structuredClone(basePayload);
+  delete noCatalog.resumo.normas_por_ano;
+  const {{ sandbox, getEl }} = runDashboard(noCatalog);
+  const data = sandbox.buildYearTimelineData();
+  assert.equal(data.hasLawsSeries, false);
+  assert.deepEqual(plain(data.years), [2020, 2022]);
+  assert.match(getEl("year-legend").innerHTML, /indisponível/i);
+  const tip = sandbox.formatYearTooltip(data.points[0], false);
+  assert.equal(tip.leisText, "Indisponível");
+  assert.equal(tip.ratioText, null);
+  assert.doesNotMatch(tip.html, /Achados por lei publicada/);
+}}
+
+// 3. Empty union shows 'Sem dados por ano'
+{{
+  const emptyPayload = structuredClone(basePayload);
+  emptyPayload.rows = [];
+  emptyPayload.resumo.normas_por_ano = {{}};
+  const {{ getEl }} = runDashboard(emptyPayload);
+  assert.match(getEl("year-chart").innerHTML, /Sem dados por ano/);
+  assert.equal(getEl("year-meta").textContent, "");
+}}
+""",
+                encoding="utf-8",
+            )
+            res = subprocess.run([node, str(harness)], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr or res.stdout)
 
 
 class TestFineRangeConflicts(unittest.TestCase):
