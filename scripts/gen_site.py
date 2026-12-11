@@ -1877,12 +1877,16 @@ def generate_site(
       state.ano = state.ano === year ? 0 : year;
       state.page = 1;
       render();
-      if (restoreFocus) {{
-        const svg = document.getElementById("year-chart");
-        const nextGroup = svg && typeof svg.querySelector === "function"
-          ? svg.querySelector(`.year-group[data-ano="${{year}}"]`)
-          : null;
-        if (nextGroup && typeof nextGroup.focus === "function") nextGroup.focus();
+      const svg = document.getElementById("year-chart");
+      const nextGroup = svg && typeof svg.querySelector === "function"
+        ? svg.querySelector(`.year-group[data-ano="${{year}}"]`)
+        : null;
+      if (restoreFocus && nextGroup && typeof nextGroup.focus === "function") {{
+        if (document.activeElement !== nextGroup) nextGroup.focus();
+      }} else if (nextGroup) {{
+        const {{ hasLawsSeries, points }} = buildYearTimelineData();
+        const pt = points.find(p => p.year === year);
+        if (pt) showYearTooltip(pt, hasLawsSeries, nextGroup);
       }}
       return true;
     }}
@@ -1892,6 +1896,12 @@ def generate_site(
       const metaEl = document.getElementById("year-meta");
       const legendEl = document.getElementById("year-legend");
       if (!svg) return;
+
+      const activeEl = document.activeElement;
+      const focusedYear = activeEl && activeEl.dataset && activeEl.dataset.ano
+        && typeof svg.contains === "function" && svg.contains(activeEl)
+        ? Number(activeEl.dataset.ano)
+        : 0;
 
       const {{ years, hasLawsSeries, points }} = buildYearTimelineData();
       if (legendEl) {{
@@ -1946,7 +1956,8 @@ def generate_site(
       const availW = Math.max(2, step - groupPad * 2);
       const groupedBarW = Math.max(1.5, Math.min(18, (availW - pairGap) / 2));
       const singleBarW = Math.max(3, Math.min(24, step - 3));
-      const focusIdx = Math.max(0, points.findIndex(p => p.year === state.ano));
+      const preferredYear = focusedYear || state.ano;
+      const focusIdx = Math.max(0, points.findIndex(p => p.year === preferredYear));
 
       points.forEach((p, i) => {{
         const slotX = padL + i * step;
@@ -2059,6 +2070,14 @@ def generate_site(
           }}
         }});
       }});
+
+      if (focusedYear > 0) {{
+        const nextIdx = points.findIndex(p => p.year === focusedYear);
+        if (nextIdx >= 0 && groups[nextIdx]) {{
+          groups.forEach((g, idx) => g.setAttribute("tabindex", idx === nextIdx ? "0" : "-1"));
+          if (typeof groups[nextIdx].focus === "function") groups[nextIdx].focus();
+        }}
+      }}
 
       if (!yearChartBound) {{
         yearChartBound = true;

@@ -2100,6 +2100,9 @@ function runDashboard(payloadObj) {{
         if (!winListeners.has(type)) winListeners.set(type, []);
         winListeners.get(type).push(fn);
       }},
+      dispatchEvent(type, ev = {{}}) {{
+        for (const fn of winListeners.get(type) || []) fn(ev);
+      }},
     }},
     fetch: async () => ({{ ok: false, status: 404, json: async () => ({{}}) }}),
   }};
@@ -2189,6 +2192,28 @@ const plain = v => JSON.parse(JSON.stringify(v));
   groups = svg.querySelectorAll(".year-group");
   groups[3].dispatchEvent("keydown", {{ key: " ", preventDefault() {{}} }});
   assert.equal(getAno(), 2022);
+
+  // Touchstart -> click on a year with findings applies filter AND keeps tooltip visible with counts/ratio
+  groups = svg.querySelectorAll(".year-group");
+  groups[1].dispatchEvent("touchstart");
+  groups[1].dispatchEvent("click");
+  assert.equal(getAno(), 2020);
+  assert.equal(getEl("year-tooltip").hidden, false);
+  assert.match(getEl("year-tooltip").innerHTML, /2020/);
+  assert.match(getEl("year-tooltip").innerHTML, /0,25/);
+
+  // Resize preserves focused year on the replacement group so next arrow key keeps navigating years
+  groups = svg.querySelectorAll(".year-group");
+  groups[2].focus();
+  const oldFocused = sandbox.document.activeElement;
+  assert.equal(oldFocused.dataset.ano, "2021");
+  sandbox.window.dispatchEvent("resize");
+  const resizedGroups = svg.querySelectorAll(".year-group");
+  assert.equal(sandbox.document.activeElement, resizedGroups[2]);
+  assert.notEqual(sandbox.document.activeElement, oldFocused);
+  sandbox.document.activeElement.dispatchEvent("keydown", {{ key: "ArrowRight", preventDefault() {{}} }});
+  assert.equal(sandbox.document.activeElement, resizedGroups[3]);
+  assert.equal(sandbox.document.activeElement.dataset.ano, "2022");
 }}
 
 // 2. Absent catalog series marks unavailable and omits ratio
