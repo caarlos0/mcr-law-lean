@@ -968,6 +968,7 @@ def generate_site(
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;");
     }}
+    function fmt(n) {{ return Number(n || 0).toLocaleString("pt-BR"); }}
 
     function catLabel(c) {{ return (categories[c] && categories[c][0]) || c; }}
     function catSev(c) {{ return (categories[c] && categories[c][1]) || "low"; }}
@@ -1344,7 +1345,7 @@ def generate_site(
     const txtCache = new Map();
 
     function normAscii(s) {{
-      return String(s || "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
+      return String(s || "").toLowerCase().normalize("NFKD").replace(/[\\u0300-\\u036f]/g, "");
     }}
     function tokenizeQuery(q) {{
       const matches = normAscii(q).match(/[a-z0-9]{{3,}}/g) || [];
@@ -1478,9 +1479,9 @@ def generate_site(
         }});
         tbody.querySelectorAll("[data-audit-q]").forEach(btn => {{
           btn.addEventListener("click", () => {{
-            state.cat = null;
-            state.tipo = null;
-            state.year = null;
+            state.cat = "";
+            state.tipo = "";
+            state.ano = 0;
             state.q = btn.dataset.auditQ;
             state.page = 1;
             searchInput.value = state.q;
