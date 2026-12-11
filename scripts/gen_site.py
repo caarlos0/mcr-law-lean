@@ -3527,7 +3527,7 @@ def generate_site(
 
     function formatIsoDatePtBr(iso) {{
       if (typeof iso !== "string") return "";
-      const m = /^(\d{{4}})-(\d{{2}})-(\d{{2}})$/.exec(iso.trim());
+      const m = /^(\\d{{4}})-(\\d{{2}})-(\\d{{2}})$/.exec(iso.trim());
       return m ? `${{m[3]}}/${{m[2]}}/${{m[1]}}` : iso;
     }}
 
