@@ -5976,6 +5976,10 @@ function runApp(opts = {{}}) {{
                 r'<a href="[^"]+" target="_blank" rel="noopener noreferrer">GitHub</a>',
             )
             self.assertIn(
+                '<span>Por <a href="https://caarlos0.dev" target="_blank" rel="noopener noreferrer">Carlos Becker</a></span>',
+                foot_html,
+            )
+            self.assertIn(
                 '<a class="badge-btn" id="modal-sapl" href="#" target="_blank" rel="noopener noreferrer" '
                 'aria-label="Abrir norma no SAPL (Sistema de Apoio ao Processo Legislativo)" '
                 'title="Sistema de Apoio ao Processo Legislativo">SAPL</a>',
