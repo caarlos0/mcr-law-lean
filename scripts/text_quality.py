@@ -53,7 +53,9 @@ _RE_CONFUSABLE_DATE_DAY = re.compile(
     r"(?:janeiro|fevereiro|mar[çc]o|abril|maio|junho|julho|ag[ôo]sto|setembro|outubro|novembro|dezembro)\b",
     re.IGNORECASE,
 )
-_RE_CURRENCY_VALUE = re.compile(r"(?:R\$|Cr\$|Cz\$|NCz\$)\s*([^\s,;\)\]]+(?:,\d{1,2})?)")
+_RE_CURRENCY_VALUE = re.compile(
+    r"(?:R\$|Cr\$|Cz\$|NCz\$)\s*([0-9IlLoOStTB]+(?:[.,:;][0-9IlLoOStTB]+)*)(?![A-Za-zÀ-ÿ])"
+)
 _RE_CONFUSABLE_ART = re.compile(
     r"(?m)^\s*Art(?:igo)?\.?\s+"
     r"(?:[IlLoO]\s*[º°]|(?=[0-9IlLoO]{2,})[0-9]*[IlLoO][0-9IlLoO]*\s*[º°.,\-\s])"

@@ -629,14 +629,19 @@ def generate_site(
     catalog_by_sid = {int(entry["source_id"]): entry for entry in catalog_entries}
     referenced_sids: set[int] = set()
     for row in rows:
-        for key in ("origin_link_id", "origin_law_id"):
-            sid = row.get(key)
-            if isinstance(sid, int) and sid > 0:
-                referenced_sids.add(sid)
-        for ev in row.get("evidencias") or []:
-            sid = ev.get("source_id")
-            if isinstance(sid, int) and sid > 0:
-                referenced_sids.add(sid)
+        evs = row.get("evidencias") or []
+        if evs:
+            for ev in evs:
+                if ev.get("tipo_fonte") != "texto_extraido":
+                    continue
+                sid = ev.get("source_id")
+                if isinstance(sid, int) and sid > 0:
+                    referenced_sids.add(sid)
+        else:
+            for key in ("origin_link_id", "origin_law_id"):
+                sid = row.get(key)
+                if isinstance(sid, int) and sid > 0:
+                    referenced_sids.add(sid)
     low_quality_sources: dict[str, dict] = {}
     for sid in sorted(referenced_sids):
         q = quality_by_sid.get(sid)
@@ -2862,13 +2867,22 @@ def generate_site(
     }}
     function getLowQualityForFinding(r) {{
       const candidates = [];
-      const rawOrigId = r.origin_link_id != null ? r.origin_link_id : r.origin_law_id;
-      if (Number.isSafeInteger(rawOrigId) && rawOrigId > 0) candidates.push(rawOrigId);
       const evs = Array.isArray(r.evidencias) ? r.evidencias : [];
-      for (const ev of evs) {{
-        if (ev && Number.isSafeInteger(ev.source_id) && ev.source_id > 0 && !candidates.includes(ev.source_id)) {{
-          candidates.push(ev.source_id);
+      if (evs.length > 0) {{
+        for (const ev of evs) {{
+          if (
+            ev &&
+            ev.tipo_fonte === "texto_extraido" &&
+            Number.isSafeInteger(ev.source_id) &&
+            ev.source_id > 0 &&
+            !candidates.includes(ev.source_id)
+          ) {{
+            candidates.push(ev.source_id);
+          }}
         }}
+      }} else {{
+        const rawOrigId = r.origin_link_id != null ? r.origin_link_id : r.origin_law_id;
+        if (Number.isSafeInteger(rawOrigId) && rawOrigId > 0) candidates.push(rawOrigId);
       }}
       for (const sid of candidates) {{
         const info = getLowQualityForSourceId(sid);

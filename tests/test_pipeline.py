@@ -9466,6 +9466,29 @@ class TestTextQualityIndexAndUI(unittest.TestCase):
         self.assertGreaterEqual(res["score"], 90)
         self.assertEqual(res["reasons"], [])
 
+    def test_currency_amount_scoring_separates_punctuation_and_units(self) -> None:
+        base = (
+            "LEI ORDINÁRIA Nº 1.234/2020\n"
+            "A Câmara Municipal de Marechal Cândido Rondon, Estado do Paraná, aprovou "
+            "e o Prefeito sanciona a seguinte Lei:\n"
+            "Art. 1º Fica fixado o valor de {amount} para o exercício vigente.\n"
+            "Art. 2º Esta Lei entra em vigor na data de sua publicação, revogadas as "
+            "disposições em contrário no Município de Marechal Cândido Rondon.\n"
+        )
+        corrupted = score_text_quality(base.format(amount="Cr$ 45;560,00"))
+        self.assertIn("digit_confusable", corrupted["reasons"])
+        self.assertLess(corrupted["score"], 100)
+
+        clean_amount = score_text_quality(base.format(amount="R$ 1.234,56;"))
+        self.assertEqual(clean_amount["score"], 100)
+        self.assertEqual(clean_amount["band"], "alta")
+        self.assertEqual(clean_amount["reasons"], [])
+
+        clean_rate = score_text_quality(base.format(amount="R$ 50/hora e R$ 50,00/mês"))
+        self.assertEqual(clean_rate["score"], 100)
+        self.assertEqual(clean_rate["band"], "alta")
+        self.assertEqual(clean_rate["reasons"], [])
+
     def test_missing_placeholder_and_short_text_handling(self) -> None:
         for empty_val in (None, "", "   \n\t  "):
             res = score_text_quality(empty_val)
@@ -9502,6 +9525,7 @@ class TestTextQualityIndexAndUI(unittest.TestCase):
             docs_dir = root / "docs"
 
             (txt_dir / "13663.txt").write_text(self.LO_870_NOISY_SAMPLE, encoding="utf-8")
+            (txt_dir / "11401.txt").write_text(self.LO_870_NOISY_SAMPLE, encoding="utf-8")
             (txt_dir / "15507.txt").write_text(self.CLEAN_NATIVE_SAMPLE, encoding="utf-8")
             (txt_dir / "1656.txt").write_text(self.MEDIUM_QUALITY_SAMPLE, encoding="utf-8")
             (txt_dir / "9999.txt").write_text(
@@ -9520,6 +9544,17 @@ class TestTextQualityIndexAndUI(unittest.TestCase):
                     "ementa": "Autoriza abertura de crédito adicional especial.",
                     "url_norma": "https://sapl.example.org/norma/13663",
                     "url_pdf": "https://sapl.example.org/media/13663.pdf",
+                },
+                {
+                    "urn": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2025-05-28;5585",
+                    "source_id": 11401,
+                    "tipo_sigla": "LO",
+                    "numero": "5585",
+                    "ano": 2025,
+                    "data": "2025-05-28",
+                    "ementa": "Norma com divergência apenas de metadados no catálogo SAPL.",
+                    "url_norma": "https://sapl.example.org/norma/11401",
+                    "url_pdf": "https://sapl.example.org/media/11401.pdf",
                 },
                 {
                     "urn": "urn:lex:br;parana;marechal.candido.rondon:municipal:emenda.lei.organica:2004-08-15;9",
@@ -9590,6 +9625,52 @@ class TestTextQualityIndexAndUI(unittest.TestCase):
                     ],
                 },
                 {
+                    "id": "MCR-00060",
+                    "categoria": "publicacao_anterior_sancao",
+                    "grau": "certo",
+                    "urn_origem": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2025-05-28;5585",
+                    "norma_origem": "LO 5585/2025",
+                    "url_origem": "https://sapl.example.org/norma/11401",
+                    "urn_alvo": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2025-05-28;5585",
+                    "norma_alvo": "LO 5585/2025",
+                    "url_alvo": "https://sapl.example.org/norma/11401",
+                    "detalhe": "Publicação (20250526) anterior à sanção (20250528)",
+                    "trecho": '"data":"2025-05-28"; "data_publicacao":"2025-05-26"',
+                    "teorema": "pub_ant_00060",
+                    "evidencia": "structurally_checked",
+                    "evidencias": [
+                        {
+                            "papel": "metadado_sancao",
+                            "tipo_fonte": "catalogo_sapl",
+                            "source_id": 11401,
+                            "snapshot": "catalog.json?source_id=11401",
+                            "sha256": "0" * 64,
+                            "trecho_exato": '"data":"2025-05-28"',
+                            "inicio": 0,
+                            "fim": 19,
+                            "linha_inicio": 1,
+                            "linha_fim": 1,
+                            "ponteiro_json": "/data",
+                        }
+                    ],
+                },
+                {
+                    "id": "MCR-00099",
+                    "categoria": "artigo_duplicado",
+                    "grau": "provavel",
+                    "urn_origem": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:1972-08-17;870",
+                    "norma_origem": "LO 870/1972",
+                    "url_origem": "https://sapl.example.org/norma/13663",
+                    "urn_alvo": "",
+                    "norma_alvo": "",
+                    "url_alvo": "",
+                    "detalhe": "Achado legado sem evidencias em lei de baixa qualidade.",
+                    "trecho": "Art. 1º",
+                    "teorema": "art_dup_00099",
+                    "evidencia": "structurally_checked",
+                    "evidencias": [],
+                },
+                {
                     "id": "MCR-00001",
                     "categoria": "artigo_duplicado",
                     "grau": "certo",
@@ -9607,11 +9688,15 @@ class TestTextQualityIndexAndUI(unittest.TestCase):
                 },
             ]
             resumo = {
-                "normas_no_catalogo": 4,
-                "normas_com_texto": 3,
+                "normas_no_catalogo": 5,
+                "normas_com_texto": 4,
                 "normas_revogadas_detectadas": 0,
-                "total_achados": 2,
-                "por_categoria": {"numeral_extenso_divergente": 1, "artigo_duplicado": 1},
+                "total_achados": 4,
+                "por_categoria": {
+                    "numeral_extenso_divergente": 1,
+                    "publicacao_anterior_sancao": 1,
+                    "artigo_duplicado": 2,
+                },
                 "revogadas": {},
             }
             (res_dir / "achados.json").write_text(json.dumps(achados), encoding="utf-8")
@@ -9619,15 +9704,16 @@ class TestTextQualityIndexAndUI(unittest.TestCase):
 
             out_html = docs_dir / "index.html"
             count = generate_site(res_dir, out_html, data_dir=data_dir)
-            self.assertEqual(count, 2)
+            self.assertEqual(count, 4)
 
             laws = json.loads((docs_dir / "laws.json").read_text(encoding="utf-8"))
             by_id = {entry["id"]: entry for entry in laws}
             self.assertEqual(by_id[13663]["x"], 1)
-            self.assertEqual(by_id[13663]["f"], 1)
+            self.assertEqual(by_id[13663]["f"], 2)
             self.assertEqual(by_id[13663]["q"]["v"], SCORE_VERSION)
             self.assertEqual(by_id[13663]["q"]["b"], "baixa")
             self.assertLess(by_id[13663]["q"]["s"], 75)
+            self.assertEqual(by_id[11401]["q"]["b"], "baixa")
 
             self.assertEqual(by_id[15507]["x"], 1)
             self.assertEqual(by_id[15507]["q"]["b"], "alta")
@@ -9659,10 +9745,12 @@ class TestTextQualityIndexAndUI(unittest.TestCase):
 
             embedded = json.loads(data_match.group(1).replace("<\\/", "</"))
             self.assertIn("13663", embedded["low_quality_sources"])
+            self.assertNotIn("11401", embedded["low_quality_sources"])
             self.assertNotIn("15507", embedded["low_quality_sources"])
-            self.assertEqual(embedded["rows"][0]["evidencias"][0]["sha256"], sha_13663)
-            self.assertEqual(embedded["rows"][0]["evidencia"], "structurally_checked")
-            self.assertEqual(embedded["rows"][1]["evidencia"], "kernel_verified")
+            rows_by_id = {row["id"]: row for row in embedded["rows"]}
+            self.assertEqual(rows_by_id["MCR-01620"]["evidencias"][0]["sha256"], sha_13663)
+            self.assertEqual(rows_by_id["MCR-01620"]["evidencia"], "structurally_checked")
+            self.assertEqual(rows_by_id["MCR-00001"]["evidencia"], "kernel_verified")
 
             laws_json = (docs_dir / "laws.json").read_text(encoding="utf-8")
             txt_1972 = (docs_dir / "txt" / "1972.json").read_text(encoding="utf-8")
@@ -9757,16 +9845,30 @@ const sandbox = {{
 const ctx = vm.createContext(sandbox);
 vm.runInContext({json.dumps(script_match.group(1))}, ctx);
 
-// 1. Findings view: MCR-01620 shows low-quality OCR warning + official PDF/SAPL links; MCR-00001 does not
+// 1. Findings view:
+// - MCR-01620 (texto_extraido on 13663) shows low-quality OCR warning + official PDF/SAPL links
+// - MCR-00060 (metadata-only catalogo_sapl on low-quality 11401) must NOT show OCR warning
+// - MCR-00099 (legacy without evidencias on low-quality 13663) keeps origin fallback warning
+// - MCR-00001 (clean 15507) does not show OCR warning
+const embeddedData = JSON.parse(getEl("law-data").textContent);
+assert.equal("11401" in (embeddedData.low_quality_sources || {{}}), false);
+assert.equal("13663" in (embeddedData.low_quality_sources || {{}}), true);
+
+function cardById(html, id) {{
+  const found = html.split('<article class="finding-card">').slice(1).find(c => c.includes(id));
+  assert.ok(found, `missing finding card ${{id}}`);
+  return found;
+}}
 const auditHtml = getEl("tbody").innerHTML;
-const cards = auditHtml.split('<article class="finding-card">').slice(1);
-assert.equal(cards.length, 2);
-assert.match(cards[0], /MCR-01620/);
-assert.match(cards[0], /finding-quality-warning/);
-assert.match(cards[0], /data-source-id="13663"/);
-assert.match(cards[0], /https:\\/\\/sapl\\.example\\.org\\/media\\/13663\\.pdf/);
-assert.match(cards[0], /PDF oficial/);
-assert.doesNotMatch(cards[1], /finding-quality-warning/);
+assert.equal(auditHtml.split('<article class="finding-card">').slice(1).length, 4);
+const card1620 = cardById(auditHtml, "MCR-01620");
+assert.match(card1620, /finding-quality-warning/);
+assert.match(card1620, /data-source-id="13663"/);
+assert.match(card1620, /https:\\/\\/sapl\\.example\\.org\\/media\\/13663\\.pdf/);
+assert.match(card1620, /PDF oficial/);
+assert.doesNotMatch(cardById(auditHtml, "MCR-00060"), /finding-quality-warning/);
+assert.match(cardById(auditHtml, "MCR-00099"), /finding-quality-warning/);
+assert.doesNotMatch(cardById(auditHtml, "MCR-00001"), /finding-quality-warning/);
 assert.doesNotMatch(auditHtml, /[→↗]/);
 
 // 2. Catálogo view: renders Alta/Média/Baixa/Sem texto badges and filters by #law-qualidade
@@ -9784,7 +9886,13 @@ const qualSelect = getEl("law-qualidade");
 qualSelect.value = "baixa";
 qualSelect.dispatchEvent("change");
 const lowOnlyIds = [...getEl("law-tbody").innerHTML.matchAll(/data-open-id="(\\d+)"/g)].map(m => Number(m[1]));
-assert.deepEqual([...new Set(lowOnlyIds)], [13663]);
+assert.deepEqual([...new Set(lowOnlyIds)].sort((a, b) => a - b), [11401, 13663]);
+
+// Re-render findings after catalog loaded (catalogLawsById now has 11401 as baixa):
+// MCR-00060 must STILL not show OCR warning
+vm.runInContext("setView('auditoria'); render();", ctx);
+assert.doesNotMatch(cardById(getEl("tbody").innerHTML, "MCR-00060"), /finding-quality-warning/);
+vm.runInContext("setView('catalog')", ctx);
 
 qualSelect.value = "sem_texto";
 qualSelect.dispatchEvent("change");
