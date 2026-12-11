@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 import csv
 import hashlib
 import json
@@ -11,6 +12,7 @@ from pathlib import Path
 from typing import Literal
 
 from scripts.desig import decode_alinea, decode_artigo, decode_inciso, decode_paragrafo
+from scripts.legislaturas import compute_legislature_aggregates
 from scripts.parse_norma import ParsedArtigo, ParsedNorma, TextSpan
 from scripts.quorum import (
     RULE_LABELS,
@@ -421,6 +423,7 @@ def analyze_corpus(
     incomplete_materia_ids: list[int] | set[int] | None = None,
     quorum_config_source: str | None = None,
     votacoes_source: str | None = None,
+    usable_text_source_ids: Collection[int] | None = None,
 ) -> tuple[list[Achado], dict]:
     """Analyze parsed norms and return (findings, summary)."""
     by_key: dict[tuple[str, str, int], NormaMeta] = {}
@@ -1993,6 +1996,17 @@ def analyze_corpus(
         "pairs": fine_audit_pairs,
     }
 
+    effective_usable_sids = (
+        usable_text_source_ids
+        if usable_text_source_ids is not None
+        else {meta.source_id for meta in catalog if meta.urn in parsed_by_urn}
+    )
+    achados_por_legislatura = compute_legislature_aggregates(
+        catalog,
+        achados,
+        usable_text_source_ids=effective_usable_sids,
+    )
+
     summary = {
         "normas_no_catalogo": len(catalog),
         "normas_com_texto": len(parsed_by_urn),
@@ -2002,6 +2016,7 @@ def analyze_corpus(
         "por_extracao": by_extracao,
         "revogadas": revogadas_map,
         "faixas_multa": fine_audit,
+        "achados_por_legislatura": achados_por_legislatura,
     }
     if quorum_summary is not None:
         summary["quorum"] = quorum_summary
