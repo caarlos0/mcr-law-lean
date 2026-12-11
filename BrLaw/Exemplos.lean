@@ -122,6 +122,135 @@ theorem exemplo_regra_sem_prova_de_extracao :
     Evidencia.RegraSobreDadosExtraidos [evidenciaDataVarianteNaoSuportada]
       (Texto.dataValida 31 4 2024 = false) := by decide +kernel
 
+def evidenciaArtigoLC95Base : Evidencia.FonteTrecho :=
+  { papel := "artigo_formatacao"
+    tipoFonte := .textoExtraido
+    urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2024-06-15;940"
+    sourceId := 940
+    snapshot := "txt/940.txt"
+    sha256 := "0000000000000000000000000000000000000000000000000000000000000000"
+    trechoExato := "Art. 10º Dez com ordinal indevido."
+    inicio := 12
+    fim := 46
+    linhaInicio := 2
+    linhaFim := 2
+    ponteiroJson := "" }
+
+def evidenciaSancaoLC95Base : Evidencia.FonteTrecho :=
+  { papel := "metadado_sancao"
+    tipoFonte := .catalogoSapl
+    urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2024-06-15;940"
+    sourceId := 940
+    snapshot := "catalog.json?source_id=940"
+    sha256 := "1111111111111111111111111111111111111111111111111111111111111111"
+    trechoExato := "\"data\":\"2024-06-15\""
+    inicio := 10
+    fim := 29
+    linhaInicio := 1
+    linhaFim := 1
+    ponteiroJson := "/data" }
+
+theorem exemplo_lc95_evidencia_art10_ordinal_masculino :
+    Evidencia.ArtigoFormatacaoLC95Confere evidenciaArtigoLC95Base evidenciaSancaoLC95Base
+      10 true true 20240615 := by decide +kernel
+
+theorem exemplo_lc95_evidencia_art10_grau :
+    Evidencia.ArtigoFormatacaoLC95Confere
+      { evidenciaArtigoLC95Base with trechoExato := "Art. 10° Dez com símbolo de grau." }
+      evidenciaSancaoLC95Base
+      10 true true 20240615 := by decide +kernel
+
+theorem exemplo_lc95_evidencia_ordinal_espacado :
+    Evidencia.ArtigoFormatacaoLC95Confere
+      { evidenciaArtigoLC95Base with trechoExato := "Art. 10 ° Dez com espaço antes do grau." }
+      evidenciaSancaoLC95Base
+      10 true true 20240615 := by decide +kernel
+
+theorem exemplo_lc95_evidencia_prefixo_quebrado :
+    Evidencia.ArtigoFormatacaoLC95Confere
+      { evidenciaArtigoLC95Base with trechoExato := "Artigo\n7º Cabeçalho quebrado em duas linhas." }
+      evidenciaSancaoLC95Base
+      7 false true 20240615 := by decide +kernel
+
+theorem exemplo_lc95_evidencia_art9_sem_ordinal :
+    Evidencia.ArtigoFormatacaoLC95Confere
+      { evidenciaArtigoLC95Base with trechoExato := "Art. 9. Nove sem ordinal." }
+      evidenciaSancaoLC95Base
+      9 true false 20240615 := by decide +kernel
+
+theorem exemplo_lc95_evidencia_sufixo_art9_sem_ordinal :
+    Evidencia.ArtigoFormatacaoLC95Confere
+      { evidenciaArtigoLC95Base with trechoExato := "Art. 9-A. Nove A sem ordinal." }
+      evidenciaSancaoLC95Base
+      9 true false 20240615 := by decide +kernel
+
+theorem exemplo_lc95_evidencia_sufixo_art10_com_ordinal :
+    Evidencia.ArtigoFormatacaoLC95Confere
+      { evidenciaArtigoLC95Base with trechoExato := "Art. 10º-A Dez A com ordinal." }
+      evidenciaSancaoLC95Base
+      10 true true 20240615 := by decide +kernel
+
+theorem exemplo_lc95_evidencia_traco_separador :
+    Evidencia.ArtigoFormatacaoLC95Confere
+      { evidenciaArtigoLC95Base with trechoExato := "Artigo 41- Os recursos provenientes de convênios" }
+      evidenciaSancaoLC95Base
+      41 false false 20240615 := by decide +kernel
+
+theorem exemplo_lc95_evidencia_corte_exato_19980528 :
+    Evidencia.ArtigoFormatacaoLC95Confere
+      evidenciaArtigoLC95Base
+      { evidenciaSancaoLC95Base with trechoExato := "\"data\":\"1998-05-28\"" }
+      10 true true 19980528 := by decide +kernel
+
+/-- Adulterar `numero` (10 -> 11) preservando a violação da regra é rejeitado pelo trecho-fonte. -/
+theorem exemplo_lc95_evidencia_numero_adulterado_rejeitado :
+    ¬ Evidencia.ArtigoFormatacaoLC95Confere evidenciaArtigoLC95Base evidenciaSancaoLC95Base
+      11 true true 20240615 := by decide +kernel
+
+/-- Trecho com formatação válida (`Art. 10.`) e payload coerente não viola LC 95. -/
+theorem exemplo_lc95_evidencia_formatacao_valida_rejeitada :
+    ¬ Evidencia.ArtigoFormatacaoLC95Confere
+      { evidenciaArtigoLC95Base with trechoExato := "Art. 10. Dez com cardinal correto." }
+      evidenciaSancaoLC95Base
+      10 true false 20240615 := by decide +kernel
+
+/-- Marcador OCR em ASCII (`10o`) não é aceito pela gramática estrita. -/
+theorem exemplo_lc95_evidencia_ocr_ascii_o_rejeitado :
+    ¬ Evidencia.ArtigoFormatacaoLC95Confere
+      { evidenciaArtigoLC95Base with trechoExato := "Art. 10o Dez OCR." }
+      evidenciaSancaoLC95Base
+      10 true false 20240615 := by decide +kernel
+
+/-- Ponteiro ou campo de catálogo incorreto (`/data_publicacao`) é rejeitado. -/
+theorem exemplo_lc95_evidencia_campo_catalogo_errado_rejeitado :
+    ¬ Evidencia.ArtigoFormatacaoLC95Confere
+      evidenciaArtigoLC95Base
+      { evidenciaSancaoLC95Base with
+          ponteiroJson := "/data_publicacao"
+          trechoExato := "\"data_publicacao\":\"2024-06-15\"" }
+      10 true true 20240615 := by decide +kernel
+
+/-- Evidências de registros diferentes (`sourceId` divergente) são rejeitadas. -/
+theorem exemplo_lc95_evidencia_origem_trocada_rejeitada :
+    ¬ Evidencia.ArtigoFormatacaoLC95Confere
+      evidenciaArtigoLC95Base
+      { evidenciaSancaoLC95Base with sourceId := 941 }
+      10 true true 20240615 := by decide +kernel
+
+/-- Data de sanção anterior à vigência da LC 95/1998 (27/05/1998) é rejeitada. -/
+theorem exemplo_lc95_evidencia_anterior_vigencia_19980527_rejeitada :
+    ¬ Evidencia.ArtigoFormatacaoLC95Confere
+      evidenciaArtigoLC95Base
+      { evidenciaSancaoLC95Base with trechoExato := "\"data\":\"1998-05-27\"" }
+      10 true true 19980527 := by decide +kernel
+
+/-- Data de sanção impossível no calendário gregoriano (`2024-02-30`) é rejeitada. -/
+theorem exemplo_lc95_evidencia_data_invalida_rejeitada :
+    ¬ Evidencia.ArtigoFormatacaoLC95Confere
+      evidenciaArtigoLC95Base
+      { evidenciaSancaoLC95Base with trechoExato := "\"data\":\"2024-02-30\"" }
+      10 true true 20240230 := by decide +kernel
+
 theorem exemplo_quorum_maioria_absoluta_limite_12 :
     Quorum.avaliar .maioriaAbsoluta (some 12) (some ⟨7, 5, 0⟩) = .atingiu := by decide +kernel
 

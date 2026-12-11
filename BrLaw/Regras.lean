@@ -39,6 +39,9 @@ def podeAlterar (origem alvo : Hierarquia) : Bool :=
 def conflitoParagrafoUnico (ps : List Desig) : Bool :=
   ps.contains 1 && ps.any (fun p => p ≥ 100)
 
+/-- Data de entrada em vigor da LC 95/1998 (28/05/1998; vacatio legis de 90 dias após publicação em 27/02/1998). -/
+def inicioVigenciaLC95 : Dia := 19980528
+
 /-- LC 95/1998, art. 10, I: artigos usam abreviatura `Art.`, ordinal até o 9º e cardinal a partir do 10. -/
 def formatacaoArtigoLC95Valida (numero : Nat) (usaPrefixoArt : Bool) (usaOrdinal : Bool) : Bool :=
   if !usaPrefixoArt then false
