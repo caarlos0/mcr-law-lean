@@ -50,17 +50,19 @@ from scripts.gen_lean import _render_module, generate_lean
 from scripts.gen_site import (
     CATEGORY_META,
     EVIDENCE_META,
+    SITE_APP_JS_PATH,
     SITE_DESCRIPTION,
     SITE_NAME,
     SITE_SOCIAL_IMAGE_ALT,
     SITE_SOCIAL_IMAGE_HEIGHT,
     SITE_SOCIAL_IMAGE_URL,
     SITE_SOCIAL_IMAGE_WIDTH,
+    SITE_STYLES_PATH,
     SITE_TITLE,
     SITE_URL,
-    THEME_TOKENS,
     _compact_evidence,
     _evidence_snapshot_fingerprint,
+    _extract_theme_bg_colors,
     _fnv1a32,
     _resolve_origin_law_ids,
     generate_catalog_assets,
@@ -10667,7 +10669,9 @@ class TestSiteSocialMetaTags(unittest.TestCase):
         self.assertEqual(len(by_name.get("viewport", [])), 1)
         self.assertEqual(by_name.get("description"), [{"name": "description", "content": SITE_DESCRIPTION}])
 
-        expected_light_bg, expected_dark_bg = THEME_TOKENS["--bg"]
+        expected_light_bg, expected_dark_bg = _extract_theme_bg_colors(
+            SITE_STYLES_PATH.read_text(encoding="utf-8")
+        )
         self.assertEqual(expected_light_bg, "#FCF9F3")
         self.assertEqual(expected_dark_bg, "#10100F")
         theme_colors = by_name.get("theme-color", [])
@@ -10752,6 +10756,27 @@ class TestSiteSocialMetaTags(unittest.TestCase):
             warnings.simplefilter("error", SyntaxWarning)
             warnings.simplefilter("error", DeprecationWarning)
             compile(source_bytes, str(gen_site_path), "exec")
+
+    def test_site_app_js_passes_node_syntax_check(self) -> None:
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+        res = subprocess.run(
+            [node, "--check", str(SITE_APP_JS_PATH)],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(res.returncode, 0, f"node --check failed:\n{res.stdout}\n{res.stderr}")
+
+    def test_extract_theme_bg_colors_rejects_missing_or_invalid_tokens(self) -> None:
+        for bad_css in (
+            ":root { --bg: #FCF9F3; }",
+            "@media (prefers-color-scheme: dark) { :root { --bg: #10100F; } }",
+            ":root { --bg: red; } @media (prefers-color-scheme: dark) { :root { --bg: #10100F; } }",
+            ":root { --bg: #FCF9F3; } @media (prefers-color-scheme: dark) { :root { --bg: #101; } }",
+        ):
+            with self.assertRaises(ValueError):
+                _extract_theme_bg_colors(bad_css)
 
 
 class TestOcrPipelineUpgrade(unittest.TestCase):
