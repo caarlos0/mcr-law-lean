@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from html import escape as html_escape
 import json
 import re
 import unicodedata
@@ -381,6 +382,20 @@ def generate_catalog_assets(
 
 
 REPO_URL = "https://github.com/caarlos0/mcr-law-lean"
+SITE_URL = "https://mcr.lean.caarlos0.dev/"
+SITE_TITLE = "Legislação Municipal: Marechal Cândido Rondon (PR)"
+SITE_NAME = SITE_TITLE
+SITE_DESCRIPTION = (
+    "Pesquise as leis públicas da Câmara Municipal de Marechal Cândido Rondon (PR) "
+    "e consulte inconsistências objetivas verificadas automaticamente nos textos oficiais."
+)
+SITE_SOCIAL_IMAGE_URL = f"{SITE_URL}social-card.png"
+SITE_SOCIAL_IMAGE_WIDTH = 1200
+SITE_SOCIAL_IMAGE_HEIGHT = 630
+SITE_SOCIAL_IMAGE_ALT = (
+    "Painel de Legislação Municipal de Marechal Cândido Rondon (PR) com pesquisa "
+    "de leis públicas e auditoria automatizada dos textos oficiais."
+)
 RE_THEOREM_DEF = re.compile(r"^theorem\s+(\S+)\s*:")
 
 THEME_TOKENS: dict[str, tuple[str, str]] = {
@@ -616,13 +631,44 @@ def generate_site(
 
     light_vars = _css_theme_vars("light", "      ")
     dark_media_vars = _css_theme_vars("dark", "        ")
+    theme_color_light, theme_color_dark = THEME_TOKENS["--bg"]
+
+    site_title_html = html_escape(SITE_TITLE, quote=True)
+    site_name_html = html_escape(SITE_NAME, quote=True)
+    site_description_html = html_escape(SITE_DESCRIPTION, quote=True)
+    site_url_html = html_escape(SITE_URL, quote=True)
+    social_image_url_html = html_escape(SITE_SOCIAL_IMAGE_URL, quote=True)
+    social_image_alt_html = html_escape(SITE_SOCIAL_IMAGE_ALT, quote=True)
+    theme_color_light_html = html_escape(theme_color_light, quote=True)
+    theme_color_dark_html = html_escape(theme_color_dark, quote=True)
 
     html = f"""<!doctype html>
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Legislação Municipal: Marechal Cândido Rondon (PR)</title>
+  <title>{site_title_html}</title>
+  <meta name="description" content="{site_description_html}" />
+  <link rel="canonical" href="{site_url_html}" />
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="{theme_color_light_html}" />
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="{theme_color_dark_html}" />
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="{site_name_html}" />
+  <meta property="og:locale" content="pt_BR" />
+  <meta property="og:title" content="{site_title_html}" />
+  <meta property="og:description" content="{site_description_html}" />
+  <meta property="og:url" content="{site_url_html}" />
+  <meta property="og:image" content="{social_image_url_html}" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="{SITE_SOCIAL_IMAGE_WIDTH}" />
+  <meta property="og:image:height" content="{SITE_SOCIAL_IMAGE_HEIGHT}" />
+  <meta property="og:image:alt" content="{social_image_alt_html}" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="{site_title_html}" />
+  <meta name="twitter:description" content="{site_description_html}" />
+  <meta name="twitter:image" content="{social_image_url_html}" />
+  <meta name="twitter:image:alt" content="{social_image_alt_html}" />
   <style>
     :root {{
 {light_vars}
