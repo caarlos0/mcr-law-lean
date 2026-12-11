@@ -226,7 +226,13 @@ _QUALIFIER_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("gravissima", re.compile(r"\b(?:infracao|natureza|grau)\s+gravissim[ao]\b")),
     ("diaria", re.compile(r"\b(?:multa\s+diaria|por\s+dia)\b")),
     ("mensal", re.compile(r"\b(?:multa\s+mensal|por\s+mes)\b")),
-    ("por_unidade", re.compile(r"\bpor\s+(?:unidade|item|exemplar|arvore|animal|veiculo|evento)\b")),
+    ("por_unidade", re.compile(r"\bpor\s+unidade\b")),
+    ("por_item", re.compile(r"\bpor\s+item\b")),
+    ("por_exemplar", re.compile(r"\bpor\s+exemplar\b")),
+    ("por_arvore", re.compile(r"\bpor\s+arvore\b")),
+    ("por_animal", re.compile(r"\bpor\s+animal\b")),
+    ("por_veiculo", re.compile(r"\bpor\s+veiculo\b")),
+    ("por_evento", re.compile(r"\bpor\s+evento\b")),
     ("por_m2", re.compile(r"\bpor\s+(?:m2|metro\s+quadrado)\b")),
     ("microempresa", re.compile(r"\bmicroempresas?\b")),
     ("pequeno_porte", re.compile(r"\bpequeno\s+porte\b")),
@@ -845,7 +851,7 @@ def _extract_article_fine_ranges(
             par_segments.append((p_start, p_end, p_desig, art_revogado or p_rev))
 
     for p_lo, p_hi, p_desig, p_rev in par_segments:
-        inc_matches: list[tuple[int, int, bool]] = []
+        inc_starts: list[tuple[int, int]] = []
         for im in RE_INCISO_HEAD.finditer(own_body, p_lo, p_hi):
             i_line_start = own_body.rfind("\n", p_lo, im.start()) + 1
             if i_line_start < p_lo:
@@ -859,18 +865,20 @@ def _extract_article_fine_ranges(
             idesig = encode_inciso(roman, im.group(2))
             if idesig is None:
                 continue
-            i_win = own_body[im.start() : min(p_hi, im.start() + 160)]
-            i_rev = bool(RE_CLAUSE_INACTIVE.search(i_win))
-            inc_matches.append((im.start(), idesig, i_rev))
+            inc_starts.append((im.start(), idesig))
 
         inc_segments: list[tuple[int, int, int, bool]] = []
-        if not inc_matches:
+        if not inc_starts:
             inc_segments.append((p_lo, p_hi, 0, p_rev))
         else:
-            if inc_matches[0][0] > p_lo:
-                inc_segments.append((p_lo, inc_matches[0][0], 0, p_rev))
-            for idx, (i_start, i_desig, i_rev) in enumerate(inc_matches):
-                i_end = inc_matches[idx + 1][0] if idx + 1 < len(inc_matches) else p_hi
+            if inc_starts[0][0] > p_lo:
+                inc_segments.append((p_lo, inc_starts[0][0], 0, p_rev))
+            for idx, (i_start, i_desig) in enumerate(inc_starts):
+                i_end = inc_starts[idx + 1][0] if idx + 1 < len(inc_starts) else p_hi
+                sub_m = RE_SUBCLAUSE_HEAD.search(own_body, i_start, i_end)
+                i_head_end = sub_m.start() if sub_m else i_end
+                i_win = own_body[i_start : min(i_head_end, i_start + 160)]
+                i_rev = bool(RE_CLAUSE_INACTIVE.search(i_win))
                 inc_segments.append((i_start, i_end, i_desig, p_rev or i_rev))
 
         for i_lo, i_hi, i_desig, i_rev in inc_segments:
@@ -955,33 +963,10 @@ def parse_norma_text(text: str) -> ParsedNorma:
             num = num * 10
         desig = encode_artigo(num, suf)
         parsed.artigos_ordem.append(desig)
-        head_window = body[:180]
-        revogado = bool(RE_REVOGADO_INLINE.search(head_window))
-
-        art = seen_artigos.get(desig)
-        if art is None:
-            art = ParsedArtigo(desig=desig, revogado=revogado)
-            seen_artigos[desig] = art
-            parsed.artigos.append(art)
 
         # Truncate before "seguinte redação:" so children of quoted amended articles are not attributed here
         red_m = RE_SEGUINTE_REDACAO.search(body)
         own_body = body[: red_m.start()] if red_m else body
-        art_occ = ParsedArtigoOccurrence(
-            desig=desig,
-            raw_head=" ".join(m.group(0).split()),
-            prefix=head_prefix,
-            numero=num,
-            sufixo=suf,
-            usa_prefixo_art=not head_prefix.lower().startswith("artigo"),
-            usa_ordinal=bool(ord_sym),
-            suspect_ocr=bool(ocr_o or ascii_o),
-            revogado=revogado,
-            snippet=_snippet(articles_text, m.start(), min(len(articles_text), m.start() + 120), radius=20),
-            has_ocr_noise=has_ocr_noise(own_body),
-            has_amendment_block=bool(red_m),
-        )
-        parsed.artigo_ocorrencias.append(art_occ)
 
         # Scan child headings in document order while resetting child scopes on parent transitions
         head_len = m.end() - m.start()
@@ -997,6 +982,32 @@ def parse_norma_text(text: str) -> ParsedNorma:
         child_events.sort(key=lambda ev: ev[0])
 
         caput_end = child_events[0][0] if child_events else len(own_body)
+        sub_m = RE_SUBCLAUSE_HEAD.search(own_body, head_len, caput_end)
+        art_head_end = sub_m.start() if sub_m else caput_end
+        head_window = own_body[: min(180, art_head_end)]
+        revogado = bool(RE_REVOGADO_INLINE.search(head_window))
+
+        art = seen_artigos.get(desig)
+        if art is None:
+            art = ParsedArtigo(desig=desig, revogado=revogado)
+            seen_artigos[desig] = art
+            parsed.artigos.append(art)
+
+        art_occ = ParsedArtigoOccurrence(
+            desig=desig,
+            raw_head=" ".join(m.group(0).split()),
+            prefix=head_prefix,
+            numero=num,
+            sufixo=suf,
+            usa_prefixo_art=not head_prefix.lower().startswith("artigo"),
+            usa_ordinal=bool(ord_sym),
+            suspect_ocr=bool(ocr_o or ascii_o),
+            revogado=revogado,
+            snippet=_snippet(articles_text, m.start(), min(len(articles_text), m.start() + 120), radius=20),
+            has_ocr_noise=has_ocr_noise(own_body),
+            has_amendment_block=bool(red_m),
+        )
+        parsed.artigo_ocorrencias.append(art_occ)
         if RE_TRUNCATION.search(own_body[head_len:caput_end]):
             art_occ.has_truncation = True
 
