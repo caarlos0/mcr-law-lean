@@ -103,8 +103,10 @@ RE_CLAUSE_INACTIVE = re.compile(
 RE_CANONICAL_ROMAN = re.compile(
     r"^M{0,3}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})$"
 )
-# Lower subclauses (alíneas "a)" and numbered items "1.") used as split barriers
-RE_SUBCLAUSE_HEAD = re.compile(r"(?m)^[ \t]*(?:[a-z]\)|\d{1,3}\.)\s+")
+# Lower subclauses (alíneas "a)", "a-A)" and numbered items "1.") used as split barriers
+RE_SUBCLAUSE_HEAD = re.compile(
+    r"(?m)^[ \t]*(?:[a-z](?:-[A-Z](?![A-Za-zÀ-ÖØ-öø-ÿ]))?\)(?=\s|$)|\d{1,3}\.\s+)"
+)
 
 # Explicit article amendment clause targeting any municipal law (used to detect superseded clauses)
 RE_ALTERA_ARTIGO = re.compile(
@@ -226,7 +228,13 @@ _QUALIFIER_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("gravissima", re.compile(r"\b(?:infracao|natureza|grau)\s+gravissim[ao]\b")),
     ("diaria", re.compile(r"\b(?:multa\s+diaria|por\s+dia)\b")),
     ("mensal", re.compile(r"\b(?:multa\s+mensal|por\s+mes)\b")),
-    ("por_unidade", re.compile(r"\bpor\s+(?:unidade|item|exemplar|arvore|animal|veiculo|evento)\b")),
+    ("por_unidade", re.compile(r"\bpor\s+unidade\b")),
+    ("por_item", re.compile(r"\bpor\s+item\b")),
+    ("por_exemplar", re.compile(r"\bpor\s+exemplar\b")),
+    ("por_arvore", re.compile(r"\bpor\s+arvore\b")),
+    ("por_animal", re.compile(r"\bpor\s+animal\b")),
+    ("por_veiculo", re.compile(r"\bpor\s+veiculo\b")),
+    ("por_evento", re.compile(r"\bpor\s+evento\b")),
     ("por_m2", re.compile(r"\bpor\s+(?:m2|metro\s+quadrado)\b")),
     ("microempresa", re.compile(r"\bmicroempresas?\b")),
     ("pequeno_porte", re.compile(r"\bpequeno\s+porte\b")),
@@ -809,9 +817,33 @@ def _extract_fine_ranges_from_clause(
     return results
 
 
+_RE_WRAPPED_PAR_REF = re.compile(r"\b(?:do|da|no|na|ao|pelo|pela|o|a|e|,)\s*$", re.IGNORECASE)
+_RE_WRAPPED_CHILD_REF = re.compile(r"\b(?:do|da|no|na|ao|pelo|pela|inciso|al[íi]nea)\s*$", re.IGNORECASE)
+
+
+def _is_wrapped_child_heading(text: str, pos: int, is_paragraph: bool = False) -> bool:
+    """Return True when a candidate child heading at pos is quoted or wraps a mid-sentence reference."""
+    line_start = text.rfind("\n", 0, pos) + 1
+    prefix = text[line_start:pos]
+    if '"' in prefix or "“" in prefix:
+        return True
+    prev_line = text[max(0, line_start - 40) : line_start].rstrip()
+    pat = _RE_WRAPPED_PAR_REF if is_paragraph else _RE_WRAPPED_CHILD_REF
+    return bool(pat.search(prev_line))
+
+
+def _subclause_starts(text: str, seg_lo: int, seg_hi: int) -> list[int]:
+    """Return accepted lower-subclause heading offsets in text[seg_lo:seg_hi]."""
+    return [
+        m.start()
+        for m in RE_SUBCLAUSE_HEAD.finditer(text, seg_lo, seg_hi)
+        if not _is_wrapped_child_heading(text, m.start())
+    ]
+
+
 def _split_subclauses(text: str, seg_lo: int, seg_hi: int) -> list[tuple[int, int]]:
     """Split a clause segment on lower subclause boundaries (alíneas/items) without joining across them."""
-    sub_starts = [m.start() for m in RE_SUBCLAUSE_HEAD.finditer(text, seg_lo, seg_hi)]
+    sub_starts = _subclause_starts(text, seg_lo, seg_hi)
     if not sub_starts:
         return [(seg_lo, seg_hi)]
     slices: list[tuple[int, int]] = []
@@ -845,13 +877,9 @@ def _extract_article_fine_ranges(
             par_segments.append((p_start, p_end, p_desig, art_revogado or p_rev))
 
     for p_lo, p_hi, p_desig, p_rev in par_segments:
-        inc_matches: list[tuple[int, int, bool]] = []
+        inc_starts: list[tuple[int, int]] = []
         for im in RE_INCISO_HEAD.finditer(own_body, p_lo, p_hi):
-            i_line_start = own_body.rfind("\n", p_lo, im.start()) + 1
-            if i_line_start < p_lo:
-                i_line_start = p_lo
-            i_prefix = own_body[i_line_start : im.start()]
-            if '"' in i_prefix or "“" in i_prefix:
+            if _is_wrapped_child_heading(own_body, im.start()):
                 continue
             roman = im.group(1).upper()
             if not RE_CANONICAL_ROMAN.fullmatch(roman):
@@ -859,18 +887,20 @@ def _extract_article_fine_ranges(
             idesig = encode_inciso(roman, im.group(2))
             if idesig is None:
                 continue
-            i_win = own_body[im.start() : min(p_hi, im.start() + 160)]
-            i_rev = bool(RE_CLAUSE_INACTIVE.search(i_win))
-            inc_matches.append((im.start(), idesig, i_rev))
+            inc_starts.append((im.start(), idesig))
 
         inc_segments: list[tuple[int, int, int, bool]] = []
-        if not inc_matches:
+        if not inc_starts:
             inc_segments.append((p_lo, p_hi, 0, p_rev))
         else:
-            if inc_matches[0][0] > p_lo:
-                inc_segments.append((p_lo, inc_matches[0][0], 0, p_rev))
-            for idx, (i_start, i_desig, i_rev) in enumerate(inc_matches):
-                i_end = inc_matches[idx + 1][0] if idx + 1 < len(inc_matches) else p_hi
+            if inc_starts[0][0] > p_lo:
+                inc_segments.append((p_lo, inc_starts[0][0], 0, p_rev))
+            for idx, (i_start, i_desig) in enumerate(inc_starts):
+                i_end = inc_starts[idx + 1][0] if idx + 1 < len(inc_starts) else p_hi
+                sub_starts = _subclause_starts(own_body, i_start, i_end)
+                i_head_end = sub_starts[0] if sub_starts else i_end
+                i_win = own_body[i_start : min(i_head_end, i_start + 160)]
+                i_rev = bool(RE_CLAUSE_INACTIVE.search(i_win))
                 inc_segments.append((i_start, i_end, i_desig, p_rev or i_rev))
 
         for i_lo, i_hi, i_desig, i_rev in inc_segments:
@@ -955,7 +985,39 @@ def parse_norma_text(text: str) -> ParsedNorma:
             num = num * 10
         desig = encode_artigo(num, suf)
         parsed.artigos_ordem.append(desig)
-        head_window = body[:180]
+
+        # Truncate before "seguinte redação:" so children of quoted amended articles are not attributed here
+        red_m = RE_SEGUINTE_REDACAO.search(body)
+        own_body = body[: red_m.start()] if red_m else body
+
+        # Scan child headings in document order while resetting child scopes on parent transitions
+        head_len = m.end() - m.start()
+        raw_child_events: list[tuple[int, str, re.Match[str]]] = []
+        for pm in RE_PARAGRAFO_HEAD.finditer(own_body, head_len):
+            raw_child_events.append((pm.start(), "paragrafo", pm))
+        for bm in RE_BAD_PAR_HEAD.finditer(own_body, head_len):
+            raw_child_events.append((bm.start(), "bad_paragrafo", bm))
+        for im in RE_INCISO_HEAD.finditer(own_body, head_len):
+            raw_child_events.append((im.start(), "inciso", im))
+        for am in RE_ALINEA_HEAD.finditer(own_body, head_len):
+            raw_child_events.append((am.start(), "alinea", am))
+        raw_child_events.sort(key=lambda ev: ev[0])
+
+        child_events: list[tuple[int, str, re.Match[str]]] = []
+        for ev_start, ev_kind, cm in raw_child_events:
+            is_par = ev_kind in ("paragrafo", "bad_paragrafo")
+            if _is_wrapped_child_heading(own_body, ev_start, is_paragraph=is_par):
+                continue
+            if ev_kind == "paragrafo" and cm.group(1):
+                p_after = own_body[cm.end() : cm.end() + 16].lstrip()
+                if re.match(r"^(?:d[oa]s?|dest[ea]s?)\b", p_after, re.IGNORECASE):
+                    continue
+            child_events.append((ev_start, ev_kind, cm))
+
+        caput_end = child_events[0][0] if child_events else len(own_body)
+        sub_starts = _subclause_starts(own_body, head_len, caput_end)
+        art_head_end = sub_starts[0] if sub_starts else caput_end
+        head_window = own_body[: min(180, art_head_end)]
         revogado = bool(RE_REVOGADO_INLINE.search(head_window))
 
         art = seen_artigos.get(desig)
@@ -964,9 +1026,6 @@ def parse_norma_text(text: str) -> ParsedNorma:
             seen_artigos[desig] = art
             parsed.artigos.append(art)
 
-        # Truncate before "seguinte redação:" so children of quoted amended articles are not attributed here
-        red_m = RE_SEGUINTE_REDACAO.search(body)
-        own_body = body[: red_m.start()] if red_m else body
         art_occ = ParsedArtigoOccurrence(
             desig=desig,
             raw_head=" ".join(m.group(0).split()),
@@ -982,21 +1041,6 @@ def parse_norma_text(text: str) -> ParsedNorma:
             has_amendment_block=bool(red_m),
         )
         parsed.artigo_ocorrencias.append(art_occ)
-
-        # Scan child headings in document order while resetting child scopes on parent transitions
-        head_len = m.end() - m.start()
-        child_events: list[tuple[int, str, re.Match[str]]] = []
-        for pm in RE_PARAGRAFO_HEAD.finditer(own_body, head_len):
-            child_events.append((pm.start(), "paragrafo", pm))
-        for bm in RE_BAD_PAR_HEAD.finditer(own_body, head_len):
-            child_events.append((bm.start(), "bad_paragrafo", bm))
-        for im in RE_INCISO_HEAD.finditer(own_body, head_len):
-            child_events.append((im.start(), "inciso", im))
-        for am in RE_ALINEA_HEAD.finditer(own_body, head_len):
-            child_events.append((am.start(), "alinea", am))
-        child_events.sort(key=lambda ev: ev[0])
-
-        caput_end = child_events[0][0] if child_events else len(own_body)
         if RE_TRUNCATION.search(own_body[head_len:caput_end]):
             art_occ.has_truncation = True
 
@@ -1005,18 +1049,6 @@ def parse_norma_text(text: str) -> ParsedNorma:
         par_spans: list[tuple[int, int, bool]] = []
 
         for ev_idx, (ev_start, ev_kind, cm) in enumerate(child_events):
-            c_line_start = own_body.rfind("\n", 0, ev_start) + 1
-            c_prefix = own_body[c_line_start:ev_start]
-            if '"' in c_prefix or "“" in c_prefix:
-                continue
-            c_prev_line = own_body[max(0, c_line_start - 40) : c_line_start].rstrip()
-            if ev_kind in ("paragrafo", "bad_paragrafo"):
-                if re.search(r"\b(?:do|da|no|na|ao|pelo|pela|o|a|e|,)\s*$", c_prev_line, re.IGNORECASE):
-                    continue
-            else:
-                if re.search(r"\b(?:do|da|no|na|ao|pelo|pela|inciso|al[íi]nea)\s*$", c_prev_line, re.IGNORECASE):
-                    continue
-
             ev_end = child_events[ev_idx + 1][0] if ev_idx + 1 < len(child_events) else len(own_body)
             ev_body = own_body[ev_start:ev_end]
             ev_trunc = bool(RE_TRUNCATION.search(ev_body))
@@ -1031,9 +1063,6 @@ def parse_norma_text(text: str) -> ParsedNorma:
 
             if ev_kind == "paragrafo":
                 if cm.group(1):
-                    p_after = own_body[cm.end() : cm.end() + 16].lstrip()
-                    if re.match(r"^(?:d[oa]s?|dest[ea]s?)\b", p_after, re.IGNORECASE):
-                        continue
                     pdesig = encode_paragrafo(unico=True)
                 else:
                     pdesig = encode_paragrafo(int(cm.group(2)), cm.group(3))
