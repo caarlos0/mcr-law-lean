@@ -686,7 +686,17 @@ def generate_site(
       line-height: 1.15;
     }}
     .stat-sub {{ margin-top: 4px; font-size: 11.5px; color: var(--text-muted); }}
-    .grid-2 {{ display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: 10px; }}
+    .charts-grid {{
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+      align-items: start;
+      gap: 10px;
+    }}
+    .charts-stack {{
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 10px;
+    }}
     .panel {{
       background: var(--surface);
       border: 1px solid var(--border);
@@ -711,7 +721,7 @@ def generate_site(
     .panel-body {{ padding: 12px 14px; }}
     .cat-row {{
       display: grid;
-      grid-template-columns: 150px minmax(0, 1fr) 52px 44px;
+      grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) 52px 44px;
       align-items: center;
       gap: 10px;
       padding: 5px 6px;
@@ -722,10 +732,10 @@ def generate_site(
     .cat-row.active {{ background: var(--accent-soft); }}
     .cat-name {{
       font-size: 12.5px;
+      line-height: 1.3;
       color: var(--text);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
+      min-width: 0;
+      overflow-wrap: anywhere;
     }}
     .cat-track {{ height: 6px; background: var(--surface-subtle); border-radius: 3px; overflow: hidden; }}
     .cat-fill {{ height: 100%; background: var(--accent); border-radius: 3px; }}
@@ -1071,8 +1081,18 @@ def generate_site(
       .shell {{ grid-template-columns: 1fr; }}
       aside {{ position: static; height: auto; border-right: none; border-bottom: 1px solid var(--border); }}
       .stats {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
-      .grid-2, .home-grid {{ grid-template-columns: 1fr; }}
+      .charts-grid, .home-grid {{ grid-template-columns: minmax(0, 1fr); }}
       .topbar-sub, .topbar-sep, .kernel-pill {{ display: none; }}
+    }}
+    @media (max-width: 480px) {{
+      .cat-row {{
+        grid-template-columns: minmax(0, 1fr) 52px 44px;
+        gap: 4px 10px;
+      }}
+      .cat-name {{ grid-column: 1; grid-row: 1; }}
+      .cat-num {{ grid-column: 2; grid-row: 1; }}
+      .cat-pct {{ grid-column: 3; grid-row: 1; }}
+      .cat-track {{ grid-column: 1 / -1; grid-row: 2; }}
     }}
   </style>
 </head>
@@ -1197,7 +1217,7 @@ def generate_site(
       <main class="content" id="view-audit" style="display:none">
         <section class="stats" id="stats"></section>
 
-        <section class="grid-2">
+        <section class="charts-grid">
           <div class="panel">
             <div class="panel-head">
               <span class="panel-title">Distribuição por categoria</span>
@@ -1206,33 +1226,33 @@ def generate_site(
             <div class="panel-body" id="cat-chart"></div>
           </div>
 
-          <div class="panel">
-            <div class="panel-head">
-              <span class="panel-title">Achados por ano da norma</span>
-              <span class="panel-meta" id="year-meta"></span>
+          <div class="charts-stack">
+            <div class="panel">
+              <div class="panel-head">
+                <span class="panel-title">Achados por ano da norma</span>
+                <span class="panel-meta" id="year-meta"></span>
+              </div>
+              <div class="panel-body">
+                <svg class="year-svg" id="year-chart" role="img" aria-label="Achados por ano"></svg>
+              </div>
             </div>
-            <div class="panel-body">
-              <svg class="year-svg" id="year-chart" role="img" aria-label="Achados por ano"></svg>
-            </div>
-          </div>
-        </section>
 
-        <section class="grid-2">
-          <div class="panel">
-            <div class="panel-head">
-              <span class="panel-title">Extração de texto</span>
-              <span class="panel-meta" id="extraction-meta"></span>
+            <div class="panel">
+              <div class="panel-head">
+                <span class="panel-title">Extração de texto</span>
+                <span class="panel-meta" id="extraction-meta"></span>
+              </div>
+              <div class="panel-body" id="extraction-chart"></div>
             </div>
-            <div class="panel-body" id="extraction-chart"></div>
-          </div>
 
-          <div class="panel">
-            <div class="panel-head">
-              <span class="panel-title">Leis publicadas por ano</span>
-              <span class="panel-meta" id="laws-year-meta"></span>
-            </div>
-            <div class="panel-body">
-              <svg class="year-svg" id="laws-year-chart" role="img" aria-label="Leis publicadas por ano"></svg>
+            <div class="panel">
+              <div class="panel-head">
+                <span class="panel-title">Leis publicadas por ano</span>
+                <span class="panel-meta" id="laws-year-meta"></span>
+              </div>
+              <div class="panel-body">
+                <svg class="year-svg" id="laws-year-chart" role="img" aria-label="Leis publicadas por ano"></svg>
+              </div>
             </div>
           </div>
         </section>
