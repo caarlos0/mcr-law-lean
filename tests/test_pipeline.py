@@ -6633,11 +6633,36 @@ function runApp(opts = {{}}) {{
   assert.equal(prevented, true);
   assert.equal(app.scrollCalls.length, prevScrolls + 1);
 
-  // Back/Forward to bare #auditoria clears stale sev
+  // Back/Forward to bare #auditoria from a combined facet route clears all serialized facets and restores all rows
+  app.sandbox.location.hash = "#auditoria?sev=high&categoria=data_impossivel&tipo=LO&ano=2020";
+  app.sandbox.window.dispatchEvent("hashchange");
+  assert.equal(app.evalExpr("filteredRows().length"), 18);
   app.sandbox.location.hash = "#auditoria";
   app.sandbox.window.dispatchEvent("hashchange");
   assert.equal(app.evalExpr("state.sev"), "");
+  assert.equal(app.evalExpr("state.cat"), "");
+  assert.equal(app.evalExpr("state.tipo"), "");
+  assert.equal(app.evalExpr("state.ano"), 0);
+  assert.equal(app.evalExpr("state.lei"), 0);
   assert.equal(app.getEl("audit-sev").value, "");
+  assert.equal(app.getEl("audit-cat").value, "");
+  assert.equal(app.getEl("audit-tipo").value, "");
+  assert.equal(app.getEl("audit-ano").value, "0");
+  assert.equal(app.getEl("active-filters").innerHTML, "");
+  assert.equal(app.evalExpr("filteredRows().length"), 105);
+
+  // Expired passage deep link with a valid severity facet drops stale search text and renders the facet results
+  app.getEl("q").value = "sem-correspondencia-xyz";
+  app.getEl("q").dispatchEvent("input", {{ target: app.getEl("q") }});
+  assert.equal(app.evalExpr("filteredRows().length"), 0);
+  app.sandbox.location.hash = "#auditoria?sev=high&trecho=MCR-00001:0&rev=old";
+  app.sandbox.window.dispatchEvent("hashchange");
+  assert.equal(app.sandbox.location.hash, "#auditoria?sev=high");
+  assert.equal(app.evalExpr("state.sev"), "high");
+  assert.equal(app.evalExpr("state.q"), "");
+  assert.equal(app.getEl("q").value, "");
+  assert.equal(app.evalExpr("filteredRows().length"), 36);
+  assert.equal(app.getEl("audit-route-status").hidden, false);
 
   // Invalid sev cleans up to bare #auditoria
   app.sandbox.location.hash = "#auditoria?sev=critical";

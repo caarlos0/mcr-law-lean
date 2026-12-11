@@ -4331,6 +4331,9 @@ def generate_site(
         if (String(hash || "") !== cleaned) {{
           history.replaceState(null, "", cleaned);
         }}
+        if (route.lawId > 0 || route.sev || route.cat || route.tipo || route.ano) {{
+          state.q = "";
+        }}
         state.sev = route.sev;
         state.cat = route.cat;
         state.tipo = route.tipo;
@@ -4409,9 +4412,12 @@ def generate_site(
         state.ano = 0;
         state.lei = 0;
         state.page = 1;
-      }} else if (state.lei !== 0 || state.sev !== "") {{
-        state.lei = 0;
+      }} else if (state.lei !== 0 || state.sev !== "" || state.cat !== "" || state.tipo !== "" || state.ano !== 0) {{
         state.sev = "";
+        state.cat = "";
+        state.tipo = "";
+        state.ano = 0;
+        state.lei = 0;
         state.page = 1;
       }}
       setView("audit");
