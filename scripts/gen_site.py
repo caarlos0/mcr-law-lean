@@ -890,11 +890,6 @@ def generate_site(
       line-height: 1.15;
       color: var(--text);
     }}
-    .stat-sub {{
-      margin-top: 6px;
-      font-size: 12px;
-      color: var(--text-muted);
-    }}
     .charts-grid {{
       display: grid;
       grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
@@ -2868,22 +2863,6 @@ def generate_site(
       return parts.join(" · ");
     }}
 
-    function achadosSummarySub(list) {{
-      const verifiedCount = list.filter(r => r.evidencia === "kernel_verified").length;
-      if (verifiedCount > 0) {{
-        return `${{verifiedCount.toLocaleString("pt-BR")}} / ${{list.length.toLocaleString("pt-BR")}} proposições verificadas pelo Lean`;
-      }}
-      const checkedCount = list.filter(r => r.evidencia === "structurally_checked").length;
-      if (checkedCount > 0) {{
-        return `${{checkedCount.toLocaleString("pt-BR")}} / ${{list.length.toLocaleString("pt-BR")}} checados pelo analisador`;
-      }}
-      const extractedCount = list.filter(r => r.evidencia === "source_extracted").length;
-      if (extractedCount > 0) {{
-        return `${{extractedCount.toLocaleString("pt-BR")}} / ${{list.length.toLocaleString("pt-BR")}} dados extraídos`;
-      }}
-      return "0 proposições verificadas pelo Lean";
-    }}
-
     function buildStatTiles() {{
       const total = resumo.normas_no_catalogo || 0;
       const comTexto = resumo.normas_com_texto || 0;
@@ -2891,15 +2870,13 @@ def generate_site(
       const pctClass = pct >= 85 ? "pos" : "neu";
       const rev = resumo.normas_revogadas_detectadas || 0;
       const ach = resumo.total_achados || rows.length;
-      const ocr = (resumo.extracao && resumo.extracao.ocr) || 0;
       const highCount = rows.filter(r => catSev(r.categoria) === "high").length;
-      const achSub = achadosSummarySub(rows);
 
       return [
-        ["Normas no catálogo", total, "SAPL", "neu", "LO, LC, LOM e Emendas", ""],
-        ["Textos extraídos", comTexto, `${{pct.toFixed(1)}}%`, pctClass, ocr ? `${{fmt(ocr)}} via OCR` : "Extração nativa + cache", ""],
-        ["Normas revogadas", rev, `${{comTexto ? ((rev / comTexto) * 100).toFixed(1) : "0.0"}}%`, "neu", "Revogação expressa", ""],
-        ["Achados", ach, highCount ? `${{highCount}} críticos` : "0 críticos", highCount ? "neg" : "pos", achSub, highCount ? buildAuditHash({{ sev: "high" }}) : ""],
+        ["Normas no catálogo", total, "SAPL", "neu", ""],
+        ["Textos extraídos", comTexto, `${{pct.toFixed(1)}}%`, pctClass, ""],
+        ["Normas revogadas", rev, `${{comTexto ? ((rev / comTexto) * 100).toFixed(1) : "0.0"}}%`, "neu", ""],
+        ["Achados", ach, highCount ? `${{highCount}} críticos` : "0 críticos", highCount ? "neg" : "pos", highCount ? buildAuditHash({{ sev: "high" }}) : ""],
       ];
     }}
 
@@ -2907,7 +2884,7 @@ def generate_site(
       const el = document.getElementById(containerId);
       if (!el) return;
       const tiles = buildStatTiles();
-      el.innerHTML = tiles.map(([label, rawVal, delta, cls, sub, deltaHref]) => {{
+      el.innerHTML = tiles.map(([label, rawVal, delta, cls, deltaHref]) => {{
         const deltaHtml = deltaHref
           ? `<a class="delta ${{cls}} delta-link" href="${{esc(deltaHref)}}" title="Filtrar achados críticos">${{esc(delta)}}</a>`
           : `<span class="delta ${{cls}}">${{esc(delta)}}</span>`;
@@ -2918,7 +2895,6 @@ def generate_site(
             ${{deltaHtml}}
           </div>
           <div class="stat-val" data-count-target="${{Number(rawVal || 0)}}" aria-label="${{esc(fmt(rawVal))}}">${{esc(fmt(rawVal))}}</div>
-          <div class="stat-sub">${{esc(sub)}}</div>
         </div>
       `;
       }}).join("");
@@ -2956,10 +2932,11 @@ def generate_site(
         el.textContent = fmt(target);
         return;
       }}
-      const duration = 220;
+      const duration = 700;
       const startTime = (typeof performance !== "undefined" && typeof performance.now === "function")
         ? performance.now()
         : Date.now();
+      el.textContent = "0";
       const job = {{ el, target, rafId: 0 }};
       activeCountUps.add(job);
       function step(now) {{

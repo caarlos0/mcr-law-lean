@@ -4190,7 +4190,7 @@ function runApp(opts = {{}}) {{
   }};
 }}
 
-// 1. Count-up stats: IntersectionObserver + rAF settle at exact fmt() value, and reduced-motion instant fallback
+// 1. Count-up stats: IntersectionObserver + rAF count up from 0 and settle at exact fmt() value, with reduced-motion instant fallback
 {{
   const app = runApp({{ hash: "#inicio", reducedMotion: false }});
   assert.ok(app.ioInstances.length >= 1);
@@ -4198,8 +4198,11 @@ function runApp(opts = {{}}) {{
   const targets = app.getEl("home-stats").querySelectorAll("[data-count-target]");
   assert.equal(targets.length, 4);
   io.cb(targets.map(target => ({{ isIntersecting: true, target }})));
-  app.flushRaf(110);
-  app.flushRaf(250);
+  assert.equal(targets[0].textContent, "0");
+  app.flushRaf(200);
+  const midVal = Number(targets[0].textContent);
+  assert.ok(midVal > 0 && midVal < 120, `expected intermediate count-up value, got ${{targets[0].textContent}}`);
+  app.flushRaf(600);
   assert.equal(targets[0].textContent, "120");
   assert.equal(targets[1].textContent, "115");
   assert.equal(targets[2].textContent, "12");
@@ -6101,56 +6104,6 @@ class TestNegativeControlsAndEvidence(unittest.TestCase):
                 self.assertIn("sem metadados estruturados", got["scopedNoEvHtml"])
                 self.assertIn("acompanhados do trecho e do hash da fonte", got["scopedWithEvHtml"])
 
-    def test_dashboard_summary_tile_evidence_wording(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            res_dir = root / "resultados"
-            res_dir.mkdir(parents=True)
-            (res_dir / "achados.json").write_text(json.dumps([]), encoding="utf-8")
-            (res_dir / "resumo.json").write_text(
-                json.dumps(
-                    {
-                        "normas_no_catalogo": 2,
-                        "normas_com_texto": 2,
-                        "normas_revogadas_detectadas": 0,
-                        "total_achados": 0,
-                        "revogadas": {},
-                    }
-                ),
-                encoding="utf-8",
-            )
-            out_html = root / "docs" / "index.html"
-            generate_site(res_dir, out_html)
-            html = out_html.read_text(encoding="utf-8")
-            self.assertNotIn("Checados pelo analisador (sem verificação do Lean)", html)
-
-            node = shutil.which("node")
-            if node:
-                fn_match = re.search(r"function achadosSummarySub\(list\)\s*\{.*?\n    \}", html, re.S)
-                self.assertIsNotNone(fn_match)
-                probe_js = (
-                    fn_match.group(0)
-                    + "\n"
-                    + "const out = {\n"
-                    + "  legacy: achadosSummarySub([{}, {}]),\n"
-                    + "  extracted: achadosSummarySub([{evidencia: 'source_extracted'}, {evidencia: 'source_extracted'}]),\n"
-                    + "  checked: achadosSummarySub([{evidencia: 'structurally_checked'}, {evidencia: 'structurally_checked'}]),\n"
-                    + "  verified: achadosSummarySub([{evidencia: 'kernel_verified'}, {evidencia: 'structurally_checked'}]),\n"
-                    + "};\n"
-                    + "console.log(JSON.stringify(out));\n"
-                )
-                probe_file = root / "probe_summary.js"
-                probe_file.write_text(probe_js, encoding="utf-8")
-                res = subprocess.run([node, str(probe_file)], capture_output=True, text=True)
-                self.assertEqual(res.returncode, 0, res.stderr)
-                got = json.loads(res.stdout)
-                self.assertEqual(got["legacy"], "0 proposições verificadas pelo Lean")
-                self.assertNotIn("analisador", got["legacy"].lower())
-                self.assertEqual(got["extracted"], "2 / 2 dados extraídos")
-                self.assertNotIn("analisador", got["extracted"].lower())
-                self.assertEqual(got["checked"], "2 / 2 checados pelo analisador")
-                self.assertEqual(got["verified"], "1 / 2 proposições verificadas pelo Lean")
-
     def test_verify_lean_serializes_concurrent_runs_and_rejects_mid_build_swap(self) -> None:
         meta_a = _make_meta(601, "LO", "601", "2024-03-01", data_publicacao="2024-03-02")
         text_a = "Art. 1º O relatório será entregue até 31 de abril de 2024.\n"
@@ -7191,6 +7144,8 @@ class TestCatalogDateNumeralsAndDashboard(unittest.TestCase):
             self.assertIn('<label for="audit-sev">Severidade</label>', html)
             self.assertIn('<select id="audit-sev">', html)
             self.assertIn('<option value="">Todas as severidades</option>', html)
+            self.assertNotIn(".stat-sub", html)
+            self.assertNotIn("achadosSummarySub", html)
 
             # Extract embedded payload and script
             m_data = re.search(r'<script id="law-data" type="application/json">(.*?)</script>', html, re.S)
@@ -7374,8 +7329,18 @@ function runApp(opts = {{}}) {{
   }};
 }}
 
-// 1. Home & Auditoria KPI '36 críticos' pill is a native <a> to #auditoria?sev=high (no arrows); others stay spans
+// 1. Home & Auditoria KPI '36 críticos' pill is a native <a> to #auditoria?sev=high (no arrows); others stay spans; no .stat-sub subtitles
 {{
+  const droppedSubtitles = [
+    "stat-sub",
+    "LO, LC, LOM e Emendas",
+    "Extração nativa + cache",
+    "via OCR",
+    "Revogação expressa",
+    "checados pelo analisador",
+    "proposições verificadas pelo Lean",
+    "dados extraídos",
+  ];
   const app = runApp({{ hash: "#inicio" }});
   for (const id of ["home-stats", "stats"]) {{
     const html = app.getEl(id).innerHTML;
@@ -7383,6 +7348,24 @@ function runApp(opts = {{}}) {{
     assert.doesNotMatch(html, /[↗→]/);
     // Non-critical tiles remain passive spans
     assert.match(html, /<span class="delta neu">SAPL<\\/span>/);
+    for (const s of droppedSubtitles) {{
+      assert.equal(html.includes(s), false, `${{id}} must not render ${{s}}`);
+    }}
+  }}
+
+  // OCR extraction + structurally_checked payload also renders without .stat-sub or OCR subtitle
+  const parsedPayload = JSON.parse(PAYLOAD);
+  const ocrPayload = JSON.stringify({{
+    ...parsedPayload,
+    resumo: {{ ...parsedPayload.resumo, extracao: {{ ocr: 12 }} }},
+    rows: parsedPayload.rows.map(r => ({{ ...r, evidencia: "structurally_checked" }})),
+  }});
+  const ocrApp = runApp({{ hash: "#inicio", payload: ocrPayload }});
+  for (const id of ["home-stats", "stats"]) {{
+    const html = ocrApp.getEl(id).innerHTML;
+    for (const s of droppedSubtitles) {{
+      assert.equal(html.includes(s), false, `${{id}} (OCR) must not render ${{s}}`);
+    }}
   }}
 
   // 0 críticos stays a passive span
@@ -7391,6 +7374,9 @@ function runApp(opts = {{}}) {{
     const html = zeroApp.getEl(id).innerHTML;
     assert.match(html, /<span class="delta pos">0 críticos<\\/span>/);
     assert.doesNotMatch(html, /delta-link/);
+    for (const s of droppedSubtitles) {{
+      assert.equal(html.includes(s), false, `${{id}} (zero) must not render ${{s}}`);
+    }}
   }}
 }}
 
