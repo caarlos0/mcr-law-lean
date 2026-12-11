@@ -52,16 +52,40 @@ STRICT_MONTHS_PT = {
 
 _PT_LOWER_MAP = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZÇ", "abcdefghijklmnopqrstuvwxyzç")
 
+_PT_FOLD_MAP = str.maketrans(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZáÁàÀâÂãÃéÉêÊíÍóÓôÔõÕúÚüÜçÇ",
+    "abcdefghijklmnopqrstuvwxyzaaaaaaaaeeeeiioooooouuuucc",
+)
+_PT_ALLOWED_FOLD_CHARS = frozenset(
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZáÁàÀâÂãÃéÉêÊíÍóÓôÔõÕúÚüÜçÇ"
+)
+_RE_CREDIT_BRL_STRICT = re.compile(r"R\$[ \t]*(\d{1,3}(?:\.\d{3})*,\d{2})")
+_RE_CREDIT_LEAF_STRICT = re.compile(
+    r"^[ \t\f]*([34]\.\d\.\d{2}\.(?:[1-9]\d|\d[1-9])(?:\.\d{2,4})?)(?![0-9A-Za-zÀ-ÖØ-öø-ÿ])"
+)
+_RE_CREDIT_LEAF_LIKE = re.compile(r"^[ \t\f]*[34]\.\d")
+_RE_CREDIT_TOTAL_STRICT = re.compile(
+    r"^[ \t\f]*t[ \t]*o[ \t]*t[ \t]*a[ \t]*l(?![0-9A-Za-zÀ-ÖØ-öø-ÿ])",
+    re.IGNORECASE,
+)
+
 
 def decode_written_date_strict(quote: str) -> tuple[int, int, int] | None:
-    """Decode strict written Portuguese date matching BrLaw.Evidencia.decodificarDataExtenso."""
+    """Decode strict written Portuguese date matching BrLaw.Texto.decodificarDataExtenso."""
     stripped = quote.strip(" \t\n\r")
     if not stripped:
         return None
     tokens = re.split(r"[ \t\n\r]+", stripped)
-    if len(tokens) != 5:
+    if len(tokens) == 5:
+        dia_tok, de1, mes_tok, de2, ano_tok = tokens
+        if dia_tok.endswith(("º", "°")):
+            dia_tok = dia_tok[:-1]
+    elif len(tokens) == 6:
+        dia_tok, ord_tok, de1, mes_tok, de2, ano_tok = tokens
+        if ord_tok not in ("º", "°"):
+            return None
+    else:
         return None
-    dia_tok, de1, mes_tok, de2, ano_tok = tokens
     if de1.translate(_PT_LOWER_MAP) != "de" or de2.translate(_PT_LOWER_MAP) != "de":
         return None
     if not (1 <= len(dia_tok) <= 2 and all("0" <= c <= "9" for c in dia_tok)):
@@ -144,19 +168,182 @@ def decode_lc95_article_heading_strict(quote: str) -> tuple[int, bool, bool] | N
 
 def decode_sanction_date_strict(quote: str) -> int | None:
     """Decode strict canonical SAPL `/data` field matching BrLaw.Evidencia.decodificarDataSancao."""
-    m = _RE_STRICT_SANCTION_DATE.fullmatch(quote)
-    if not m:
+    return decode_catalog_date_field_strict("data", quote)
+
+
+def decode_catalog_date_field_strict(field_name: str, quote: str) -> int | None:
+    """Decode exact canonical JSON date fragment `"field":"YYYY-MM-DD"` matching Lean."""
+    prefix = f'"{field_name}":"'
+    if len(quote) != len(prefix) + 11 or not quote.startswith(prefix) or not quote.endswith('"'):
         return None
-    ano = int(m.group(1))
-    mes = int(m.group(2))
-    dia = int(m.group(3))
-    try:
-        date(ano, mes, dia)
-    except ValueError:
+    iso = quote[len(prefix) : len(prefix) + 10]
+    if iso[4] != "-" or iso[7] != "-":
+        return None
+    y_s, m_s, d_s = iso[0:4], iso[5:7], iso[8:10]
+    if not (
+        all("0" <= c <= "9" for c in y_s)
+        and all("0" <= c <= "9" for c in m_s)
+        and all("0" <= c <= "9" for c in d_s)
+    ):
+        return None
+    ano, mes, dia = int(y_s), int(m_s), int(d_s)
+    if ano <= 0 or not _date_valid(dia, mes, ano):
         return None
     return ano * 10000 + mes * 100 + dia
 
 
+def _fold_pt_word_strict(tok: str) -> str | None:
+    if not tok or not all(c in _PT_ALLOWED_FOLD_CHARS for c in tok):
+        return None
+    return tok.translate(_PT_FOLD_MAP)
+
+
+def decode_deadline_strict(quote: str) -> int | None:
+    """Decode strict trigger-led deadline phrase matching BrLaw.Texto.decodificarPrazoExtenso."""
+    stripped = quote.strip(" \t\n\r")
+    if not stripped:
+        return None
+    tokens = re.split(r"[ \t\n\r]+", stripped)
+    if len(tokens) < 7:
+        return None
+    w0 = _fold_pt_word_strict(tokens[0])
+    w1 = _fold_pt_word_strict(tokens[1])
+    if (w0, w1) in (
+        ("no", "prazo"),
+        ("prazo", "maximo"),
+        ("prazo", "limite"),
+        ("prazo", "final"),
+        ("prestar", "contas"),
+    ):
+        rest = tokens[2:]
+    elif w0 in (
+        "entrega",
+        "entregue",
+        "apresentar",
+        "protocolar",
+        "requerer",
+        "recolher",
+        "enviar",
+        "encaminhar",
+        "vencera",
+    ):
+        rest = tokens[1:]
+    else:
+        return None
+    if not rest or _fold_pt_word_strict(rest[0]) != "ate":
+        return None
+    after_ate = rest[1:]
+    if (
+        len(after_ate) >= 2
+        and _fold_pt_word_strict(after_ate[0]) == "o"
+        and _fold_pt_word_strict(after_ate[1]) == "dia"
+    ):
+        after_ate = after_ate[2:]
+    decoded = decode_written_date_strict(" ".join(after_ate))
+    if decoded is None:
+        return None
+    dia, mes, ano = decoded
+    if ano <= 0 or not _date_valid(dia, mes, ano):
+        return None
+    return ano * 10000 + mes * 100 + dia
+
+
+def is_supported_numeral_quote_strict(quote: str) -> bool:
+    """Check lexical eligibility of a numeral/words quote for BrLaw.Texto.decodificarParNumeral."""
+    if not quote.endswith(")") or quote.count("(") != 1 or quote.count(")") != 1:
+        return False
+    open_idx = quote.index("(")
+    inner = quote[open_idx + 1 : -1]
+    if not inner or re.search(r"\n[ \t\r]*\n", inner):
+        return False
+    for ch in inner:
+        if ch in (" ", "\t", "\n", "\r", ","):
+            continue
+        if ch not in _PT_ALLOWED_FOLD_CHARS:
+            return False
+    left = quote[:open_idx]
+    sep = left[len(left.rstrip(" \t\r\n")) :]
+    if sep.count("\n") > 1 or ("\r" in sep and "\r\n" not in sep):
+        return False
+    return bool(left.rstrip(" \t\r\n"))
+
+
+def is_supported_credit_block_strict(block_text: str, declarado: int, parcelas: list[int]) -> bool:
+    """Check eligibility of a contiguous credit block for BrLaw.Texto.decodificarBlocoCredito."""
+    if declarado <= 0 or len(parcelas) < 2:
+        return False
+    lines = [ln.rstrip("\r") for ln in block_text.split("\n")]
+    if len(lines) < 4:
+        return False
+    head_toks = re.split(r"[ \t\n\r]+", lines[0].strip(" \t\n\r"))
+    if len(head_toks) < 3:
+        return False
+    h0 = head_toks[0].translate(_PT_FOLD_MAP)
+    h1 = head_toks[1].translate(_PT_FOLD_MAP)
+    h2 = head_toks[2].translate(_PT_FOLD_MAP).rstrip(",:")
+    if h0 != "credito" or h1 != "adicional" or h2 not in ("suplementar", "especial"):
+        return False
+    head_vals = _RE_CREDIT_BRL_STRICT.findall(lines[0])
+    if len(head_vals) != 1 or lines[0].count("R$") != 1:
+        return False
+    head_int = int(head_vals[0].split(",")[0].replace(".", "")) * 100 + int(head_vals[0].split(",")[1])
+    if head_int != declarado:
+        return False
+    last_line = lines[-1]
+    if not _RE_CREDIT_TOTAL_STRICT.match(last_line):
+        return False
+    tot_vals = _RE_CREDIT_BRL_STRICT.findall(last_line)
+    if len(tot_vals) != 1 or last_line.count("R$") != 1:
+        return False
+    tot_int = int(tot_vals[0].split(",")[0].replace(".", "")) * 100 + int(tot_vals[0].split(",")[1])
+    if tot_int != declarado:
+        return False
+    found_parcelas: list[int] = []
+    for ln in lines[1:-1]:
+        if not ln.strip(" \t"):
+            continue
+        if _RE_CREDIT_TOTAL_STRICT.match(ln):
+            return False
+        if _RE_CREDIT_LEAF_STRICT.match(ln):
+            vals = _RE_CREDIT_BRL_STRICT.findall(ln)
+            if len(vals) != 1 or ln.count("R$") != 1:
+                return False
+            v = int(vals[0].split(",")[0].replace(".", "")) * 100 + int(vals[0].split(",")[1])
+            found_parcelas.append(v)
+        else:
+            if "R$" in ln or _RE_CREDIT_LEAF_LIKE.match(ln):
+                return False
+    return found_parcelas == parcelas
+
+
+def is_supported_fine_range_strict(raw_range: str) -> bool:
+    """Check eligibility of a fine range span for BrLaw.Texto.decodificarFaixaMulta."""
+    depth = 0
+    for ch in raw_range:
+        if ch == "(":
+            depth += 1
+            if depth > 1:
+                return False
+        elif ch == ")":
+            depth -= 1
+            if depth < 0:
+                return False
+    if depth != 0 or "%" in raw_range:
+        return False
+    folded = raw_range.translate(_PT_FOLD_MAP)
+    if not re.match(r"^[ \t\r\n]*multas?(?![a-z])", folded):
+        return False
+    # Reject bridges containing digits, '$', ';', or parentheticals before the range body
+    m_conn = re.search(r"\b(?:de|entre)\s+(?:r\$\s*)?\d", folded)
+    m_mm = re.search(r"\bminim[oa]\b", folded)
+    starts = [m.start() for m in (m_conn, m_mm) if m is not None]
+    if not starts:
+        return False
+    first_body = min(starts)
+    bridge = folded[:first_body]
+    if any(ch.isdigit() or ch in "$;()" for ch in bridge):
+        return False
+    return True
 @dataclass(frozen=True)
 class EvidenciaFonte:
     papel: str
@@ -652,6 +839,11 @@ def analyze_corpus(
                 catalog_field_evidence(meta, "data", "metadado_sancao"),
                 catalog_field_evidence(meta, "data_publicacao", "metadado_publicacao"),
             ]
+            pub_ant_verified = (
+                decode_catalog_date_field_strict("data", evidencias[0].trecho_exato) == data_sancao_int
+                and decode_catalog_date_field_strict("data_publicacao", evidencias[1].trecho_exato)
+                == data_pub_int
+            )
             achados.append(
                 Achado(
                     id=aid,
@@ -670,7 +862,7 @@ def analyze_corpus(
                     teorema=thm,
                     payload={"data_sancao": data_sancao_int, "data_publicacao": data_pub_int},
                     evidencias=evidencias,
-                    extracao="nao_verificada",
+                    extracao="verificada_no_kernel" if pub_ant_verified else "nao_verificada",
                 )
             )
 
@@ -828,6 +1020,13 @@ def analyze_corpus(
                 for p_span in cred.parcela_spans:
                     evidencias.append(text_span_evidence(meta, parsed, p_span, "dotacao"))
                 evidencias.append(text_span_evidence(meta, parsed, cred.total_span, "total_tabela"))
+                cred_verified = False
+                if cred.block_span is not None:
+                    ev_bloco = text_span_evidence(meta, parsed, cred.block_span, "bloco_credito")
+                    evidencias.append(ev_bloco)
+                    cred_verified = is_supported_credit_block_strict(
+                        ev_bloco.trecho_exato, cred.declarado, cred.parcelas
+                    )
                 achados.append(
                     Achado(
                         id=aid,
@@ -849,7 +1048,7 @@ def analyze_corpus(
                         teorema=thm,
                         payload={"declarado": cred.declarado, "parcelas": cred.parcelas},
                         evidencias=evidencias,
-                        extracao="nao_verificada",
+                        extracao="verificada_no_kernel" if cred_verified else "nao_verificada",
                     )
                 )
 
@@ -872,6 +1071,30 @@ def analyze_corpus(
                 }
                 if num.unidade == "centavos" and num.moeda not in (None, "BRL"):
                     payload["moeda"] = num.moeda
+                num_evidencias: list[EvidenciaFonte] = []
+                num_verified = False
+                if num.span is not None:
+                    ev_num = text_span_evidence(meta, parsed, num.span, "numeral_extenso")
+                    num_evidencias.append(ev_num)
+                    raw_sym = num.raw_currency
+                    if raw_sym is None and num.unidade == "centavos":
+                        if ev_num.trecho_exato.startswith("Cr$"):
+                            raw_sym = "Cr$"
+                        elif ev_num.trecho_exato.startswith("CR$"):
+                            raw_sym = "CR$"
+                    needs_date = raw_sym in ("Cr$", "CR$")
+                    if is_supported_numeral_quote_strict(ev_num.trecho_exato):
+                        if needs_date:
+                            if data_sancao_int is not None:
+                                ev_data_norma = catalog_field_evidence(meta, "data", "data_norma")
+                                if (
+                                    decode_catalog_date_field_strict("data", ev_data_norma.trecho_exato)
+                                    == data_sancao_int
+                                ):
+                                    num_evidencias.append(ev_data_norma)
+                                    num_verified = True
+                        else:
+                            num_verified = True
                 achados.append(
                     Achado(
                         id=aid,
@@ -892,11 +1115,8 @@ def analyze_corpus(
                         trecho=num.snippet,
                         teorema=thm,
                         payload=payload,
-                        evidencias=(
-                            [text_span_evidence(meta, parsed, num.span, "numeral_extenso")]
-                            if num.span is not None
-                            else []
-                        ),
+                        evidencias=num_evidencias,
+                        extracao="verificada_no_kernel" if num_verified else "nao_verificada",
                     )
                 )
 
@@ -1433,10 +1653,15 @@ def analyze_corpus(
                 if prazo_int < pub_int:
                     aid, thm = next_id("prazo")
                     pub_field = "data_publicacao" if meta.data_publicacao else "data"
-                    evidencias = [
-                        text_span_evidence(meta, parsed, d.full_span or d.span, "prazo_citado"),
-                        catalog_field_evidence(meta, pub_field, "data_publicacao"),
-                    ]
+                    ev_prazo = text_span_evidence(meta, parsed, d.full_span or d.span, "prazo_citado")
+                    ev_pub = catalog_field_evidence(meta, pub_field, "data_publicacao")
+                    evidencias = [ev_prazo, ev_pub]
+                    prazo_verified = (
+                        bool(meta.data_publicacao)
+                        and decode_deadline_strict(ev_prazo.trecho_exato) == prazo_int
+                        and decode_catalog_date_field_strict("data_publicacao", ev_pub.trecho_exato)
+                        == pub_int
+                    )
                     achados.append(
                         Achado(
                             id=aid,
@@ -1455,7 +1680,7 @@ def analyze_corpus(
                             teorema=thm,
                             payload={"prazo": prazo_int, "publicacao": pub_int},
                             evidencias=evidencias,
-                            extracao="nao_verificada",
+                            extracao="verificada_no_kernel" if prazo_verified else "nao_verificada",
                         )
                     )
 
@@ -1898,6 +2123,10 @@ def analyze_corpus(
             if not ordered:
                 inverted_count += 1
                 aid, thm = next_id("multa_inv")
+                ev_faixa = text_span_evidence(meta, parsed, fr_span, "faixa_multa")
+                fine_verified = fr.unit in ("BRL", "UFM", "VR") and is_supported_fine_range_strict(
+                    ev_faixa.trecho_exato
+                )
                 achados.append(
                     Achado(
                         id=aid,
@@ -1932,7 +2161,8 @@ def analyze_corpus(
                             "end_line": fr.end_line,
                             "inciso": fr.inciso,
                         },
-                        evidencias=[text_span_evidence(meta, parsed, fr_span, "faixa_multa")],
+                        evidencias=[ev_faixa],
+                        extracao="verificada_no_kernel" if fine_verified else "nao_verificada",
                     )
                 )
                 continue

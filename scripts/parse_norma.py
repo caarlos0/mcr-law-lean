@@ -664,6 +664,7 @@ class ParsedCredito:
     head_span: TextSpan | None = None
     parcela_spans: list[TextSpan] = field(default_factory=list)
     total_span: TextSpan | None = None
+    block_span: TextSpan | None = None
 
 
 @dataclass
@@ -675,6 +676,7 @@ class ParsedNumeralPair:
     snippet: str
     span: TextSpan | None = None
     moeda: str | None = None  # "BRL", "Cr$", "Cz$", "NCz$", "NCr$", "CR$" for currency; None for percent
+    raw_currency: str | None = None
 
 
 @dataclass
@@ -1514,8 +1516,11 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
         dia = int(m.group(2))
         ano = int(m.group(4))
         if 1 <= dia <= 31 and 1800 <= ano <= 2100:
-            ctx_before = body_text[max(0, m.start() - 45) : m.start()]
-            is_prazo = bool(m.group(1) and RE_PRAZO_VERB.search(ctx_before + (m.group(1) or "")))
+            ctx_start = max(0, m.start() - 45)
+            ctx_before = body_text[ctx_start : m.start()]
+            verb_m = RE_PRAZO_VERB.search(ctx_before + (m.group(1) or "")) if m.group(1) else None
+            is_prazo = bool(verb_m)
+            prazo_start = (ctx_start + verb_m.start()) if verb_m is not None else m.start()
             parsed.datas.append(
                 ParsedData(
                     dia=dia,
@@ -1524,7 +1529,7 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
                     is_prazo=is_prazo,
                     snippet=_snippet(body_text, m.start(), m.end()),
                     span=_make_span(text, line_starts, m.start(2), m.end(4)),
-                    full_span=_make_span(text, line_starts, m.start(), m.end()),
+                    full_span=_make_span(text, line_starts, prazo_start, m.end()),
                 )
             )
 
@@ -1659,6 +1664,7 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
                     head_span=_make_span(text, line_starts, cm.start(), cm.end()),
                     parcela_spans=parcela_spans,
                     total_span=_make_span(text, line_starts, cm.end() + tm.start(), cm.end() + tm.end()),
+                    block_span=_make_span(text, line_starts, cm.start(), cm.end() + tm.end()),
                 )
             )
 
@@ -1700,6 +1706,7 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
                     snippet=_snippet(articles_text, m.start(), m.end()),
                     span=_make_span(text, line_starts, m.start(), m.end()),
                     moeda=moeda,
+                    raw_currency=raw_currency,
                 ),
             )
         )

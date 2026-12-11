@@ -111,8 +111,14 @@ theorem exemplo_data_evidencia_confere :
 theorem exemplo_data_evidencia_adulterada_rejeitada :
     ¬ Evidencia.DataExtraidaConfere evidenciaDataExemplo 30 2 2024 := by decide +kernel
 
-def evidenciaDataVarianteNaoSuportada : Evidencia.FonteTrecho :=
+def evidenciaDataOrdinalExemplo : Evidencia.FonteTrecho :=
   { evidenciaDataExemplo with trechoExato := "31º de abril de 2024" }
+
+theorem exemplo_data_ordinal_evidencia_confere :
+    Evidencia.DataExtraidaConfere evidenciaDataOrdinalExemplo 31 4 2024 := by decide +kernel
+
+def evidenciaDataVarianteNaoSuportada : Evidencia.FonteTrecho :=
+  { evidenciaDataExemplo with trechoExato := "31/04/2024" }
 
 theorem exemplo_data_variante_nao_decodificada :
     Evidencia.decodificarDataExtenso evidenciaDataVarianteNaoSuportada.trechoExato = none := by
@@ -250,6 +256,185 @@ theorem exemplo_lc95_evidencia_data_invalida_rejeitada :
       evidenciaArtigoLC95Base
       { evidenciaSancaoLC95Base with trechoExato := "\"data\":\"2024-02-30\"" }
       10 true true 20240230 := by decide +kernel
+
+def evidenciaCatalogoSancaoExemplo : Evidencia.FonteTrecho :=
+  { papel := "metadado_sancao"
+    tipoFonte := .catalogoSapl
+    urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2024-06-15;10"
+    sourceId := 10
+    snapshot := "metadata.json"
+    sha256 := "1111111111111111111111111111111111111111111111111111111111111111"
+    trechoExato := "\"data\":\"2024-06-15\""
+    inicio := 0
+    fim := 19
+    linhaInicio := 1
+    linhaFim := 1
+    ponteiroJson := "/data" }
+
+def evidenciaCatalogoPubExemplo : Evidencia.FonteTrecho :=
+  { evidenciaCatalogoSancaoExemplo with
+    papel := "metadado_publicacao"
+    trechoExato := "\"data_publicacao\":\"2024-06-10\""
+    fim := 30
+    ponteiroJson := "/data_publicacao" }
+
+theorem exemplo_publicacao_anterior_sancao_confere :
+    Evidencia.PublicacaoAnteriorSancaoExtraidaConfere
+      evidenciaCatalogoSancaoExemplo evidenciaCatalogoPubExemplo 20240615 20240610 := by
+  decide +kernel
+
+theorem exemplo_publicacao_anterior_sancao_sha_divergente_rejeitada :
+    ¬ Evidencia.PublicacaoAnteriorSancaoExtraidaConfere
+      evidenciaCatalogoSancaoExemplo
+      { evidenciaCatalogoPubExemplo with sha256 := "2222" }
+      20240615 20240610 := by
+  decide +kernel
+
+def evidenciaPrazoExemplo : Evidencia.FonteTrecho :=
+  { papel := "prazo_citado"
+    tipoFonte := .textoExtraido
+    urn := evidenciaCatalogoPubExemplo.urn
+    sourceId := 10
+    snapshot := "txt/10.txt"
+    sha256 := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    trechoExato := "entrega até o dia 1º de junho de 2024"
+    inicio := 12
+    fim := 49
+    linhaInicio := 2
+    linhaFim := 2
+    ponteiroJson := "" }
+
+def evidenciaPrazoPubExemplo : Evidencia.FonteTrecho :=
+  { evidenciaCatalogoPubExemplo with
+    papel := "data_publicacao"
+    snapshot := "catalog.json?source_id=10" }
+
+theorem exemplo_prazo_vencido_confere :
+    Evidencia.PrazoVencidoExtraidoConfere
+      evidenciaPrazoExemplo evidenciaPrazoPubExemplo 20240601 20240610 := by
+  decide +kernel
+
+theorem exemplo_prazo_fallback_data_rejeitado :
+    ¬ Evidencia.PrazoVencidoExtraidoConfere
+      evidenciaPrazoExemplo
+      { evidenciaPrazoPubExemplo with
+        trechoExato := "\"data\":\"2024-06-10\""
+        ponteiroJson := "/data" }
+      20240601 20240610 := by
+  decide +kernel
+
+def evidenciaNumeralBrlExemplo : Evidencia.FonteTrecho :=
+  { papel := "numeral_extenso"
+    tipoFonte := .textoExtraido
+    urn := evidenciaDataExemplo.urn
+    sourceId := 30
+    snapshot := "txt/30.txt"
+    sha256 := evidenciaDataExemplo.sha256
+    trechoExato := "R$ 1.000,00 (dois mil reais)"
+    inicio := 10
+    fim := 38
+    linhaInicio := 3
+    linhaFim := 3
+    ponteiroJson := "" }
+
+theorem exemplo_numeral_brl_confere :
+    Evidencia.NumeralExtensoDivergenteExtraidoConfere
+      evidenciaNumeralBrlExemplo none (.centavos .brl) 100000 200000 := by
+  decide +kernel
+
+theorem exemplo_numeral_brl_adulterado_rejeitado :
+    ¬ Evidencia.NumeralExtensoDivergenteExtraidoConfere
+      evidenciaNumeralBrlExemplo none (.centavos .brl) 100000 300000 := by
+  decide +kernel
+
+def evidenciaNumeralPctExemplo : Evidencia.FonteTrecho :=
+  { evidenciaNumeralBrlExemplo with trechoExato := "8,9% (vinte por cento)" }
+
+theorem exemplo_numeral_pct_confere :
+    Evidencia.NumeralExtensoDivergenteExtraidoConfere
+      evidenciaNumeralPctExemplo none .centesimosPercentuais 890 2000 := by
+  decide +kernel
+
+def evidenciaNumeralCrExemplo : Evidencia.FonteTrecho :=
+  { evidenciaNumeralBrlExemplo with
+    trechoExato := "Cr$ 1.000,00 (dois mil cruzeiros)" }
+
+def evidenciaDataNormaCrExemplo : Evidencia.FonteTrecho :=
+  { papel := "data_norma"
+    tipoFonte := .catalogoSapl
+    urn := evidenciaDataExemplo.urn
+    sourceId := 30
+    snapshot := "catalog.json?source_id=30"
+    sha256 := "3333333333333333333333333333333333333333333333333333333333333333"
+    trechoExato := "\"data\":\"1992-05-10\""
+    inicio := 0
+    fim := 19
+    linhaInicio := 1
+    linhaFim := 1
+    ponteiroJson := "/data" }
+
+theorem exemplo_numeral_cr_com_data_confere :
+    Evidencia.NumeralExtensoDivergenteExtraidoConfere
+      evidenciaNumeralCrExemplo (some evidenciaDataNormaCrExemplo)
+      (.centavos .cr) 100000 200000 := by
+  decide +kernel
+
+theorem exemplo_numeral_cr_sem_data_rejeitado :
+    ¬ Evidencia.NumeralExtensoDivergenteExtraidoConfere
+      evidenciaNumeralCrExemplo none (.centavos .cr) 100000 200000 := by
+  decide +kernel
+
+def evidenciaBlocoCreditoExemplo : Evidencia.FonteTrecho :=
+  { papel := "bloco_credito"
+    tipoFonte := .textoExtraido
+    urn := evidenciaDataExemplo.urn
+    sourceId := 30
+    snapshot := "txt/30.txt"
+    sha256 := evidenciaDataExemplo.sha256
+    trechoExato :=
+      "Crédito Adicional Suplementar, no valor de R$ 100.000,00\n" ++
+      "3.3.90.30.00 Material de Consumo R$ 40.000,00\n" ++
+      "3.3.90.39.00 Serviços de Terceiros R$ 50.000,00\n" ++
+      "TOTAL R$ 100.000,00"
+    inicio := 0
+    fim := 168
+    linhaInicio := 1
+    linhaFim := 4
+    ponteiroJson := "" }
+
+theorem exemplo_credito_soma_incorreta_confere :
+    Evidencia.CreditoAdicionalSomaIncorretaExtraidaConfere
+      evidenciaBlocoCreditoExemplo 10000000 [4000000, 5000000] := by
+  decide +kernel
+
+theorem exemplo_credito_soma_incorreta_adulterada_rejeitada :
+    ¬ Evidencia.CreditoAdicionalSomaIncorretaExtraidaConfere
+      evidenciaBlocoCreditoExemplo 10000000 [4000000, 6000000] := by
+  decide +kernel
+
+def evidenciaFaixaMultaExemplo : Evidencia.FonteTrecho :=
+  { papel := "faixa_multa"
+    tipoFonte := .textoExtraido
+    urn := evidenciaDataExemplo.urn
+    sourceId := 30
+    snapshot := "txt/30.txt"
+    sha256 := evidenciaDataExemplo.sha256
+    trechoExato := "multa de R$ 500,00 a R$ 100,00"
+    inicio := 10
+    fim := 40
+    linhaInicio := 4
+    linhaFim := 4
+    ponteiroJson := "" }
+
+theorem exemplo_faixa_multa_invertida_confere :
+    Evidencia.FaixaMultaInvertidaExtraidaConfere
+      evidenciaFaixaMultaExemplo 50000 10000 .brl := by
+  decide +kernel
+
+theorem exemplo_faixa_multa_unidade_trocada_rejeitada :
+    ¬ Evidencia.FaixaMultaInvertidaExtraidaConfere
+      evidenciaFaixaMultaExemplo 50000 10000 .ufm := by
+  decide +kernel
 
 theorem exemplo_quorum_maioria_absoluta_limite_12 :
     Quorum.avaliar .maioriaAbsoluta (some 12) (some ⟨7, 5, 0⟩) = .atingiu := by decide +kernel

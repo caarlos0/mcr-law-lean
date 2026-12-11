@@ -440,8 +440,8 @@ Art. 4º Revogam-se as disposições em contrário.
             self.assertIn("BrLaw.Regras.conflitoParagrafoUnico", lean_code)
             self.assertIn("BrLaw.Regras.revogacaoDuplicada", lean_code)
             self.assertIn("BrLaw.Regras.remissaoFutura", lean_code)
-            self.assertIn("BrLaw.Regras.somaConfere", lean_code)
-            self.assertIn("BrLaw.Regras.publicacaoAnteriorSancao", lean_code)
+            self.assertIn("BrLaw.Evidencia.CreditoAdicionalSomaIncorretaExtraidaConfere", lean_code)
+            self.assertIn("BrLaw.Evidencia.PublicacaoAnteriorSancaoExtraidaConfere", lean_code)
             self.assertIn("BrLaw.Regras.clausulaRevogacaoGenericaProibida", lean_code)
 
     def test_audit_false_positive_guards(self) -> None:
@@ -1731,7 +1731,7 @@ III - terceiro.
                 "Parágrafo único. Detalhe único.\n"
                 "§ 1º Primeiro parágrafo conflitante.\n"
                 "Art. 2º Aplica-se a Lei nº 5400/2022 e o art. 2º da Lei Complementar nº 10/2010.\n"
-                "Art. 2º O relatório será entregue até 31 de abril de 2024 e até 31º de abril de 2024, "
+                "Art. 2º O relatório será entregue até 31 de abril de 2024, até 31º de abril de 2024 e até 31 de abríl de 2024, "
                 "além de até 10 de maio de 2018 que que registra o art. 99 da Lei Complementar nº 20/2015.\n"
                 "Art. 3º Fica revogada a Lei Complementar nº 10/2010.\n"
                 "Art. 4º Revogam-se as disposições em contrário.\n"
@@ -1770,19 +1770,31 @@ III - terceiro.
                     self.fail(f"Unexpected tipo_fonte: {ev.tipo_fonte}")
 
         impossible_dates = [a for a in achados if a.categoria == "data_impossivel"]
-        self.assertEqual(len(impossible_dates), 2)
+        self.assertEqual(len(impossible_dates), 3)
         by_quote = {a.evidencias[0].trecho_exato: a for a in impossible_dates}
         self.assertIn("31 de abril de 2024", by_quote)
         self.assertEqual(by_quote["31 de abril de 2024"].extracao, "verificada_no_kernel")
         self.assertIn("31º de abril de 2024", by_quote)
-        self.assertEqual(by_quote["31º de abril de 2024"].extracao, "nao_verificada")
+        self.assertEqual(by_quote["31º de abril de 2024"].extracao, "verificada_no_kernel")
+        self.assertIn("31 de abríl de 2024", by_quote)
+        self.assertEqual(by_quote["31 de abríl de 2024"].extracao, "nao_verificada")
 
         pub_before_sancao = [a for a in achados if a.categoria == "publicacao_anterior_sancao"]
         self.assertEqual(len(pub_before_sancao), 1)
+        self.assertEqual(pub_before_sancao[0].extracao, "verificada_no_kernel")
         self.assertEqual(
             [ev.ponteiro_json for ev in pub_before_sancao[0].evidencias],
             ["/data", "/data_publicacao"],
         )
+
+        credit_findings = [a for a in achados if a.categoria == "credito_adicional_soma_incorreta"]
+        self.assertEqual(len(credit_findings), 1)
+        self.assertEqual(credit_findings[0].extracao, "verificada_no_kernel")
+        self.assertIn("bloco_credito", [ev.papel for ev in credit_findings[0].evidencias])
+
+        numeral_findings = [a for a in achados if a.categoria == "numeral_extenso_divergente"]
+        self.assertEqual(len(numeral_findings), 1)
+        self.assertEqual(numeral_findings[0].extracao, "verificada_no_kernel")
 
         # Saved catalog with nonconsecutive source_ids (and 1-record catalog) must resolve locator + pointers.
         with tempfile.TemporaryDirectory() as tmp:
@@ -2027,28 +2039,46 @@ III - terceiro.
             numero="7001",
             ano=2024,
             data="2024-06-15",
-            data_publicacao="2024-06-20",
-            ementa="Teste data impossível",
+            data_publicacao="2024-06-10",
+            ementa="Teste todas as seis categorias verificadas no kernel",
             url_norma="https://sapl.marechalcandidorondon.pr.leg.br/norma/7001",
             url_pdf=None,
         )
-        text = "Art. 1º O prazo encerra em 31 de abril de 2024.\nArt. 10º Dez com ordinal indevido.\n"
+        text = (
+            "Art. 1º Fica aberto crédito adicional suplementar no valor de R$ 100.000,00 (duzentos mil reais):\n"
+            "3.3.90.30.0000 - Material de Consumo R$ 40.000,00\n"
+            "3.3.90.39.0000 - Serviços R$ 50.000,00\n"
+            "TOTAL R$ 100.000,00\n"
+            "Art. 2º O relatório será entregue até 1º de junho de 2024 e o prazo encerra em 31 de abril de 2024.\n"
+            "Art. 3º Pela infração ao art. 2º desta Lei, aplicável ao proprietário, multa de 80 a 30 UFM.\n"
+            "Art. 10º Dez com ordinal indevido.\n"
+        )
         achados, summary = analyze_corpus([meta], {meta.urn: parse_norma_text(text)})
-        verified_findings = [
-            a for a in achados if a.categoria in ("data_impossivel", "formatacao_artigo_lc95")
-        ]
-        self.assertEqual(len(verified_findings), 2)
+        expected_cats = {
+            "data_impossivel",
+            "formatacao_artigo_lc95",
+            "publicacao_anterior_sancao",
+            "prazo_vencido_na_publicacao",
+            "numeral_extenso_divergente",
+            "credito_adicional_soma_incorreta",
+            "multa_faixa_invertida",
+        }
+        verified = [a for a in achados if a.categoria in expected_cats]
+        self.assertEqual({a.categoria for a in verified}, expected_cats)
+        for a in verified:
+            self.assertEqual(a.extracao, "verificada_no_kernel", f"{a.categoria} was not verified")
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             out_dir = root / "resultados"
-            write_results(verified_findings, summary, out_dir)
+            write_results(verified, summary, out_dir)
             achados_path = out_dir / "achados.json"
-            self.assertEqual(generate_lean(achados_path, root, module_name="Valid"), 2)
-            valid_lean = root / "BrLaw" / "Achados" / "Valid.lean"
+            self.assertEqual(generate_lean(achados_path, root, module_name="ValidAll"), len(verified))
+            valid_lean = root / "BrLaw" / "Achados" / "ValidAll.lean"
             valid_code = valid_lean.read_text(encoding="utf-8")
             self.assertIn("BrLaw.Evidencia.DataExtraidaConfere", valid_code)
             self.assertIn("BrLaw.Evidencia.ArtigoFormatacaoLC95Confere", valid_code)
+            self.assertNotIn("BrLaw.Evidencia.RegraSobreDadosExtraidos", valid_code)
 
             repo_root = Path(__file__).resolve().parent.parent
             ok = subprocess.run(
@@ -2094,6 +2124,137 @@ III - terceiro.
                         0,
                         f"Tampered ArtigoFormatacaoLC95Confere ({mut_name}) unexpectedly compiled",
                     )
+
+    def test_corpus_active_rows_verify_under_lean(self) -> None:
+        lake = _require_lean_fixture_lake(self, "verify real corpus rows under Lean")
+        repo_root = Path(__file__).resolve().parent.parent
+        corpus_path = repo_root / "resultados" / "achados.json"
+        if not corpus_path.exists():
+            self.skipTest("resultados/achados.json not present")
+        raw_items = json.loads(corpus_path.read_text(encoding="utf-8"))
+        target_cats = {
+            "data_impossivel",
+            "publicacao_anterior_sancao",
+            "prazo_vencido_na_publicacao",
+            "numeral_extenso_divergente",
+            "credito_adicional_soma_incorreta",
+            "multa_faixa_invertida",
+        }
+        selected = []
+        for item in raw_items:
+            if item.get("categoria") not in target_cats:
+                continue
+            copy_item = json.loads(json.dumps(item))
+            copy_item["extracao"] = "verificada_no_kernel"
+            if copy_item["categoria"] == "numeral_extenso_divergente":
+                ev0 = copy_item["evidencias"][0]
+                if ev0["trecho_exato"].startswith(("Cr$", "CR$")) and not any(
+                    ev.get("papel") == "data_norma" for ev in copy_item["evidencias"]
+                ):
+                    m_date = re.search(r"(\d{4}-\d{2}-\d{2})", copy_item["urn_origem"])
+                    self.assertIsNotNone(m_date)
+                    d_iso = m_date.group(1)
+                    copy_item["evidencias"].append(
+                        {
+                            "papel": "data_norma",
+                            "tipo_fonte": "catalogo_sapl",
+                            "urn": ev0["urn"],
+                            "source_id": ev0["source_id"],
+                            "snapshot": f"catalog.json?source_id={ev0['source_id']}",
+                            "sha256": "0" * 64,
+                            "trecho_exato": f'"data":"{d_iso}"',
+                            "inicio": 0,
+                            "fim": 19,
+                            "linha_inicio": 1,
+                            "linha_fim": 1,
+                            "ponteiro_json": "/data",
+                        }
+                    )
+            selected.append(copy_item)
+        self.assertGreaterEqual(len(selected), 36)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            in_path = root / "corpus_target.json"
+            in_path.write_text(json.dumps(selected, ensure_ascii=False), encoding="utf-8")
+            n = generate_lean(in_path, root, module_name="CorpusVerified")
+            self.assertEqual(n, len(selected))
+            lean_file = root / "BrLaw" / "Achados" / "CorpusVerified.lean"
+            lean_code = lean_file.read_text(encoding="utf-8")
+            self.assertNotIn("BrLaw.Evidencia.RegraSobreDadosExtraidos", lean_code)
+            res = subprocess.run(
+                [lake, "env", "lean", str(lean_file)],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+
+    def test_six_verified_categories_fail_closed_and_fallback_rules(self) -> None:
+        # Deadline without real data_publicacao must stay nao_verificada (never verify /data as /data_publicacao).
+        meta_no_pub = NormaMeta(
+            urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2024-06-15;7002",
+            source_id=7002,
+            tipo_id=1,
+            tipo_sigla="LO",
+            tipo_descricao="Lei Ordinária",
+            numero="7002",
+            ano=2024,
+            data="2024-06-15",
+            data_publicacao=None,
+            ementa="Sem data de publicação",
+            url_norma="https://sapl.marechalcandidorondon.pr.leg.br/norma/7002",
+            url_pdf=None,
+        )
+        text_prazo = "Art. 1º O conselho deverá apresentar até 1º de junho de 2024.\n"
+        achados_np, summary_np = analyze_corpus([meta_no_pub], {meta_no_pub.urn: parse_norma_text(text_prazo)})
+        prazos_np = [a for a in achados_np if a.categoria == "prazo_vencido_na_publicacao"]
+        self.assertEqual(len(prazos_np), 1)
+        self.assertEqual(prazos_np[0].extracao, "nao_verificada")
+
+        # Tampering /data as /data_publicacao on a verificada_no_kernel claim must fail generation.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out_dir = root / "resultados"
+            write_results(prazos_np, summary_np, out_dir)
+            raw = json.loads((out_dir / "achados.json").read_text(encoding="utf-8"))
+            raw[0]["extracao"] = "verificada_no_kernel"
+            bad_path = out_dir / "bad_prazo.json"
+            bad_path.write_text(json.dumps(raw), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                generate_lean(bad_path, root, module_name="BadPrazo")
+
+        # Historical Cr$ numeral requires /data catalog evidence; dropping data_norma fails generation.
+        meta_cr = NormaMeta(
+            urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei:1992-05-10;7003",
+            source_id=7003,
+            tipo_id=1,
+            tipo_sigla="LO",
+            tipo_descricao="Lei Ordinária",
+            numero="7003",
+            ano=1992,
+            data="1992-05-10",
+            data_publicacao="1992-05-11",
+            ementa="Cruzeiros",
+            url_norma="https://sapl.marechalcandidorondon.pr.leg.br/norma/7003",
+            url_pdf=None,
+        )
+        text_cr = "Art. 1º Valor de Cr$ 1.000,00 (dois mil cruzeiros).\n"
+        achados_cr, summary_cr = analyze_corpus([meta_cr], {meta_cr.urn: parse_norma_text(text_cr, norma_data=meta_cr.data)})
+        nums_cr = [a for a in achados_cr if a.categoria == "numeral_extenso_divergente"]
+        self.assertEqual(len(nums_cr), 1)
+        self.assertEqual(nums_cr[0].extracao, "verificada_no_kernel")
+        self.assertEqual([ev.papel for ev in nums_cr[0].evidencias], ["numeral_extenso", "data_norma"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out_dir = root / "resultados"
+            write_results(nums_cr, summary_cr, out_dir)
+            raw = json.loads((out_dir / "achados.json").read_text(encoding="utf-8"))
+            raw[0]["evidencias"] = [ev for ev in raw[0]["evidencias"] if ev["papel"] != "data_norma"]
+            bad_path = out_dir / "bad_cr.json"
+            bad_path.write_text(json.dumps(raw), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                generate_lean(bad_path, root, module_name="BadCr")
 
     def test_lean_fixture_opt_in_fails_when_lake_missing(self) -> None:
         with mock.patch.dict(os.environ, {}, clear=False):
@@ -6378,7 +6539,7 @@ def _build_negative_control_cases() -> list[dict]:
         {
             "name": "publicacao_anterior_sancao",
             "categoria": "publicacao_anterior_sancao",
-            "lean_token": "BrLaw.Regras.publicacaoAnteriorSancao",
+            "lean_token": "BrLaw.Evidencia.PublicacaoAnteriorSancaoExtraidaConfere",
             "bad": [
                 (
                     _make_meta(100, "LO", "100", "2018-06-15", data_publicacao="2018-06-10"),
@@ -6514,7 +6675,7 @@ def _build_negative_control_cases() -> list[dict]:
         {
             "name": "credito_adicional_soma_incorreta",
             "categoria": "credito_adicional_soma_incorreta",
-            "lean_token": "BrLaw.Regras.somaConfere",
+            "lean_token": "BrLaw.Evidencia.CreditoAdicionalSomaIncorretaExtraidaConfere",
             "bad": [
                 (
                     _make_meta(400, "LO", "400", "2020-05-10", data_publicacao="2020-05-11"),
@@ -6545,7 +6706,7 @@ def _build_negative_control_cases() -> list[dict]:
         {
             "name": "numeral_extenso_divergente",
             "categoria": "numeral_extenso_divergente",
-            "lean_token": "≠",
+            "lean_token": "BrLaw.Evidencia.NumeralExtensoDivergenteExtraidoConfere",
             "bad": [
                 (
                     _make_meta(450, "LO", "450", "2023-08-10", data_publicacao="2023-08-11"),
@@ -6624,7 +6785,7 @@ def _build_negative_control_cases() -> list[dict]:
         {
             "name": "prazo_vencido_na_publicacao",
             "categoria": "prazo_vencido_na_publicacao",
-            "lean_token": "BrLaw.Texto.prazoVencidoNaPublicacao",
+            "lean_token": "BrLaw.Evidencia.PrazoVencidoExtraidoConfere",
             "bad": [
                 (
                     _make_meta(700, "LO", "700", "2024-05-10", data_publicacao="2024-05-11"),
@@ -7073,7 +7234,7 @@ def _build_negative_control_cases() -> list[dict]:
         {
             "name": "multa_faixa_invertida",
             "categoria": "multa_faixa_invertida",
-            "lean_token": "BrLaw.Regras.faixaOrdenada 8000 3000 = false",
+            "lean_token": "BrLaw.Evidencia.FaixaMultaInvertidaExtraidaConfere",
             "bad": [
                 (
                     _make_meta(949, "LC", "949", "2020-06-01", data_publicacao="2020-06-02"),
@@ -8370,10 +8531,10 @@ class TestFineRangeConflicts(unittest.TestCase):
 
             lean_code = (root / "BrLaw" / "Achados" / "Mcr.lean").read_text(encoding="utf-8")
             self.assertIn(
-                "BrLaw.Evidencia.RegraSobreDadosExtraidos",
+                "BrLaw.Evidencia.FaixaMultaInvertidaExtraidaConfere",
                 lean_code,
             )
-            self.assertIn("(BrLaw.Regras.faixaOrdenada 8000 3000 = false) := by decide +kernel", lean_code)
+            self.assertIn("8000 3000 .ufm := by decide +kernel", lean_code)
             self.assertIn("BrLaw.Regras.faixasCompativeis", lean_code)
 
             witness_file = root / "BrLaw" / "Achados" / "McrFaixas.lean"
