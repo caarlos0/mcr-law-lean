@@ -16,6 +16,11 @@ from scripts.legislaturas import (
     compute_legislature_aggregates,
     resolve_origin_law_ids,
 )
+from scripts.text_quality import (
+    QUALITY_REASON_META,
+    compact_quality,
+    score_text_quality,
+)
 
 EVIDENCE_META = {
     "source_extracted": (
@@ -272,6 +277,7 @@ def generate_catalog_assets(
     origin_ids_out: list[int | None] | None = None,
     catalog_out: list[dict] | None = None,
     usable_text_ids_out: set[int] | None = None,
+    quality_by_sid_out: dict[int, dict] | None = None,
 ) -> int:
     """Write docs/laws.json, docs/txt/<year>.json, and 64 inverted-index shards."""
     catalog_path = data_dir / "catalog.json"
@@ -282,6 +288,8 @@ def generate_catalog_assets(
             catalog_out.clear()
         if usable_text_ids_out is not None:
             usable_text_ids_out.clear()
+        if quality_by_sid_out is not None:
+            quality_by_sid_out.clear()
         return 0
 
     catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
@@ -289,6 +297,8 @@ def generate_catalog_assets(
         catalog_out[:] = catalog
     if usable_text_ids_out is not None:
         usable_text_ids_out.clear()
+    if quality_by_sid_out is not None:
+        quality_by_sid_out.clear()
     txt_dir = data_dir / "txt"
     revogadas = resumo.get("revogadas") or {}
 
@@ -314,6 +324,7 @@ def generate_catalog_assets(
         label = f"{sigla} {numero}/{ano}"
 
         txt_path = txt_dir / f"{sid}.txt"
+        raw: str | None = None
         text = ""
         if txt_path.exists():
             raw = txt_path.read_text(encoding="utf-8", errors="replace")
@@ -323,6 +334,10 @@ def generate_catalog_assets(
                 txt_by_year.setdefault(ano, {})[str(sid)] = raw
                 if usable_text_ids_out is not None:
                     usable_text_ids_out.add(sid)
+
+        quality = compact_quality(score_text_quality(raw))
+        if quality_by_sid_out is not None:
+            quality_by_sid_out[sid] = quality
 
         tokens = _tokenize(f"{numero} {ementa}")
         if text:
@@ -349,6 +364,7 @@ def generate_catalog_assets(
                 "f": findings_by_sid.get(sid, 0),
                 "x": 1 if text else 0,
                 "c": topic,
+                "q": quality,
             }
         )
 
@@ -419,6 +435,8 @@ THEME_TOKENS: dict[str, tuple[str, str]] = {
     "--accent-soft": ("#F1D9CE", "#392821"),
     "--pos": ("#31543C", "#BED6AD"),
     "--pos-bg": ("#E0ECD9", "#263427"),
+    "--warn": ("#7A4E0B", "#E8C684"),
+    "--warn-bg": ("#F5E9CE", "#362B1A"),
     "--neg": ("#8A352B", "#FFC1B3"),
     "--neg-bg": ("#F5DAD3", "#382623"),
     "--chart-secondary": ("#40634A", "#AFC79A"),
@@ -441,6 +459,115 @@ def _css_theme_vars(mode: str, indent: str = "      ") -> str:
     for name, pair in THEME_TOKENS.items():
         lines.append(f"{indent}{name}: {pair[idx]};")
     return "\n".join(lines)
+
+
+PIPELINE_STAGES: tuple[tuple[str, str, str, str], ...] = (
+    ("01", "SAPL", "PDFs e metadados", "da Câmara Municipal"),
+    ("02", "Extração de texto", "Texto do PDF ou OCR", "quando necessário"),
+    ("03", "Parser estrutural", "Artigos, referências", "e datas"),
+    ("04", "Regras e evidências", "Checagens objetivas", "com trechos e hashes"),
+    ("05", "Kernel do Lean 4", "Prova da proposição", "quando habilitada"),
+    ("06", "Painel público", "Achados, fontes", "e status da verificação"),
+)
+
+
+def _load_pipeline_desktop_svg() -> str:
+    svg_path = Path(__file__).resolve().parents[1] / "docs" / "pipeline-infographic.svg"
+    svg = svg_path.read_text(encoding="utf-8").strip()
+    svg = re.sub(r"^\s*<\?xml[^>]*\?>\s*", "", svg)
+    svg = re.sub(r"\s*<style>.*?</style>", "", svg, count=1, flags=re.S)
+    return re.sub(
+        r"<svg\b",
+        '<svg class="home-pipeline-svg home-pipeline-svg-desktop"',
+        svg,
+        count=1,
+    )
+
+
+def _render_pipeline_mobile_svg() -> str:
+    ys = (16, 144, 272, 400, 528, 656)
+    x = 34
+    nodes: list[str] = []
+    labels: list[str] = []
+    for (num, title, line1, line2), y in zip(PIPELINE_STAGES, ys):
+        nodes.append(
+            f'    <rect class="pl-card" x="{x}" y="{y}" width="292" height="80" rx="12" />\n'
+            f'    <rect class="pl-chip" x="{x + 16}" y="{y + 10}" width="28" height="22" rx="6" />'
+        )
+        labels.append(
+            f'    <text class="pl-chip-num" x="{x + 30}" y="{y + 26}" text-anchor="middle">{html_escape(num)}</text>\n'
+            f'    <text class="pl-title" x="{x + 52}" y="{y + 26}">{html_escape(title)}</text>\n'
+            f'    <text class="pl-detail" x="{x + 16}" y="{y + 49}">\n'
+            f'      <tspan x="{x + 16}" y="{y + 49}">{html_escape(line1)}</tspan>\n'
+            f'      <tspan x="{x + 16}" y="{y + 68}">{html_escape(line2)}</tspan>\n'
+            f"    </text>"
+        )
+    nodes_svg = "\n".join(nodes)
+    labels_svg = "\n".join(labels)
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg"\n'
+        '     class="home-pipeline-svg home-pipeline-svg-mobile"\n'
+        '     viewBox="0 0 360 764"\n'
+        '     width="360"\n'
+        '     height="764"\n'
+        '     role="img"\n'
+        '     aria-labelledby="pipeline-mobile-title pipeline-mobile-desc"\n'
+        '     data-figure="pipeline-infographic-mobile">\n'
+        '  <title id="pipeline-mobile-title">Pipeline em seis etapas do SAPL ao painel público</title>\n'
+        '  <desc id="pipeline-mobile-desc">Fluxo vertical em seis etapas: 01 SAPL (PDFs e metadados da Câmara Municipal), 02 Extração de texto (texto do PDF ou OCR quando necessário), 03 Parser estrutural (artigos, referências e datas), 04 Regras e evidências (checagens objetivas com trechos e hashes), 05 Kernel do Lean 4 (prova da proposição quando habilitada) e 06 Painel público (achados, fontes e status da verificação). Uma linha tracejada à esquerda leva metadados do SAPL direto às regras e outra à direita leva achados estruturais direto ao painel sem verificação no Lean.</desc>\n'
+        "  <defs>\n"
+        '    <marker id="pl-mobile-arrow" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse">\n'
+        '      <path class="pl-arrow" d="M0 0 L8 4 L0 8 Z" />\n'
+        "    </marker>\n"
+        "  </defs>\n"
+        '  <g data-layer="background">\n'
+        '    <rect class="pl-bg" x="0" y="0" width="360" height="764" />\n'
+        "  </g>\n"
+        '  <g data-layer="connectors">\n'
+        '    <path class="pl-edge" d="M180 96 V139" marker-end="url(#pl-mobile-arrow)" />\n'
+        '    <path class="pl-edge" d="M180 224 V267" marker-end="url(#pl-mobile-arrow)" />\n'
+        '    <path class="pl-edge" d="M180 352 V395" marker-end="url(#pl-mobile-arrow)" />\n'
+        '    <path class="pl-edge" d="M180 480 V523" marker-end="url(#pl-mobile-arrow)" />\n'
+        '    <path class="pl-edge" d="M180 608 V651" marker-end="url(#pl-mobile-arrow)" />\n'
+        '    <path class="pl-edge pl-edge-bypass" d="M34 56 H14 V440 H29" marker-end="url(#pl-mobile-arrow)" />\n'
+        '    <path class="pl-edge pl-edge-bypass" d="M326 440 H346 V696 H331" marker-end="url(#pl-mobile-arrow)" />\n'
+        "  </g>\n"
+        '  <g data-layer="nodes">\n'
+        f"{nodes_svg}\n"
+        "  </g>\n"
+        '  <g data-layer="labels">\n'
+        f"{labels_svg}\n"
+        "  </g>\n"
+        "</svg>"
+    )
+
+
+def _pipeline_example_audit_href(rows: list[dict]) -> str:
+    for row in rows:
+        if row.get("categoria") != "data_impossivel":
+            continue
+        origin_id = row.get("origin_law_id")
+        is_target_law = (
+            origin_id == 12952
+            or "/norma/12952" in str(row.get("url_origem", ""))
+            or row.get("norma_origem") == "LO 2157/1989"
+        )
+        if not is_target_law:
+            continue
+        has_quote = "31 de novembro de 1989" in str(row.get("trecho", "")) or any(
+            isinstance(ev, dict) and ev.get("trecho_exato") == "31 de novembro de 1989"
+            for ev in (row.get("evidencias") or [])
+        )
+        if not has_quote:
+            continue
+        if isinstance(origin_id, int) and origin_id > 0:
+            return f"#auditoria?lei={origin_id}&categoria=data_impossivel"
+        tipo = str(row.get("tipo") or "")
+        ano = row.get("ano")
+        if tipo and isinstance(ano, int) and ano > 0:
+            return f"#auditoria?categoria=data_impossivel&tipo={tipo}&ano={ano}"
+        return "#auditoria?categoria=data_impossivel"
+    return "#auditoria"
 
 
 def _index_lean_theorems(repo_root: Path) -> dict[str, str]:
@@ -574,6 +701,7 @@ def generate_site(
     origin_law_ids: list[int | None] = []
     catalog_entries: list[dict] = []
     usable_text_ids: set[int] = set()
+    quality_by_sid: dict[int, dict] = {}
     catalog_count = generate_catalog_assets(
         data_dir,
         achados,
@@ -583,6 +711,7 @@ def generate_site(
         origin_ids_out=origin_law_ids,
         catalog_out=catalog_entries,
         usable_text_ids_out=usable_text_ids,
+        quality_by_sid_out=quality_by_sid,
     )
     origin_link_ids = _resolve_norm_link_ids(
         achados,
@@ -605,6 +734,33 @@ def generate_site(
         origin_link_ids,
         target_link_ids,
     )
+
+    catalog_by_sid = {int(entry["source_id"]): entry for entry in catalog_entries}
+    referenced_sids: set[int] = set()
+    for row in rows:
+        evs = row.get("evidencias") or []
+        if evs:
+            for ev in evs:
+                if ev.get("tipo_fonte") != "texto_extraido":
+                    continue
+                sid = ev.get("source_id")
+                if isinstance(sid, int) and sid > 0:
+                    referenced_sids.add(sid)
+        else:
+            for key in ("origin_link_id", "origin_law_id"):
+                sid = row.get(key)
+                if isinstance(sid, int) and sid > 0:
+                    referenced_sids.add(sid)
+    low_quality_sources: dict[str, dict] = {}
+    for sid in sorted(referenced_sids):
+        q = quality_by_sid.get(sid)
+        if q and q.get("b") == "baixa":
+            cat_entry = catalog_by_sid.get(sid) or {}
+            low_quality_sources[str(sid)] = {
+                **q,
+                "p": cat_entry.get("url_pdf") or "",
+                "u": cat_entry.get("url_norma") or "",
+            }
 
     resumo_embed = {k: v for k, v in resumo.items() if k != "revogadas"}
     persisted_leg = resumo_embed.get("achados_por_legislatura")
@@ -633,6 +789,8 @@ def generate_site(
             "topics": TOPIC_LABELS,
             "catalog_count": catalog_count,
             "evidence_fingerprint": evidence_fingerprint,
+            "quality_reasons": QUALITY_REASON_META,
+            "low_quality_sources": low_quality_sources,
         },
         ensure_ascii=False,
     ).replace("</", "<\\/")
@@ -640,6 +798,9 @@ def generate_site(
     light_vars = _css_theme_vars("light", "      ")
     dark_media_vars = _css_theme_vars("dark", "        ")
     theme_color_light, theme_color_dark = THEME_TOKENS["--bg"]
+    pipeline_desktop_svg = _load_pipeline_desktop_svg()
+    pipeline_mobile_svg = _render_pipeline_mobile_svg()
+    pipeline_example_audit_href = html_escape(_pipeline_example_audit_href(rows), quote=True)
 
     site_title_html = html_escape(SITE_TITLE, quote=True)
     site_name_html = html_escape(SITE_NAME, quote=True)
@@ -1760,8 +1921,62 @@ def generate_site(
       overflow-wrap: anywhere;
     }}
     .badge.ok {{ color: var(--pos); background: var(--pos-bg); }}
+    .badge.warn {{ color: var(--warn); background: var(--warn-bg); }}
     .badge.rev {{ color: var(--neg); background: var(--neg-bg); }}
     .badge.muted {{ color: var(--text-secondary); background: var(--surface-subtle); }}
+    .finding-quality-warning {{
+      margin-top: 8px;
+      padding: 8px 11px;
+      border-radius: var(--radius-control);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--neg);
+      background: var(--neg-bg);
+      color: var(--text);
+      font-size: 12px;
+      line-height: 1.45;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 10px;
+    }}
+    .finding-quality-text {{ color: var(--text-secondary); flex: 1 1 260px; }}
+    .finding-quality-links {{ display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: center; }}
+    .finding-quality-links a {{ font-weight: 600; color: var(--neg); }}
+    .modal-quality {{
+      flex: 0 0 auto;
+      padding: 10px 16px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-subtle);
+      font-size: 12px;
+      line-height: 1.45;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }}
+    .modal-quality[hidden] {{ display: none; }}
+    .modal-quality.is-low {{ background: var(--neg-bg); border-left: 3px solid var(--neg); }}
+    .modal-quality.is-med {{ background: var(--warn-bg); border-left: 3px solid var(--warn); }}
+    .modal-quality-head {{
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }}
+    .modal-quality-label {{ font-weight: 600; color: var(--text); }}
+    .modal-quality-desc {{ color: var(--text-secondary); }}
+    .modal-quality-reasons {{
+      margin: 0;
+      padding-left: 18px;
+      color: var(--text-secondary);
+      font-size: 11.5px;
+    }}
+    .modal-quality-links {{
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      font-size: 11.5px;
+    }}
+    .modal-quality-links a {{ font-weight: 600; }}
     .ev-wrap {{ margin-top: 5px; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }}
     .ev-badge {{ white-space: normal; line-height: 1.3; }}
     .ev-desc {{ font-size: 11px; color: var(--text-muted); line-height: 1.35; }}
@@ -2114,6 +2329,149 @@ def generate_site(
       font-size: 13.5px;
       color: var(--text-muted);
     }}
+    .home-pipeline {{
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      min-width: 0;
+    }}
+    .home-pipeline-panel {{
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-panel);
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      min-width: 0;
+      container-type: inline-size;
+      container-name: home-pipeline;
+    }}
+    .home-pipeline-figure {{
+      margin: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-width: 0;
+    }}
+    .home-pipeline-svg {{
+      display: block;
+      width: 100%;
+      height: auto;
+      border-radius: var(--radius-control);
+    }}
+    .home-pipeline-svg-desktop {{
+      display: none;
+    }}
+    .home-pipeline-svg-mobile {{
+      display: block;
+    }}
+    @container home-pipeline (min-width: 700px) {{
+      .home-pipeline-svg-desktop {{
+        display: block;
+      }}
+      .home-pipeline-svg-mobile {{
+        display: none;
+      }}
+    }}
+    .pl-bg {{
+      fill: var(--bg);
+    }}
+    .pl-card {{
+      fill: var(--surface);
+      stroke: var(--border-strong);
+      stroke-width: 1.5;
+    }}
+    .pl-chip {{
+      fill: var(--accent-soft);
+    }}
+    .pl-chip-num {{
+      fill: var(--accent);
+      font-family: var(--sans);
+      font-size: 14px;
+      font-weight: 600;
+    }}
+    .pl-title {{
+      fill: var(--text);
+      font-family: var(--sans);
+      font-size: 18px;
+      font-weight: 600;
+    }}
+    .pl-detail {{
+      fill: var(--text-secondary);
+      font-family: var(--sans);
+      font-size: 16px;
+      font-weight: 400;
+    }}
+    .pl-edge {{
+      fill: none;
+      stroke: var(--accent);
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }}
+    .pl-edge-bypass {{
+      stroke-dasharray: 6 4;
+    }}
+    .pl-arrow {{
+      fill: var(--accent);
+    }}
+    .pl-bypass-label {{
+      fill: var(--accent);
+      font-family: var(--sans);
+      font-size: 13px;
+      font-weight: 600;
+    }}
+    .home-pipeline-caption {{
+      margin: 0;
+      font-size: 13.5px;
+      line-height: 1.55;
+      color: var(--text-secondary);
+    }}
+    .home-pipeline-caveat {{
+      margin: 0;
+      font-size: 14px;
+      line-height: 1.6;
+      color: var(--text-secondary);
+    }}
+    .home-pipeline-example {{
+      background: var(--surface-subtle);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-control);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 14px;
+      line-height: 1.55;
+    }}
+    .home-pipeline-example p {{
+      margin: 0;
+      overflow-wrap: break-word;
+    }}
+    .home-pipeline-example code {{
+      font-family: var(--mono);
+      font-size: 13px;
+      color: var(--text);
+      background: var(--surface);
+      padding: 1px 5px;
+      border-radius: 4px;
+      overflow-wrap: anywhere;
+    }}
+    .home-pipeline-links {{
+      margin-top: 6px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px 20px;
+    }}
+    .home-pipeline-links a {{
+      color: var(--accent);
+      font-size: 13.5px;
+      font-weight: 500;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }}
     .home-explanations {{
       padding-top: 0;
     }}
@@ -2195,6 +2553,9 @@ def generate_site(
       .home-editorial,
       .home-method-item {{
         padding: 16px;
+      }}
+      .home-pipeline-panel {{
+        padding: 12px;
       }}
       .nav-wrap {{
         top: 8px;
@@ -2358,6 +2719,32 @@ def generate_site(
             </p>
           </div>
         </article>
+      </section>
+
+      <section class="home-pipeline" id="home-pipeline" aria-labelledby="home-pipeline-title">
+        <h2 class="home-section-title" id="home-pipeline-title">Como o pipeline funciona</h2>
+        <div class="home-pipeline-panel">
+          <figure class="home-pipeline-figure">
+            {pipeline_desktop_svg}
+            {pipeline_mobile_svg}
+            <figcaption class="home-pipeline-caption">
+              As linhas tracejadas mostram caminhos sem extração de PDF ou sem verificação no Lean.
+            </figcaption>
+          </figure>
+          <p class="home-pipeline-caveat">
+            O Lean verifica a proposição codificada. A conferência do <abbr title="Portable Document Format">PDF</abbr>,
+            do <abbr title="Reconhecimento Óptico de Caracteres">OCR</abbr> e dos metadados exige consulta à fonte.
+          </p>
+          <div class="home-pipeline-example">
+            <p><strong>Exemplo real</strong> · LO 2157/1989 · linha 145 do texto extraído</p>
+            <p>Trecho: <code>31 de novembro de 1989</code></p>
+            <p>Proposição: novembro não tem dia 31.</p>
+            <div class="home-pipeline-links">
+              <a href="https://sapl.marechalcandidorondon.pr.leg.br/norma/12952" target="_blank" rel="noopener noreferrer">Consultar norma no SAPL</a>
+              <a id="home-pipeline-audit-link" href="{pipeline_example_audit_href}">Ver achados na auditoria</a>
+            </div>
+          </div>
+        </div>
       </section>
 
       <section class="home-explanations" id="home-explanations" aria-labelledby="home-method-title">
@@ -2546,6 +2933,16 @@ def generate_site(
             </select>
           </div>
           <div class="control-field">
+            <label for="law-qualidade">Qualidade do texto</label>
+            <select id="law-qualidade">
+              <option value="">Todas</option>
+              <option value="alta">Alta (90-100)</option>
+              <option value="media">Média (75-89)</option>
+              <option value="baixa">Baixa (&lt; 75)</option>
+              <option value="sem_texto">Sem texto</option>
+            </select>
+          </div>
+          <div class="control-field">
             <label for="law-sort">Ordenar por</label>
             <select id="law-sort">
               <option value="">Ordem padrão</option>
@@ -2572,7 +2969,8 @@ def generate_site(
               <col style="width:108px" />
               <col />
               <col style="width:105px" />
-              <col style="width:88px" />
+              <col style="width:132px" />
+              <col style="width:112px" />
             </colgroup>
             <thead>
               <tr>
@@ -2590,6 +2988,7 @@ def generate_site(
                 </th>
                 <th scope="col">Ementa</th>
                 <th scope="col">Situação</th>
+                <th scope="col">Qualidade do texto</th>
                 <th scope="col" class="r" id="cat-th-achados" aria-sort="none">
                   <button class="sort-btn" id="cat-sort-achados" type="button" data-sort-key="achados">
                     <span>Achados</span>
@@ -2641,6 +3040,7 @@ def generate_site(
         <button class="btn-ghost" id="modal-close" type="button">Fechar</button>
       </div>
     </div>
+    <div class="modal-quality" id="modal-quality" hidden></div>
     <div class="modal-findings" id="modal-findings" hidden>
       <div class="modal-findings-head">
         <span class="modal-findings-title" id="modal-findings-title"></span>
@@ -2694,6 +3094,157 @@ def generate_site(
     const evidenceByLawId = new Map();
     const evidenceByKey = new Map();
     const EVIDENCE_FINGERPRINT = typeof DATA.evidence_fingerprint === "string" ? DATA.evidence_fingerprint : "";
+    const QUALITY_REASONS = DATA.quality_reasons || {{}};
+    const LOW_QUALITY_SOURCES = DATA.low_quality_sources || {{}};
+    const catalogLawsById = new Map();
+    const QUALITY_BAND_META = {{
+      alta: {{ label: "Alta", cls: "ok" }},
+      media: {{ label: "Média", cls: "warn" }},
+      baixa: {{ label: "Baixa", cls: "rev" }},
+      sem_texto: {{ label: "Sem texto", cls: "muted" }},
+    }};
+    function qualityReasonText(code) {{
+      return QUALITY_REASONS[code] || code;
+    }}
+    function qualityBand(law) {{
+      if (!law || !law.x || !law.q || !law.q.b) return "sem_texto";
+      return QUALITY_BAND_META[law.q.b] ? law.q.b : "sem_texto";
+    }}
+    function qualityBadgeHtml(law) {{
+      const band = qualityBand(law);
+      const meta = QUALITY_BAND_META[band] || QUALITY_BAND_META.sem_texto;
+      const q = law && law.q ? law.q : null;
+      const reasons = q && Array.isArray(q.r) ? q.r : [];
+      const title = reasons.length
+        ? reasons.map(qualityReasonText).join(" ")
+        : (band === "alta" ? "Sem sinais relevantes de ruído de extração ou OCR." : "Texto integral não extraído.");
+      const text = (band !== "sem_texto" && q && typeof q.s === "number")
+        ? `${{meta.label}} (${{q.s}})`
+        : meta.label;
+      return `<span class="badge ${{meta.cls}}" data-quality-band="${{esc(band)}}" title="${{esc(title)}}">${{esc(text)}}</span>`;
+    }}
+    function getLowQualityForSourceId(sid) {{
+      if (!Number.isSafeInteger(sid) || sid <= 0) return null;
+      const embedded = LOW_QUALITY_SOURCES[String(sid)];
+      if (embedded && embedded.b === "baixa") {{
+        return {{
+          sid,
+          s: embedded.s,
+          b: embedded.b,
+          r: Array.isArray(embedded.r) ? embedded.r : [],
+          p: embedded.p || "",
+          u: embedded.u || "",
+        }};
+      }}
+      const law = catalogLawsById.get(sid);
+      if (law && law.q && law.q.b === "baixa") {{
+        return {{
+          sid,
+          s: law.q.s,
+          b: law.q.b,
+          r: Array.isArray(law.q.r) ? law.q.r : [],
+          p: law.p || "",
+          u: law.u || "",
+        }};
+      }}
+      return null;
+    }}
+    function getLowQualityForFinding(r) {{
+      const candidates = [];
+      const evs = Array.isArray(r.evidencias) ? r.evidencias : [];
+      if (evs.length > 0) {{
+        for (const ev of evs) {{
+          if (
+            ev &&
+            ev.tipo_fonte === "texto_extraido" &&
+            Number.isSafeInteger(ev.source_id) &&
+            ev.source_id > 0 &&
+            !candidates.includes(ev.source_id)
+          ) {{
+            candidates.push(ev.source_id);
+          }}
+        }}
+      }} else {{
+        const rawOrigId = r.origin_link_id != null ? r.origin_link_id : r.origin_law_id;
+        if (Number.isSafeInteger(rawOrigId) && rawOrigId > 0) candidates.push(rawOrigId);
+      }}
+      for (const sid of candidates) {{
+        const info = getLowQualityForSourceId(sid);
+        if (info) return info;
+      }}
+      return null;
+    }}
+    function renderFindingQualityWarning(r) {{
+      const info = getLowQualityForFinding(r);
+      if (!info) return "";
+      const scoreText = typeof info.s === "number" ? `${{info.s}}/100` : "baixa";
+      const reasonLabels = info.r.slice(0, 2).map(qualityReasonText);
+      const reasonSuffix = reasonLabels.length ? ` ${{reasonLabels.join(" ")}}` : "";
+      const links = [];
+      if (info.p) {{
+        links.push(`<a href="${{esc(info.p)}}" target="_blank" rel="noopener noreferrer">PDF oficial</a>`);
+      }}
+      const saplUrl = info.u || String(r.url_origem || "").trim();
+      if (saplUrl) {{
+        links.push(`<a href="${{esc(saplUrl)}}" target="_blank" rel="noopener noreferrer">SAPL</a>`);
+      }}
+      const linksHtml = links.length ? `<span class="finding-quality-links">${{links.join(" · ")}}</span>` : "";
+      return `
+        <div class="finding-quality-warning" role="note" data-quality-band="baixa" data-source-id="${{info.sid}}">
+          <span class="badge rev">Baixa qualidade do texto (${{esc(scoreText)}})</span>
+          <span class="finding-quality-text">Este achado vem de texto extraído com sinais de ruído de OCR.${{esc(reasonSuffix)}} Confira no documento original.</span>
+          ${{linksHtml}}
+        </div>
+      `;
+    }}
+    function renderModalQuality(law) {{
+      const el = document.getElementById("modal-quality");
+      if (!el) return;
+      if (!law) {{
+        el.hidden = true;
+        el.className = "modal-quality";
+        el.innerHTML = "";
+        return;
+      }}
+      const band = qualityBand(law);
+      const meta = QUALITY_BAND_META[band] || QUALITY_BAND_META.sem_texto;
+      const q = law.q || null;
+      const reasons = q && Array.isArray(q.r) ? q.r : [];
+      const scoreText = (band !== "sem_texto" && q && typeof q.s === "number")
+        ? `${{meta.label}} (${{q.s}}/100)`
+        : meta.label;
+      const desc = band === "alta"
+        ? "Texto extraído sem sinais relevantes de ruído de OCR."
+        : (band === "media"
+          ? "Texto extraído com alguns sinais de ruído; recomenda-se conferir trechos críticos no documento oficial."
+          : (band === "baixa"
+            ? "Texto extraído com sinais relevantes de ruído de OCR; datas, números e artigos podem conter erros."
+            : "Não há texto integral extraído para esta norma."));
+      const reasonsHtml = reasons.length
+        ? `<ul class="modal-quality-reasons">${{reasons.map(code => `<li>${{esc(qualityReasonText(code))}}</li>`).join("")}}</ul>`
+        : "";
+      const links = [];
+      if (law.p) {{
+        links.push(`<a href="${{esc(law.p)}}" target="_blank" rel="noopener noreferrer">Conferir no PDF oficial</a>`);
+      }}
+      if (law.u) {{
+        links.push(`<a href="${{esc(law.u)}}" target="_blank" rel="noopener noreferrer">Abrir registro no SAPL</a>`);
+      }}
+      const linksHtml = links.length ? `<div class="modal-quality-links">${{links.join(" · ")}}</div>` : "";
+      el.className = band === "baixa"
+        ? "modal-quality is-low"
+        : (band === "media" ? "modal-quality is-med" : "modal-quality");
+      el.innerHTML = `
+        <div class="modal-quality-head">
+          <span class="modal-quality-label">Qualidade do texto:</span>
+          <span class="badge ${{meta.cls}}" data-quality-band="${{esc(band)}}">${{esc(scoreText)}}</span>
+          <span class="modal-quality-desc">${{esc(desc)}}</span>
+        </div>
+        ${{reasonsHtml}}
+        ${{linksHtml}}
+      `;
+      el.hidden = false;
+    }}
     function registerLinkedNorm(lawId, label, url, findingId) {{
       if (!Number.isSafeInteger(lawId) || lawId <= 0) return;
       const cleanLabel = String(label || "").trim() || `Norma #${{lawId}}`;
@@ -4018,6 +4569,7 @@ def generate_site(
               ${{evDescHtml}}
             </footer>`
             : "";
+          const qualityWarningHtml = renderFindingQualityWarning(r);
           return `
           <article class="finding-card">
             <header class="finding-head">
@@ -4034,6 +4586,7 @@ def generate_site(
             </header>
             <p class="finding-detail">${{esc(r.detalhe)}}</p>
             ${{evidenceHtml}}
+            ${{qualityWarningHtml}}
             ${{footHtml}}
           </article>
         `;
@@ -4136,6 +4689,7 @@ def generate_site(
       tipo: "",
       ano: 0,
       status: "",
+      qualidade: "",
       sort: "",
       dir: "",
       page: 1,
@@ -4154,16 +4708,16 @@ def generate_site(
 
     function renderTableSkeleton(message, rowCount = 4) {{
       const widths = [
-        ["72%", "70%", "88%", "68%", "45%"],
-        ["64%", "70%", "74%", "62%", "40%"],
-        ["78%", "70%", "92%", "64%", "48%"],
-        ["68%", "70%", "80%", "66%", "42%"],
+        ["72%", "70%", "88%", "68%", "72%", "45%"],
+        ["64%", "70%", "74%", "62%", "66%", "40%"],
+        ["78%", "70%", "92%", "64%", "70%", "48%"],
+        ["68%", "70%", "80%", "66%", "68%", "42%"],
       ];
       const rowsHtml = Array.from({{ length: rowCount }}, (_, i) => {{
         const w = widths[i % widths.length];
         return `<tr class="skeleton-row" aria-hidden="true">${{w.map(pct => `<td><span class="skeleton-line" style="width:${{pct}}"></span></td>`).join("")}}</tr>`;
       }}).join("");
-      return `<tr><td colspan="5" class="skeleton-status">${{esc(message)}}</td></tr>${{rowsHtml}}`;
+      return `<tr><td colspan="6" class="skeleton-status">${{esc(message)}}</td></tr>${{rowsHtml}}`;
     }}
 
     function renderModalSkeleton(message) {{
@@ -4218,6 +4772,8 @@ def generate_site(
           if (!res.ok) throw new Error(res.statusText || `HTTP ${{res.status}}`);
           const laws = await res.json();
           catState.laws = laws;
+          catalogLawsById.clear();
+          for (const l of laws) catalogLawsById.set(l.id, l);
           const years = [...new Set(laws.map(l => l.y).filter(Boolean))].sort((a, b) => b - a);
           const sel = document.getElementById("law-ano");
           sel.innerHTML = `<option value="0">Todos os anos</option>` + years.map(y => `<option value="${{y}}">${{y}}</option>`).join("");
@@ -4235,7 +4791,7 @@ def generate_site(
         }} catch (err) {{
           if (activeView === "catalog") {{
             setCatalogBusy(false);
-            document.getElementById("law-tbody").innerHTML = `<tr><td colspan="5" class="empty">Não foi possível carregar laws.json.</td></tr>`;
+            document.getElementById("law-tbody").innerHTML = `<tr><td colspan="6" class="empty">Não foi possível carregar laws.json.</td></tr>`;
           }}
           throw err;
         }} finally {{
@@ -4310,6 +4866,7 @@ def generate_site(
         if (catState.status === "revogada" && !l.r) return false;
         if (catState.status === "achados" && l.f === 0) return false;
         if (catState.status === "sem_texto" && l.x === 1) return false;
+        if (catState.qualidade && qualityBand(l) !== catState.qualidade) return false;
         if (qRaw) {{
           const metaHit = normAscii(`${{l.t}} ${{l.n}}/${{l.y}} ${{l.e}}`).includes(qRaw);
           const ftHit = catState.ftIds ? catState.ftIds.has(l.id) : false;
@@ -4388,7 +4945,7 @@ def generate_site(
         if (catState.ftBusy) {{
           tbody.innerHTML = renderTableSkeleton("Buscando no texto integral das leis...", 3);
         }} else {{
-          tbody.innerHTML = `<tr><td colspan="5" class="empty">Nenhuma lei encontrada com esses filtros.</td></tr>`;
+          tbody.innerHTML = `<tr><td colspan="6" class="empty">Nenhuma lei encontrada com esses filtros.</td></tr>`;
         }}
       }} else {{
         tbody.innerHTML = slice.map(l => {{
@@ -4396,6 +4953,7 @@ def generate_site(
           const statusHtml = l.r
             ? `<span class="badge rev" title="Revogada por ${{esc(l.r)}}">Revogada</span>`
             : `<span class="badge ok">Em vigor</span>`;
+          const qualHtml = qualityBadgeHtml(l);
           const achHtml = l.f > 0
             ? `<a class="badge-btn" href="${{esc(auditLawHref(l.id))}}">${{l.f}}</a>`
             : `<span style="color:var(--text-muted)">0</span>`;
@@ -4410,6 +4968,7 @@ def generate_site(
                 <div style="margin-top:3px"><span class="badge muted">${{esc(topicLabel(l.c))}}</span></div>
               </td>
               <td>${{statusHtml}}</td>
+              <td>${{qualHtml}}</td>
               <td class="r">${{achHtml}}</td>
             </tr>`;
         }}).join("");
@@ -4833,6 +5392,7 @@ def generate_site(
         modalOpener = document.activeElement;
       }}
       resetModalFindings();
+      renderModalQuality(null);
 
       function resetLinks(saplUrl) {{
         achadosLink.removeAttribute("href");
@@ -4893,6 +5453,7 @@ def generate_site(
       titleEl.textContent = label + (law.d ? ` · ${{law.d}}` : "");
       subEl.textContent = law.e || "";
       resetLinks(law.u || fallbackUrl);
+      renderModalQuality(law);
       if (law.p) {{
         pdfLink.href = law.p;
         pdfLink.style.display = "";
@@ -5081,7 +5642,7 @@ def generate_site(
           loadCatalog().catch(() => {{
             if (activeView === "catalog") {{
               setCatalogBusy(false);
-              document.getElementById("law-tbody").innerHTML = `<tr><td colspan="5" class="empty">Não foi possível carregar laws.json.</td></tr>`;
+              document.getElementById("law-tbody").innerHTML = `<tr><td colspan="6" class="empty">Não foi possível carregar laws.json.</td></tr>`;
             }}
           }});
         }}
@@ -5347,6 +5908,14 @@ def generate_site(
       catState.page = 1;
       renderCatalog();
     }});
+    const lawQualidadeEl = document.getElementById("law-qualidade");
+    if (lawQualidadeEl) {{
+      lawQualidadeEl.addEventListener("change", e => {{
+        catState.qualidade = e.target.value;
+        catState.page = 1;
+        renderCatalog();
+      }});
+    }}
     function setCatalogSort(sort, dir) {{
       navigateHash(buildCatalogHash(sort, dir));
     }}
