@@ -480,6 +480,156 @@ Art. 2º Esta Lei entra em vigor na data de sua publicação.
                 "orcamento",
             )
 
+    def test_catalog_shards_preserve_untrimmed_newlines_and_compact_evidence_source_id(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_dir = root / "data" / "mcr"
+            txt_dir = data_dir / "txt"
+            txt_dir.mkdir(parents=True)
+            res_dir = root / "resultados"
+            res_dir.mkdir(parents=True)
+            docs_dir = root / "docs"
+
+            raw_bytes = b"\r\n\r\nArt. 1\xc2\xba Texto com \xf0\x9f\x93\x9c astral.\rArt. 2\xc2\xba Fim.\r\n  "
+            expected_text = "\n\nArt. 1º Texto com 📜 astral.\nArt. 2º Fim.\n  "
+            expected_sha = hashlib.sha256(expected_text.encode("utf-8")).hexdigest()
+            (txt_dir / "201.txt").write_bytes(raw_bytes)
+            (txt_dir / "202.txt").write_text("\n\nArt. 1º Norma alvo compartilhada.\n", encoding="utf-8")
+
+            catalog = [
+                {
+                    "urn": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-02-10;201",
+                    "source_id": 201,
+                    "tipo_sigla": "LO",
+                    "numero": "201",
+                    "ano": 2020,
+                    "data": "2020-02-10",
+                    "ementa": "Norma origem.",
+                    "url_norma": "https://example.org/201",
+                    "url_pdf": None,
+                },
+                {
+                    "urn": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-03-11;202",
+                    "source_id": 202,
+                    "tipo_sigla": "LO",
+                    "numero": "202",
+                    "ano": 2021,
+                    "data": "2021-03-11",
+                    "ementa": "Norma alvo.",
+                    "url_norma": "https://example.org/202",
+                    "url_pdf": None,
+                },
+            ]
+            (data_dir / "catalog.json").write_text(json.dumps(catalog), encoding="utf-8")
+
+            target_slice = "astral."
+            start = expected_text.index(target_slice)
+            end = start + len(target_slice)
+
+            achados = [
+                {
+                    "id": "MCR-00001",
+                    "categoria": "remissao_norma_revogada",
+                    "grau": "certo",
+                    "urn_origem": catalog[0]["urn"],
+                    "norma_origem": "LO 201/2020",
+                    "url_origem": catalog[0]["url_norma"],
+                    "norma_alvo": "LO 202/2021",
+                    "url_alvo": catalog[1]["url_norma"],
+                    "detalhe": "Teste de evidências.",
+                    "trecho": target_slice,
+                    "teorema": "thm_1",
+                    "evidencias": [
+                        {
+                            "papel": "origem",
+                            "tipo_fonte": "texto_extraido",
+                            "source_id": 201,
+                            "snapshot": "txt/201.txt",
+                            "sha256": expected_sha,
+                            "trecho_exato": target_slice,
+                            "inicio": start,
+                            "fim": end,
+                            "linha_inicio": 3,
+                            "linha_fim": 3,
+                            "ponteiro_json": "",
+                        },
+                        {
+                            "papel": "alvo",
+                            "tipo_fonte": "texto_extraido",
+                            "source_id": 202,
+                            "snapshot": "txt/202.txt",
+                            "sha256": hashlib.sha256("\n\nArt. 1º Norma alvo compartilhada.\n".encode("utf-8")).hexdigest(),
+                            "trecho_exato": "Norma alvo",
+                            "inicio": 10,
+                            "fim": 20,
+                            "linha_inicio": 3,
+                            "linha_fim": 3,
+                            "ponteiro_json": "",
+                        },
+                        {
+                            "papel": "catalogo",
+                            "tipo_fonte": "catalogo_sapl",
+                            "source_id": 201,
+                            "snapshot": "catalog.json",
+                            "sha256": "0" * 64,
+                            "trecho_exato": "201",
+                            "inicio": 0,
+                            "fim": 3,
+                            "linha_inicio": 1,
+                            "linha_fim": 1,
+                            "ponteiro_json": "/source_id",
+                        },
+                        {
+                            "papel": "sem_sid",
+                            "tipo_fonte": "texto_extraido",
+                            "snapshot": "txt/201.txt",
+                            "sha256": expected_sha,
+                            "trecho_exato": target_slice,
+                            "inicio": start,
+                            "fim": end,
+                            "linha_inicio": 3,
+                            "linha_fim": 3,
+                            "ponteiro_json": "",
+                        },
+                    ],
+                }
+            ]
+            (res_dir / "achados.json").write_text(json.dumps(achados), encoding="utf-8")
+            (res_dir / "resumo.json").write_text(
+                json.dumps(
+                    {
+                        "normas_no_catalogo": 2,
+                        "normas_com_texto": 2,
+                        "normas_revogadas_detectadas": 0,
+                        "total_achados": 1,
+                        "revogadas": {},
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            out_html = docs_dir / "index.html"
+            generate_site(res_dir, out_html, data_dir=data_dir)
+
+            txt_2020 = json.loads((docs_dir / "txt" / "2020.json").read_text(encoding="utf-8"))
+            self.assertEqual(txt_2020["201"], expected_text)
+            self.assertEqual(hashlib.sha256(txt_2020["201"].encode("utf-8")).hexdigest(), expected_sha)
+            self.assertEqual(txt_2020["201"][start:end], target_slice)
+
+            html = out_html.read_text(encoding="utf-8")
+            data_match = re.search(
+                r'<script id="law-data" type="application/json">(.*?)</script>', html, re.S
+            )
+            self.assertIsNotNone(data_match)
+            payload = json.loads(data_match.group(1))
+            self.assertRegex(payload.get("evidence_fingerprint", ""), r"^[0-9a-f]{12}$")
+
+            evs = payload["rows"][0]["evidencias"]
+            self.assertEqual(evs[0].get("source_id"), 201)
+            self.assertEqual(evs[1].get("source_id"), 202)
+            self.assertNotIn("source_id", evs[2])  # catalogo_sapl must not carry source_id
+            self.assertNotIn("source_id", evs[3])  # missing source_id must not substitute origin_law_id or parse snapshot
+
     def test_quorum_integration_findings_lean_and_site(self) -> None:
         lc_fail_approved = NormaMeta(
             urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:2024-04-12;151",
@@ -1765,6 +1915,591 @@ fireHash("");
 assert.equal(getEl("view-home").style.display, "");
 assert.equal(getEl("view-catalog").style.display, "none");
 assert.equal(getEl("law-modal").open, false);
+""",
+                encoding="utf-8",
+            )
+            res = subprocess.run([node, str(harness)], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr or res.stdout)
+
+    def test_law_modal_verified_finding_highlights_deeplinks_and_async_fences(self) -> None:
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_dir = root / "data" / "mcr"
+            (data_dir / "txt").mkdir(parents=True)
+            res_dir = root / "resultados"
+            res_dir.mkdir(parents=True)
+            docs_dir = root / "docs"
+
+            text_101 = (
+                "\n\nArt. 1º 📜 <script>alert(1)</script> trecho crítico comum.\n"
+                "Art. 2º Cláusula duplicada e sobreposta.\n"
+            )
+            text_102 = (
+                "\nArt. 1º trecho crítico comum em outra norma.\n"
+                "Art. 2º <img src=x onerror=alert(1)> texto alvo.\n"
+            )
+            text_103 = "Art. 1º Texto alterado sem correspondência de hash.\n"
+            sha_101 = hashlib.sha256(text_101.encode("utf-8")).hexdigest()
+            sha_102 = hashlib.sha256(text_102.encode("utf-8")).hexdigest()
+            stale_sha = "a" * 64
+
+            (data_dir / "txt" / "101.txt").write_bytes(text_101.replace("\n", "\r\n").encode("utf-8"))
+            (data_dir / "txt" / "102.txt").write_text(text_102, encoding="utf-8")
+            (data_dir / "txt" / "103.txt").write_text(text_103, encoding="utf-8")
+
+            catalog = [
+                {
+                    "urn": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-02-10;101",
+                    "source_id": 101,
+                    "tipo_sigla": "LO",
+                    "numero": "101",
+                    "ano": 2020,
+                    "data": "2020-02-10",
+                    "ementa": "Norma origem com astral e HTML.",
+                    "url_norma": "https://example.org/norma/101",
+                    "url_pdf": None,
+                },
+                {
+                    "urn": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-05-12;102",
+                    "source_id": 102,
+                    "tipo_sigla": "LO",
+                    "numero": "102",
+                    "ano": 2021,
+                    "data": "2021-05-12",
+                    "ementa": "Norma alvo cross-law.",
+                    "url_norma": "https://example.org/norma/102",
+                    "url_pdf": None,
+                },
+                {
+                    "urn": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2022-07-15;103",
+                    "source_id": 103,
+                    "tipo_sigla": "LO",
+                    "numero": "103",
+                    "ano": 2022,
+                    "data": "2022-07-15",
+                    "ementa": "Norma com hash divergente.",
+                    "url_norma": "https://example.org/norma/103",
+                    "url_pdf": None,
+                },
+            ]
+            (data_dir / "catalog.json").write_text(json.dumps(catalog), encoding="utf-8")
+
+            s_hostile = text_101.index("<script>alert(1)</script> trecho")
+            e_hostile = s_hostile + len("<script>alert(1)</script> trecho")
+            s_dup_outer = text_101.index("Cláusula duplicada e sobreposta.")
+            e_dup_outer = s_dup_outer + len("Cláusula duplicada e sobreposta.")
+            s_dup_inner = text_101.index("duplicada")
+            e_dup_inner = s_dup_inner + len("duplicada")
+            s_adj = e_dup_inner
+            e_adj = text_101.index("sobreposta.") + len("sobreposta.")
+            s_102 = text_102.index("<img src=x onerror=alert(1)> texto alvo.")
+            e_102 = s_102 + len("<img src=x onerror=alert(1)> texto alvo.")
+
+            achados = [
+                {
+                    "id": "MCR-00001",
+                    "categoria": "remissao_norma_revogada",
+                    "grau": "certo",
+                    "urn_origem": catalog[0]["urn"],
+                    "norma_origem": "LO 101/2020",
+                    "url_origem": catalog[0]["url_norma"],
+                    "norma_alvo": "LO 102/2021",
+                    "url_alvo": catalog[1]["url_norma"],
+                    "detalhe": "Achado com sobreposição e evidência cross-law.",
+                    "trecho": text_101[s_hostile:e_hostile],
+                    "teorema": "thm_1",
+                    "evidencias": [
+                        {
+                            "papel": "remissao",
+                            "tipo_fonte": "texto_extraido",
+                            "source_id": 101,
+                            "snapshot": "txt/101.txt",
+                            "sha256": sha_101,
+                            "trecho_exato": text_101[s_hostile:e_hostile],
+                            "inicio": s_hostile,
+                            "fim": e_hostile,
+                            "linha_inicio": 3,
+                            "linha_fim": 3,
+                            "ponteiro_json": "",
+                        },
+                        {
+                            "papel": "duplicada_externa",
+                            "tipo_fonte": "texto_extraido",
+                            "source_id": 101,
+                            "snapshot": "txt/101.txt",
+                            "sha256": sha_101,
+                            "trecho_exato": text_101[s_dup_outer:e_dup_outer],
+                            "inicio": s_dup_outer,
+                            "fim": e_dup_outer,
+                            "linha_inicio": 4,
+                            "linha_fim": 4,
+                            "ponteiro_json": "",
+                        },
+                        {
+                            "papel": "duplicada_interna",
+                            "tipo_fonte": "texto_extraido",
+                            "source_id": 101,
+                            "snapshot": "txt/101.txt",
+                            "sha256": sha_101,
+                            "trecho_exato": text_101[s_dup_inner:e_dup_inner],
+                            "inicio": s_dup_inner,
+                            "fim": e_dup_inner,
+                            "linha_inicio": 4,
+                            "linha_fim": 4,
+                            "ponteiro_json": "",
+                        },
+                        {
+                            "papel": "alvo_revogado",
+                            "tipo_fonte": "texto_extraido",
+                            "source_id": 102,
+                            "snapshot": "txt/102.txt",
+                            "sha256": sha_102,
+                            "trecho_exato": text_102[s_102:e_102],
+                            "inicio": s_102,
+                            "fim": e_102,
+                            "linha_inicio": 3,
+                            "linha_fim": 3,
+                            "ponteiro_json": "",
+                        },
+                        {
+                            "papel": "metadado",
+                            "tipo_fonte": "catalogo_sapl",
+                            "source_id": 101,
+                            "snapshot": "catalog.json",
+                            "sha256": "0" * 64,
+                            "trecho_exato": "101",
+                            "inicio": 0,
+                            "fim": 3,
+                            "linha_inicio": 1,
+                            "linha_fim": 1,
+                            "ponteiro_json": "/source_id",
+                        },
+                    ],
+                },
+                {
+                    "id": "MCR-00002",
+                    "categoria": "data_impossivel",
+                    "grau": "certo",
+                    "urn_origem": catalog[0]["urn"],
+                    "norma_origem": "LO 101/2020",
+                    "url_origem": catalog[0]["url_norma"],
+                    "norma_alvo": "",
+                    "url_alvo": "",
+                    "detalhe": "Achado adjacente no mesmo texto.",
+                    "trecho": text_101[s_adj:e_adj],
+                    "teorema": "thm_2",
+                    "evidencias": [
+                        {
+                            "papel": "adjacente",
+                            "tipo_fonte": "texto_extraido",
+                            "source_id": 101,
+                            "snapshot": "txt/101.txt",
+                            "sha256": sha_101,
+                            "trecho_exato": text_101[s_adj:e_adj],
+                            "inicio": s_adj,
+                            "fim": e_adj,
+                            "linha_inicio": 4,
+                            "linha_fim": 4,
+                            "ponteiro_json": "",
+                        }
+                    ],
+                },
+                {
+                    "id": "MCR-00003",
+                    "categoria": "data_impossivel",
+                    "grau": "certo",
+                    "urn_origem": catalog[2]["urn"],
+                    "norma_origem": "LO 103/2022",
+                    "url_origem": catalog[2]["url_norma"],
+                    "norma_alvo": "",
+                    "url_alvo": "",
+                    "detalhe": "Achado com hash antigo.",
+                    "trecho": "Texto alterado",
+                    "teorema": "thm_3",
+                    "evidencias": [
+                        {
+                            "papel": "origem",
+                            "tipo_fonte": "texto_extraido",
+                            "source_id": 103,
+                            "snapshot": "txt/103.txt",
+                            "sha256": stale_sha,
+                            "trecho_exato": "Texto alterado",
+                            "inicio": 8,
+                            "fim": 22,
+                            "linha_inicio": 1,
+                            "linha_fim": 1,
+                            "ponteiro_json": "",
+                        }
+                    ],
+                },
+            ]
+            (res_dir / "achados.json").write_text(json.dumps(achados), encoding="utf-8")
+            (res_dir / "resumo.json").write_text(
+                json.dumps(
+                    {
+                        "normas_no_catalogo": 3,
+                        "normas_com_texto": 3,
+                        "normas_revogadas_detectadas": 0,
+                        "total_achados": 3,
+                        "revogadas": {},
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            out_html = docs_dir / "index.html"
+            generate_site(res_dir, out_html, data_dir=data_dir)
+            html = out_html.read_text(encoding="utf-8")
+
+            data_match = re.search(
+                r'<script id="law-data" type="application/json">(.*?)</script>', html, re.S
+            )
+            script_match = re.search(r"<script>\n(.*?)\n  </script>", html, re.S)
+            self.assertIsNotNone(data_match)
+            self.assertIsNotNone(script_match)
+
+            payload = json.loads(data_match.group(1))
+            fp = payload["evidence_fingerprint"]
+            laws_json = (docs_dir / "laws.json").read_text(encoding="utf-8")
+            txt_2020_json = (docs_dir / "txt" / "2020.json").read_text(encoding="utf-8")
+            txt_2021_json = (docs_dir / "txt" / "2021.json").read_text(encoding="utf-8")
+            txt_2022_json = (docs_dir / "txt" / "2022.json").read_text(encoding="utf-8")
+
+            harness = root / "test_modal_highlights.mjs"
+            harness.write_text(
+                f"""
+import assert from "node:assert/strict";
+import {{ webcrypto }} from "node:crypto";
+import vm from "node:vm";
+
+function makeNode(tagName, id = "") {{
+  const listeners = new Map();
+  const classes = new Set();
+  const attrs = new Map();
+  let _text = "";
+  let _innerHTML = "";
+  const node = {{
+    nodeType: 1,
+    tagName: String(tagName || "DIV").toUpperCase(),
+    id,
+    children: [],
+    style: {{ display: "" }},
+    value: "",
+    open: false,
+    hidden: false,
+    disabled: false,
+    placeholder: "",
+    isConnected: true,
+    focusCalls: 0,
+    scrollCalls: [],
+    parentElement: {{ clientWidth: 600 }},
+    get className() {{ return Array.from(classes).join(" "); }},
+    set className(v) {{
+      classes.clear();
+      for (const part of String(v || "").split(/\\s+/).filter(Boolean)) classes.add(part);
+    }},
+    get textContent() {{
+      if (node.children.length) return node.children.map(c => c.textContent).join("");
+      return _text;
+    }},
+    set textContent(v) {{
+      node.children = [];
+      _text = String(v ?? "");
+    }},
+    get innerHTML() {{ return _innerHTML; }},
+    set innerHTML(v) {{
+      node.children = [];
+      _innerHTML = String(v ?? "");
+      _text = _innerHTML;
+    }},
+    appendChild(child) {{
+      if (child && child.nodeType === 11) {{
+        for (const c of child.children) node.children.push(c);
+        child.children = [];
+        return child;
+      }}
+      node.children.push(child);
+      return child;
+    }},
+    classList: {{
+      toggle(name, force) {{
+        if (force) classes.add(name);
+        else classes.delete(name);
+      }},
+      contains(name) {{ return classes.has(name); }},
+    }},
+    addEventListener(type, fn) {{
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    }},
+    dispatchEvent(type, ev = {{}}) {{
+      for (const fn of listeners.get(type) || []) fn(ev);
+    }},
+    querySelectorAll() {{ return []; }},
+    setAttribute(k, v) {{ attrs.set(k, String(v)); }},
+    getAttribute(k) {{ return attrs.has(k) ? attrs.get(k) : null; }},
+    removeAttribute(k) {{ attrs.delete(k); }},
+    getBoundingClientRect() {{ return {{ width: 600 }}; }},
+    blur() {{}},
+    focus() {{ node.focusCalls++; doc.activeElement = node; }},
+    scrollIntoView(opts) {{ node.scrollCalls.push(opts || {{}}); }},
+    showModal() {{ node.open = true; }},
+    close() {{
+      if (!node.open) return;
+      node.open = false;
+      setTimeout(() => node.dispatchEvent("close"), 0);
+    }},
+  }};
+  return node;
+}}
+
+const elements = new Map();
+function getEl(id) {{
+  if (!elements.has(id)) elements.set(id, makeNode("DIV", id));
+  return elements.get(id);
+}}
+getEl("law-data").textContent = {json.dumps(data_match.group(1))};
+
+const winListeners = new Map();
+const docListeners = new Map();
+const locationObj = {{ hash: "" }};
+const doc = {{
+  activeElement: null,
+  documentElement: {{ dataset: {{}} }},
+  getElementById: getEl,
+  createTextNode(text) {{ return {{ nodeType: 3, textContent: String(text ?? "") }}; }},
+  createElement(tag) {{ return makeNode(tag); }},
+  createDocumentFragment() {{
+    return {{
+      nodeType: 11,
+      children: [],
+      appendChild(c) {{ this.children.push(c); return c; }},
+    }};
+  }},
+  addEventListener(type, fn) {{
+    if (!docListeners.has(type)) docListeners.set(type, []);
+    docListeners.get(type).push(fn);
+  }},
+}};
+
+const fetchLog = [];
+let failNext2022 = true;
+let delay2020Gate = null;
+let delayDigestGate = null;
+
+const customCrypto = {{
+  subtle: {{
+    async digest(alg, bytes) {{
+      if (delayDigestGate) {{
+        const gate = delayDigestGate;
+        delayDigestGate = null;
+        await gate;
+      }}
+      return webcrypto.subtle.digest(alg, bytes);
+    }},
+  }},
+}};
+
+const sandbox = {{
+  console,
+  URLSearchParams,
+  TextEncoder,
+  crypto: customCrypto,
+  setTimeout,
+  clearTimeout,
+  location: locationObj,
+  history: {{ replaceState(_s, _t, url) {{ locationObj.hash = url; }} }},
+  document: doc,
+  window: {{
+    matchMedia(q) {{
+      return {{ matches: q === "(prefers-reduced-motion: reduce)" }};
+    }},
+    addEventListener(type, fn) {{
+      if (!winListeners.has(type)) winListeners.set(type, []);
+      winListeners.get(type).push(fn);
+    }},
+  }},
+  fetch: async (url) => {{
+    fetchLog.push(url);
+    if (url === "laws.json") {{
+      return {{ ok: true, json: async () => JSON.parse({json.dumps(laws_json)}) }};
+    }}
+    if (url === "txt/2020.json") {{
+      if (delay2020Gate) {{
+        const gate = delay2020Gate;
+        delay2020Gate = null;
+        await gate;
+      }}
+      return {{ ok: true, json: async () => JSON.parse({json.dumps(txt_2020_json)}) }};
+    }}
+    if (url === "txt/2021.json") {{
+      return {{ ok: true, json: async () => JSON.parse({json.dumps(txt_2021_json)}) }};
+    }}
+    if (url === "txt/2022.json") {{
+      if (failNext2022) {{
+        failNext2022 = false;
+        return {{ ok: false, status: 503, json: async () => ({{}}) }};
+      }}
+      return {{ ok: true, json: async () => JSON.parse({json.dumps(txt_2022_json)}) }};
+    }}
+    return {{ ok: false, status: 404, json: async () => ({{}}) }};
+  }},
+}};
+
+const ctx = vm.createContext(sandbox);
+vm.runInContext({json.dumps(script_match.group(1))}, ctx);
+
+function fireHash(nextHash) {{
+  locationObj.hash = nextHash;
+  for (const fn of winListeners.get("hashchange") || []) fn();
+}}
+
+// 1. Achados table renders native 'Ver trecho na norma' links with cross-law source_id
+const tbodyHtml = getEl("tbody").innerHTML;
+assert.match(tbodyHtml, /data-open-id="101" data-finding-id="MCR-00001"/);
+assert.match(tbodyHtml, /data-open-id="102" data-evidence-key="MCR-00001:3"[^>]*>Ver trecho na norma</);
+assert.doesNotMatch(tbodyHtml, /data-evidence-key="MCR-00001:4"/);
+
+// 2. Open law 101 from catalog with active search token overlapping findings + astral char + hostile HTML
+vm.runInContext('catState.ftTokens = ["trecho", "duplicada"];', ctx);
+await sandbox.openLawModal(101, {{ fromCatalog: true, findingId: "MCR-00001" }});
+const body = getEl("modal-body");
+assert.equal(body.textContent, {json.dumps(text_101)});
+const marks = body.children.filter(c => c.nodeType === 1 && c.tagName === "MARK");
+assert.ok(marks.length >= 4, "expected multiple mark segments");
+// Zero nested marks
+for (const m of marks) {{
+  assert.equal(m.children.length, 0, "mark must not contain nested elements");
+}}
+// Astral char before span: hostile HTML slice is exact and treated as literal text
+const hostileMarks = marks.filter(m => (m.getAttribute("data-evidence-keys") || "").split(",").includes("MCR-00001:0"));
+assert.equal(hostileMarks.map(m => m.textContent).join(""), "<script>alert(1)</script> trecho");
+assert.ok(hostileMarks[0].classList.contains("is-selected"));
+assert.equal(hostileMarks[0].getAttribute("tabindex"), "-1");
+assert.equal(hostileMarks[0].scrollCalls[0].behavior, "auto");
+// Duplicate/overlapping spans of same finding keep coverage after inner span ends, and adjacent MCR-00002 joins cleanly
+const outerCoverage = marks
+  .filter(m => (m.getAttribute("data-evidence-keys") || "").split(",").includes("MCR-00001:1"))
+  .map(m => m.textContent)
+  .join("");
+assert.equal(outerCoverage, "Cláusula duplicada e sobreposta.");
+const overlapMark = marks.find(m => m.textContent === "duplicada");
+assert.equal(overlapMark.getAttribute("data-finding-ids"), "MCR-00001");
+assert.equal(overlapMark.getAttribute("data-evidence-keys"), "MCR-00001:1,MCR-00001:2");
+assert.ok(overlapMark.classList.contains("law-mark-finding"));
+assert.ok(overlapMark.classList.contains("law-mark-search"));
+const adjMark = marks.find(m => (m.getAttribute("data-finding-ids") || "") === "MCR-00001,MCR-00002");
+assert.equal(adjMark.textContent, " e sobreposta.");
+
+// Jump list has 4 verified spans wrapped in <li><button type="button"> without overriding button role
+const jumpItems = getEl("modal-jump-list").children;
+assert.equal(jumpItems.length, 4);
+const jumpButtons = jumpItems.map(li => {{
+  assert.equal(li.tagName, "LI");
+  assert.equal(li.children.length, 1);
+  const btn = li.children[0];
+  assert.equal(btn.tagName, "BUTTON");
+  assert.equal(btn.type, "button");
+  assert.equal(btn.getAttribute("role"), null);
+  assert.ok(btn.textContent.trim().length > 0, "jump button must have accessible name text");
+  return btn;
+}});
+assert.equal(jumpButtons[0].getAttribute("aria-current"), "true");
+// Activating another jump button selects and focuses its passage mark
+jumpButtons[1].dispatchEvent("click");
+assert.equal(jumpButtons[1].getAttribute("aria-current"), "true");
+assert.equal(jumpButtons[0].getAttribute("aria-current"), null);
+const secondMark = marks.find(m => (m.getAttribute("data-evidence-keys") || "").split(",").includes("MCR-00001:1"));
+assert.equal(doc.activeElement, secondMark);
+
+// 3. Cross-law passage route while a law modal is ALREADY open and new digest is pending:
+// queued close event from outgoing modal must not cancel the new request or rewrite the new hash.
+let releaseRouteDigest;
+delayDigestGate = new Promise(r => {{ releaseRouteDigest = r; }});
+const passageHash = `#auditoria?trecho=MCR-00001:3&rev={fp}`;
+fireHash(passageHash);
+// Let the queued close event from the outgoing modal fire while the new digest is still pending
+await new Promise(r => setTimeout(r, 20));
+assert.equal(getEl("law-modal").open, true);
+assert.equal(locationObj.hash, passageHash, "queued close must not rewrite the new passage URL");
+releaseRouteDigest();
+await new Promise(r => setTimeout(r, 25));
+assert.equal(getEl("law-modal").open, true);
+assert.equal(locationObj.hash, passageHash);
+assert.equal(body.textContent, {json.dumps(text_102)});
+const crossMarks = body.children.filter(c => c.nodeType === 1 && c.tagName === "MARK");
+assert.equal(crossMarks.length, 1);
+assert.equal(crossMarks[0].textContent, "<img src=x onerror=alert(1)> texto alvo.");
+assert.equal(crossMarks[0].getAttribute("data-evidence-keys"), "MCR-00001:3");
+assert.ok(crossMarks[0].classList.contains("is-selected"));
+// Close modal manually -> queued close cleans hash back to #auditoria
+getEl("law-modal").close();
+await new Promise(r => setTimeout(r, 15));
+assert.equal(getEl("law-modal").open, false);
+assert.equal(locationObj.hash, "#auditoria");
+
+// Opening from a closed modal restores focus to the opener on close
+const opener = makeNode("A", "fake-opener");
+doc.activeElement = opener;
+fireHash(passageHash);
+await new Promise(r => setTimeout(r, 25));
+assert.equal(getEl("law-modal").open, true);
+getEl("law-modal").close();
+await new Promise(r => setTimeout(r, 15));
+assert.equal(getEl("law-modal").open, false);
+assert.equal(locationObj.hash, "#auditoria");
+assert.equal(opener.focusCalls, 1);
+
+// 4. Stale route fingerprint: no fetch, cleans hash, sets status
+const fetchesBeforeStale = fetchLog.length;
+fireHash("#auditoria?trecho=MCR-00001:3&rev=deadbeef0000");
+await new Promise(r => setTimeout(r, 15));
+assert.equal(getEl("law-modal").open, false);
+assert.equal(fetchLog.length, fetchesBeforeStale);
+assert.equal(locationObj.hash, "#auditoria");
+assert.equal(getEl("audit-route-status").hidden, false);
+assert.match(getEl("audit-route-status").textContent, /não corresponde/i);
+
+// 5. Legacy ?lei= filter semantics stay intact and do not open modal
+fireHash("#auditoria?lei=101");
+assert.equal(getEl("law-modal").open, false);
+assert.equal(vm.runInContext("state.lei", ctx), 101);
+
+// 6. Failed shard fetch is not cached as empty map; retry succeeds, then stale SHA-256 falls back to plain text + status
+await sandbox.openLawModal(103, {{ fromCatalog: false, evidenceKey: "MCR-00003:0" }});
+assert.match(body.textContent, /Não foi possível carregar/);
+// Retry now succeeds, but SHA-256 mismatches -> plain text without marks + Portuguese status
+await sandbox.openLawModal(103, {{ fromCatalog: false, evidenceKey: "MCR-00003:0" }});
+assert.equal(body.textContent, {json.dumps(text_103)});
+assert.equal(body.children.filter(c => c.nodeType === 1 && c.tagName === "MARK").length, 0);
+assert.match(getEl("modal-status").textContent, /correspondência exata/i);
+
+// 7. Out-of-order async load fencing: slow 101 must not overwrite fast 102
+let release2020;
+delay2020Gate = new Promise(r => {{ release2020 = r; }});
+vm.runInContext("txtCache.delete(2020);", ctx);
+const pSlow = sandbox.openLawModal(101, {{ fromCatalog: false }});
+const pFast = sandbox.openLawModal(102, {{ fromCatalog: false }});
+await pFast;
+assert.equal(body.textContent, {json.dumps(text_102)});
+release2020();
+await pSlow;
+assert.equal(body.textContent, {json.dumps(text_102)}, "late request must not overwrite newer modal content");
+
+// 8. Close during async Web Crypto digest fencing
+let releaseDigest;
+delayDigestGate = new Promise(r => {{ releaseDigest = r; }});
+const pClosing = sandbox.openLawModal(102, {{ fromCatalog: false, evidenceKey: "MCR-00001:3" }});
+await new Promise(r => setTimeout(r, 10));
+getEl("law-modal").close();
+releaseDigest();
+await pClosing;
+assert.equal(getEl("law-modal").open, false);
+assert.equal(getEl("modal-findings").hidden, true);
 """,
                 encoding="utf-8",
             )
