@@ -53,8 +53,19 @@ The pipeline writes:
 
 - `resultados/achados.json` and `resultados/achados.csv`: findings with SAPL links and source snippets
 - `resultados/resumo.json`: coverage and counts by category
+- `resultados/quorum.json`: separate quorum verification report when `--quorum-config` is supplied (keeps unavailable records as `desconhecido` and malformed counts as `dadosInvalidos`)
 - `BrLaw/Achados/Mcr001.lean`..`Mcr005.lean`: one `decide +kernel` theorem per finding (357 total)
 - `docs/index.html`: static data dashboard
+
+## Quorum verification
+
+`BrLaw/Quorum.lean` formalizes absolute-majority (`membros / 2 + 1`) and two-thirds (`(2 * membros + 2) / 3`) thresholds over total membership (`membros`), treating valid votes as `sim + nao` and abstentions as recorded ballots that do not reduce the denominator.
+
+Quorum rules and total membership are supplied separately from SAPL vote records via `--quorum-config <path.json>`. Vote fetching from SAPL `sessao/registrovotacao/` is opt-in (`--fetch-votacoes`) and caches results offline in `data/mcr/votacoes.json`:
+
+```bash
+python3 -m scripts.run_mcr --tipos 2 --skip-fetch --skip-download --no-ocr --quorum-config quorum.json --fetch-votacoes
+```
 
 ## Scaling to Paraná and Brazil
 

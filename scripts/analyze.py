@@ -9,6 +9,12 @@ from pathlib import Path
 
 from scripts.desig import decode_artigo
 from scripts.parse_norma import ParsedArtigo, ParsedNorma
+from scripts.quorum import (
+    RULE_LABELS,
+    QuorumConfig,
+    evaluate_corpus_quorum,
+    write_quorum_report,
+)
 from scripts.sources.sapl import NormaMeta
 
 
@@ -65,6 +71,8 @@ def _norm_key(tipo_sigla: str, numero: str, ano: int) -> tuple[str, str, int]:
 def analyze_corpus(
     catalog: list[NormaMeta],
     parsed_by_urn: dict[str, ParsedNorma],
+    quorum_config: QuorumConfig | dict | None = None,
+    votacoes: list[dict] | None = None,
 ) -> tuple[list[Achado], dict]:
     """Analyze parsed norms and return (findings, summary)."""
     by_key: dict[tuple[str, str, int], NormaMeta] = {}
@@ -656,11 +664,62 @@ def analyze_corpus(
                     )
                 )
 
+    by_urn = {m.urn: m for m in catalog}
+    quorum_summary: dict | None = None
+    if quorum_config is not None or votacoes is not None:
+        quorum_report = evaluate_corpus_quorum(
+            catalog,
+            quorum_config=quorum_config,
+            votacoes=votacoes,
+        )
+        quorum_summary = quorum_report["resumo"]
+        for entry in quorum_report["registros"]:
+            if entry["status"] == "insuficiente" and entry["aprovado_sapl"] is True:
+                meta = by_urn.get(entry["urn"])
+                if meta is None:
+                    continue
+                aid, thm = next_id("quorum")
+                regra_label = RULE_LABELS.get(entry["regra"], str(entry["regra"]))
+                achados.append(
+                    Achado(
+                        id=aid,
+                        categoria="quorum_insuficiente",
+                        grau="certo",
+                        urn_origem=meta.urn,
+                        norma_origem=entry["norma"],
+                        url_origem=meta.url_norma,
+                        urn_alvo=meta.urn,
+                        norma_alvo=entry["norma"],
+                        url_alvo=meta.url_norma,
+                        artigo=0,
+                        paragrafo=0,
+                        detalhe=(
+                            f"Votação aprovada com {entry['sim']} votos sim, abaixo do limiar de "
+                            f"{entry['limiar']} ({regra_label}, {entry['membros']} membros)"
+                        ),
+                        trecho=(
+                            f"SAPL ({entry['resultado_sapl']}): sim={entry['sim']}, "
+                            f"nao={entry['nao']}, abstencoes={entry['abstencoes']} "
+                            f"(matéria {entry['materia_id']}, votação {entry['votacao_id']})"
+                        ),
+                        teorema=thm,
+                        payload={
+                            "regra": entry["regra"],
+                            "membros": entry["membros"],
+                            "sim": entry["sim"],
+                            "nao": entry["nao"],
+                            "abstencoes": entry["abstencoes"],
+                            "limiar": entry["limiar"],
+                            "materia_id": entry["materia_id"],
+                            "votacao_id": entry["votacao_id"],
+                        },
+                    )
+                )
+
     by_cat: dict[str, int] = {}
     for a in achados:
         by_cat[a.categoria] = by_cat.get(a.categoria, 0) + 1
 
-    by_urn = {m.urn: m for m in catalog}
     revogadas_map: dict[str, str] = {}
     for target_urn, revokers in revogada_norma.items():
         target_meta = by_urn.get(target_urn)
@@ -683,10 +742,17 @@ def analyze_corpus(
         "por_categoria": by_cat,
         "revogadas": revogadas_map,
     }
+    if quorum_summary is not None:
+        summary["quorum"] = quorum_summary
     return achados, summary
 
 
-def write_results(achados: list[Achado], summary: dict, out_dir: Path) -> None:
+def write_results(
+    achados: list[Achado],
+    summary: dict,
+    out_dir: Path,
+    quorum_report: dict | None = None,
+) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "achados.json").write_text(
         json.dumps([asdict(a) for a in achados], ensure_ascii=False, indent=2),
@@ -696,6 +762,8 @@ def write_results(achados: list[Achado], summary: dict, out_dir: Path) -> None:
         json.dumps(summary, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
+    if quorum_report is not None:
+        write_quorum_report(quorum_report, out_dir)
     csv_fields = [
         "id",
         "categoria",

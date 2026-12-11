@@ -1,0 +1,61 @@
+{
+  "fetched_materia_ids": [9001, 9002, 9003, 9004, 9005],
+  "records": [
+    {
+      "id": 7001,
+      "materia": 9001,
+      "data_hora": "2024-03-08T19:30:00Z",
+      "numero_votos_sim": 7,
+      "numero_votos_nao": 4,
+      "numero_votos_abstencoes": 2,
+      "tipo_resultado_votacao": 1,
+      "resultado_nome": "Aprovado",
+      "resultado_natureza": "A"
+    },
+    {
+      "id": 7002,
+      "materia": 9002,
+      "data_hora": "2024-04-10T19:45:00Z",
+      "numero_votos_sim": 6,
+      "numero_votos_nao": 5,
+      "numero_votos_abstencoes": 1,
+      "tipo_resultado_votacao": 1,
+      "resultado_nome": "Aprovado",
+      "resultado_natureza": "A"
+    },
+    {
+      "id": 7003,
+      "materia": 9003,
+      "data_hora": "2024-05-10T19:00:00Z",
+      "numero_votos_sim": 5,
+      "numero_votos_nao": 4,
+      "numero_votos_abstencoes": 0,
+      "tipo_resultado_votacao": 1,
+      "resultado_nome": "Aprovado em 1º turno",
+      "resultado_natureza": "A"
+    },
+    {
+      "id": 7004,
+      "materia": 9003,
+      "data_hora": "2024-05-17T19:15:00Z",
+      "numero_votos_sim": 8,
+      "numero_votos_nao": 4,
+      "numero_votos_abstencoes": 1,
+      "tipo_resultado_votacao": 1,
+      "resultado_nome": "Aprovado em 2º turno",
+      "resultado_natureza": "A"
+    },
+    {
+      "id": 7005,
+      "materia": 9004,
+      "data_hora": "2024-05-30T19:00:00Z",
+      "numero_votos_sim": 8,
+      "numero_votos_nao": 4,
+      "numero_votos_abstencoes": 2,
+      "tipo_resultado_votacao": 1,
+      "resultado_nome": "Aprovado",
+      "resultado_natureza": "A"
+    }
+  ],
+  "errors": []
+}

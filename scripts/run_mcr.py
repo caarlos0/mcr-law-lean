@@ -18,13 +18,21 @@ from scripts.extract_text import extract_pdf_text, is_placeholder_text, looks_li
 from scripts.gen_lean import generate_lean
 from scripts.gen_site import generate_site
 from scripts.parse_norma import ParsedNorma, parse_norma_text
+from scripts.quorum import (
+    evaluate_corpus_quorum,
+    load_quorum_config,
+    select_materia_ids_for_quorum,
+)
 from scripts.sources.sapl import (
     MCR_CONFIG,
     NormaMeta,
     download_pdf,
+    fetch_votacoes_materias,
     iter_normas,
     load_catalog,
+    load_votacoes_cache,
     save_catalog,
+    save_votacoes_cache,
 )
 
 
@@ -93,6 +101,21 @@ def main() -> None:
     parser.add_argument("--reocr-bad", action="store_true", help="Re-OCR cached .txt files that fail quality checks.")
     parser.add_argument("--ocr-max-pages", type=int, default=30, help="Max pages per scanned PDF to OCR.")
     parser.add_argument("--workers", type=int, default=4, help="Parallel worker threads for download/OCR.")
+    parser.add_argument(
+        "--quorum-config",
+        default=None,
+        help="Path to JSON file specifying quorum rules and house membership (separate from SAPL votes).",
+    )
+    parser.add_argument(
+        "--votacoes",
+        default=None,
+        help="Path to cached SAPL vote records JSON (default: data/mcr/votacoes.json).",
+    )
+    parser.add_argument(
+        "--fetch-votacoes",
+        action="store_true",
+        help="Opt-in: fetch SAPL sessao/registrovotacao/ records for matters selected by --quorum-config.",
+    )
     args = parser.parse_args()
 
     repo_root = Path(__file__).resolve().parent.parent
@@ -156,7 +179,30 @@ def main() -> None:
                 )
 
     print("[3/4] Analyzing corpus...", flush=True)
-    achados, summary = analyze_corpus(catalog, parsed_by_urn)
+    quorum_config = load_quorum_config(Path(args.quorum_config)) if args.quorum_config else None
+    votacoes: list[dict] | None = None
+    quorum_report: dict | None = None
+    if quorum_config is not None:
+        votacoes_path = Path(args.votacoes) if args.votacoes else (data_dir / "votacoes.json")
+        if args.fetch_votacoes:
+            selected_materias = select_materia_ids_for_quorum(catalog, quorum_config)
+            print(
+                f"      Fetching SAPL vote records for {len(selected_materias)} selected matters...",
+                flush=True,
+            )
+            cache = fetch_votacoes_materias(MCR_CONFIG, selected_materias)
+            save_votacoes_cache(cache, votacoes_path)
+            votacoes = cache["records"]
+        else:
+            votacoes = load_votacoes_cache(votacoes_path)
+        quorum_report = evaluate_corpus_quorum(catalog, quorum_config=quorum_config, votacoes=votacoes)
+
+    achados, summary = analyze_corpus(
+        catalog,
+        parsed_by_urn,
+        quorum_config=quorum_config,
+        votacoes=votacoes,
+    )
     counts["sem_url_pdf"] = sum(1 for m in catalog if not m.url_pdf)
     summary["extracao"] = counts
     por_ano: dict[int, int] = {}
@@ -164,7 +210,7 @@ def main() -> None:
         if m.ano:
             por_ano[m.ano] = por_ano.get(m.ano, 0) + 1
     summary["normas_por_ano"] = {str(y): por_ano[y] for y in sorted(por_ano)}
-    write_results(achados, summary, out_dir)
+    write_results(achados, summary, out_dir, quorum_report=quorum_report)
     print("      Summary:", json.dumps(summary, ensure_ascii=False), flush=True)
 
     print("[4/5] Generating Lean 4 theorems...", flush=True)
