@@ -1,4 +1,5 @@
 import BrLaw.Texto
+import BrLaw.Regras
 
 /-!
 # BrLaw.Evidencia: vínculo entre achados formais e texto-fonte exato
@@ -12,6 +13,11 @@ Fronteira explícita de verificação:
 * `DataExtraidaConfere` verifica no kernel do Lean (`decide +kernel`) a decodificação
   da frase de data por extenso na gramática estrita (`<dia> de <mês> de <ano>`) para
   `(dia, mes, ano)` junto com `BrLaw.Texto.dataValida dia mes ano = false`.
+* `ArtigoFormatacaoLC95Confere` verifica no kernel do Lean (`decide +kernel`) a
+  decodificação do cabeçalho de artigo (`decodificarCabecalhoArtigoLC95`) e do campo
+  canônico de sanção `/data` (`decodificarDataSancao`) do mesmo registro de origem,
+  junto com `dataSancao ≥ BrLaw.Regras.inicioVigenciaLC95` e
+  `BrLaw.Regras.formatacaoArtigoLC95Valida numero usaPrefixoArt usaOrdinal = false`.
 * `RegraSobreDadosExtraidos` explicita que o kernel verificou apenas a regra formal
   sobre os dados extraídos, sem prova formal da extração textual.
 -/
@@ -133,6 +139,142 @@ instance (ev : FonteTrecho) (dia mes ano : Nat) :
     (Decidable (decodificarDataExtenso ev.trechoExato = some (dia, mes, ano) ∧
       BrLaw.Texto.dataValida dia mes ano = false))
 
+private def ehMaiusculaAscii (c : Char) : Bool :=
+  'A' ≤ c && c ≤ 'Z'
+
+private def ehTraco (c : Char) : Bool :=
+  c == '-' || c == '–' || c == '—'
+
+private def ehMarcadorOrdinal (c : Char) : Bool :=
+  c == 'º' || c == '°'
+
+private def pularEspacos : List Char → List Char
+  | c :: rest => if ehEspaco c then pularEspacos rest else c :: rest
+  | [] => []
+
+private def consumirPrefixoArtigo (cs : List Char) : Option (Bool × List Char) :=
+  match cs with
+  | c1 :: c2 :: c3 :: rest =>
+    if minusculaPt c1 == 'a' && minusculaPt c2 == 'r' && minusculaPt c3 == 't' then
+      match rest with
+      | '.' :: rest' => some (true, rest')
+      | c4 :: c5 :: c6 :: rest' =>
+        if minusculaPt c4 == 'i' && minusculaPt c5 == 'g' && minusculaPt c6 == 'o' then
+          match rest' with
+          | '.' :: rest'' => some (false, rest'')
+          | _ => some (false, rest')
+        else
+          none
+      | _ => none
+    else
+      none
+  | _ => none
+
+private def consumirDigitosArtigo (cs : List Char) : Option (Nat × List Char) :=
+  let rec go : List Char → Nat → Nat → Option (Nat × List Char)
+    | c :: rest, len, acc =>
+      match digitoNat c with
+      | some d =>
+        if len < 4 then go rest (len + 1) (acc * 10 + d)
+        else none
+      | none =>
+        if len ≥ 1 && acc > 0 then some (acc, c :: rest) else none
+    | [], len, acc =>
+      if len ≥ 1 && acc > 0 then some (acc, []) else none
+  go cs 0 0
+
+private def ehSeparadorCabecalhoFinal : List Char → Bool
+  | [] => false
+  | c :: rest =>
+    if ehEspaco c then true
+    else if c == '.' || c == ',' then
+      match rest with
+      | next :: _ => !ehTraco next
+      | [] => true
+    else if ehTraco c then
+      match rest with
+      | next :: _ => ehEspaco next
+      | [] => true
+    else
+      false
+
+private def consumirSufixoESeparador (cs : List Char) : Bool :=
+  match cs with
+  | d :: suf :: rest =>
+    if ehTraco d && ehMaiusculaAscii suf then
+      ehSeparadorCabecalhoFinal rest
+    else
+      ehSeparadorCabecalhoFinal cs
+  | _ => ehSeparadorCabecalhoFinal cs
+
+/-- Decodifica estritamente o cabeçalho inicial de um artigo para a regra de
+    formatação da LC 95/1998, retornando `(numero, usaPrefixoArt, usaOrdinal)`. -/
+def decodificarCabecalhoArtigoLC95 (s : String) : Option (Nat × Bool × Bool) :=
+  match consumirPrefixoArtigo s.toList with
+  | none => none
+  | some (usaPrefixoArt, afterPrefix) =>
+    match consumirDigitosArtigo (pularEspacos afterPrefix) with
+    | none => none
+    | some (numero, afterDigits) =>
+      let (usaOrdinal, afterOrd) :=
+        match pularEspacos afterDigits with
+        | c :: rest =>
+          if ehMarcadorOrdinal c then (true, rest)
+          else (false, afterDigits)
+        | [] => (false, afterDigits)
+      if consumirSufixoESeparador afterOrd then
+        some (numero, usaPrefixoArt, usaOrdinal)
+      else
+        none
+
+/-- Decodifica estritamente o campo canônico `"data":"YYYY-MM-DD"` do catálogo SAPL
+    em `Dia` (`YYYYMMDD`), exigindo dígitos ASCII de largura fixa e data gregoriana válida. -/
+def decodificarDataSancao (s : String) : Option Dia :=
+  match s.toList with
+  | ['"', 'd', 'a', 't', 'a', '"', ':', '"',
+     y1, y2, y3, y4, '-', m1, m2, '-', d1, d2, '"'] =>
+    match digitoNat y1, digitoNat y2, digitoNat y3, digitoNat y4,
+          digitoNat m1, digitoNat m2, digitoNat d1, digitoNat d2 with
+    | some y1, some y2, some y3, some y4, some m1, some m2, some d1, some d2 =>
+      let ano := ((y1 * 10 + y2) * 10 + y3) * 10 + y4
+      let mes := m1 * 10 + m2
+      let dia := d1 * 10 + d2
+      if ano ≥ 1 && BrLaw.Texto.dataValida dia mes ano then
+        some (ano * 10000 + mes * 100 + dia)
+      else
+        none
+    | _, _, _, _, _, _, _, _ => none
+  | _ => none
+
+/-- Evidência verificada pelo kernel para `formatacao_artigo_lc95`:
+    o trecho textual decodifica estritamente para `(numero, usaPrefixoArt, usaOrdinal)`,
+    o metadado canônico `/data` do mesmo registro de origem decodifica para `dataSancao`
+    a partir da vigência da LC 95/1998 (`inicioVigenciaLC95`), e a formatação viola
+    `formatacaoArtigoLC95Valida`. -/
+def ArtigoFormatacaoLC95Confere
+    (art data : FonteTrecho)
+    (numero : Nat)
+    (usaPrefixoArt usaOrdinal : Bool)
+    (dataSancao : Dia) : Prop :=
+  art.tipoFonte = .textoExtraido ∧
+  data.tipoFonte = .catalogoSapl ∧
+  data.ponteiroJson = "/data" ∧
+  art.sourceId = data.sourceId ∧
+  art.urn = data.urn ∧
+  decodificarCabecalhoArtigoLC95 art.trechoExato = some (numero, usaPrefixoArt, usaOrdinal) ∧
+  decodificarDataSancao data.trechoExato = some dataSancao ∧
+  dataSancao ≥ BrLaw.Regras.inicioVigenciaLC95 ∧
+  BrLaw.Regras.formatacaoArtigoLC95Valida numero usaPrefixoArt usaOrdinal = false
+
+instance
+    (art data : FonteTrecho)
+    (numero : Nat)
+    (usaPrefixoArt usaOrdinal : Bool)
+    (dataSancao : Dia) :
+    Decidable (ArtigoFormatacaoLC95Confere art data numero usaPrefixoArt usaOrdinal dataSancao) := by
+  unfold ArtigoFormatacaoLC95Confere
+  infer_instance
+
 /-- Regra verificada pelo kernel sobre dados extraídos sem prova formal da extração textual. -/
 def RegraSobreDadosExtraidos (_evidencias : List FonteTrecho) (regra : Prop) : Prop :=
   regra
@@ -145,5 +287,14 @@ example : decodificarDataExtenso "31 de abril de 2024" = some (31, 4, 2024) := b
 example : decodificarDataExtenso "31 de Março de 2024" = some (31, 3, 2024) := by decide
 example : decodificarDataExtenso "31º de abril de 2024" = none := by decide
 example : decodificarDataExtenso "31/04/2024" = none := by decide
+example : decodificarCabecalhoArtigoLC95 "Art. 10º Dez." = some (10, true, true) := by decide
+example : decodificarCabecalhoArtigoLC95 "Art. 1 ° Um." = some (1, true, true) := by decide
+example : decodificarCabecalhoArtigoLC95 "Artigo\n7º Quebra." = some (7, false, true) := by decide
+example : decodificarCabecalhoArtigoLC95 "Artigo 41- Os recursos" = some (41, false, false) := by decide
+example : decodificarCabecalhoArtigoLC95 "Art. 9º-A Nove A." = some (9, true, true) := by decide
+example : decodificarCabecalhoArtigoLC95 "Art. 1o OCR." = none := by decide
+example : decodificarCabecalhoArtigoLC95 "Art 9. Bare." = none := by decide
+example : decodificarDataSancao "\"data\":\"1998-05-28\"" = some 19980528 := by decide
+example : decodificarDataSancao "\"data\":\"2024-02-30\"" = none := by decide
 
 end BrLaw.Evidencia

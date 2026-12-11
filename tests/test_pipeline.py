@@ -935,12 +935,85 @@ Art. 2º Esta Lei entra em vigor na data de sua publicação.
             with self.subTest(name=name):
                 meta = self._mk_meta(700, data=data, ano=int(data[:4]))
                 achados, _ = analyze_corpus([meta], {meta.urn: parse_norma_text(text)})
+                fmt_findings = [a for a in achados if a.categoria == "formatacao_artigo_lc95"]
                 fmts = [
                     (a.payload["numero"], a.payload["usa_prefixo_art"], a.payload["usa_ordinal"])
-                    for a in achados
-                    if a.categoria == "formatacao_artigo_lc95"
+                    for a in fmt_findings
                 ]
                 self.assertEqual(fmts, expected)
+                for a in fmt_findings:
+                    self.assertEqual(a.extracao, "verificada_no_kernel")
+                    self.assertEqual(a.payload["data_sancao"], int(data.replace("-", "")))
+                    self.assertEqual([ev.papel for ev in a.evidencias], ["artigo_formatacao", "metadado_sancao"])
+                    self.assertEqual(a.evidencias[0].tipo_fonte, "texto_extraido")
+                    self.assertEqual(a.evidencias[1].tipo_fonte, "catalogo_sapl")
+                    self.assertEqual(a.evidencias[1].ponteiro_json, "/data")
+                    self.assertEqual(a.evidencias[1].trecho_exato, f'"data":"{data}"')
+
+        # Bare "Art " without dot is unsupported by the strict Lean grammar -> stays nao_verificada.
+        meta_bare = self._mk_meta(701, data="2024-06-15", ano=2024)
+        bare_text = "Art 9. Nove sem ponto no prefixo.\n"
+        achados_bare, summary_bare = analyze_corpus([meta_bare], {meta_bare.urn: parse_norma_text(bare_text)})
+        bare_fmts = [a for a in achados_bare if a.categoria == "formatacao_artigo_lc95"]
+        self.assertEqual(len(bare_fmts), 1)
+        self.assertEqual(bare_fmts[0].extracao, "nao_verificada")
+        self.assertEqual([ev.papel for ev in bare_fmts[0].evidencias], ["artigo_formatacao", "metadado_sancao"])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out_dir = root / "resultados"
+            write_results(bare_fmts, summary_bare, out_dir)
+            self.assertEqual(generate_lean(out_dir / "achados.json", root, module_name="BareFallback"), 1)
+            lean_code = (root / "BrLaw" / "Achados" / "BareFallback.lean").read_text(encoding="utf-8")
+            self.assertIn("BrLaw.Evidencia.RegraSobreDadosExtraidos", lean_code)
+            self.assertIn("BrLaw.Regras.formatacaoArtigoLC95Valida 9 true false = false", lean_code)
+            self.assertNotIn("BrLaw.Evidencia.ArtigoFormatacaoLC95Confere", lean_code)
+
+        # Duplicate URN across distinct source_ids cannot prove text/metadata come from the same record.
+        shared_urn = "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2024-06-15;940"
+        meta_940 = NormaMeta(
+            urn=shared_urn,
+            source_id=940,
+            tipo_id=1,
+            tipo_sigla="LO",
+            tipo_descricao="Lei Ordinária",
+            numero="940",
+            ano=2024,
+            data="2024-06-15",
+            data_publicacao="2024-06-20",
+            ementa="Registro 940",
+            url_norma="https://sapl.marechalcandidorondon.pr.leg.br/norma/940",
+            url_pdf=None,
+        )
+        meta_941 = NormaMeta(
+            urn=shared_urn,
+            source_id=941,
+            tipo_id=1,
+            tipo_sigla="LO",
+            tipo_descricao="Lei Ordinária",
+            numero="940",
+            ano=2024,
+            data="2024-06-15",
+            data_publicacao="2024-06-20",
+            ementa="Registro 941",
+            url_norma="https://sapl.marechalcandidorondon.pr.leg.br/norma/941",
+            url_pdf=None,
+        )
+        # Simulates extract_corpus_texts overwriting URN-keyed text from source 940 with source 941.
+        parsed_by_urn_dup = {shared_urn: parse_norma_text("Art. 1º Um.\nArt. 10. Dez.\n")}
+        parsed_by_urn_dup[shared_urn] = parse_norma_text("Art. 1º Um.\nArt. 10º Dez.\n")
+        dup_achados, dup_summary = analyze_corpus([meta_940, meta_941], parsed_by_urn_dup)
+        dup_fmts = [a for a in dup_achados if a.categoria == "formatacao_artigo_lc95"]
+        self.assertEqual(len(dup_fmts), 2)
+        for a in dup_fmts:
+            self.assertEqual(a.extracao, "nao_verificada")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out_dir = root / "resultados"
+            write_results(dup_fmts, dup_summary, out_dir)
+            self.assertEqual(generate_lean(out_dir / "achados.json", root, module_name="DupUrnFallback"), 2)
+            lean_code = (root / "BrLaw" / "Achados" / "DupUrnFallback.lean").read_text(encoding="utf-8")
+            self.assertIn("BrLaw.Evidencia.RegraSobreDadosExtraidos", lean_code)
+            self.assertNotIn("BrLaw.Evidencia.ArtigoFormatacaoLC95Confere", lean_code)
 
     def test_lc95_article_gaps_vetoed_suffixes_and_duplicates(self) -> None:
         cases = [
@@ -1108,6 +1181,13 @@ III - terceiro.
             self.assertIn(cat, CATEGORY_META)
         for a in achados_full:
             self.assertNotIn("\n", a.detalhe)
+        wrapped_fmts = [a for a in achados_full if a.categoria == "formatacao_artigo_lc95"]
+        self.assertEqual(len(wrapped_fmts), 2)
+        for a in wrapped_fmts:
+            self.assertEqual(a.extracao, "verificada_no_kernel")
+            self.assertEqual([ev.papel for ev in a.evidencias], ["artigo_formatacao", "metadado_sancao"])
+            self.assertEqual(a.evidencias[1].trecho_exato, '"data":"2024-06-15"')
+        self.assertTrue(any(a.evidencias[0].trecho_exato.startswith("Artigo\n7º") for a in wrapped_fmts))
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -1116,7 +1196,7 @@ III - terceiro.
             n = generate_lean(out_dir / "achados.json", root, module_name="Mcr")
             self.assertEqual(n, len(achados_full))
             lean_code = (root / "BrLaw" / "Achados" / "Mcr.lean").read_text(encoding="utf-8")
-            self.assertIn("BrLaw.Regras.formatacaoArtigoLC95Valida", lean_code)
+            self.assertIn("BrLaw.Evidencia.ArtigoFormatacaoLC95Confere", lean_code)
             self.assertIn("BrLaw.Regras.paragrafoNumeradoIsolado", lean_code)
             self.assertIn("BrLaw.duplicados", lean_code)
             self.assertIn("BrLaw.saltos", lean_code)
@@ -1893,6 +1973,49 @@ III - terceiro.
             self.assertEqual(shard2.read_text(encoding="utf-8"), prior_shard2)
             self.assertEqual(valid_root.read_text(encoding="utf-8"), prior_root)
 
+            # LC 95 article formatting verified evidence tampering checks.
+            lc95_text = "Art. 1º Um.\nArt. 10º Dez com ordinal indevido.\n"
+            lc95_achados, lc95_summary = analyze_corpus([meta], {meta.urn: parse_norma_text(lc95_text)})
+            lc95_findings = [a for a in lc95_achados if a.categoria == "formatacao_artigo_lc95"]
+            self.assertEqual(len(lc95_findings), 1)
+            self.assertEqual(lc95_findings[0].extracao, "verificada_no_kernel")
+            lc95_out = root / "lc95_res"
+            write_results(lc95_findings, lc95_summary, lc95_out)
+            lc95_raw = json.loads((lc95_out / "achados.json").read_text(encoding="utf-8"))
+
+            lc95_mutations = [
+                ("tampered_numero", lambda it: it["payload"].__setitem__("numero", 11)),
+                ("tampered_heading_quote", lambda it: it["evidencias"][0].__setitem__("trecho_exato", "Art. 10. Dez correto.")),
+                ("missing_sanction_ev", lambda it: it.__setitem__("evidencias", [it["evidencias"][0]])),
+                ("wrong_pointer", lambda it: it["evidencias"][1].__setitem__("ponteiro_json", "/data_publicacao")),
+                ("pre_cutoff_date", lambda it: (
+                    it["payload"].__setitem__("data_sancao", 19980527),
+                    it["evidencias"][1].__setitem__("trecho_exato", '"data":"1998-05-27"'),
+                )),
+                ("malformed_date", lambda it: (
+                    it["payload"].__setitem__("data_sancao", 20240230),
+                    it["evidencias"][1].__setitem__("trecho_exato", '"data":"2024-02-30"'),
+                )),
+                ("mismatched_source_id", lambda it: it["evidencias"][1].__setitem__("source_id", 7002)),
+                ("mismatched_urn", lambda it: it["evidencias"][1].__setitem__("urn", meta.urn + "9")),
+                (
+                    "zero_width_heading_span",
+                    lambda it: it["evidencias"][0].__setitem__("fim", it["evidencias"][0]["inicio"]),
+                ),
+                (
+                    "zero_width_sanction_span",
+                    lambda it: it["evidencias"][1].__setitem__("fim", it["evidencias"][1]["inicio"]),
+                ),
+            ]
+            for mut_name, mut_fn in lc95_mutations:
+                with self.subTest(lc95_mutation=mut_name):
+                    mutated = json.loads(json.dumps(lc95_raw))
+                    mut_fn(mutated[0])
+                    mut_path = lc95_out / f"{mut_name}.json"
+                    mut_path.write_text(json.dumps(mutated), encoding="utf-8")
+                    with self.assertRaises(ValueError):
+                        generate_lean(mut_path, root, module_name=f"Bad_{mut_name}")
+
     def test_verified_evidence_theorems_under_lean(self) -> None:
         lake = _require_lean_fixture_lake(self, "verify extracted-evidence theorems under Lean")
         meta = NormaMeta(
@@ -1909,19 +2032,23 @@ III - terceiro.
             url_norma="https://sapl.marechalcandidorondon.pr.leg.br/norma/7001",
             url_pdf=None,
         )
-        text = "Art. 1º O prazo encerra em 31 de abril de 2024.\n"
+        text = "Art. 1º O prazo encerra em 31 de abril de 2024.\nArt. 10º Dez com ordinal indevido.\n"
         achados, summary = analyze_corpus([meta], {meta.urn: parse_norma_text(text)})
-        date_findings = [a for a in achados if a.categoria == "data_impossivel"]
-        self.assertEqual(len(date_findings), 1)
+        verified_findings = [
+            a for a in achados if a.categoria in ("data_impossivel", "formatacao_artigo_lc95")
+        ]
+        self.assertEqual(len(verified_findings), 2)
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             out_dir = root / "resultados"
-            write_results(date_findings, summary, out_dir)
+            write_results(verified_findings, summary, out_dir)
             achados_path = out_dir / "achados.json"
-            self.assertEqual(generate_lean(achados_path, root, module_name="Valid"), 1)
+            self.assertEqual(generate_lean(achados_path, root, module_name="Valid"), 2)
             valid_lean = root / "BrLaw" / "Achados" / "Valid.lean"
             valid_code = valid_lean.read_text(encoding="utf-8")
+            self.assertIn("BrLaw.Evidencia.DataExtraidaConfere", valid_code)
+            self.assertIn("BrLaw.Evidencia.ArtigoFormatacaoLC95Confere", valid_code)
 
             repo_root = Path(__file__).resolve().parent.parent
             ok = subprocess.run(
@@ -1943,6 +2070,30 @@ III - terceiro.
                 text=True,
             )
             self.assertNotEqual(bad.returncode, 0, "Tampered DataExtraidaConfere theorem unexpectedly compiled")
+
+            # Bypass Python validation by mutating generated Lean literals for ArtigoFormatacaoLC95Confere.
+            lc95_lean_mutations = [
+                ("lc95_tampered_numero", " 10 true true 20240615 :=", " 11 true true 20240615 :="),
+                ("lc95_tampered_cutoff", '\\"data\\":\\"2024-06-15\\"', '\\"data\\":\\"1998-05-27\\"'),
+                ("lc95_tampered_origin", 'ponteiroJson := "/data"', 'ponteiroJson := "/data_publicacao"'),
+            ]
+            for mut_name, old_lit, new_lit in lc95_lean_mutations:
+                with self.subTest(lean_mutation=mut_name):
+                    mut_code = valid_code.replace(old_lit, new_lit, 1)
+                    self.assertNotEqual(mut_code, valid_code)
+                    mut_lean = root / "BrLaw" / "Achados" / f"{mut_name}.lean"
+                    mut_lean.write_text(mut_code, encoding="utf-8")
+                    res = subprocess.run(
+                        [lake, "env", "lean", str(mut_lean)],
+                        cwd=repo_root,
+                        capture_output=True,
+                        text=True,
+                    )
+                    self.assertNotEqual(
+                        res.returncode,
+                        0,
+                        f"Tampered ArtigoFormatacaoLC95Confere ({mut_name}) unexpectedly compiled",
+                    )
 
     def test_lean_fixture_opt_in_fails_when_lake_missing(self) -> None:
         with mock.patch.dict(os.environ, {}, clear=False):
@@ -6703,7 +6854,7 @@ def _build_negative_control_cases() -> list[dict]:
         {
             "name": "formatacao_artigo_lc95",
             "categoria": "formatacao_artigo_lc95",
-            "lean_token": "BrLaw.Regras.formatacaoArtigoLC95Valida",
+            "lean_token": "BrLaw.Evidencia.ArtigoFormatacaoLC95Confere",
             "bad": [
                 (
                     _make_meta(940, "LO", "940", "2020-06-01", data_publicacao="2020-06-02"),
@@ -6720,7 +6871,12 @@ def _build_negative_control_cases() -> list[dict]:
             ],
             "expect": {
                 "norma_origem": "LO 940/2020",
-                "payload": {"numero": 10, "usa_prefixo_art": True, "usa_ordinal": True},
+                "payload": {
+                    "numero": 10,
+                    "usa_prefixo_art": True,
+                    "usa_ordinal": True,
+                    "data_sancao": 20200601,
+                },
             },
         },
         {
