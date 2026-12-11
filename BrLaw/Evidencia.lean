@@ -22,6 +22,9 @@ Fronteira explícita de verificação:
 * `ArtigoFormatacaoLC95Confere` verifica o cabeçalho de artigo (`decodificarCabecalhoArtigoLC95`)
   e o campo canônico `/data` (`decodificarDataSancao`) do mesmo registro de origem com
   violação de `formatacaoArtigoLC95Valida` a partir de `inicioVigenciaLC95`.
+* `ClausulaRevogacaoGenericaConfere` verifica a cláusula genérica de revogação no texto-fonte
+  (`ehClausulaRevogacaoGenerica`) e o campo canônico `/data` (`decodificarDataSancao`) da mesma
+  norma com `clausulaRevogacaoGenericaProibida = true` (LC 107/2001).
 * `PublicacaoAnteriorSancaoExtraidaConfere` verifica par canônico `/data` e `/data_publicacao`
   do mesmo registro de catálogo e `publicacaoAnteriorSancao`.
 * `PrazoVencidoExtraidoConfere` verifica frase de prazo com verbo gatilho + `/data_publicacao`
@@ -1305,6 +1308,78 @@ instance
     (dataSancao : Dia) :
     Decidable (ArtigoFormatacaoLC95Confere art data numero usaPrefixoArt usaOrdinal dataSancao) := by
   unfold ArtigoFormatacaoLC95Confere
+  infer_instance
+
+private def dividirPalavrasEstrito (cs : List Char) : Option (List (List Char)) :=
+  let rec go (rest : List Char) (cur : List Char) (acc : List (List Char)) :
+      Option (List (List Char)) :=
+    match rest with
+    | [] =>
+      if cur.isEmpty then none
+      else some (cur.reverse :: acc).reverse
+    | c :: more =>
+      if ehEspaco c then
+        if cur.isEmpty then go more [] acc
+        else go more [] (cur.reverse :: acc)
+      else
+        go more (c :: cur) acc
+  match cs with
+  | [] => none
+  | c0 :: _ =>
+    if ehEspaco c0 then none
+    else go cs [] []
+
+/-- Reconhece estritamente o texto-fonte da cláusula genérica de revogação
+    (`revogam-se`/`revogada`/`revogadas` + `as` + `disposições` + `em` + `contrário`),
+    em paridade estrita com `RE_REVOGACAO_GENERICA` (sem espaços nas bordas nem texto extra). -/
+def ehClausulaRevogacaoGenerica (s : String) : Bool :=
+  match dividirPalavrasEstrito (BrLaw.Texto.stringToChars s) with
+  | some [w1, w2, w3, w4, w5] =>
+    let l1 := w1.map minusculaPt
+    let l2 := w2.map minusculaPt
+    let l3 := w3.map minusculaPt
+    let l4 := w4.map minusculaPt
+    let l5 := w5.map minusculaPt
+    let ok1 :=
+      l1 == ['r', 'e', 'v', 'o', 'g', 'a', 'm', '-', 's', 'e'] ||
+      l1 == ['r', 'e', 'v', 'o', 'g', 'a', 'd', 'a'] ||
+      l1 == ['r', 'e', 'v', 'o', 'g', 'a', 'd', 'a', 's']
+    let ok2 := l2 == ['a', 's']
+    let ok3 :=
+      match l3 with
+      | ['d', 'i', 's', 'p', 'o', 's', 'i', c1, c2, 'e', 's'] =>
+        (c1 == 'c' || c1 == 'ç') &&
+        (c2 == 'o' || c2 == 'õ' || c2 == 'Õ')
+      | _ => false
+    let ok4 := l4 == ['e', 'm']
+    let ok5 :=
+      match l5 with
+      | ['c', 'o', 'n', 't', 'r', c1, 'r', 'i', 'o'] =>
+        c1 == 'a' || c1 == 'á' || c1 == 'Á'
+      | _ => false
+    ok1 && ok2 && ok3 && ok4 && ok5
+  | _ => false
+
+/-- Evidência verificada pelo kernel para `clausula_revogacao_generica`:
+    o trecho textual é reconhecido estritamente como cláusula genérica de revogação,
+    o metadado canônico `/data` da mesma norma decodifica para `dataNorma`,
+    e a norma foi promulgada a partir de `inicioVedacaoRevogacaoGenerica` (LC 107/2001). -/
+def ClausulaRevogacaoGenericaConfere
+    (evClausula evData : FonteTrecho) (dataNorma : Dia) : Prop :=
+  evClausula.papel = "clausula_revogacao_generica" ∧
+  evClausula.tipoFonte = .textoExtraido ∧
+  evClausula.ponteiroJson = "" ∧
+  evData.papel = "data_norma" ∧
+  evData.tipoFonte = .catalogoSapl ∧
+  evData.ponteiroJson = "/data" ∧
+  mesmaFonteTextoCatalogo evClausula evData = true ∧
+  ehClausulaRevogacaoGenerica evClausula.trechoExato = true ∧
+  decodificarDataSancao evData.trechoExato = some dataNorma ∧
+  BrLaw.Regras.clausulaRevogacaoGenericaProibida dataNorma = true
+
+instance (evClausula evData : FonteTrecho) (dataNorma : Dia) :
+    Decidable (ClausulaRevogacaoGenericaConfere evClausula evData dataNorma) := by
+  unfold ClausulaRevogacaoGenericaConfere
   infer_instance
 
 /-- Evidência verificada pelo kernel: campos canônicos `/data` e `/data_publicacao` do mesmo

@@ -1013,4 +1013,48 @@ theorem exemplo_bloco_credito_partes_conflito_rejeitado :
              "TOTAL R$ 100.000,00"] }
       10000000 [4000000, 5000000] := by decide +kernel
 
+-- 7) todosDuplicados (múltiplas designações + adulteração não-inicial + lista vazia)
+theorem exemplo_todos_duplicados_multiplos_confere :
+    todosDuplicados [100, 200, 100, 300, 200] [100, 200] = true := by decide +kernel
+
+theorem exemplo_todos_duplicados_segundo_adulterado_rejeitado :
+    todosDuplicados [100, 200, 100, 300, 200] [100, 300] = false := by decide +kernel
+
+theorem exemplo_todos_duplicados_vazio_rejeitado :
+    todosDuplicados [100, 100] [] = false := by decide +kernel
+
+-- 8) clausula_revogacao_generica (positivos + controles negativos)
+private def evRevGenClausula : Evidencia.FonteTrecho :=
+  mkTxt "clausula_revogacao_generica" "urn:lo:5492" "sha_txt_5492"
+    "Revogam-se as disposições em contrário" 5492 100 138
+
+private def evRevGenData : Evidencia.FonteTrecho :=
+  mkCatField "data_norma" "urn:lo:5492" "sha_cat_5492" "data" "\"data\":\"2001-04-27\"" 5492
+
+theorem exemplo_clausula_revogacao_generica_confere :
+    Evidencia.ClausulaRevogacaoGenericaConfere evRevGenClausula evRevGenData 20010427 := by
+  decide +kernel
+
+theorem exemplo_clausula_revogacao_generica_multilinha_sem_acento_confere :
+    Evidencia.ClausulaRevogacaoGenericaConfere
+      { evRevGenClausula with trechoExato := "revogadas as\ndisposicoes em\ncontrario" }
+      evRevGenData 20010427 := by decide +kernel
+
+theorem exemplo_clausula_revogacao_generica_frase_estranha_rejeitada :
+    ¬ Evidencia.ClausulaRevogacaoGenericaConfere
+      { evRevGenClausula with trechoExato := "Esta Lei entra em vigor na data" }
+      evRevGenData 20010427 := by decide +kernel
+
+theorem exemplo_clausula_revogacao_generica_data_anterior_corte_rejeitada :
+    ¬ Evidencia.ClausulaRevogacaoGenericaConfere
+      evRevGenClausula
+      { evRevGenData with trechoExato := "\"data\":\"2001-04-26\"" }
+      20010426 := by decide +kernel
+
+theorem exemplo_clausula_revogacao_generica_fonte_divergente_rejeitada :
+    ¬ Evidencia.ClausulaRevogacaoGenericaConfere
+      evRevGenClausula
+      { evRevGenData with sourceId := 9999 }
+      20010427 := by decide +kernel
+
 end BrLaw.Exemplos

@@ -16,6 +16,7 @@ from scripts.analyze import (
     decode_repeated_word_pair_strict,
     decode_sanction_date_strict,
     decode_written_date_strict,
+    is_generic_repeal_clause_strict,
     is_supported_credit_block_strict,
     is_supported_fine_range_strict,
     is_supported_numeral_quote_strict,
@@ -44,6 +45,7 @@ VERIFIED_CATEGORIES = frozenset(
     {
         "data_impossivel",
         "formatacao_artigo_lc95",
+        "clausula_revogacao_generica",
         "publicacao_anterior_sancao",
         "prazo_vencido_na_publicacao",
         "numeral_extenso_divergente",
@@ -631,6 +633,29 @@ def _validate_item_evidence(item: dict) -> tuple[str, list[dict]]:
             raise ValueError(
                 f"Verified claim {item_id} catalog dates ({d_sancao}, {d_pub}) do not match payload"
             )
+    elif cat == "clausula_revogacao_generica":
+        if len(evidencias) != 2:
+            raise ValueError(f"Verified claim {item_id} expected 2 evidences, got {len(evidencias)}")
+        ev_clausula = _find_unique_ev(evidencias, "clausula_revogacao_generica", item_id)
+        ev_data = _find_unique_ev(evidencias, "data_norma", item_id)
+        _check_ev_kind(ev_clausula, "texto_extraido", "", item_id)
+        _check_ev_kind(ev_data, "catalogo_sapl", "/data", item_id)
+        _check_same_source(ev_clausula, ev_data, False, item_id)
+        clausula_quote = str(ev_clausula["trecho_exato"])
+        if not is_generic_repeal_clause_strict(clausula_quote):
+            raise ValueError(
+                f"Verified claim {item_id} clause quote {clausula_quote!r} is not a strict generic repeal clause"
+            )
+        d_norma = decode_sanction_date_strict(str(ev_data["trecho_exato"]))
+        expected_data = payload.get("data_norma")
+        if type(expected_data) is not int or d_norma != expected_data:
+            raise ValueError(
+                f"Verified claim {item_id} sanction date {d_norma} does not match payload {expected_data!r}"
+            )
+        if d_norma < 20010427:
+            raise ValueError(
+                f"Verified claim {item_id} sanction date {d_norma} precedes LC 107/2001 cutoff 20010427"
+            )
     elif cat == "prazo_vencido_na_publicacao":
         if len(evidencias) != 2:
             raise ValueError(f"Verified claim {item_id} expected 2 evidences, got {len(evidencias)}")
@@ -952,6 +977,19 @@ def _render_module(
                     f"{thm}_cabecalho {thm}_sancao "
                     f"{payload['numero']} {pref} {ordi} {payload['data_sancao']} := by decide +kernel"
                 )
+            elif cat == "clausula_revogacao_generica":
+                ev_clausula = _find_unique_ev(evidencias, "clausula_revogacao_generica", item["id"])
+                ev_data = _find_unique_ev(evidencias, "data_norma", item["id"])
+                lines.append(
+                    f"def {thm}_clausula : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(ev_clausula)}"
+                )
+                lines.append(
+                    f"def {thm}_data : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(ev_data)}"
+                )
+                lines.append(
+                    f"theorem {thm} : BrLaw.Evidencia.ClausulaRevogacaoGenericaConfere "
+                    f"{thm}_clausula {thm}_data {int(payload['data_norma'])} := by decide +kernel"
+                )
             elif cat == "palavra_repetida":
                 ev_lit = _fonte_trecho_lit(evidencias[0])
                 p1 = _escape_lean_str(str(payload["palavras"][0]))
@@ -1088,8 +1126,13 @@ def _render_module(
                 rule_prop = f"BrLaw.Texto.palavrasRepetidas [{ws}] = [0]"
             elif cat == "numeracao_duplicada":
                 xs = ", ".join(str(x) for x in payload["artigos_ordem"])
-                dup0 = payload["duplicados"][0]
-                rule_prop = f"(BrLaw.duplicados [{xs}]).contains {dup0} = true"
+                dups_list = payload.get("duplicados") or []
+                if not dups_list:
+                    raise ValueError(
+                        f"Fallback duplicate claim {item.get('id', '?')} has empty duplicados"
+                    )
+                dups = ", ".join(str(int(d)) for d in dups_list)
+                rule_prop = f"BrLaw.todosDuplicados [{xs}] [{dups}] = true"
             elif cat in ("remissao_norma_revogada", "remissao_artigo_revogado", "remissao_artigo_inexistente"):
                 rev = "true" if payload["revogada"] else "false"
                 ver = "true" if payload["verificavel"] else "false"
@@ -1135,8 +1178,13 @@ def _render_module(
                 rule_prop = f"BrLaw.Regras.paragrafoNumeradoIsolado [{ativos}] [{revs}] = true"
             elif cat in ("paragrafo_duplicado", "inciso_duplicado", "alinea_duplicada"):
                 xs = ", ".join(str(x) for x in payload["sequencia"])
-                dup0 = payload["duplicados"][0]
-                rule_prop = f"(BrLaw.duplicados [{xs}]).contains {dup0} = true"
+                dups_list = payload.get("duplicados") or []
+                if not dups_list:
+                    raise ValueError(
+                        f"Fallback duplicate claim {item.get('id', '?')} has empty duplicados"
+                    )
+                dups = ", ".join(str(int(d)) for d in dups_list)
+                rule_prop = f"BrLaw.todosDuplicados [{xs}] [{dups}] = true"
             elif cat in (
                 "salto_numeracao_artigo",
                 "salto_numeracao_paragrafo",

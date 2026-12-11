@@ -1101,6 +1101,48 @@ def decode_sanction_date_strict(quote: str) -> int | None:
     return decode_catalog_date_field_strict("data", quote)
 
 
+_GENERIC_REPEAL_WS = " \t\n\r\xa0"
+
+
+def is_generic_repeal_clause_strict(quote: str) -> bool:
+    """Recognize exact generic repeal clause span matching BrLaw.Evidencia.ehClausulaRevogacaoGenerica."""
+    if not quote or quote[0] in _GENERIC_REPEAL_WS or quote[-1] in _GENERIC_REPEAL_WS:
+        return False
+    tokens: list[str] = []
+    cur: list[str] = []
+    for ch in quote:
+        if ch in _GENERIC_REPEAL_WS:
+            if cur:
+                tokens.append("".join(cur))
+                cur = []
+        else:
+            cur.append(ch)
+    if cur:
+        tokens.append("".join(cur))
+    if len(tokens) != 5:
+        return False
+
+    def _lower_ascii(s: str) -> str:
+        return "".join(chr(ord(c) + 32) if "A" <= c <= "Z" else c for c in s)
+
+    w1, w2, w3, w4, w5 = (_lower_ascii(t) for t in tokens)
+    if w1 not in ("revogam-se", "revogada", "revogadas"):
+        return False
+    if w2 != "as" or w4 != "em":
+        return False
+    if (
+        len(w3) != 11
+        or w3[:7] != "disposi"
+        or w3[7] not in "cçÇ"
+        or w3[8] not in "oõÕ"
+        or w3[9:] != "es"
+    ):
+        return False
+    if len(w5) != 9 or w5[:5] != "contr" or w5[5] not in "aáÁ" or w5[6:] != "rio":
+        return False
+    return True
+
+
 def decode_catalog_date_field_strict(field_name: str, quote: str) -> int | None:
     """Decode exact canonical JSON date fragment `"field":"YYYY-MM-DD"` matching Lean."""
     prefix = f'"{field_name}":"'
@@ -1995,6 +2037,10 @@ def analyze_corpus(
                 text_span_evidence(meta, parsed, parsed.clausula_revogacao_generica_span, "clausula_revogacao_generica"),
                 catalog_field_evidence(meta, "data", "data_norma"),
             ]
+            rev_gen_verified = (
+                is_generic_repeal_clause_strict(evidencias[0].trecho_exato)
+                and decode_sanction_date_strict(evidencias[1].trecho_exato) == data_sancao_int
+            )
             achados.append(
                 Achado(
                     id=aid,
@@ -2013,7 +2059,7 @@ def analyze_corpus(
                     teorema=thm,
                     payload={"data_norma": data_sancao_int},
                     evidencias=evidencias,
-                    extracao="nao_verificada",
+                    extracao="verificada_no_kernel" if rev_gen_verified else "nao_verificada",
                 )
             )
 
