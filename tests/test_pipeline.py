@@ -84,7 +84,7 @@ from scripts.legislaturas import (
     validate_prefeitos,
 )
 from scripts.parse_norma import parse_norma_text
-from scripts.run_mcr import emit_and_verify_outputs
+from scripts.run_mcr import emit_and_verify_outputs, extract_corpus_texts
 from scripts.sources.sapl import NormaMeta, save_catalog, save_votacoes_cache
 from scripts.urn import build_urn
 
@@ -9312,7 +9312,9 @@ assert.ok(fallbackAuditItems[1].includes("Marcio Rauber"), fallbackAuditItems[1]
                     "cached_none": 10,
                     "none": 2,
                     "no_pdf": 15,
+                    "no_pdf_sem_url": 5,
                     "sem_url_pdf": 5,
+                    "skip_download": False,
                     "placeholder": 3,
                 },
             }
@@ -9627,6 +9629,417 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
   const extHtml = app.getEl("extraction-chart").innerHTML;
   assert.doesNotMatch(extHtml, /<svg/);
   assert.doesNotMatch(extHtml, /NaN/);
+}}
+""",
+                encoding="utf-8",
+            )
+            res = subprocess.run([node, str(probe)], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, f"node probe failed:\n{res.stdout}\n{res.stderr}")
+
+    def test_legislature_drilldown_matches_aggregate_and_excludes_unidentified_year_rows(self) -> None:
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_dir = root / "data"
+            data_dir.mkdir(parents=True)
+            res_dir = root / "resultados"
+            res_dir.mkdir(parents=True)
+            out_html = root / "site" / "index.html"
+            out_html.parent.mkdir(parents=True)
+
+            catalog = [
+                NormaMeta(
+                    source_id=2001,
+                    tipo_id=1,
+                    tipo_sigla="LO",
+                    tipo_descricao="Lei Ordinária",
+                    numero="100",
+                    ano=2022,
+                    data="2022-05-10",
+                    data_publicacao=None,
+                    ementa="Lei com data válida",
+                    urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2022-05-10;100",
+                    url_norma="https://example.org/norma/2001",
+                    url_pdf="https://example.org/2001.pdf",
+                ),
+                NormaMeta(
+                    source_id=2002,
+                    tipo_id=1,
+                    tipo_sigla="LO",
+                    tipo_descricao="Lei Ordinária",
+                    numero="101",
+                    ano=2022,
+                    data="",
+                    data_publicacao=None,
+                    ementa="Lei sem data no catálogo",
+                    urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2022;101",
+                    url_norma="https://example.org/norma/2002",
+                    url_pdf="https://example.org/2002.pdf",
+                ),
+                NormaMeta(
+                    source_id=2003,
+                    tipo_id=1,
+                    tipo_sigla="LO",
+                    tipo_descricao="Lei Ordinária",
+                    numero="102",
+                    ano=2022,
+                    data="data-invalida",
+                    data_publicacao=None,
+                    ementa="Lei com data inválida no catálogo",
+                    urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2022;102",
+                    url_norma="https://example.org/norma/2003",
+                    url_pdf="https://example.org/2003.pdf",
+                ),
+            ]
+            save_catalog(catalog, data_dir / "catalog.json")
+
+            achados = [
+                {
+                    "id": "MCR-2022-VALID",
+                    "categoria": "data_impossivel",
+                    "grau": "certo",
+                    "norma_origem": "LO 100/2022",
+                    "urn_origem": catalog[0].urn,
+                    "url_origem": catalog[0].url_norma,
+                    "detalhe": "Data impossível em norma com data válida",
+                    "teorema": "t_valid",
+                    "evidencia": "kernel_verified",
+                    "extracao": "verificada_no_kernel",
+                },
+                {
+                    "id": "MCR-2022-MISSING",
+                    "categoria": "data_impossivel",
+                    "grau": "certo",
+                    "norma_origem": "LO 101/2022",
+                    "urn_origem": catalog[1].urn,
+                    "url_origem": catalog[1].url_norma,
+                    "detalhe": "Data impossível em norma sem data de catálogo",
+                    "teorema": "t_missing",
+                    "evidencia": "kernel_verified",
+                    "extracao": "verificada_no_kernel",
+                },
+                {
+                    "id": "MCR-2022-INVALID",
+                    "categoria": "data_impossivel",
+                    "grau": "certo",
+                    "norma_origem": "LO 102/2022",
+                    "urn_origem": catalog[2].urn,
+                    "url_origem": catalog[2].url_norma,
+                    "detalhe": "Data impossível em norma com data inválida",
+                    "teorema": "t_invalid",
+                    "evidencia": "kernel_verified",
+                    "extracao": "verificada_no_kernel",
+                },
+            ]
+            resumo = {
+                "normas_no_catalogo": 3,
+                "normas_com_texto": 3,
+                "total_achados": 3,
+                "por_categoria": {"data_impossivel": 3},
+                "extracao": {},
+            }
+            (res_dir / "achados.json").write_text(json.dumps(achados), encoding="utf-8")
+            (res_dir / "resumo.json").write_text(json.dumps(resumo), encoding="utf-8")
+            generate_site(res_dir, out_html, data_dir=data_dir)
+
+            probe = root / "probe_leg_parity.mjs"
+            probe.write_text(
+                rf"""
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import vm from "node:vm";
+
+const html = fs.readFileSync({json.dumps(str(out_html))}, "utf8");
+const dataMatch = html.match(/<script id="law-data" type="application\/json">([\s\S]*?)<\/script>/);
+assert.ok(dataMatch);
+const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+const appJs = scripts[scripts.length - 1][1];
+
+const elements = new Map();
+function makeEl(id) {{
+  let _html = "";
+  const attrs = new Map();
+  const classes = new Set();
+  return {{
+    id,
+    hidden: false,
+    disabled: false,
+    value: "",
+    textContent: "",
+    get innerHTML() {{ return _html; }},
+    set innerHTML(v) {{ _html = String(v); }},
+    style: {{ display: "" }},
+    dataset: {{}},
+    parentElement: {{ clientWidth: 720 }},
+    classList: {{
+      add(c) {{ classes.add(c); }},
+      remove(c) {{ classes.delete(c); }},
+      toggle(c, f) {{ if (f === undefined) {{ if (classes.has(c)) classes.delete(c); else classes.add(c); }} else if (f) classes.add(c); else classes.delete(c); }},
+      contains(c) {{ return classes.has(c); }},
+    }},
+    setAttribute(k, v) {{ attrs.set(k, String(v)); }},
+    getAttribute(k) {{ return attrs.has(k) ? attrs.get(k) : null; }},
+    removeAttribute(k) {{ attrs.delete(k); }},
+    addEventListener() {{}},
+    querySelector() {{ return null; }},
+    querySelectorAll() {{ return []; }},
+    closest() {{ return null; }},
+    focus() {{}},
+    scrollIntoView() {{}},
+    getBoundingClientRect() {{ return {{ width: 720, height: 240 }}; }},
+  }};
+}}
+function getEl(id) {{
+  if (!elements.has(id)) elements.set(id, makeEl(id));
+  return elements.get(id);
+}}
+getEl("law-data").textContent = dataMatch[1];
+
+const winListeners = new Map();
+const locationObj = {{ hash: "#auditoria", pathname: "/index.html", search: "" }};
+const sandbox = {{
+  console,
+  URLSearchParams,
+  setTimeout,
+  clearTimeout,
+  requestAnimationFrame: fn => fn(),
+  location: locationObj,
+  history: {{
+    replaceState(_s, _t, url) {{
+      const i = String(url).indexOf("#");
+      locationObj.hash = i >= 0 ? String(url).slice(i) : "";
+    }},
+  }},
+  window: {{
+    innerWidth: 1200,
+    addEventListener(type, fn) {{
+      if (!winListeners.has(type)) winListeners.set(type, []);
+      winListeners.get(type).push(fn);
+    }},
+    scrollTo() {{}},
+  }},
+  document: {{
+    activeElement: null,
+    body: {{ style: {{ overflow: "" }} }},
+    getElementById: getEl,
+    querySelector() {{ return null; }},
+    querySelectorAll() {{ return []; }},
+    addEventListener() {{}},
+  }},
+  fetch: async () => ({{ ok: false, status: 404, json: async () => ({{}}), text: async () => "" }}),
+}};
+sandbox.window.location = locationObj;
+sandbox.window.history = sandbox.history;
+sandbox.globalThis = sandbox;
+const ctx = vm.createContext(sandbox);
+vm.runInContext(appJs, ctx);
+
+// Chart aggregate has 1 in 15ª Legislatura and 2 in Período não identificado
+const legChartHtml = getEl("legislature-chart").innerHTML;
+const leg15Link = legChartHtml.match(/<a class="legislature-bar-link" href="(#achados\?leg=15)">([\s\S]*?)<\/a>/);
+assert.ok(leg15Link, "15ª Legislatura bar link missing");
+assert.match(leg15Link[2], /2021-2024/);
+assert.match(leg15Link[2], /<span class="legislature-bar-count">1<\/span>/);
+assert.match(legChartHtml, /Período não identificado[\s\S]*?<span class="legislature-bar-count">2<\/span>/);
+
+// Following the bar link returns ONLY MCR-2022-VALID (never the unidentified 2022 findings)
+locationObj.hash = leg15Link[1];
+for (const fn of winListeners.get("hashchange") || []) fn();
+const reachedIds = Array.from(vm.runInContext("filteredRows().map(r => r.id)", ctx));
+assert.deepEqual(reachedIds, ["MCR-2022-VALID"]);
+""",
+                encoding="utf-8",
+            )
+            res = subprocess.run([node, str(probe)], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, f"node probe failed:\n{res.stdout}\n{res.stderr}")
+
+    def test_extraction_donut_cache_hit_blank_url_and_skip_download_label(self) -> None:
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_dir = root / "data"
+            pdf_dir = data_dir / "pdfs"
+            txt_dir = data_dir / "txt"
+            pdf_dir.mkdir(parents=True)
+            txt_dir.mkdir(parents=True)
+
+            # 1 blank-URL law with cached text, 1 blank-URL law with no PDF, 1 URL-present law with no local PDF
+            catalog = [
+                NormaMeta(
+                    source_id=3001,
+                    tipo_id=1,
+                    tipo_sigla="LO",
+                    tipo_descricao="Lei Ordinária",
+                    numero="1",
+                    ano=2022,
+                    data="2022-01-10",
+                    data_publicacao=None,
+                    ementa="Blank URL with cached text",
+                    urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2022-01-10;1",
+                    url_norma="https://example.org/norma/3001",
+                    url_pdf="",
+                ),
+                NormaMeta(
+                    source_id=3002,
+                    tipo_id=1,
+                    tipo_sigla="LO",
+                    tipo_descricao="Lei Ordinária",
+                    numero="2",
+                    ano=2022,
+                    data="2022-01-11",
+                    data_publicacao=None,
+                    ementa="Blank URL with no PDF",
+                    urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2022-01-11;2",
+                    url_norma="https://example.org/norma/3002",
+                    url_pdf="",
+                ),
+                NormaMeta(
+                    source_id=3003,
+                    tipo_id=1,
+                    tipo_sigla="LO",
+                    tipo_descricao="Lei Ordinária",
+                    numero="3",
+                    ano=2022,
+                    data="2022-01-12",
+                    data_publicacao=None,
+                    ementa="Has URL but no local PDF",
+                    urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2022-01-12;3",
+                    url_norma="https://example.org/norma/3003",
+                    url_pdf="https://example.org/3003.pdf",
+                ),
+            ]
+            save_catalog(catalog, data_dir / "catalog.json")
+            (txt_dir / "3001.txt").write_text("Art. 1º Lei com texto em cache.", encoding="utf-8")
+
+            parsed_by_urn, usable_ids, counts = extract_corpus_texts(
+                catalog,
+                pdf_dir,
+                txt_dir,
+                skip_download=True,
+                use_ocr=False,
+                workers=1,
+            )
+            self.assertEqual(len(parsed_by_urn), 1)
+            self.assertEqual(usable_ids, {3001})
+            self.assertEqual(counts["cached"], 1)
+            self.assertEqual(counts["no_pdf"], 2)
+            self.assertEqual(counts["sem_url_pdf"], 2)
+            self.assertEqual(counts["no_pdf_sem_url"], 1)
+            self.assertIs(counts["skip_download"], True)
+
+            def render_site(name: str, extracao: dict) -> Path:
+                res_dir = root / f"res_{name}"
+                res_dir.mkdir(parents=True)
+                out_html = root / f"site_{name}" / "index.html"
+                out_html.parent.mkdir(parents=True)
+                resumo = {
+                    "normas_no_catalogo": 3,
+                    "normas_com_texto": 1,
+                    "total_achados": 0,
+                    "por_categoria": {},
+                    "extracao": extracao,
+                }
+                (res_dir / "achados.json").write_text("[]", encoding="utf-8")
+                (res_dir / "resumo.json").write_text(json.dumps(resumo), encoding="utf-8")
+                generate_site(res_dir, out_html, data_dir=data_dir)
+                return out_html
+
+            html_fresh = render_site("fresh", counts)
+            legacy_counts = {k: v for k, v in counts.items() if k not in {"no_pdf_sem_url", "skip_download"}}
+            html_legacy_backfill = render_site("legacy", legacy_counts)
+
+            probe = root / "probe_ext_cache.mjs"
+            probe.write_text(
+                rf"""
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import vm from "node:vm";
+
+function renderExtractionHtml(htmlPath) {{
+  const html = fs.readFileSync(htmlPath, "utf8");
+  const dataMatch = html.match(/<script id="law-data" type="application\/json">([\s\S]*?)<\/script>/);
+  assert.ok(dataMatch);
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  const appJs = scripts[scripts.length - 1][1];
+  const elements = new Map();
+  function makeEl(id) {{
+    let _html = "";
+    const attrs = new Map();
+    const classes = new Set();
+    return {{
+      id,
+      hidden: false,
+      disabled: false,
+      value: "",
+      textContent: "",
+      get innerHTML() {{ return _html; }},
+      set innerHTML(v) {{ _html = String(v); }},
+      style: {{ display: "" }},
+      dataset: {{}},
+      parentElement: {{ clientWidth: 720 }},
+      classList: {{
+        add(c) {{ classes.add(c); }},
+        remove(c) {{ classes.delete(c); }},
+        toggle(c, f) {{ if (f === undefined) {{ if (classes.has(c)) classes.delete(c); else classes.add(c); }} else if (f) classes.add(c); else classes.delete(c); }},
+        contains(c) {{ return classes.has(c); }},
+      }},
+      setAttribute(k, v) {{ attrs.set(k, String(v)); }},
+      getAttribute(k) {{ return attrs.has(k) ? attrs.get(k) : null; }},
+      removeAttribute(k) {{ attrs.delete(k); }},
+      addEventListener() {{}},
+      querySelector() {{ return null; }},
+      querySelectorAll() {{ return []; }},
+      closest() {{ return null; }},
+      focus() {{}},
+      scrollIntoView() {{}},
+      getBoundingClientRect() {{ return {{ width: 720, height: 240 }}; }},
+    }};
+  }}
+  function getEl(id) {{
+    if (!elements.has(id)) elements.set(id, makeEl(id));
+    return elements.get(id);
+  }}
+  getEl("law-data").textContent = dataMatch[1];
+  const locationObj = {{ hash: "#auditoria", pathname: "/index.html", search: "" }};
+  const sandbox = {{
+    console,
+    URLSearchParams,
+    setTimeout,
+    clearTimeout,
+    requestAnimationFrame: fn => fn(),
+    location: locationObj,
+    history: {{ replaceState() {{}} }},
+    window: {{ innerWidth: 1200, addEventListener() {{}}, scrollTo() {{}} }},
+    document: {{
+      activeElement: null,
+      body: {{ style: {{ overflow: "" }} }},
+      getElementById: getEl,
+      querySelector() {{ return null; }},
+      querySelectorAll() {{ return []; }},
+      addEventListener() {{}},
+    }},
+    fetch: async () => ({{ ok: false, status: 404, json: async () => ({{}}), text: async () => "" }}),
+  }};
+  sandbox.window.location = locationObj;
+  sandbox.window.history = sandbox.history;
+  sandbox.globalThis = sandbox;
+  vm.runInContext(appJs, vm.createContext(sandbox));
+  return getEl("extraction-chart").innerHTML;
+}}
+
+for (const htmlPath of [{json.dumps(str(html_fresh))}, {json.dumps(str(html_legacy_backfill))}]) {{
+  const extHtml = renderExtractionHtml(htmlPath);
+  assert.doesNotMatch(extHtml, /inconsistente/i);
+  assert.doesNotMatch(extHtml, /PDF indisponível no SAPL/);
+  assert.match(extHtml, /Texto extraído<\/span>\s*<span class="donut-val">1<\/span>/);
+  assert.match(extHtml, /PDF ausente localmente<\/span>\s*<span class="donut-val">1<\/span>/);
+  assert.match(extHtml, /Sem link de PDF<\/span>\s*<span class="donut-val">1<\/span>/);
 }}
 """,
                 encoding="utf-8",

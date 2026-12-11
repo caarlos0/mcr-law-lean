@@ -565,8 +565,7 @@ def _compact_rows(
             if target_link_ids is not None and idx < len(target_link_ids)
             else None
         )
-        leg_sid = origin_law_id if origin_law_id is not None else origin_link_id
-        leg_num = legislatura_by_sid.get(leg_sid) if leg_sid is not None else None
+        leg_num = legislatura_by_sid.get(origin_law_id) if origin_law_id is not None else None
         rows.append(
             {
                 "id": item.get("id", ""),
@@ -647,6 +646,29 @@ def generate_site(
     )
 
     resumo_embed = {k: v for k, v in resumo.items() if k != "revogadas"}
+    raw_ext = resumo_embed.get("extracao")
+    if (
+        isinstance(raw_ext, dict)
+        and "no_pdf_sem_url" not in raw_ext
+        and catalog_entries
+        and len(catalog_entries) == resumo_embed.get("normas_no_catalogo")
+    ):
+        txt_dir = data_dir / "txt"
+        pdf_dir = data_dir / "pdfs"
+        no_pdf_sem_url = 0
+        for entry in catalog_entries:
+            if entry.get("url_pdf"):
+                continue
+            sid = entry.get("source_id")
+            if sid is None or isinstance(sid, bool):
+                continue
+            sid_int = int(sid)
+            if sid_int in usable_text_ids:
+                continue
+            if (txt_dir / f"{sid_int}.txt").exists() or (pdf_dir / f"{sid_int}.pdf").exists():
+                continue
+            no_pdf_sem_url += 1
+        resumo_embed["extracao"] = {**raw_ext, "no_pdf_sem_url": no_pdf_sem_url}
     persisted_leg = resumo_embed.get("achados_por_legislatura")
     has_persisted_leg = (
         isinstance(persisted_leg, dict)
@@ -3905,7 +3927,11 @@ def generate_site(
       const semTexto = cachedNone + rawNone;
       const placeholder = Number(ext.placeholder || 0);
       const noPdf = Number(ext.no_pdf || 0);
-      const semUrl = Number(ext.sem_url_pdf || 0);
+      const hasNoPdfSemUrl = ext.no_pdf_sem_url !== undefined && ext.no_pdf_sem_url !== null;
+      const semUrl = hasNoPdfSemUrl ? Number(ext.no_pdf_sem_url) : Number(ext.sem_url_pdf || 0);
+      const absentPdfLabel = ext.skip_download === false
+        ? "PDF indisponível no SAPL"
+        : "PDF ausente localmente";
 
       const hasInvalidTotals =
         !Number.isFinite(comTexto) || comTexto < 0 || comTexto > total;
@@ -3956,7 +3982,7 @@ def generate_site(
       const slices = [
         {{ label: "Texto extraído", value: comTexto, color: "var(--pos)" }},
         {{ label: "PDF sem texto / ilegível", value: semTexto, color: "var(--neg)" }},
-        {{ label: "PDF indisponível no SAPL", value: downloadFalhou, color: "var(--chart-4)" }},
+        {{ label: absentPdfLabel, value: downloadFalhou, color: "var(--chart-4)" }},
         {{ label: "Stub de migração", value: placeholder, color: "var(--chart-3)" }},
         {{ label: "Sem link de PDF", value: semUrl, color: "var(--chart-muted)" }},
       ];
@@ -4203,17 +4229,7 @@ def generate_site(
 
     function rowMatchesLegislature(r, legNum) {{
       if (!legNum) return true;
-      if (Number.isInteger(r.legislatura) && r.legislatura > 0) {{
-        return r.legislatura === legNum;
-      }}
-      const legItem = legislatureByNum.get(legNum);
-      if (!legItem) return false;
-      const y = Number(r.ano);
-      if (!Number.isInteger(y) || y <= 0) return false;
-      const startM = typeof legItem.data_inicio === "string" ? /^(\\d{{4}})-/.exec(legItem.data_inicio) : null;
-      const endM = typeof legItem.data_fim === "string" ? /^(\\d{{4}})-/.exec(legItem.data_fim) : null;
-      if (!startM || !endM) return false;
-      return y >= Number(startM[1]) && y <= Number(endM[1]);
+      return Number.isInteger(r.legislatura) && r.legislatura === legNum;
     }}
 
     function filteredRows() {{
