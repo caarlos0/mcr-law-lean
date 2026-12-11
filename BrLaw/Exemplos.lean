@@ -2,6 +2,7 @@ import BrLaw.Model
 import BrLaw.Texto
 import BrLaw.Historico
 import BrLaw.Quorum
+import BrLaw.Regras
 
 /-!
 # Exemplos mínimos verificados pelo kernel
@@ -39,6 +40,42 @@ theorem exemplo_duplicado :
 
 theorem exemplo_data_impossivel :
     Texto.dataValida 31 4 2025 = false := by decide +kernel
+
+theorem exemplo_lc95_art9_ordinal_ok :
+    Regras.formatacaoArtigoLC95Valida 9 true true = true := by decide +kernel
+
+theorem exemplo_lc95_art10_cardinal_ok :
+    Regras.formatacaoArtigoLC95Valida 10 true false = true := by decide +kernel
+
+theorem exemplo_lc95_art9_sem_ordinal :
+    Regras.formatacaoArtigoLC95Valida 9 true false = false := by decide +kernel
+
+theorem exemplo_lc95_art10_com_ordinal :
+    Regras.formatacaoArtigoLC95Valida 10 true true = false := by decide +kernel
+
+theorem exemplo_lc95_prefixo_artigo_extenso :
+    Regras.formatacaoArtigoLC95Valida 1 false true = false := by decide +kernel
+
+theorem exemplo_paragrafo_unico_numerado :
+    Regras.paragrafoNumeradoIsolado [100] [] = true := by decide +kernel
+
+theorem exemplo_paragrafo_unico_ok :
+    Regras.paragrafoNumeradoIsolado [1] [] = false := by decide +kernel
+
+theorem exemplo_paragrafo_sobrevivente_revogado_ok :
+    Regras.paragrafoNumeradoIsolado [200] [100] = false := by decide +kernel
+
+theorem exemplo_salto_artigo :
+    (saltos [100, 200, 400]).contains (200, 400) = true := by decide +kernel
+
+theorem exemplo_sufixo_sem_salto :
+    saltos [100, 200, 201, 300] = [] := by decide +kernel
+
+theorem exemplo_inciso_duplicado :
+    (duplicados [100, 200, 200, 300]).contains 200 = true := by decide +kernel
+
+theorem exemplo_alinea_salto :
+    (saltos [100, 200, 400]).contains (200, 400) = true := by decide +kernel
 
 theorem exemplo_numeral_extenso_confere_brl :
     (100000 : Nat) = 100000 := by decide +kernel
