@@ -158,8 +158,7 @@ theorem limiar_suficiente (regra : RegraQuorum) {n : Nat} (hn : 0 < n) :
     avaliar regra (some n) (some ⟨limiar regra n, 0, 0⟩) = .atingiu := by
   have hle : limiar regra n ≤ n := limiar_le_membros regra hn
   have htot : (RegistroVotacao.mk (limiar regra n) 0 0).totalRegistrado ≤ n := by
-    unfold RegistroVotacao.totalRegistrado
-    omega
+    simp [RegistroVotacao.totalRegistrado, hle]
   exact (avaliar_atingiu_iff regra hn htot).2 (Nat.le_refl _)
 
 /-- Minimalidade do limiar: um voto abaixo de `limiar regra n` é insuficiente. -/
@@ -168,7 +167,7 @@ theorem limiar_minimo (regra : RegraQuorum) {n : Nat} (hn : 0 < n) :
   have hpos : 1 ≤ limiar regra n := limiar_pos regra hn
   have hle : limiar regra n ≤ n := limiar_le_membros regra hn
   have htot : (RegistroVotacao.mk (limiar regra n - 1) 0 0).totalRegistrado ≤ n := by
-    unfold RegistroVotacao.totalRegistrado
+    simp [RegistroVotacao.totalRegistrado]
     omega
   have hlt : limiar regra n - 1 < limiar regra n := by omega
   exact (avaliar_insuficiente_iff regra hn htot).2 hlt
