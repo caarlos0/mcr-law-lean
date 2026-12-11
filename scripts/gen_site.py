@@ -794,7 +794,7 @@ def generate_site(
 
     <div class="main">
       <header class="topbar">
-        <span class="topbar-title">Auditoria Legislativa</span>
+        <span class="topbar-title" id="topbar-title">Auditoria Legislativa</span>
         <span class="topbar-sep">/</span>
         <span class="topbar-sub">Marechal Cândido Rondon, PR</span>
         <div class="search-box">
@@ -1525,6 +1525,7 @@ def generate_site(
     function setView(view) {{
       activeView = view;
       const isAudit = view === "audit";
+      document.getElementById("topbar-title").textContent = isAudit ? "Auditoria Legislativa" : "Catálogo Legislativo";
       document.getElementById("view-audit").style.display = isAudit ? "" : "none";
       document.getElementById("view-catalog").style.display = isAudit ? "none" : "";
       document.getElementById("audit-nav-cats").style.display = isAudit ? "" : "none";
@@ -1546,11 +1547,11 @@ def generate_site(
       document.getElementById("tab-catalog-count").textContent = fmt(DATA.catalog_count);
     }}
     document.getElementById("tab-audit").addEventListener("click", () => {{
-      history.replaceState(null, "", "#");
+      history.replaceState(null, "", "#auditoria");
       setView("audit");
     }});
     document.getElementById("tab-catalog").addEventListener("click", () => {{
-      history.replaceState(null, "", "#catalogo");
+      history.replaceState(null, "", "#");
       setView("catalog");
     }});
 
@@ -1599,7 +1600,7 @@ def generate_site(
         }}
       }}
     }});
-    if (location.hash === "#catalogo" && DATA.catalog_count > 0) {{
+    if (DATA.catalog_count > 0 && location.hash !== "#auditoria") {{
       setView("catalog");
     }}
   </script>
