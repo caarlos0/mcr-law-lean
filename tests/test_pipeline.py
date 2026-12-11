@@ -1523,12 +1523,12 @@ III - terceiro.
             self.assertLess(idx_home, idx_cat)
             self.assertLess(idx_cat, idx_audit)
 
-            # Extract Home, Audit, and sidebar footer blocks
+            # Extract Home, Audit, and shared footer blocks
             home_match = re.search(r'<main class="content" id="view-home">(.*?)</main>', html, re.S)
             audit_match = re.search(
                 r'<main class="content" id="view-audit"[^>]*>(.*?)</main>', html, re.S
             )
-            foot_match = re.search(r'<div class="sidebar-foot">(.*?)</div>', html, re.S)
+            foot_match = re.search(r'<footer class="site-foot">(.*?)</footer>', html, re.S)
             self.assertIsNotNone(home_match)
             self.assertIsNotNone(audit_match)
             self.assertIsNotNone(foot_match)
@@ -2254,6 +2254,544 @@ const plain = v => JSON.parse(JSON.stringify(v));
   const {{ getEl }} = runDashboard(emptyPayload);
   assert.match(getEl("year-chart").innerHTML, /Sem dados por ano/);
   assert.equal(getEl("year-meta").textContent, "");
+}}
+""",
+                encoding="utf-8",
+            )
+            res = subprocess.run([node, str(harness)], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr or res.stdout)
+
+    def test_ui_redesign_theme_nav_and_organic_constraints(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            res_dir = root / "resultados"
+            res_dir.mkdir(parents=True)
+            data_dir = root / "data"
+            data_dir.mkdir(parents=True)
+            docs_dir = root / "docs"
+
+            achados = [
+                {
+                    "id": "MCR-00001",
+                    "categoria": "remissao_norma_revogada",
+                    "grau": "certo",
+                    "urn_origem": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-01-10;100",
+                    "norma_origem": "LO 100/2020",
+                    "url_origem": "https://example.org/norma/1001",
+                    "norma_alvo": "LO 10/2010",
+                    "url_alvo": "https://example.org/norma/10",
+                    "detalhe": "Cita norma revogada",
+                    "trecho": "Art. 1º Aplica-se a Lei 10/2010.",
+                    "teorema": "thm_1",
+                },
+            ]
+            resumo = {
+                "normas_no_catalogo": 5,
+                "normas_com_texto": 4,
+                "normas_revogadas_detectadas": 1,
+                "total_achados": 1,
+                "normas_por_ano": {"2020": 5},
+                "revogadas": {},
+            }
+            (res_dir / "achados.json").write_text(json.dumps(achados), encoding="utf-8")
+            (res_dir / "resumo.json").write_text(json.dumps(resumo), encoding="utf-8")
+
+            out_html = docs_dir / "index.html"
+            generate_site(res_dir, out_html, data_dir=data_dir)
+            html = out_html.read_text(encoding="utf-8")
+
+            style_match = re.search(r"<style>(.*?)</style>", html, re.S)
+            self.assertIsNotNone(style_match)
+            css = style_match.group(1)
+
+            # Organic handcrafted constraints: zero shadows, <=2 font families, subtle paper texture
+            self.assertNotIn("box-shadow", css)
+            self.assertNotIn("drop-shadow", css)
+            font_families = re.findall(r"font-family\s*:\s*([^;]+);", css)
+            self.assertTrue(len(font_families) >= 1)
+            for ff in font_families:
+                self.assertIn(ff.strip(), {"var(--sans)", "var(--mono)", "inherit"})
+            self.assertIn("body::before", css)
+            self.assertIn("feTurbulence", css)
+            self.assertIn(".hand-rule", html)
+
+            # Light/dark theme tokens + early init script
+            self.assertIn('<script id="theme-init">', html)
+            self.assertIn(':root[data-theme="light"]', css)
+            self.assertIn(':root[data-theme="dark"]', css)
+            self.assertIn("@media (prefers-color-scheme: dark)", css)
+            self.assertIn('id="theme-toggle"', html)
+
+            # Floating pill nav replaces sidebar
+            self.assertIn('class="nav-wrap"', html)
+            self.assertIn('class="nav-pill"', html)
+            self.assertNotIn('class="sidebar"', html)
+            self.assertNotIn('id="audit-nav-cats"', html)
+            self.assertNotIn('id="audit-nav-tipos"', html)
+            self.assertNotIn('id="nav-cats"', html)
+            self.assertNotIn('id="nav-tipos"', html)
+
+            # Home KPI strip and native <details> disclosure
+            self.assertIn('id="home-stats"', html)
+            self.assertIn('<details class="home-details" id="home-explanations">', html)
+
+            # Consistent dropdown toolbars above tables in both Auditoria and Catálogo
+            for el_id in ("audit-cat", "audit-tipo", "audit-ano", "q", "law-tema", "law-tipo", "law-ano", "law-status", "law-q"):
+                self.assertIn(f'id="{el_id}"', html)
+            self.assertLess(html.index('id="audit-cat"'), html.index('id="tbody"'))
+            self.assertLess(html.index('id="law-tema"'), html.index('id="law-tbody"'))
+
+            # Combined year chart preserves hatch pattern and secondary token for colorblind safety
+            self.assertIn('id="laws-hatch"', html)
+            self.assertIn("var(--chart-secondary)", html)
+
+    def test_auditoria_dropdown_filters_theme_skeleton_and_countup(self) -> None:
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            res_dir = root / "resultados"
+            res_dir.mkdir(parents=True)
+            docs_dir = root / "docs"
+
+            achados = []
+            for idx in range(1, 106):
+                cat = "remissao_norma_revogada" if idx <= 102 else "lacuna_numeracao"
+                tipo = "LO" if idx % 2 == 1 else "LC"
+                ano = 2020 if idx <= 103 else 2021
+                achados.append(
+                    {
+                        "id": f"MCR-{idx:05d}",
+                        "categoria": cat,
+                        "grau": "certo",
+                        "urn_origem": f"urn:lex:br;parana;marechal.candido.rondon:municipal:lei:{ano}-01-10;{idx}",
+                        "norma_origem": f"{tipo} {idx}/{ano}",
+                        "url_origem": f"https://example.org/norma/{idx}",
+                        "norma_alvo": "LO 10/2010",
+                        "url_alvo": "https://example.org/norma/10",
+                        "detalhe": f"Detalhe {idx}",
+                        "trecho": f"Art. {idx}º texto.",
+                        "teorema": f"thm_{idx}",
+                    }
+                )
+            resumo = {
+                "normas_no_catalogo": 120,
+                "normas_com_texto": 115,
+                "normas_revogadas_detectadas": 12,
+                "total_achados": len(achados),
+                "normas_por_ano": {"2020": 80, "2021": 40},
+                "revogadas": {},
+            }
+            (res_dir / "achados.json").write_text(json.dumps(achados), encoding="utf-8")
+            (res_dir / "resumo.json").write_text(json.dumps(resumo), encoding="utf-8")
+
+            out_html = docs_dir / "index.html"
+            generate_site(res_dir, out_html, data_dir=root / "missing-data")
+            html = out_html.read_text(encoding="utf-8")
+
+            data_match = re.search(
+                r'<script id="law-data" type="application/json">(.*?)</script>', html, re.S
+            )
+            script_match = re.search(r"<script>\n(.*?)\n  </script>", html, re.S)
+            self.assertIsNotNone(data_match)
+            self.assertIsNotNone(script_match)
+
+            harness = root / "test_redesign_behavior.mjs"
+            harness.write_text(
+                f"""
+import assert from "node:assert/strict";
+import vm from "node:vm";
+
+const basePayload = JSON.parse({json.dumps(data_match.group(1))});
+basePayload.catalog_count = 2;
+
+function runApp(opts = {{}}) {{
+  const payloadObj = structuredClone(opts.payload || basePayload);
+  const elements = new Map();
+  const storage = new Map(Object.entries(opts.storage || {{}}));
+  const blockStorage = !!opts.blockStorage;
+  const prefersDark = !!opts.prefersDark;
+  const reducedMotion = !!opts.reducedMotion;
+  const rafQueue = [];
+  const ioInstances = [];
+  const docDataset = {{}};
+
+  function parseCountEls(html) {{
+    const found = [];
+    const re = /data-count-target="(\\d+)"/g;
+    let m;
+    while ((m = re.exec(html)) !== null) {{
+      const el = {{
+        dataset: {{ countTarget: m[1] }},
+        textContent: "",
+      }};
+      found.push(el);
+    }}
+    return found;
+  }}
+
+  function makeEl(id) {{
+    const listeners = new Map();
+    const classes = new Set();
+    const attrs = new Map();
+    let _innerHTML = "";
+    let _countEls = [];
+    const el = {{
+      id,
+      style: {{ display: "", left: "", top: "" }},
+      hidden: id === "year-tooltip",
+      value: "",
+      textContent: "",
+      offsetWidth: 100,
+      get innerHTML() {{ return _innerHTML; }},
+      set innerHTML(v) {{
+        _innerHTML = String(v);
+        if (id === "home-stats" || id === "stats") _countEls = parseCountEls(_innerHTML);
+      }},
+      open: false,
+      disabled: false,
+      placeholder: "",
+      parentElement: {{ clientWidth: 640, clientHeight: 240 }},
+      classList: {{
+        add(name) {{ classes.add(name); }},
+        remove(name) {{ classes.delete(name); }},
+        toggle(name, force) {{
+          if (force === undefined) {{
+            if (classes.has(name)) classes.delete(name);
+            else classes.add(name);
+          }} else if (force) {{
+            classes.add(name);
+          }} else {{
+            classes.delete(name);
+          }}
+        }},
+        contains(name) {{ return classes.has(name); }},
+      }},
+      addEventListener(type, fn) {{
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      }},
+      dispatchEvent(type, ev = {{}}) {{
+        if (!ev.target) ev.target = el;
+        if (!ev.currentTarget) ev.currentTarget = el;
+        for (const fn of listeners.get(type) || []) fn(ev);
+      }},
+      querySelectorAll(sel) {{
+        if (sel.includes("[data-count-target]")) return _countEls;
+        return [];
+      }},
+      querySelector() {{ return null; }},
+      contains(node) {{ return node === el; }},
+      setAttribute(k, v) {{ attrs.set(k, String(v)); }},
+      getAttribute(k) {{ return attrs.get(k) ?? null; }},
+      removeAttribute(k) {{ attrs.delete(k); }},
+      getBoundingClientRect() {{ return {{ width: 640, height: 240, left: 0, top: 0 }}; }},
+      blur() {{}},
+      focus() {{}},
+      showModal() {{ el.open = true; }},
+      close() {{ el.open = false; }},
+    }};
+    return el;
+  }}
+
+  function getEl(id) {{
+    if (!elements.has(id)) elements.set(id, makeEl(id));
+    return elements.get(id);
+  }}
+
+  getEl("law-data").textContent = JSON.stringify(payloadObj);
+
+  const winListeners = new Map();
+  const docListeners = new Map();
+  const locationObj = {{ hash: opts.hash ?? "#inicio" }};
+  const timers = [];
+
+  const localStorageStub = {{
+    getItem(k) {{
+      if (blockStorage) throw new Error("blocked");
+      return storage.has(k) ? storage.get(k) : null;
+    }},
+    setItem(k, v) {{
+      if (blockStorage) throw new Error("blocked");
+      storage.set(k, String(v));
+    }},
+  }};
+
+  let nowMs = 1000;
+  const sandbox = {{
+    console,
+    URLSearchParams,
+    localStorage: localStorageStub,
+    performance: {{ now: () => nowMs }},
+    setTimeout(fn, ms) {{
+      const entry = {{ id: timers.length + 1, fn, ms, cleared: false }};
+      timers.push(entry);
+      return entry.id;
+    }},
+    clearTimeout(id) {{
+      const entry = timers.find(t => t.id === id);
+      if (entry) entry.cleared = true;
+    }},
+    requestAnimationFrame(fn) {{
+      const id = rafQueue.length + 1;
+      rafQueue.push({{ id, fn, cancelled: false }});
+      return id;
+    }},
+    cancelAnimationFrame(id) {{
+      const item = rafQueue.find(r => r.id === id);
+      if (item) item.cancelled = true;
+    }},
+    IntersectionObserver: opts.noIO ? undefined : class FakeIO {{
+      constructor(cb) {{
+        this.cb = cb;
+        this.observed = [];
+        ioInstances.push(this);
+      }}
+      observe(el) {{ this.observed.push(el); }}
+      unobserve() {{}}
+      disconnect() {{ this.observed = []; }}
+    }},
+    location: locationObj,
+    history: {{ replaceState(_s, _t, url) {{ locationObj.hash = url; }} }},
+    document: {{
+      activeElement: null,
+      documentElement: {{
+        dataset: docDataset,
+      }},
+      getElementById: getEl,
+      addEventListener(type, fn) {{
+        if (!docListeners.has(type)) docListeners.set(type, []);
+        docListeners.get(type).push(fn);
+      }},
+      dispatchEvent(type, ev = {{}}) {{
+        for (const fn of docListeners.get(type) || []) fn(ev);
+      }},
+    }},
+    window: {{
+      innerWidth: 1200,
+      innerHeight: 800,
+      matchMedia(q) {{
+        return {{
+          matches: q.includes("prefers-color-scheme: dark")
+            ? prefersDark
+            : q.includes("prefers-reduced-motion")
+              ? reducedMotion
+              : false,
+          addEventListener() {{}},
+        }};
+      }},
+      addEventListener(type, fn) {{
+        if (!winListeners.has(type)) winListeners.set(type, []);
+        winListeners.get(type).push(fn);
+      }},
+      dispatchEvent(type, ev = {{}}) {{
+        for (const fn of winListeners.get(type) || []) fn(ev);
+      }},
+    }},
+    fetch: opts.fetch || (async () => ({{ ok: false, status: 404, json: async () => ({{}}) }})),
+  }};
+
+  const ctx = vm.createContext(sandbox);
+  vm.runInContext({json.dumps(script_match.group(1))}, ctx);
+  return {{
+    sandbox,
+    ctx,
+    getEl,
+    storage,
+    docDataset,
+    timers,
+    rafQueue,
+    ioInstances,
+    setNow(v) {{ nowMs = v; }},
+    flushRaf(stepMs) {{
+      nowMs += stepMs;
+      const pending = rafQueue.splice(0, rafQueue.length);
+      for (const item of pending) {{
+        if (!item.cancelled) item.fn(nowMs);
+      }}
+    }},
+    evalExpr(expr) {{ return vm.runInContext(expr, ctx); }},
+  }};
+}}
+
+// 1. Theme toggle: OS dark default, persistence, and blocked-storage fallback
+{{
+  const app = runApp({{ prefersDark: true, hash: "#inicio" }});
+  const btn = app.getEl("theme-toggle");
+  assert.equal(btn.getAttribute("aria-pressed"), "true");
+
+  btn.dispatchEvent("click");
+  assert.equal(app.docDataset.theme, "light");
+  assert.equal(app.storage.get("mcr-theme"), "light");
+  assert.equal(btn.getAttribute("aria-pressed"), "false");
+
+  btn.dispatchEvent("click");
+  assert.equal(app.docDataset.theme, "dark");
+  assert.equal(app.storage.get("mcr-theme"), "dark");
+  assert.equal(btn.getAttribute("aria-pressed"), "true");
+}}
+{{
+  const app = runApp({{ blockStorage: true, prefersDark: false, hash: "#inicio" }});
+  const btn = app.getEl("theme-toggle");
+  btn.dispatchEvent("click");
+  assert.equal(app.docDataset.theme, "dark");
+  assert.equal(btn.getAttribute("aria-pressed"), "true");
+}}
+
+// 2. Count-up stats: IntersectionObserver + rAF settle at exact fmt() value, and reduced-motion instant fallback
+{{
+  const app = runApp({{ hash: "#inicio", reducedMotion: false }});
+  assert.ok(app.ioInstances.length >= 1);
+  const io = app.ioInstances[app.ioInstances.length - 1];
+  const targets = app.getEl("home-stats").querySelectorAll("[data-count-target]");
+  assert.equal(targets.length, 4);
+  io.cb(targets.map(target => ({{ isIntersecting: true, target }})));
+  app.flushRaf(110);
+  app.flushRaf(250);
+  assert.equal(targets[0].textContent, "120");
+  assert.equal(targets[1].textContent, "115");
+  assert.equal(targets[2].textContent, "12");
+  assert.equal(targets[3].textContent, "105");
+}}
+{{
+  const app = runApp({{ hash: "#inicio", reducedMotion: true }});
+  const targets = app.getEl("home-stats").querySelectorAll("[data-count-target]");
+  assert.equal(targets.length, 4);
+  assert.equal(targets[0].textContent, "120");
+  assert.equal(targets[3].textContent, "105");
+}}
+
+// 3. Auditoria dropdown filters, pagination reset (>100 rows), chips, clear-all, deep links, and search isolation
+{{
+  const app = runApp({{ hash: "#auditoria" }});
+  const catSel = app.getEl("audit-cat");
+  const tipoSel = app.getEl("audit-tipo");
+  const anoSel = app.getEl("audit-ano");
+  assert.match(catSel.innerHTML, /remissao_norma_revogada/);
+  assert.match(tipoSel.innerHTML, /LO/);
+  assert.match(anoSel.innerHTML, /2020/);
+
+  // Advance to page 2 (105 rows -> 2 pages)
+  app.getEl("next-btn").dispatchEvent("click");
+  assert.equal(app.evalExpr("state.page"), 2);
+
+  // Changing dropdown resets page to 1 and filters rows
+  catSel.value = "lacuna_numeracao";
+  catSel.dispatchEvent("change", {{ target: catSel }});
+  assert.equal(app.evalExpr("state.page"), 1);
+  assert.equal(app.evalExpr("state.cat"), "lacuna_numeracao");
+  assert.match(app.getEl("active-filters").innerHTML, /lacuna_numeracao|Lacuna/i);
+
+  tipoSel.value = "LO";
+  tipoSel.dispatchEvent("change", {{ target: tipoSel }});
+  anoSel.value = "2021";
+  anoSel.dispatchEvent("change", {{ target: anoSel }});
+  assert.equal(app.evalExpr("state.tipo"), "LO");
+  assert.equal(app.evalExpr("state.ano"), 2021);
+
+  // Clear all resets dropdowns and search
+  app.getEl("q").value = "Detalhe";
+  app.getEl("q").dispatchEvent("input", {{ target: app.getEl("q") }});
+  app.getEl("clear-all").dispatchEvent("click");
+  assert.equal(app.evalExpr("state.cat"), "");
+  assert.equal(app.evalExpr("state.tipo"), "");
+  assert.equal(app.evalExpr("state.ano"), 0);
+  assert.equal(app.evalExpr("state.q"), "");
+  assert.equal(catSel.value, "");
+  assert.equal(tipoSel.value, "");
+  assert.equal(anoSel.value, "0");
+
+  // Deep-link canonicalization & query parsing
+  app.sandbox.location.hash = "#auditoria?categoria=lacuna_numeracao&tipo=LC&ano=2021";
+  app.sandbox.window.dispatchEvent("hashchange");
+  assert.equal(app.evalExpr("state.cat"), "lacuna_numeracao");
+  assert.equal(app.evalExpr("state.tipo"), "LC");
+  assert.equal(app.evalExpr("state.ano"), 2021);
+
+  // Invalid query params canonicalize cleanly
+  app.sandbox.location.hash = "#auditoria?categoria=nao_existe&ano=abc";
+  app.sandbox.window.dispatchEvent("hashchange");
+  assert.equal(app.evalExpr("state.cat"), "");
+  assert.equal(app.evalExpr("state.ano"), 0);
+
+  // Isolation between Auditoria #q and Catálogo #law-q
+  app.getEl("q").value = "audit-only";
+  app.getEl("q").dispatchEvent("input", {{ target: app.getEl("q") }});
+  app.getEl("law-q").value = "catalog-only";
+  assert.equal(app.evalExpr("state.q"), "audit-only");
+  assert.notEqual(app.evalExpr("catState.q"), "audit-only");
+}}
+
+// 4. Catálogo skeleton loading, error state, and full-text search race condition + failed shard retry
+{{
+  const pendingFetches = [];
+  const fetchMock = url => new Promise((resolve, reject) => {{
+    pendingFetches.push({{ url, resolve, reject }});
+  }});
+  const app = runApp({{ hash: "#catalogo", fetch: fetchMock }});
+
+  // Initial load shows 5-column skeleton and aria-busy="true"
+  assert.equal(app.getEl("catalog-results").getAttribute("aria-busy"), "true");
+  assert.match(app.getEl("law-tbody").innerHTML, /skeleton-row/);
+
+  // Resolve laws.json
+  assert.equal(pendingFetches[0].url, "laws.json");
+  pendingFetches[0].resolve({{
+    ok: true,
+    json: async () => ([
+      {{ id: 1, t: "LO", n: "100", y: 2020, d: "2020-01-10", e: "Alpha", c: "tributos", r: false, a: 1, h: true, u: "https://example.org/1" }},
+      {{ id: 2, t: "LC", n: "200", y: 2021, d: "2021-02-10", e: "Beta", c: "obras", r: false, a: 0, h: true, u: "https://example.org/2" }},
+    ]),
+  }});
+  await new Promise(r => setImmediate(r));
+  assert.equal(app.getEl("catalog-results").getAttribute("aria-busy"), "false");
+  assert.match(app.getEl("law-tbody").innerHTML, /Alpha/);
+
+  // Trigger query 1 ("tributo"), fire its debounced timer so shard fetch starts
+  const lawQ = app.getEl("law-q");
+  lawQ.value = "tributo";
+  lawQ.dispatchEvent("input", {{ target: lawQ }});
+  const t1 = app.timers.find(t => !t.cleared);
+  assert.ok(t1);
+  t1.fn();
+  assert.equal(pendingFetches.length, 2);
+  const slowShard = pendingFetches[1];
+
+  // Clear #law-q to blank before slowShard resolves
+  lawQ.value = "";
+  lawQ.dispatchEvent("input", {{ target: lawQ }});
+  assert.equal(app.evalExpr("catState.ftBusy"), false);
+
+  // Settle slowShard late -> must NOT overwrite ftIds or leave ftBusy true
+  slowShard.resolve({{ ok: true, json: async () => ({{ tributo: [1] }}) }});
+  await new Promise(r => setImmediate(r));
+  assert.equal(app.evalExpr("catState.ftIds"), null);
+  assert.equal(app.evalExpr("catState.ftBusy"), false);
+
+  // Failed shard fetch sets ftError ("busca no texto indisponível") and is NOT cached so retry succeeds
+  lawQ.value = "zelador";
+  lawQ.dispatchEvent("input", {{ target: lawQ }});
+  const t2 = app.timers.findLast(t => !t.cleared);
+  t2.fn();
+  const failShard = pendingFetches[pendingFetches.length - 1];
+  failShard.reject(new Error("network"));
+  await new Promise(r => setImmediate(r));
+  assert.equal(app.evalExpr("catState.ftError"), true);
+  assert.match(app.getEl("cat-law-meta").textContent, /busca no texto indisponível/i);
+
+  // Retry same token -> must issue a new fetch rather than using a cached empty shard
+  const beforeRetryCount = pendingFetches.length;
+  lawQ.value = "zelador";
+  lawQ.dispatchEvent("input", {{ target: lawQ }});
+  const t3 = app.timers.findLast(t => !t.cleared);
+  t3.fn();
+  assert.equal(pendingFetches.length, beforeRetryCount + 1);
+  pendingFetches[pendingFetches.length - 1].resolve({{ ok: true, json: async () => ({{ zelador: [2] }}) }});
+  await new Promise(r => setImmediate(r));
+  assert.equal(app.evalExpr("catState.ftError"), false);
+  assert.equal(app.evalExpr("catState.ftIds.has(2)"), true);
 }}
 """,
                 encoding="utf-8",
