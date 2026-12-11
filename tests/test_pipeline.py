@@ -1700,10 +1700,34 @@ III - terceiro.
             os.environ.pop("RUN_LEAN_FIXTURES", None)
             with self.assertRaises(unittest.SkipTest):
                 _require_lean_fixture_lake(self, "verify Lean fixtures")
+        with mock.patch.dict(os.environ, {"RUN_LEAN_FIXTURES": "0"}, clear=False):
+            with self.assertRaises(unittest.SkipTest):
+                _require_lean_fixture_lake(self, "verify Lean fixtures")
         with mock.patch.dict(os.environ, {"RUN_LEAN_FIXTURES": "1"}, clear=False):
             with mock.patch("shutil.which", return_value=None):
                 with self.assertRaises(AssertionError):
                     _require_lean_fixture_lake(self, "verify Lean fixtures")
+
+    def test_taskfile_python_test_blocks_inherited_lean_fixture_opt_in(self) -> None:
+        taskfile = (Path(__file__).resolve().parent.parent / "Taskfile.yaml").read_text(encoding="utf-8")
+        test_block = re.search(r"(?ms)^  test:\n(.*?)(?=^  \S|\Z)", taskfile)
+        fixtures_block = re.search(r"(?ms)^  test-lean-fixtures:\n(.*?)(?=^  \S|\Z)", taskfile)
+        check_block = re.search(r"(?ms)^  check:\n(.*?)(?=^  \S|\Z)", taskfile)
+        self.assertIsNotNone(test_block)
+        self.assertIsNotNone(fixtures_block)
+        self.assertIsNotNone(check_block)
+
+        assert test_block is not None and fixtures_block is not None and check_block is not None
+        self.assertIn("RUN_LEAN_FIXTURES=0 uv run python -m unittest discover -s tests -v", test_block.group(1))
+        build_pos = fixtures_block.group(1).find("lake build BrLaw")
+        opt_in_pos = fixtures_block.group(1).find("RUN_LEAN_FIXTURES=1")
+        self.assertGreaterEqual(build_pos, 0)
+        self.assertGreater(opt_in_pos, build_pos)
+
+        test_pos = check_block.group(1).find("task: test\n")
+        fixtures_pos = check_block.group(1).find("task: test-lean-fixtures")
+        self.assertGreaterEqual(test_pos, 0)
+        self.assertGreater(fixtures_pos, test_pos)
 
     def test_generate_site_home_view_and_minimal_footer(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -14,7 +14,7 @@ tasks:
   test:
     desc: Run Python unit tests
     cmds:
-      - uv run python -m unittest discover -s tests -v
+      - RUN_LEAN_FIXTURES=0 uv run python -m unittest discover -s tests -v
 
   test-lean-fixtures:
     desc: Build BrLaw imports and run opted-in Lean kernel fixture tests
