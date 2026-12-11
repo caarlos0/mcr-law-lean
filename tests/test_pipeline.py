@@ -3643,6 +3643,294 @@ function runApp(opts = {{}}) {{
             res = subprocess.run([node, str(harness)], capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, res.stderr or res.stdout)
 
+    def test_link_arrows_removed_and_catalog_norma_link_styling(self) -> None:
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_dir = root / "data" / "mcr"
+            (data_dir / "txt").mkdir(parents=True)
+            res_dir = root / "resultados"
+            res_dir.mkdir(parents=True)
+            docs_dir = root / "docs"
+
+            catalog = [
+                {
+                    "source_id": 101,
+                    "urn": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-01-10;100",
+                    "tipo_sigla": "LO",
+                    "numero": "100",
+                    "ano": 2020,
+                    "data": "2020-01-10",
+                    "ementa": "Dispõe sobre tributos municipais.",
+                    "assunto": "tributos",
+                    "url_norma": "https://example.org/norma/101",
+                    "url_pdf": "https://example.org/norma/101.pdf",
+                }
+            ]
+            (data_dir / "catalog.json").write_text(json.dumps(catalog), encoding="utf-8")
+            (data_dir / "txt" / "101.txt").write_text("Art. 1º Texto da Lei 100/2020.", encoding="utf-8")
+            achados = [
+                {
+                    "id": "MCR-00001",
+                    "categoria": "remissao_norma_revogada",
+                    "grau": "certo",
+                    "urn_origem": catalog[0]["urn"],
+                    "norma_origem": "LO 100/2020",
+                    "url_origem": "https://example.org/norma/101",
+                    "norma_alvo": "LO 10/2010",
+                    "url_alvo": "https://example.org/norma/10",
+                    "detalhe": "Cita norma revogada",
+                    "trecho": "Art. 1º Aplica-se a Lei 10/2010.",
+                    "teorema": "thm_1",
+                }
+            ]
+            resumo = {
+                "normas_no_catalogo": 1,
+                "normas_com_texto": 1,
+                "normas_revogadas_detectadas": 1,
+                "total_achados": 1,
+                "revogadas": {},
+            }
+            (res_dir / "achados.json").write_text(json.dumps(achados), encoding="utf-8")
+            (res_dir / "resumo.json").write_text(json.dumps(resumo), encoding="utf-8")
+
+            out_html = docs_dir / "index.html"
+            generate_site(res_dir, out_html, data_dir=data_dir)
+            html = out_html.read_text(encoding="utf-8")
+
+            # Exact anchor labels without ↗
+            self.assertRegex(
+                html,
+                r'<a href="[^"]+" target="_blank" rel="noopener">Ver provas em Lean 4\.36</a>',
+            )
+            foot_match = re.search(r'<footer class="site-foot">(.*?)</footer>', html, re.S)
+            self.assertIsNotNone(foot_match)
+            foot_html = foot_match.group(1)
+            self.assertRegex(
+                foot_html,
+                r'<a href="https://sapl\.marechalcandidorondon\.pr\.leg\.br/" target="_blank" rel="noopener">SAPL Câmara Municipal</a>',
+            )
+            self.assertRegex(
+                foot_html,
+                r'<a href="[^"]+" target="_blank" rel="noopener">GitHub</a>',
+            )
+            self.assertIn(
+                '<a class="badge-btn" id="modal-sapl" href="#" target="_blank" rel="noopener">SAPL</a>',
+                html,
+            )
+            self.assertIn(
+                '<a class="badge-btn" id="modal-pdf" href="#" target="_blank" rel="noopener">PDF</a>',
+                html,
+            )
+            self.assertNotIn("↗", html)
+            self.assertNotIn("→", html)
+
+            # Scoped CSS removes link underline/hover color for Catálogo NORMA anchor while preserving :focus-visible
+            style_match = re.search(r"<style>(.*?)</style>", html, re.S)
+            self.assertIsNotNone(style_match)
+            css = style_match.group(1)
+            self.assertRegex(
+                css,
+                r":focus-visible\s*\{[^}]*outline:\s*2px solid var\(--accent\);",
+            )
+            global_hover_idx = css.index("a:hover {")
+            catalog_rule_match = re.search(
+                r"a\.catalog-law-link,\s*a\.catalog-law-link:hover\s*\{([^}]*)\}",
+                css,
+                re.S,
+            )
+            self.assertIsNotNone(catalog_rule_match)
+            self.assertGreater(catalog_rule_match.start(), global_hover_idx)
+            catalog_rule_body = catalog_rule_match.group(1)
+            self.assertIn("color: inherit;", catalog_rule_body)
+            self.assertIn("text-decoration: none;", catalog_rule_body)
+            self.assertIn("transition: none;", catalog_rule_body)
+
+            data_match = re.search(
+                r'<script id="law-data" type="application/json">(.*?)</script>', html, re.S
+            )
+            script_match = re.search(r"<script>\n(.*?)\n  </script>", html, re.S)
+            self.assertIsNotNone(data_match)
+            self.assertIsNotNone(script_match)
+
+            laws_json = (docs_dir / "laws.json").read_text(encoding="utf-8")
+            txt_2020_json = (docs_dir / "txt" / "2020.json").read_text(encoding="utf-8")
+
+            harness = root / "test_links_and_catalog_click.mjs"
+            harness.write_text(
+                f"""
+import assert from "node:assert/strict";
+import vm from "node:vm";
+
+const elements = new Map();
+function makeEl(id) {{
+  const listeners = new Map();
+  const classes = new Set();
+  const attrs = new Map();
+  const el = {{
+    id,
+    style: {{ display: "" }},
+    value: "",
+    textContent: "",
+    innerHTML: "",
+    open: false,
+    disabled: false,
+    placeholder: "",
+    parentElement: {{ clientWidth: 600 }},
+    classList: {{
+      toggle(name, force) {{
+        if (force) classes.add(name);
+        else classes.delete(name);
+      }},
+      contains(name) {{ return classes.has(name); }},
+    }},
+    addEventListener(type, fn) {{
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    }},
+    dispatchEvent(type, ev = {{}}) {{
+      for (const fn of listeners.get(type) || []) fn(ev);
+    }},
+    contains() {{ return true; }},
+    querySelectorAll() {{ return []; }},
+    setAttribute(k, v) {{ attrs.set(k, v); }},
+    getAttribute(k) {{ return attrs.get(k) || null; }},
+    removeAttribute(k) {{ attrs.delete(k); }},
+    getBoundingClientRect() {{ return {{ width: 600 }}; }},
+    blur() {{}},
+    focus() {{}},
+    showModal() {{ el.open = true; }},
+    close() {{
+      if (!el.open) return;
+      el.open = false;
+      el.dispatchEvent("close");
+    }},
+  }};
+  return el;
+}}
+
+function getEl(id) {{
+  if (!elements.has(id)) elements.set(id, makeEl(id));
+  return elements.get(id);
+}}
+
+getEl("law-data").textContent = {json.dumps(data_match.group(1))};
+
+const locationObj = {{ hash: "#auditoria" }};
+const sandbox = {{
+  console,
+  URLSearchParams,
+  setTimeout,
+  clearTimeout,
+  location: locationObj,
+  history: {{ replaceState(_s, _t, url) {{ locationObj.hash = url; }} }},
+  document: {{
+    activeElement: null,
+    getElementById: getEl,
+    addEventListener() {{}},
+  }},
+  window: {{
+    addEventListener() {{}},
+    getSelection() {{ return ""; }},
+  }},
+  fetch: async (url) => {{
+    if (url === "laws.json") {{
+      return {{ ok: true, json: async () => JSON.parse({json.dumps(laws_json)}) }};
+    }}
+    if (url === "txt/2020.json") {{
+      return {{ ok: true, json: async () => JSON.parse({json.dumps(txt_2020_json)}) }};
+    }}
+    return {{ ok: false, status: 404, json: async () => ({{}}) }};
+  }},
+}};
+
+const ctx = vm.createContext(sandbox);
+vm.runInContext({json.dumps(script_match.group(1))}, ctx);
+
+// 1. Audit origin/target separator has no → and preserves distinct origin and target links
+const auditHtml = getEl("tbody").innerHTML;
+assert.doesNotMatch(auditHtml, /→/);
+assert.match(
+  auditHtml,
+  /<a href="https:\\/\\/example\\.org\\/norma\\/101"[^>]*>LO 100\\/2020<\\/a> para <a href="https:\\/\\/example\\.org\\/norma\\/10"[^>]*>LO 10\\/2010<\\/a>/
+);
+
+// 2. Catálogo renders NORMA anchor with catalog-law-link class
+vm.runInContext("setView('catalog')", ctx);
+await vm.runInContext("loadCatalog()", ctx);
+await new Promise(r => setImmediate(r));
+const catalogHtml = getEl("law-tbody").innerHTML;
+assert.match(
+  catalogHtml,
+  /<a class="catalog-law-link" href="https:\\/\\/example\\.org\\/norma\\/101" data-open-id="101">LO 100\\/2020<\\/a>/
+);
+
+// 3. Delegated click on NORMA anchor and on a non-interactive cell both open the same modal
+const lawTbody = getEl("law-tbody");
+const modal = getEl("law-modal");
+
+const normaLink = {{
+  dataset: {{ openId: "101" }},
+  textContent: "LO 100/2020",
+  getAttribute(name) {{ return name === "href" ? "https://example.org/norma/101" : null; }},
+  closest(sel) {{ return sel === "a[data-open-id]" || sel === "a, button" ? normaLink : null; }},
+}};
+const rowEl = {{
+  dataset: {{ openId: "101" }},
+  querySelector(sel) {{ return sel === "a[data-open-id]" ? normaLink : null; }},
+}};
+const nonInteractiveCell = {{
+  closest(sel) {{
+    if (sel === "tr[data-open-id]") return rowEl;
+    return null;
+  }},
+}};
+
+let anchorPrevented = false;
+lawTbody.dispatchEvent("click", {{
+  button: 0,
+  defaultPrevented: false,
+  metaKey: false,
+  ctrlKey: false,
+  shiftKey: false,
+  altKey: false,
+  currentTarget: lawTbody,
+  target: normaLink,
+  preventDefault() {{ anchorPrevented = true; }},
+}});
+await new Promise(r => setImmediate(r));
+assert.equal(anchorPrevented, true);
+assert.equal(modal.open, true);
+const titleFromAnchor = getEl("modal-title").textContent;
+assert.equal(titleFromAnchor, "LO 100/2020 · 2020-01-10");
+
+modal.close();
+assert.equal(modal.open, false);
+getEl("modal-title").textContent = "";
+
+lawTbody.dispatchEvent("click", {{
+  button: 0,
+  defaultPrevented: false,
+  metaKey: false,
+  ctrlKey: false,
+  shiftKey: false,
+  altKey: false,
+  currentTarget: lawTbody,
+  target: nonInteractiveCell,
+  preventDefault() {{}},
+}});
+await new Promise(r => setImmediate(r));
+assert.equal(modal.open, true);
+assert.equal(getEl("modal-title").textContent, titleFromAnchor);
+""",
+                encoding="utf-8",
+            )
+            res = subprocess.run([node, str(harness)], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr or res.stdout)
+
     def test_home_method_copy_qualifies_optional_source_evidence_for_legacy_findings(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
