@@ -11539,6 +11539,74 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
             self.assertEqual(method, "cached")
             self.assertEqual(text, embedded_text)
 
+            # 10) Short/incomplete OCR (< 40 chars and partial pages_with_text without engine_error)
+            #     must NOT clear retry_pending, so the next ordinary fetch invokes OCR again.
+            incomplete_txt = txt_dir / "13666.txt"
+            incomplete_pdf = pdf_dir / "13666.pdf"
+            incomplete_pdf.write_bytes(b"%PDF-1.4\n%%EOF\n")
+            incomplete_meta = NormaMeta(
+                **{
+                    **catalog_rows[1],
+                    "source_id": 13666,
+                    "numero": "873",
+                    "urn": "urn:mcr:lo:873:1972",
+                }
+            )
+            incomplete_txt.write_text(embedded_text, encoding="utf-8")
+            run_mcr.write_provenance(incomplete_txt, embedded_fallback_result.provenance)
+            short_incomplete_ocr_result = ExtractionResult(
+                text=None,
+                method="none",
+                provenance=ExtractionProvenance(
+                    source_pdf_sha256="ghi789",
+                    method="none",
+                    engine="tesseract",
+                    engine_version="tesseract 5.5.5",
+                    settings={"lang": "por", "dpi": 220, "psm": 6},
+                    pages_total=2,
+                    pages_expected=2,
+                    pages_processed=2,
+                    pages_with_text=1,
+                    warnings=[],
+                ),
+            )
+            incomplete_report: list[dict[str, object]] = []
+            with mock.patch.object(
+                run_mcr, "extract_pdf_text_with_provenance", return_value=short_incomplete_ocr_result
+            ) as incomplete_retry_mock:
+                _urn, text, method = run_mcr._process_one(
+                    incomplete_meta,
+                    pdf_dir,
+                    txt_dir,
+                    skip_download=True,
+                    ocr=True,
+                    ocr_max_pages=30,
+                    reocr_bad=False,
+                    report_out=incomplete_report,
+                )
+            incomplete_retry_mock.assert_called_once()
+            self.assertEqual(method, "reocr_rejected")
+            self.assertEqual(text, embedded_text)
+            self.assertEqual(incomplete_report[0]["reason"], "candidate_empty_or_short")
+            incomplete_sidecar = json.loads((txt_dir / "13666.meta.json").read_text(encoding="utf-8"))
+            self.assertNotIn("ocr_retry_completed", incomplete_sidecar)
+            self.assertTrue(run_mcr.has_pending_ocr_retry(incomplete_txt))
+            with mock.patch.object(
+                run_mcr, "extract_pdf_text_with_provenance", return_value=restored_ocr_result
+            ) as next_ordinary_retry_mock:
+                _urn, text, method = run_mcr._process_one(
+                    incomplete_meta,
+                    pdf_dir,
+                    txt_dir,
+                    skip_download=True,
+                    ocr=True,
+                    ocr_max_pages=30,
+                    reocr_bad=False,
+                )
+            next_ordinary_retry_mock.assert_called_once()
+            self.assertEqual(method, "reocr")
+            self.assertEqual(text, restored_ocr_text)
+
 
 class TestTextQualityIndexAndUI(unittest.TestCase):
     LO_870_NOISY_SAMPLE = (

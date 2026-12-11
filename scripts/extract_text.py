@@ -467,6 +467,23 @@ def has_pending_ocr_retry(txt_path: Path) -> bool:
     return bool(ocr_engine_errors(prov))
 
 
+def is_complete_ocr_result(result: ExtractionResult) -> bool:
+    """Return True when OCR ran without engine errors, produced usable non-placeholder text, and covered all expected pages."""
+    if ocr_engine_errors(result.provenance):
+        return False
+    if not result.text or len(result.text.strip()) < 40 or is_placeholder_text(result.text):
+        return False
+    prov = result.provenance
+    if (
+        prov is not None
+        and prov.pages_expected is not None
+        and prov.pages_expected > 0
+        and prov.pages_with_text < prov.pages_expected
+    ):
+        return False
+    return True
+
+
 def mark_ocr_retry_completed(txt_path: Path, reason: str | None = None) -> Path | None:
     """Clear pending automatic OCR retry in the sidecar without altering snapshot extraction provenance."""
     meta_path = provenance_path_for(txt_path)
