@@ -49,7 +49,7 @@ CATEGORY_META = {
     "numeral_extenso_divergente": (
         "Numeral por extenso",
         "high",
-        "Valor numérico (em reais ou percentual) diverge do valor escrito por extenso entre parênteses.",
+        "Valor numérico (valor monetário ou percentual) diverge do valor escrito por extenso entre parênteses.",
     ),
     "remissao_artigo_inexistente": (
         "Artigo inexistente",

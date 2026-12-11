@@ -308,6 +308,7 @@ def main() -> None:
         "cached_none": 0,
     }
 
+    meta_by_urn = {meta.urn: meta for meta in catalog}
     with ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
         futures = [
             pool.submit(
@@ -327,7 +328,11 @@ def main() -> None:
             urn, text, method = fut.result()
             counts[method] = counts.get(method, 0) + 1
             if text:
-                parsed_by_urn[urn] = parse_norma_text(text)
+                meta = meta_by_urn.get(urn)
+                parsed_by_urn[urn] = parse_norma_text(
+                    text,
+                    norma_data=meta.data if meta is not None else None,
+                )
             done += 1
             if done % 100 == 0 or done == len(catalog):
                 print(

@@ -4372,5 +4372,92 @@ class TestFineRangeConflicts(unittest.TestCase):
         self.assertEqual([r["operative"] for r in summary_inc["faixas_multa"]["ranges"]], [False])
 
 
+class TestCatalogDateNumeralsAndDashboard(unittest.TestCase):
+    def test_catalog_date_plumbing_dashboard_copy_and_brl_controls(self) -> None:
+        lo_1993 = NormaMeta(
+            urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei:1993-10-01;301",
+            source_id=301,
+            tipo_id=1,
+            tipo_sigla="LO",
+            tipo_descricao="Lei Ordinária",
+            numero="301",
+            ano=1993,
+            data="1993-10-01",
+            data_publicacao="1993-10-02",
+            ementa="Crédito em cruzeiros reais.",
+            url_norma="https://sapl.marechalcandidorondon.pr.leg.br/norma/301",
+            url_pdf=None,
+        )
+        lo_1966 = NormaMeta(
+            urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei:1966-06-15;302",
+            source_id=302,
+            tipo_id=1,
+            tipo_sigla="LO",
+            tipo_descricao="Lei Ordinária",
+            numero="302",
+            ano=1966,
+            data="1966-06-15",
+            data_publicacao="1966-06-16",
+            ementa="Crédito em cruzeiros antigos.",
+            url_norma="https://sapl.marechalcandidorondon.pr.leg.br/norma/302",
+            url_pdf=None,
+        )
+        lo_brl = NormaMeta(
+            urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2025-05-01;303",
+            source_id=303,
+            tipo_id=1,
+            tipo_sigla="LO",
+            tipo_descricao="Lei Ordinária",
+            numero="303",
+            ano=2025,
+            data="2025-05-01",
+            data_publicacao="2025-05-02",
+            ementa="Controle de orçamento e multa em BRL.",
+            url_norma="https://sapl.marechalcandidorondon.pr.leg.br/norma/303",
+            url_pdf=None,
+        )
+
+        text_1993 = "Art. 1º Fica aberto crédito de CR$ 200.000,00 (cem mil cruzeiros reais)."
+        text_1966 = "Art. 1º Fica aberto crédito de CR$ 200.000 (cem mil cruzeiros)."
+        text_brl = (
+            "Art. 1º Fica aberto crédito adicional suplementar no valor de R$ 500.00.\n"
+            "3.3.90.30 Material de Consumo R$ 200.00\n"
+            "Art. 2º Multa de R$ 50.00 a R$ 10.00 por infração.\n"
+        )
+
+        catalog = [lo_1993, lo_1966, lo_brl]
+        texts = {lo_1993.urn: text_1993, lo_1966.urn: text_1966, lo_brl.urn: text_brl}
+        parsed_by_urn = {
+            meta.urn: parse_norma_text(texts[meta.urn], norma_data=meta.data)
+            for meta in catalog
+        }
+
+        # Dot-decimal BRL must not leak into budget totals or fine ranges
+        self.assertEqual(parsed_by_urn[lo_brl.urn].creditos_orcamentarios, [])
+        self.assertEqual(parsed_by_urn[lo_brl.urn].faixas_multa, [])
+
+        achados, summary = analyze_corpus(catalog, parsed_by_urn)
+        nums = [a for a in achados if a.categoria == "numeral_extenso_divergente"]
+        self.assertEqual(len(nums), 2)
+        by_urn = {a.urn_origem: a for a in nums}
+        self.assertEqual(by_urn[lo_1993.urn].payload["moeda"], "CR$")
+        self.assertIn("CR$ 200.000,00", by_urn[lo_1993.urn].detalhe)
+        self.assertEqual(by_urn[lo_1966.urn].payload["moeda"], "Cr$")
+        self.assertIn("Cr$ 200.000,00", by_urn[lo_1966.urn].detalhe)
+
+        self.assertIn("valor monetário ou percentual", CATEGORY_META["numeral_extenso_divergente"][2])
+        self.assertNotIn("em reais", CATEGORY_META["numeral_extenso_divergente"][2])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out_dir = root / "resultados"
+            write_results(achados, summary, out_dir)
+            generate_site(out_dir, root / "docs" / "index.html")
+            html = (root / "docs" / "index.html").read_text(encoding="utf-8")
+            self.assertIn("valor monetário ou percentual", html)
+            self.assertIn("CR$ 200.000,00", html)
+            self.assertIn("Cr$ 200.000,00", html)
+
+
 if __name__ == "__main__":
     unittest.main()
