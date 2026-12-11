@@ -312,7 +312,7 @@ private def lerSufixoAcoplado (cs : List Char) : Option (Nat × List Char) :=
           if ehAlfanumLatina nxt then none
           else some (c.toNat - 'A'.toNat + 1, rest)
         | [] => some (c.toNat - 'A'.toNat + 1, [])
-      else if ehAlfanumLatina c then
+      else if ehAlfanumLatina c || c == '-' || c == '–' || c == '—' then
         none
       else
         some (0, cs)
@@ -791,9 +791,11 @@ private def classificarLinha (prevRefArt prevRefSub : Bool) (cs : List Char) : L
             if ehCabecalhoSuspeito cs then .invalida
             else .texto
 
-/-- Estado compacto propagado entre partes contíguas de `FonteTrecho` durante o scanner estrutural. -/
+/-- Estado compacto propagado entre partes contíguas de `FonteTrecho` durante o scanner estrutural.
+    `curFragsRev` armazena fragmentos da linha em curso em ordem reversa de fragmentos, cada um com
+    caracteres em ordem reversa, evitando re-serialização quadrática em linhas físicas longas. -/
 structure CursorScan where
-  curRev : List Char
+  curFragsRev : List (List Char)
   charCount : Nat
   lineCount : Nat
   prevRefArt : Bool
@@ -802,7 +804,7 @@ deriving Repr, DecidableEq
 
 /-- Estado inicial do scanner contíguo de `FonteTrecho`. -/
 def cursorScanInicial : CursorScan :=
-  { curRev := [], charCount := 0, lineCount := 0, prevRefArt := false, prevRefSub := false }
+  { curFragsRev := [], charCount := 0, lineCount := 0, prevRefArt := false, prevRefSub := false }
 
 def propagarRevogacaoClausula (linhas : List (LinhaEscaneada × Bool)) : List LinhaEscaneada :=
   let rec go (rest : List (LinhaEscaneada × Bool)) (acc : List LinhaEscaneada) : List LinhaEscaneada :=
@@ -816,8 +818,17 @@ def propagarRevogacaoClausula (linhas : List (LinhaEscaneada × Bool)) : List Li
     | (item, _) :: tail => go tail (item :: acc)
   go linhas []
 
+private def removerCRFinalFrags : List (List Char) → List (List Char)
+  | [] => []
+  | [] :: rest => removerCRFinalFrags rest
+  | ('\r' :: cs) :: rest => cs :: rest
+  | frags => frags
+
+private def achatarLinhaFrags (fragsRev : List (List Char)) : List Char :=
+  fragsRev.foldl (fun acc frag => frag.reverseAux acc) []
+
 private def finalizarLinhaScan
-    (curRev : List Char)
+    (curFragsRev : List (List Char))
     (prevRefArt prevRefSub : Bool)
     (lineCount : Nat)
     (acc : List (LinhaEscaneada × Bool)) :
@@ -825,7 +836,7 @@ private def finalizarLinhaScan
   let nextLineCount := lineCount + 1
   if nextLineCount > maxLinhasRecorte then none
   else
-    let ln := match curRev with | '\r' :: t => t.reverse | _ => curRev.reverse
+    let ln := achatarLinhaFrags (removerCRFinalFrags curFragsRev)
     match classificarLinha prevRefArt prevRefSub ln with
     | .invalida => none
     | item =>
@@ -835,32 +846,53 @@ private def finalizarLinhaScan
               linhaAnteriorIndicaReferenciaQuebrada ln false)
       some (nextRefArt, nextRefSub, nextLineCount, (item, contemMarcadorRevogado ln) :: acc)
 
+/-- Decodifica uma parte sem `\n` em `(charsRev, length)`; retorna `none` se houver `\n`. -/
+def parteSemQuebra (p : String) : Option (List Char × Nat) :=
+  let rec go (rest : List Char) (rev : List Char) (n : Nat) : Option (List Char × Nat) :=
+    match rest with
+    | [] => some (rev, n)
+    | c :: tail =>
+      if c == '\n' then none
+      else go tail (c :: rev) (n + 1)
+  go (BrLaw.Texto.stringToChars p) [] 0
+
 private def avancarCharScan
-    (acc : Option (CursorScan × List (LinhaEscaneada × Bool)))
+    (acc : Option (CursorScan × List Char × List (LinhaEscaneada × Bool)))
     (c : Char) :
-    Option (CursorScan × List (LinhaEscaneada × Bool)) :=
+    Option (CursorScan × List Char × List (LinhaEscaneada × Bool)) :=
   match acc with
   | none => none
-  | some (st, emitRev) =>
+  | some (st, curRev, emitRev) =>
     let nextCharCount := st.charCount + 1
     if nextCharCount > maxCodepointsRecorte then none
     else if c == '\n' then
-      match finalizarLinhaScan st.curRev st.prevRefArt st.prevRefSub st.lineCount emitRev with
+      let frags := if curRev.isEmpty then st.curFragsRev else curRev :: st.curFragsRev
+      match finalizarLinhaScan frags st.prevRefArt st.prevRefSub st.lineCount emitRev with
       | none => none
       | some (nRefArt, nRefSub, nLines, nEmitRev) =>
-        some ({ curRev := [], charCount := nextCharCount, lineCount := nLines,
-                prevRefArt := nRefArt, prevRefSub := nRefSub }, nEmitRev)
+        some ({ curFragsRev := [], charCount := nextCharCount, lineCount := nLines,
+                prevRefArt := nRefArt, prevRefSub := nRefSub }, [], nEmitRev)
     else
-      some ({ st with curRev := c :: st.curRev, charCount := nextCharCount }, emitRev)
+      some ({ st with charCount := nextCharCount }, c :: curRev, emitRev)
 
 /-- Processa uma única parte UTF-8 contígua do recorte a partir de `st`, retornando o próximo
     `CursorScan` e as linhas finalizadas dentro dessa parte em ordem direta. -/
 def escanearParte
     (st : CursorScan) (p : String) :
     Option (CursorScan × List (LinhaEscaneada × Bool)) :=
-  match (BrLaw.Texto.stringToChars p).foldl avancarCharScan (some (st, [])) with
-  | none => none
-  | some (st', emitRev) => some (st', emitRev.reverse)
+  match parteSemQuebra p with
+  | some (frag, n) =>
+    let nextCharCount := st.charCount + n
+    if nextCharCount > maxCodepointsRecorte then none
+    else
+      let nextFrags := if frag.isEmpty then st.curFragsRev else frag :: st.curFragsRev
+      some ({ st with curFragsRev := nextFrags, charCount := nextCharCount }, [])
+  | none =>
+    match (BrLaw.Texto.stringToChars p).foldl avancarCharScan (some (st, [], [])) with
+    | none => none
+    | some (st', curRev, emitRev) =>
+      let nextFrags := if curRev.isEmpty then st'.curFragsRev else curRev :: st'.curFragsRev
+      some ({ st' with curFragsRev := nextFrags }, emitRev.reverse)
 
 /-- Compõe `escanearParte` sobre uma lista ordenada de partes UTF-8 contíguas. -/
 def escanearPartes
@@ -879,7 +911,7 @@ def escanearPartes
 def finalizarScan (st : CursorScan) : Option (LinhaEscaneada × Bool) :=
   if st.charCount == 0 then none
   else
-    match finalizarLinhaScan st.curRev st.prevRefArt st.prevRefSub st.lineCount [] with
+    match finalizarLinhaScan st.curFragsRev st.prevRefArt st.prevRefSub st.lineCount [] with
     | none => none
     | some (_, _, _, [ultima]) => some ultima
     | some _ => none
@@ -907,6 +939,15 @@ theorem FonteTrecho.partesTexto_of_nonempty
     ev.partesTexto = some ev.trechoPartes := by
   simp [FonteTrecho.partesTexto, hExato, hNonEmpty, hAll]
 
+theorem escanearParte_sem_quebra
+    {st : CursorScan} {p : String} {frag : List Char} {n : Nat}
+    (hParte : parteSemQuebra p = some (frag, n))
+    (hNonEmpty : frag.isEmpty = false)
+    (hLim : (st.charCount + n > maxCodepointsRecorte) = false) :
+    escanearParte st p =
+      some ({ st with curFragsRev := frag :: st.curFragsRev, charCount := st.charCount + n }, []) := by
+  simp [escanearParte, hParte, hNonEmpty, hLim]
+
 theorem escanearParte_nonempty
     {st st' : CursorScan} {p : String} {emitidas : List (LinhaEscaneada × Bool)}
     (hScan : escanearParte st p = some (st', emitidas))
@@ -917,8 +958,9 @@ theorem escanearParte_nonempty
   | true =>
     have hEmpty : p = "" := String.isEmpty_iff.mp hp
     subst hEmpty
-    simp [escanearParte, BrLaw.Texto.stringToChars, BrLaw.Texto.stringToChars.go] at hScan
-    exact absurd (congrArg CursorScan.charCount hScan.1) hChar
+    simp [escanearParte, parteSemQuebra, parteSemQuebra.go,
+          BrLaw.Texto.stringToChars, BrLaw.Texto.stringToChars.go] at hScan
+    exact absurd (congrArg CursorScan.charCount hScan.2.1) hChar
 
 theorem escanearPartes_nil_nonempty (st : CursorScan) :
     escanearPartes st [] = some (st, []) ∧ ([] : List String).all (fun p => !p.isEmpty) = true :=
@@ -2402,8 +2444,10 @@ example : decodificarCabecalhoArtigo "Art. 1º Dispõe sobre o tema." = some 100
 example : decodificarCabecalhoArtigo "Art.\u00a01º Um." = some 100 := by decide
 example : decodificarCabecalhoArtigo "Art. 14-A. Texto incluído." = some 1401 := by decide
 example : decodificarCabecalhoArtigo "Art. 12-l. Malformado." = none := by decide
+example : decodificarCabecalhoArtigo "Art. 1º--A texto." = none := by decide
 example : decodificarCabecalhoArtigo "Art. 2º, Par. 1º, Alínea I da Lei 4.320/64" = none := by decide
 example : decodificarCabecalhoParagrafo "§ 1º Primeiro." = some 100 := by decide
+example : decodificarCabecalhoParagrafo "§ 1º--A texto." = none := by decide
 example : decodificarCabecalhoParagrafo "Parágrafo único. Único." = some 1 := by decide
 example : decodificarCabecalhoParagrafo "Parágrafo único do art. 2º." = none := by decide
 example : decodificarRomanoCanonico "XIV" = some 14 := by decide

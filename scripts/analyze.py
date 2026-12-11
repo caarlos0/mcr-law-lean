@@ -432,7 +432,7 @@ def _parse_coupled_suffix(s: str, i: int) -> tuple[int, int] | None:
         if i + 2 >= len(s) or not _is_alnum_latin(s[i + 2]):
             return (ord(s[i + 1]) - ord("A") + 1, i + 2)
         return None
-    if i + 1 < len(s) and _is_alnum_latin(s[i + 1]):
+    if i + 1 < len(s) and (_is_alnum_latin(s[i + 1]) or s[i + 1] in ("-", "\u2013", "\u2014")):
         return None
     return (0, i)
 
@@ -795,7 +795,7 @@ def trace_recorte_partes_strict(
 ) -> tuple[
     list[
         tuple[
-            tuple[list[str], int, int, bool, bool],
+            tuple[list[str], int, int, bool, bool, bool],
             list[tuple[tuple[str, str | None, int, bool], bool]],
         ]
     ],
@@ -811,11 +811,19 @@ def trace_recorte_partes_strict(
     prev_ref_sub = False
     steps: list[
         tuple[
-            tuple[list[str], int, int, bool, bool],
+            tuple[list[str], int, int, bool, bool, bool],
             list[tuple[tuple[str, str | None, int, bool], bool]],
         ]
     ] = []
     for p in partes:
+        if "\n" not in p:
+            char_count += len(p)
+            if char_count > MAX_RECORTE_CODEPOINTS:
+                return None
+            cur_chars.extend(p)
+            cursor = (list(reversed(p)), char_count, line_count, prev_ref_art, prev_ref_sub, True)
+            steps.append((cursor, []))
+            continue
         emitidas: list[tuple[tuple[str, str | None, int, bool], bool]] = []
         for c in p:
             char_count += 1
@@ -836,7 +844,7 @@ def trace_recorte_partes_strict(
                 cur_chars = []
             else:
                 cur_chars.append(c)
-        cursor = (list(reversed(cur_chars)), char_count, line_count, prev_ref_art, prev_ref_sub)
+        cursor = (list(reversed(cur_chars)), char_count, line_count, prev_ref_art, prev_ref_sub, False)
         steps.append((cursor, emitidas))
     if char_count == 0:
         return None

@@ -2307,6 +2307,39 @@ III - terceiro.
                 f"Expected ~6.9k-char chunked DuplicadoExtraidoConfere theorem to compile under -M 2048:\n{ok_long.stdout}\n{ok_long.stderr}",
             )
 
+            meta_single = self._mk_meta(91295, data="2024-06-15", ano=2024)
+            txt_single = (
+                "Art. 1º "
+                + ("disposição regulamentar " * 305)
+                + "\nArt. 1º Repetição após linha física longa única.\n"
+            )
+            self.assertGreater(len(txt_single), 7000)
+            self.assertLess(len(txt_single), 8192)
+            ach_single, _ = analyze_corpus([meta_single], {meta_single.urn: parse_norma_text(txt_single)})
+            dup_single = [a for a in ach_single if a.categoria == "numeracao_duplicada"]
+            self.assertEqual(len(dup_single), 1)
+            self.assertEqual(dup_single[0].extracao, "verificada_no_kernel")
+            code_single, count_single = _render_module("LongSingleLineRecorte", [asdict(dup_single[0])])
+            self.assertEqual(count_single, 1)
+            self.assertIn("BrLaw.Evidencia.escanearParte_sem_quebra", code_single)
+            self.assertIn("decide +kernel", code_single)
+            self.assertNotIn("native_decide", code_single)
+            self.assertNotIn("sorry", code_single)
+            self.assertNotIn("axiom ", code_single)
+            lean_single = root / "BrLaw" / "Achados" / "LongSingleLineRecorte.lean"
+            lean_single.write_text(code_single, encoding="utf-8")
+            ok_single = subprocess.run(
+                [lake, "env", "lean", "-M", "2048", str(lean_single)],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(
+                ok_single.returncode,
+                0,
+                f"Expected ~7.3k-char single-line DuplicadoExtraidoConfere theorem to compile under -M 2048:\n{ok_single.stdout}\n{ok_single.stderr}",
+            )
+
     def test_compact_roman_hyphen_and_coupled_suffix_forms(self) -> None:
         # Compact Roman hyphens ("I-", "V-", "VII-", "XI-") parse as plain incisos.
         meta_ok = self._mk_meta(91292, data="2024-06-15", ano=2024)
@@ -2340,8 +2373,12 @@ III - terceiro.
         self.assertNotIn("paragrafo_duplicado", dup_cats)
         self.assertNotIn("numeracao_duplicada", dup_cats)
 
-        # Malformed coupled suffixes ("V-AB", "V-a", "V-1", "V-A-", "V-A-B") are rejected as headings.
-        from scripts.analyze import _decode_inciso_heading_strict
+        # Malformed coupled suffixes ("V-AB", "V-a", "V-1", "V-A-B", "V--", "Art. 1º--A", "§ 1º--A") are rejected as headings.
+        from scripts.analyze import (
+            _decode_article_heading_strict,
+            _decode_inciso_heading_strict,
+            _decode_paragraph_heading_strict,
+        )
 
         self.assertEqual(_decode_inciso_heading_strict("V- ações;"), 500)
         self.assertEqual(_decode_inciso_heading_strict("VII- ações;"), 700)
@@ -2353,6 +2390,7 @@ III - terceiro.
             "V-a - inválido;",
             "V-1 - inválido;",
             "V-A-B - inválido;",
+            "V-- inválido;",
         ):
             self.assertIsNone(
                 _decode_inciso_heading_strict(bad_line),
@@ -2367,6 +2405,32 @@ III - terceiro.
                 [],
                 f"Malformed coupled suffix {bad_line!r} must not parse as duplicate inciso V",
             )
+
+        self.assertIsNone(_decode_article_heading_strict("Art. 1º--A texto."))
+        self.assertIsNone(_decode_paragraph_heading_strict("§ 1º--A texto."))
+        meta_double_dash = self._mk_meta(91296, data="2024-06-15", ano=2024)
+        txt_double_dash = (
+            "Art. 1º Regra inicial.\n"
+            "§ 1º Primeiro.\n"
+            "§ 1º--A texto.\n"
+            "Art. 1º--A texto.\n"
+        )
+        ach_dd, _ = analyze_corpus(
+            [meta_double_dash], {meta_double_dash.urn: parse_norma_text(txt_double_dash)}
+        )
+        dd_verified = [
+            a
+            for a in ach_dd
+            if a.categoria in ("numeracao_duplicada", "paragrafo_duplicado")
+            and a.extracao == "verificada_no_kernel"
+        ]
+        self.assertEqual(
+            dd_verified,
+            [],
+            "Repeated attached dashes ('Art. 1º--A', '§ 1º--A') must never certify a duplicate in the kernel",
+        )
+        dd_code, _ = _render_module("DoubleDashNeg", [asdict(a) for a in ach_dd])
+        self.assertNotIn("DuplicadoExtraidoConfere", dd_code)
 
     def test_sequence_duplicate_and_repeated_word_verified_and_tampered(self) -> None:
         cases = [

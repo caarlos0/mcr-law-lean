@@ -221,11 +221,15 @@ def _lean_bool(v: bool) -> str:
     return "true" if v else "false"
 
 
-def _lean_cursor_scan_lit(cursor: tuple[list[str], int, int, bool, bool]) -> str:
-    cur_rev, char_count, line_count, prev_ref_art, prev_ref_sub = cursor
-    cur_lit = ", ".join(f"Char.ofNat {ord(ch)}" for ch in cur_rev)
+def _lean_char_list_lit(chars: list[str]) -> str:
+    return "[" + ", ".join(f"Char.ofNat {ord(ch)}" for ch in chars) + "]"
+
+
+def _lean_cursor_scan_lit(cursor: tuple[list[str], int, int, bool, bool, bool]) -> str:
+    cur_rev, char_count, line_count, prev_ref_art, prev_ref_sub, _ = cursor
+    frags_lit = f"[{_lean_char_list_lit(cur_rev)}]" if cur_rev else "[]"
     return (
-        f"{{ curRev := [{cur_lit}], charCount := {char_count}, lineCount := {line_count}, "
+        f"{{ curFragsRev := {frags_lit}, charCount := {char_count}, lineCount := {line_count}, "
         f"prevRefArt := {_lean_bool(prev_ref_art)}, prevRefSub := {_lean_bool(prev_ref_sub)} }}"
     )
 
@@ -276,21 +280,37 @@ def _emit_recorte_theorem(
 
     prev_cursor_expr = "BrLaw.Evidencia.cursorScanInicial"
     for idx, (cursor, emitidas) in enumerate(steps):
-        if cursor[0]:
-            state_ref = f"{thm}_s{idx}"
+        frag_rev, char_count, line_count, prev_ref_art, prev_ref_sub, is_no_nl = cursor
+        state_ref = f"{thm}_s{idx}"
+        if is_no_nl:
+            frag_ref = f"{thm}_f{idx}"
+            lines.append(f"private def {frag_ref} : List Char := {_lean_char_list_lit(frag_rev)}")
+            lines.append(
+                f"private def {state_ref} : BrLaw.Evidencia.CursorScan := "
+                f"{{ curFragsRev := {frag_ref} :: {prev_cursor_expr}.curFragsRev, "
+                f"charCount := {char_count}, lineCount := {line_count}, "
+                f"prevRefArt := {_lean_bool(prev_ref_art)}, prevRefSub := {_lean_bool(prev_ref_sub)} }}"
+            )
+            lines.append(
+                f"private theorem {thm}_p{idx} : "
+                f"BrLaw.Evidencia.escanearParte {prev_cursor_expr} {chunk_refs[idx]} = "
+                f"some ({state_ref}, []) :=\n"
+                f"  BrLaw.Evidencia.escanearParte_sem_quebra "
+                f"(st := {prev_cursor_expr}) (p := {chunk_refs[idx]}) "
+                f"(frag := {frag_ref}) (n := {len(frag_rev)}) "
+                f"(by decide +kernel) rfl (by decide)"
+            )
+        else:
             lines.append(
                 f"private def {state_ref} : BrLaw.Evidencia.CursorScan := {_lean_cursor_scan_lit(cursor)}"
             )
-            next_cursor_expr = state_ref
-        else:
-            next_cursor_expr = _lean_cursor_scan_lit(cursor)
-        emit_lit = ", ".join(_lean_linha_rev_pair_lit(pair) for pair in emitidas)
-        lines.append(
-            f"private theorem {thm}_p{idx} : "
-            f"BrLaw.Evidencia.escanearParte {prev_cursor_expr} {chunk_refs[idx]} = "
-            f"some ({next_cursor_expr}, [{emit_lit}]) := by decide +kernel"
-        )
-        prev_cursor_expr = next_cursor_expr
+            emit_lit = ", ".join(_lean_linha_rev_pair_lit(pair) for pair in emitidas)
+            lines.append(
+                f"private theorem {thm}_p{idx} : "
+                f"BrLaw.Evidencia.escanearParte {prev_cursor_expr} {chunk_refs[idx]} = "
+                f"some ({state_ref}, [{emit_lit}]) := by decide +kernel"
+            )
+        prev_cursor_expr = state_ref
 
     lines.append(
         f"private theorem {thm}_fim : "
