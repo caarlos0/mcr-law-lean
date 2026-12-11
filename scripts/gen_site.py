@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 import hashlib
 from html import escape as html_escape
 import json
@@ -12,8 +13,11 @@ from pathlib import Path
 from scripts.categorize import TOPIC_LABELS, categorize_law
 from scripts.extract_text import is_placeholder_text
 from scripts.legislaturas import (
+    DATE_OVERRIDES,
+    OFFICIAL_LEGISLATURAS,
     backfill_legislature_mayors,
     compute_legislature_aggregates,
+    resolve_norm_date,
     resolve_origin_law_ids,
 )
 
@@ -422,6 +426,12 @@ THEME_TOKENS: dict[str, tuple[str, str]] = {
     "--neg": ("#8A352B", "#FFC1B3"),
     "--neg-bg": ("#F5DAD3", "#382623"),
     "--chart-secondary": ("#40634A", "#AFC79A"),
+    "--chart-1": ("#853F2E", "#F0AF95"),
+    "--chart-2": ("#40634A", "#AFC79A"),
+    "--chart-3": ("#3B5E7A", "#9AC2E0"),
+    "--chart-4": ("#9B6A24", "#E5BE78"),
+    "--chart-5": ("#6D5478", "#C8B1D6"),
+    "--chart-muted": ("#8E8377", "#9C9082"),
     "--mark-finding-bg": ("#F6DFD2", "#472C22"),
     "--mark-finding-underline": ("#853F2E", "#F0AF95"),
     "--mark-finding-selected-bg": ("#EAC3AE", "#61392B"),
@@ -498,6 +508,29 @@ def _evidence_snapshot_fingerprint(rows: list[dict]) -> str:
     return h.hexdigest()[:12]
 
 
+def _build_legislatura_by_sid(catalog_entries: list[dict]) -> dict[int, int]:
+    leg_bounds = [
+        (leg.numero, date.fromisoformat(leg.data_inicio), date.fromisoformat(leg.data_fim))
+        for leg in OFFICIAL_LEGISLATURAS
+    ]
+    out: dict[int, int] = {}
+    for entry in catalog_entries:
+        sid = entry.get("source_id")
+        if sid is None or isinstance(sid, bool):
+            continue
+        sid_int = int(sid)
+        if sid_int in out:
+            continue
+        eff_date, _ = resolve_norm_date(entry, DATE_OVERRIDES)
+        if eff_date is None:
+            continue
+        for num, start, end in leg_bounds:
+            if start <= eff_date <= end:
+                out[sid_int] = num
+                break
+    return out
+
+
 def _compact_rows(
     achados: list[dict],
     theorem_urls: dict[str, str] | None = None,
@@ -505,9 +538,11 @@ def _compact_rows(
     origin_law_ids: list[int | None] | None = None,
     origin_link_ids: list[int | None] | None = None,
     target_link_ids: list[int | None] | None = None,
+    legislatura_by_sid: dict[int, int] | None = None,
 ) -> list[dict]:
     theorem_urls = theorem_urls or {}
     topic_by_norma = topic_by_norma or {}
+    legislatura_by_sid = legislatura_by_sid or {}
     rows: list[dict] = []
     for idx, item in enumerate(achados):
         norma_origem = item.get("norma_origem", "")
@@ -530,6 +565,8 @@ def _compact_rows(
             if target_link_ids is not None and idx < len(target_link_ids)
             else None
         )
+        leg_sid = origin_law_id if origin_law_id is not None else origin_link_id
+        leg_num = legislatura_by_sid.get(leg_sid) if leg_sid is not None else None
         rows.append(
             {
                 "id": item.get("id", ""),
@@ -538,6 +575,7 @@ def _compact_rows(
                 "extracao": item.get("extracao") or "",
                 "tipo": tipo,
                 "ano": ano,
+                "legislatura": leg_num,
                 "norma_origem": norma_origem,
                 "origin_law_id": origin_law_id,
                 "origin_link_id": origin_link_id,
@@ -597,6 +635,7 @@ def generate_site(
         for item in achados
     ]
     target_link_ids = _resolve_norm_link_ids(target_records, catalog_entries)
+    legislatura_by_sid = _build_legislatura_by_sid(catalog_entries) if catalog_entries else {}
     rows = _compact_rows(
         achados,
         theorem_urls,
@@ -604,6 +643,7 @@ def generate_site(
         origin_law_ids,
         origin_link_ids,
         target_link_ids,
+        legislatura_by_sid,
     )
 
     resumo_embed = {k: v for k, v in resumo.items() if k != "revogadas"}
@@ -819,9 +859,6 @@ def generate_site(
       align-items: stretch;
       gap: 16px;
     }}
-    #stats {{
-      grid-template-columns: minmax(0, 1fr);
-    }}
     .stat {{
       background: var(--surface);
       border: 1px solid var(--border);
@@ -890,16 +927,9 @@ def generate_site(
     }}
     .charts-grid {{
       display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       align-items: stretch;
       gap: 16px;
-    }}
-    .charts-stack {{
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-      height: 100%;
-      min-width: 0;
     }}
     .panel {{
       background: var(--surface);
@@ -979,54 +1009,46 @@ def generate_site(
       background: var(--accent);
       border-radius: 4px;
     }}
-    .legislature-table-wrap {{
-      overflow-x: auto;
-      -webkit-overflow-scrolling: touch;
+    .legislature-bar-link {{
+      grid-column: 1 / -1;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 6px 12px;
+      align-items: baseline;
+      padding: 8px 10px;
+      margin: -8px -10px;
+      border-radius: var(--radius-control);
+      border: 1px solid transparent;
+      text-decoration: none;
+      color: inherit;
+      transition: background-color 120ms ease, border-color 120ms ease;
     }}
-    .legislature-table-wrap:focus-visible {{
-      outline-offset: -2px;
+    .legislature-bar-link:hover {{
+      background: var(--surface-hover);
+      border-color: var(--border);
     }}
-    .legislature-table {{
-      width: 100%;
-      min-width: 620px;
-      border-collapse: collapse;
-      table-layout: auto;
+    .legislature-bar-link:focus-visible {{
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+      border-color: var(--accent);
     }}
-    .legislature-table th,
-    .legislature-table td {{
-      padding: 9px 12px;
-      border-bottom: 1px solid var(--border);
-      vertical-align: middle;
-    }}
-    .legislature-table td.r,
-    .legislature-table th.r {{
-      text-align: right;
-      white-space: nowrap;
-    }}
-    .legislature-name-row {{
+    .legislature-bar-meta {{
+      grid-column: 1 / -1;
       display: flex;
       flex-wrap: wrap;
-      align-items: center;
-      gap: 6px;
-    }}
-    .legislature-label {{
-      font-weight: 600;
-      color: var(--text);
-    }}
-    .legislature-dates {{
-      display: block;
-      margin-top: 2px;
-      font-size: 11.5px;
+      align-items: baseline;
+      gap: 4px 14px;
+      font-size: 12px;
       color: var(--text-muted);
       font-variant-numeric: tabular-nums;
     }}
-    .legislature-mayors {{
-      display: block;
-      margin-top: 2px;
-      font-size: 12px;
-      color: var(--text-secondary);
-      white-space: normal;
-      overflow-wrap: anywhere;
+    .legislature-bar-item.is-unidentified {{
+      margin-top: 4px;
+      padding-top: 12px;
+      border-top: 1px dashed var(--border);
+    }}
+    .legislature-bar-item.is-unidentified .legislature-bar-fill {{
+      background: var(--chart-muted);
     }}
     .legislature-foot {{
       padding: 10px 16px;
@@ -1073,54 +1095,160 @@ def generate_site(
       font-variant-numeric: tabular-nums;
     }}
     .panel-body {{ padding: 14px 16px; }}
-    .cat-row {{
-      width: 100%;
-      background: transparent;
-      border: 1px solid transparent;
+    .donut-figure {{
+      margin: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }}
+    .donut-layout {{
       display: grid;
-      grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) 52px 44px;
+      grid-template-columns: 152px minmax(0, 1fr);
       align-items: center;
-      gap: 10px;
-      padding: 6px 8px;
+      gap: 16px 20px;
+    }}
+    .donut-wrap {{
+      position: relative;
+      width: 152px;
+      height: 152px;
+      margin: 0 auto;
+      flex-shrink: 0;
+    }}
+    .donut-svg {{
+      width: 152px;
+      height: 152px;
+      display: block;
+    }}
+    .donut-center {{
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      pointer-events: none;
+      padding: 18px;
+    }}
+    .donut-total {{
+      font-family: var(--sans);
+      font-variant-numeric: tabular-nums;
+      font-size: 20px;
+      font-weight: 600;
+      line-height: 1.1;
+      color: var(--text);
+    }}
+    .donut-total-label {{
+      margin-top: 2px;
+      font-size: 11px;
+      color: var(--text-muted);
+    }}
+    .donut-legend {{
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }}
+    .donut-legend-item {{
+      min-width: 0;
+    }}
+    .donut-legend-link,
+    .donut-legend-static {{
+      display: grid;
+      grid-template-columns: 10px minmax(0, 1fr) auto auto;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 7px;
       border-radius: var(--radius-control);
-      cursor: pointer;
-      text-align: left;
-      font-family: inherit;
-      color: inherit;
-      transition: background-color 120ms ease, border-color 120ms ease;
-    }}
-    .cat-row:hover {{ background: var(--surface-hover); }}
-    .cat-row.active {{
-      background: var(--accent-soft);
-      border-color: var(--accent);
-    }}
-    .cat-row.is-static {{ cursor: default; }}
-    .cat-row.is-static:hover {{ background: transparent; }}
-    .cat-name {{
+      border: 1px solid transparent;
       font-size: 12.5px;
       line-height: 1.35;
       color: var(--text);
+      text-decoration: none;
+    }}
+    .donut-legend-link {{
+      transition: background-color 120ms ease, border-color 120ms ease;
+    }}
+    .donut-legend-link:hover {{
+      background: var(--surface-hover);
+      border-color: var(--border);
+    }}
+    .donut-legend-link:focus-visible {{
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+      border-color: var(--accent);
+    }}
+    .donut-swatch {{
+      width: 10px;
+      height: 10px;
+      border-radius: 2px;
+      flex-shrink: 0;
+    }}
+    .donut-label {{
       min-width: 0;
       overflow-wrap: anywhere;
     }}
-    .cat-track {{
-      height: 6px;
-      background: var(--surface-subtle);
-      border-radius: 3px;
-      overflow: hidden;
-    }}
-    .cat-fill {{
-      height: 100%;
-      background: var(--accent);
-      border-radius: 3px;
-    }}
-    .cat-num, .cat-pct {{
-      text-align: right;
+    .donut-val,
+    .donut-pct {{
       font-family: var(--sans);
       font-variant-numeric: tabular-nums;
-      font-size: 12px;
+      text-align: right;
+      white-space: nowrap;
     }}
-    .cat-pct {{ color: var(--text-muted); font-size: 11.5px; }}
+    .donut-val {{
+      font-weight: 600;
+      color: var(--text);
+    }}
+    .donut-pct {{
+      min-width: 42px;
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }}
+    .donut-tail-details {{
+      border-top: 1px solid var(--border);
+      padding-top: 8px;
+    }}
+    .donut-tail-summary {{
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      padding: 4px 2px;
+      border-radius: var(--radius-control);
+    }}
+    .donut-tail-summary:hover {{
+      color: var(--accent);
+    }}
+    .donut-tail-summary:focus-visible {{
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }}
+    .donut-tail-list {{
+      list-style: none;
+      margin: 6px 0 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }}
+    .donut-note,
+    .donut-warning {{
+      margin: 0;
+      font-size: 12px;
+      line-height: 1.45;
+    }}
+    .donut-note {{
+      color: var(--text-muted);
+    }}
+    .donut-warning {{
+      color: var(--neg);
+      background: var(--neg-bg);
+      padding: 8px 10px;
+      border-radius: var(--radius-control);
+    }}
     .glossary-disclosure {{
       flex: 0 0 100%;
       min-width: 0;
@@ -2178,8 +2306,6 @@ def generate_site(
     @media (max-width: 960px) {{
       .stats {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
       .charts-grid {{ grid-template-columns: minmax(0, 1fr); }}
-      .charts-stack {{ height: auto; }}
-      .year-panel {{ flex: none; }}
       .year-svg {{ height: 200px; }}
     }}
     @media (max-width: 760px) {{
@@ -2202,24 +2328,17 @@ def generate_site(
       }}
       .nav-pill {{
         width: 100%;
-        border-radius: var(--radius-pill);
+        border-radius: var(--radius-panel);
         padding: 5px;
-        flex-wrap: nowrap;
-        gap: 0;
       }}
       .nav-links {{
         width: 100%;
-        flex-wrap: nowrap;
-        justify-content: space-between;
-        gap: 2px;
-        overflow-x: auto;
-        scrollbar-width: none;
-      }}
-      .nav-links::-webkit-scrollbar {{
-        display: none;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
       }}
       .nav-link {{
-        flex: 1 0 auto;
+        flex: 1 1 calc(50% - 4px);
         justify-content: center;
         min-height: 44px;
         padding: 6px 10px;
@@ -2229,23 +2348,13 @@ def generate_site(
       .nav-link:focus-visible {{
         outline-offset: -2px;
       }}
+      .donut-layout {{
+        grid-template-columns: minmax(0, 1fr);
+      }}
     }}
     @media (max-width: 480px) {{
       .page-shell {{ padding: 0 10px 32px; }}
       .stats {{ grid-template-columns: minmax(0, 1fr); }}
-      .cat-row {{
-        grid-template-columns: minmax(0, 1fr) 52px 44px;
-        gap: 4px 10px;
-      }}
-      .cat-name {{ grid-column: 1; grid-row: 1; }}
-      .cat-num {{ grid-column: 2; grid-row: 1; }}
-      .cat-pct {{ grid-column: 3; grid-row: 1; }}
-      .cat-track {{ grid-column: 1 / -1; grid-row: 2; }}
-      .legislature-table th,
-      .legislature-table td {{
-        padding: 7px 8px;
-        font-size: 12px;
-      }}
       .legislature-foot {{
         padding: 10px 12px;
       }}
@@ -2278,7 +2387,10 @@ def generate_site(
             <span>Início</span>
           </button>
           <button class="nav-link" id="tab-audit" type="button">
-            <span>Auditoria</span><span class="nav-count" id="tab-audit-count"></span>
+            <span>Auditoria</span>
+          </button>
+          <button class="nav-link" id="tab-findings" type="button">
+            <span>Achados</span><span class="nav-count" id="tab-findings-count"></span>
           </button>
           <button class="nav-link" id="tab-catalog" type="button" style="display:none">
             <span>Catálogo de leis</span><span class="nav-count" id="tab-catalog-count"></span>
@@ -2296,7 +2408,7 @@ def generate_site(
             verificadas automaticamente nos textos oficiais.
           </p>
           <div class="home-actions">
-            <a class="btn-primary" id="home-cta-audit" href="#auditoria">Ver auditoria</a>
+            <a class="btn-primary" id="home-cta-findings" href="#achados">Ver achados</a>
             <a class="btn-secondary" id="home-cta-catalog" href="#catalogo" style="display:none">Explorar catálogo de leis</a>
           </div>
         </section>
@@ -2378,7 +2490,7 @@ def generate_site(
               As proposições codificadas em Lean 4 usam <code>decide +kernel</code> sem etapas
               puladas (<code>0 sorry</code>): parte decodifica o trecho exato no kernel e as demais
               checam a regra sobre os valores extraídos do SAPL. Quando disponíveis no artefato, o
-              painel exibe o trecho estruturado e o hash SHA-256 da fonte na tabela de auditoria.
+              painel exibe o trecho estruturado e o hash SHA-256 da fonte na aba Achados.
               <a href="{REPO_URL}" target="_blank" rel="noopener noreferrer">Ver provas em Lean 4.36</a>
             </p>
           </div>
@@ -2387,7 +2499,18 @@ def generate_site(
     </main>
 
     <main class="content" id="view-audit" style="display:none">
-      <section class="stats" id="stats"></section>
+      <section class="panel year-panel">
+        <div class="panel-head">
+          <span class="panel-title">Leis publicadas e achados por ano</span>
+          <span class="panel-meta" id="year-meta"></span>
+        </div>
+        <div class="panel-body year-panel-body">
+          <div class="chart-legend" id="year-legend" aria-label="Legenda do gráfico"></div>
+          <div class="year-chart-wrap">
+            <svg class="year-svg" id="year-chart" role="img" aria-label="Leis publicadas e achados por ano"></svg>
+          </div>
+        </div>
+      </section>
 
       <section class="charts-grid">
         <div class="panel">
@@ -2398,27 +2521,12 @@ def generate_site(
           <div class="panel-body" id="cat-chart"></div>
         </div>
 
-        <div class="charts-stack">
-          <div class="panel year-panel">
-            <div class="panel-head">
-              <span class="panel-title">Leis publicadas e achados por ano</span>
-              <span class="panel-meta" id="year-meta"></span>
-            </div>
-            <div class="panel-body year-panel-body">
-              <div class="chart-legend" id="year-legend" aria-label="Legenda do gráfico"></div>
-              <div class="year-chart-wrap">
-                <svg class="year-svg" id="year-chart" role="img" aria-label="Leis publicadas e achados por ano"></svg>
-              </div>
-            </div>
+        <div class="panel">
+          <div class="panel-head">
+            <span class="panel-title">Extração de texto</span>
+            <span class="panel-meta" id="extraction-meta"></span>
           </div>
-
-          <div class="panel">
-            <div class="panel-head">
-              <span class="panel-title">Extração de texto</span>
-              <span class="panel-meta" id="extraction-meta"></span>
-            </div>
-            <div class="panel-body" id="extraction-chart"></div>
-          </div>
+          <div class="panel-body" id="extraction-chart"></div>
         </div>
       </section>
 
@@ -2430,31 +2538,19 @@ def generate_site(
         <div class="evidence-note">
           Achados da auditoria agrupados pela data da norma. Os números não indicam autoria nem responsabilidade. Uma mesma norma pode ter múltiplos achados. “Com texto extraído” mostra quantas normas do catálogo têm texto que o sistema conseguiu extrair para a auditoria. Normas sem PDF disponível ou com PDF ilegível ficam fora dessa contagem.
         </div>
-        <div class="legislature-table-wrap" id="legislature-table-wrap">
-          <table class="legislature-table" aria-label="Achados da auditoria por legislatura">
-            <thead>
-              <tr>
-                <th scope="col">Legislatura / Período</th>
-                <th scope="col" class="r">Achados</th>
-                <th scope="col" class="r">Normas afetadas</th>
-                <th scope="col" class="r">Normas no catálogo</th>
-                <th scope="col" class="r">Com texto extraído</th>
-              </tr>
-            </thead>
-            <tbody id="legislature-tbody"></tbody>
-          </table>
+        <div class="panel-body">
+          <ol class="legislature-chart" id="legislature-chart" aria-label="Achados da auditoria por legislatura"></ol>
         </div>
         <div class="legislature-foot">
           <div class="legislature-source" id="legislature-source"></div>
-          <button class="btn-ghost" id="legislature-toggle" type="button" aria-expanded="false" aria-controls="legislature-table-wrap" hidden>
-            Ver todas as legislaturas
-          </button>
         </div>
       </section>
+    </main>
 
+    <main class="content" id="view-findings" style="display:none">
       <section class="panel" id="audit-findings-panel">
         <div class="panel-head">
-          <span class="panel-title">Achados</span>
+          <span class="panel-title" id="findings-heading" tabindex="-1">Achados</span>
           <span class="panel-meta" id="match-count" aria-live="polite"></span>
         </div>
         <div class="evidence-note">
@@ -2471,6 +2567,12 @@ def generate_site(
             <label for="audit-sev">Severidade</label>
             <select id="audit-sev">
               <option value="">Todas as severidades</option>
+            </select>
+          </div>
+          <div class="control-field" id="audit-leg-field" hidden>
+            <label for="audit-leg">Legislatura</label>
+            <select id="audit-leg">
+              <option value="0">Todas as legislaturas</option>
             </select>
           </div>
           <div class="control-field">
@@ -2685,12 +2787,24 @@ def generate_site(
     }};
     const SEVERITY_ORDER = Object.keys(SEVERITIES);
     const validAuditSevs = new Set(SEVERITY_ORDER);
-    const state = {{ q: "", sev: "", cat: "", tipo: "", ano: 0, lei: 0, page: 1 }};
+    const state = {{ q: "", sev: "", cat: "", leg: 0, tipo: "", ano: 0, lei: 0, page: 1 }};
     const originLawLabels = new Map();
     const linkedNormMeta = new Map();
     const validAuditCats = new Set();
     const validAuditTipos = new Set();
     const validAuditYears = new Set();
+    const validAuditLegs = new Set();
+    const legislatureByNum = new Map();
+    const legSource = resumo.achados_por_legislatura;
+    if (legSource && typeof legSource === "object" && Array.isArray(legSource.legislaturas)) {{
+      for (const item of legSource.legislaturas) {{
+        const num = Number(item && item.numero);
+        if (Number.isInteger(num) && num > 0) {{
+          validAuditLegs.add(num);
+          legislatureByNum.set(num, item);
+        }}
+      }}
+    }}
     const evidenceByLawId = new Map();
     const evidenceByKey = new Map();
     const EVIDENCE_FINGERPRINT = typeof DATA.evidence_fingerprint === "string" ? DATA.evidence_fingerprint : "";
@@ -2769,52 +2883,129 @@ def generate_site(
       return !!(mq && mq.matches);
     }}
 
-    function auditLawHref(lawId) {{
-      const params = new URLSearchParams();
-      params.set("lei", String(lawId));
-      return `#auditoria?${{params.toString()}}`;
+    function currentListFilters() {{
+      return {{
+        lawId: state.lei,
+        sev: state.sev,
+        cat: state.cat,
+        leg: state.leg,
+        tipo: state.tipo,
+        ano: state.ano,
+        q: state.q,
+      }};
     }}
 
-    function auditPassageHref(findingId, evIndex) {{
-      const params = new URLSearchParams();
-      params.set("trecho", `${{findingId}}:${{evIndex}}`);
-      if (EVIDENCE_FINGERPRINT) params.set("rev", EVIDENCE_FINGERPRINT);
-      return `#auditoria?${{params.toString()}}`;
-    }}
-
-    function auditNormHref(lawId, findingId = "") {{
-      const params = new URLSearchParams();
-      params.set("norma", String(lawId));
-      if (findingId) params.set("achado", String(findingId));
-      return `#auditoria?${{params.toString()}}`;
-    }}
-
-    function buildAuditHash(opts = {{}}) {{
+    function buildFindingsHash(opts = {{}}) {{
       const params = new URLSearchParams();
       if (opts.lawId > 0) params.set("lei", String(opts.lawId));
       if (opts.sev && validAuditSevs.has(opts.sev)) params.set("sev", opts.sev);
-      if (opts.cat) params.set("categoria", opts.cat);
-      if (opts.tipo) params.set("tipo", opts.tipo);
-      if (opts.ano > 0) params.set("ano", String(opts.ano));
+      if (opts.cat && validAuditCats.has(opts.cat)) params.set("cat", opts.cat);
+      if (opts.leg > 0 && validAuditLegs.has(opts.leg)) params.set("leg", String(opts.leg));
+      if (opts.tipo && validAuditTipos.has(opts.tipo)) params.set("tipo", opts.tipo);
+      if (opts.ano > 0 && validAuditYears.has(opts.ano)) params.set("ano", String(opts.ano));
+      const trimmedQ = typeof opts.q === "string" ? opts.q.trim() : "";
+      if (trimmedQ) params.set("q", trimmedQ);
+      if (opts.trecho) {{
+        params.set("trecho", String(opts.trecho));
+        if (opts.rev) params.set("rev", String(opts.rev));
+      }} else if (opts.normaId > 0) {{
+        params.set("norma", String(opts.normaId));
+        if (opts.achadoId) params.set("achado", String(opts.achadoId));
+      }}
       const qs = params.toString();
-      return qs ? `#auditoria?${{qs}}` : "#auditoria";
+      return qs ? `#achados?${{qs}}` : "#achados";
     }}
 
-    function parseAuditLawId(hash) {{
-      const raw = String(hash || "").replace(/^#/, "");
-      const qIdx = raw.indexOf("?");
-      const base = qIdx === -1 ? raw : raw.slice(0, qIdx);
-      if (base !== "auditoria") return {{ isAudit: false, hasQuery: false, lawId: 0 }};
-      if (qIdx === -1) return {{ isAudit: true, hasQuery: false, lawId: 0 }};
-      const params = new URLSearchParams(raw.slice(qIdx + 1));
-      if (!params.has("lei")) return {{ isAudit: true, hasQuery: true, lawId: 0 }};
-      const val = (params.get("lei") || "").trim();
-      if (!/^[1-9]\\d*$/.test(val)) return {{ isAudit: true, hasQuery: true, lawId: 0 }};
-      const num = Number(val);
-      if (!Number.isSafeInteger(num) || num <= 0 || !originLawLabels.has(num)) {{
-        return {{ isAudit: true, hasQuery: true, lawId: 0 }};
+    function auditLawHref(lawId) {{
+      return buildFindingsHash({{ lawId: Number(lawId) || 0 }});
+    }}
+
+    function auditPassageHref(findingId, evIndex) {{
+      return buildFindingsHash({{
+        ...currentListFilters(),
+        trecho: `${{findingId}}:${{evIndex}}`,
+        rev: EVIDENCE_FINGERPRINT || "",
+      }});
+    }}
+
+    function auditNormHref(lawId, findingId = "") {{
+      return buildFindingsHash({{
+        ...currentListFilters(),
+        normaId: Number(lawId) || 0,
+        achadoId: findingId ? String(findingId) : "",
+      }});
+    }}
+
+    function parseFindingsParams(queryStr) {{
+      const params = new URLSearchParams(queryStr || "");
+      const rawLei = (params.has("lei") ? params.get("lei") : params.get("law")) || "";
+      const leiTrim = rawLei.trim();
+      let lawId = 0;
+      if (/^[1-9]\\d*$/.test(leiTrim)) {{
+        const num = Number(leiTrim);
+        if (Number.isSafeInteger(num) && num > 0 && originLawLabels.has(num)) {{
+          lawId = num;
+        }}
       }}
-      return {{ isAudit: true, hasQuery: true, lawId: num }};
+      const sevParam = (params.get("sev") || "").trim();
+      const rawCat = params.has("cat") ? params.get("cat") : params.get("categoria");
+      const catParam = (rawCat || "").trim();
+      const legParam = (params.get("leg") || "").trim();
+      const tipoParam = (params.get("tipo") || "").trim();
+      const anoParam = (params.get("ano") || "").trim();
+      const qParam = (params.get("q") || "").trim();
+
+      const sev = validAuditSevs.has(sevParam) ? sevParam : "";
+      const cat = validAuditCats.has(catParam) ? catParam : "";
+      const legNum = /^[1-9]\\d*$/.test(legParam) ? Number(legParam) : 0;
+      const leg = validAuditLegs.has(legNum) ? legNum : 0;
+      const tipo = validAuditTipos.has(tipoParam) ? tipoParam : "";
+      const anoNum = /^[1-9]\\d*$/.test(anoParam) ? Number(anoParam) : 0;
+      const ano = validAuditYears.has(anoNum) ? anoNum : 0;
+
+      const hasTrecho = params.has("trecho");
+      const trechoParam = (params.get("trecho") || "").trim();
+      const revParam = (params.get("rev") || "").trim();
+      let trechoKey = "";
+      let trechoStale = false;
+      if (hasTrecho) {{
+        const validFormat = /^[^:]+:(?:0|[1-9]\\d*)$/.test(trechoParam);
+        const validRev = !!EVIDENCE_FINGERPRINT && revParam === EVIDENCE_FINGERPRINT;
+        if (validFormat && validRev && evidenceByKey.has(trechoParam)) {{
+          trechoKey = trechoParam;
+        }} else {{
+          trechoStale = true;
+        }}
+      }}
+      const normaParam = (params.get("norma") || "").trim();
+      const achadoParam = (params.get("achado") || "").trim();
+      let normaId = 0;
+      let achadoId = "";
+      if (!hasTrecho && params.has("norma") && /^[1-9]\\d*$/.test(normaParam)) {{
+        const num = Number(normaParam);
+        if (Number.isSafeInteger(num) && num > 0 && linkedNormMeta.has(num)) {{
+          normaId = num;
+          const meta = linkedNormMeta.get(num);
+          if (achadoParam && meta && meta.byFinding.has(achadoParam)) {{
+            achadoId = achadoParam;
+          }}
+        }}
+      }}
+      return {{
+        hasQuery: Boolean(queryStr && queryStr.length > 0),
+        hasModalParam: hasTrecho || params.has("norma") || params.has("achado"),
+        lawId,
+        sev,
+        cat,
+        leg,
+        tipo,
+        ano,
+        q: qParam,
+        trechoKey,
+        trechoStale,
+        normaId,
+        achadoId,
+      }};
     }}
 
     const CATALOG_SORT_DEFAULTS = new Map([
@@ -2846,6 +3037,7 @@ def generate_site(
       const raw = String(hash || "").replace(/^#/, "");
       const qIdx = raw.indexOf("?");
       const base = qIdx === -1 ? raw : raw.slice(0, qIdx);
+      const queryStr = qIdx === -1 ? "" : raw.slice(qIdx + 1);
       if (base === "" || base === "inicio") return {{ view: "home" }};
       if (base === "catalogo") {{
         const params = qIdx === -1 ? new URLSearchParams() : new URLSearchParams(raw.slice(qIdx + 1));
@@ -2858,57 +3050,20 @@ def generate_site(
         return {{ view: "catalog", sort, dir }};
       }}
       if (base === "auditoria") {{
-        const audit = parseAuditLawId(hash);
-        const params = qIdx === -1 ? new URLSearchParams() : new URLSearchParams(raw.slice(qIdx + 1));
-        const sevParam = (params.get("sev") || "").trim();
-        const catParam = (params.get("categoria") || "").trim();
-        const tipoParam = (params.get("tipo") || "").trim();
-        const anoParam = (params.get("ano") || "").trim();
-        const sev = validAuditSevs.has(sevParam) ? sevParam : "";
-        const cat = validAuditCats.has(catParam) ? catParam : "";
-        const tipo = validAuditTipos.has(tipoParam) ? tipoParam : "";
-        const anoNum = /^[1-9]\\d*$/.test(anoParam) ? Number(anoParam) : 0;
-        const ano = validAuditYears.has(anoNum) ? anoNum : 0;
-        const hasTrecho = params.has("trecho");
-        const trechoParam = (params.get("trecho") || "").trim();
-        const revParam = (params.get("rev") || "").trim();
-        let trechoKey = "";
-        let trechoStale = false;
-        if (hasTrecho) {{
-          const validFormat = /^[^:]+:(?:0|[1-9]\\d*)$/.test(trechoParam);
-          const validRev = !!EVIDENCE_FINGERPRINT && revParam === EVIDENCE_FINGERPRINT;
-          if (validFormat && validRev && evidenceByKey.has(trechoParam)) {{
-            trechoKey = trechoParam;
-          }} else {{
-            trechoStale = true;
-          }}
-        }}
-        const normaParam = (params.get("norma") || "").trim();
-        const achadoParam = (params.get("achado") || "").trim();
-        let normaId = 0;
-        let achadoId = "";
-        if (params.has("norma") && /^[1-9]\\d*$/.test(normaParam)) {{
-          const num = Number(normaParam);
-          if (Number.isSafeInteger(num) && num > 0 && linkedNormMeta.has(num)) {{
-            normaId = num;
-            const meta = linkedNormMeta.get(num);
-            if (achadoParam && meta && meta.byFinding.has(achadoParam)) {{
-              achadoId = achadoParam;
-            }}
-          }}
+        if (!queryStr) {{
+          return {{ view: "audit", hasTrailingQuery: qIdx !== -1 }};
         }}
         return {{
-          view: "audit",
-          hasQuery: audit.hasQuery,
-          lawId: audit.lawId,
-          sev,
-          cat,
-          tipo,
-          ano,
-          trechoKey,
-          trechoStale,
-          normaId,
-          achadoId,
+          view: "findings",
+          legacyRedirect: true,
+          ...parseFindingsParams(queryStr),
+        }};
+      }}
+      if (base === "achados") {{
+        return {{
+          view: "findings",
+          legacyRedirect: false,
+          ...parseFindingsParams(queryStr),
         }};
       }}
       return {{ view: "home" }};
@@ -3006,7 +3161,7 @@ def generate_site(
         ["Normas no catálogo", total, "SAPL", "neu", ""],
         ["Textos extraídos", comTexto, `${{pct.toFixed(1)}}%`, pctClass, ""],
         ["Normas revogadas", rev, `${{comTexto ? ((rev / comTexto) * 100).toFixed(1) : "0.0"}}%`, "neu", ""],
-        ["Achados", ach, highCount ? `${{highCount}} críticos` : "0 críticos", highCount ? "neg" : "pos", highCount ? buildAuditHash({{ sev: "high" }}) : ""],
+        ["Achados", ach, highCount ? `${{highCount}} críticos` : "0 críticos", highCount ? "neg" : "pos", highCount ? buildFindingsHash({{ sev: "high" }}) : ""],
       ];
     }}
 
@@ -3032,7 +3187,6 @@ def generate_site(
     function renderStats() {{
       const tiles = buildStatTiles();
       renderStatsInto("home-stats", tiles);
-      renderStatsInto("stats", tiles.slice(-1));
     }}
 
     const activeCountUps = new Set();
@@ -3169,50 +3323,203 @@ def generate_site(
           `<option value="0">Todos os anos</option>` +
           years.map(y => `<option value="${{y}}">${{y}}</option>`).join("");
       }}
+
+      const legField = document.getElementById("audit-leg-field");
+      const legSel = document.getElementById("audit-leg");
+      if (legField && legSel) {{
+        const legData = resumo.achados_por_legislatura;
+        if (hasLegislatureData(legData)) {{
+          const sortedLegs = [...legData.legislaturas].sort((a, b) => Number(b.numero || 0) - Number(a.numero || 0));
+          legSel.innerHTML =
+            `<option value="0">Todas as legislaturas</option>` +
+            sortedLegs.map(item => {{
+              const years = formatLegislatureYears(item);
+              const count = Number(item.achados || 0);
+              return `<option value="${{item.numero}}">${{esc(years)}} · ${{esc(item.rotulo || `${{item.numero}}ª Legislatura`)}} (${{fmt(count)}})</option>`;
+            }}).join("");
+          legField.hidden = false;
+        }} else {{
+          legField.hidden = true;
+        }}
+      }}
     }}
 
     function syncAuditControls() {{
       const sevSel = document.getElementById("audit-sev");
       const catSel = document.getElementById("audit-cat");
+      const legSel = document.getElementById("audit-leg");
       const tipoSel = document.getElementById("audit-tipo");
       const anoSel = document.getElementById("audit-ano");
       const qEl = document.getElementById("q");
       if (sevSel) sevSel.value = state.sev || "";
       if (catSel) catSel.value = state.cat || "";
+      if (legSel) legSel.value = String(state.leg || 0);
       if (tipoSel) tipoSel.value = state.tipo || "";
       if (anoSel) anoSel.value = String(state.ano || 0);
       if (qEl && qEl.value !== state.q) qEl.value = state.q;
     }}
 
-    function renderCatChart() {{
-      const counts = {{}};
-      for (const r of rows) counts[r.categoria] = (counts[r.categoria] || 0) + 1;
-      const entries = Object.entries(counts).sort((a, b) => b[1] - a[1]);
-      const max = entries.length ? entries[0][1] : 1;
-      const total = rows.length || 1;
-      document.getElementById("cat-meta").textContent = `${{entries.length}} categorias`;
+    function formatPctPtBr(part, total) {{
+      if (!Number.isFinite(part) || !Number.isFinite(total) || total <= 0) return "0,0%";
+      const pct = (part / total) * 100;
+      return `${{pct.toLocaleString("pt-BR", {{ minimumFractionDigits: 1, maximumFractionDigits: 1 }})}}%`;
+    }}
 
-      const el = document.getElementById("cat-chart");
-      el.innerHTML = entries.map(([cat, n]) => {{
-        const active = state.cat === cat;
-        return `
-        <button type="button" class="cat-row ${{active ? "active" : ""}}" data-cat="${{esc(cat)}}" aria-pressed="${{active ? "true" : "false"}}" title="${{esc(catDesc(cat))}}">
-          <span class="cat-name">${{esc(catLabel(cat))}}</span>
-          <span class="cat-track"><span class="cat-fill" style="display:block;width:${{(n / max) * 100}}%"></span></span>
-          <span class="cat-num">${{n.toLocaleString("pt-BR")}}</span>
-          <span class="cat-pct">${{((n / total) * 100).toFixed(0)}}%</span>
-        </button>
-      `;
+    function renderDonutChart(el, config) {{
+      if (!el) return;
+      const total = Number(config.total || 0);
+      const rawSlices = Array.isArray(config.slices) ? config.slices : [];
+      const positiveSlices = rawSlices.filter(s => Number(s.value) > 0);
+      const warningHtml = config.warning
+        ? `<p class="donut-warning" role="status">${{esc(config.warning)}}</p>`
+        : "";
+      const noteHtml = config.note
+        ? `<p class="donut-note">${{esc(config.note)}}</p>`
+        : "";
+
+      if (total <= 0 || !positiveSlices.length) {{
+        el.innerHTML = `${{warningHtml}}<div class="empty">${{esc(config.emptyMessage || "Sem dados disponíveis.")}}</div>`;
+        return;
+      }}
+
+      const r = 56;
+      const cx = 76;
+      const cy = 76;
+      const circ = 2 * Math.PI * r;
+      let offset = 0;
+      const svgSegments = [];
+      if (positiveSlices.length === 1) {{
+        svgSegments.push(
+          `<circle cx="${{cx}}" cy="${{cy}}" r="${{r}}" fill="none" stroke="${{positiveSlices[0].color}}" stroke-width="22" />`
+        );
+      }} else {{
+        for (const s of positiveSlices) {{
+          const frac = Math.max(0, Math.min(1, Number(s.value) / total));
+          const len = frac * circ;
+          svgSegments.push(
+            `<circle cx="${{cx}}" cy="${{cy}}" r="${{r}}" fill="none" stroke="${{s.color}}" stroke-width="22" stroke-dasharray="${{len.toFixed(2)}} ${{(circ - len).toFixed(2)}}" stroke-dashoffset="${{(-offset).toFixed(2)}}" transform="rotate(-90 ${{cx}} ${{cy}})" />`
+          );
+          offset += len;
+        }}
+      }}
+
+      const legendItemsHtml = positiveSlices.map(s => {{
+        const valText = fmt(s.value);
+        const pctText = formatPctPtBr(s.value, total);
+        const inner = `
+          <span class="donut-swatch" style="background:${{s.color}}" aria-hidden="true"></span>
+          <span class="donut-label">${{esc(s.label)}}</span>
+          <span class="donut-val">${{valText}}</span>
+          <span class="donut-pct">${{pctText}}</span>
+        `;
+        if (s.href) {{
+          const titleAttr = s.title ? ` title="${{esc(s.title)}}"` : "";
+          return `<li class="donut-legend-item"><a class="donut-legend-link" href="${{esc(s.href)}}"${{titleAttr}}>${{inner}}</a></li>`;
+        }}
+        return `<li class="donut-legend-item"><div class="donut-legend-static">${{inner}}</div></li>`;
       }}).join("");
 
-      el.querySelectorAll(".cat-row").forEach(row => {{
-        row.addEventListener("click", () => {{
-          const c = row.dataset.cat;
-          state.cat = state.cat === c ? "" : c;
-          state.page = 1;
-          syncAuditQueryHash();
-          render();
+      const tailItems = Array.isArray(config.tailItems) ? config.tailItems : [];
+      const tailHtml = tailItems.length
+        ? `<details class="donut-tail-details">
+            <summary class="donut-tail-summary">${{esc(config.tailSummary || `Ver ${{tailItems.length}} outras categorias`)}}</summary>
+            <ul class="donut-tail-list">${{tailItems.map(t => `
+              <li class="donut-legend-item">
+                <a class="donut-legend-link" href="${{esc(t.href)}}"${{t.title ? ` title="${{esc(t.title)}}"` : ""}}>
+                  <span class="donut-swatch" style="background:var(--chart-muted)" aria-hidden="true"></span>
+                  <span class="donut-label">${{esc(t.label)}}</span>
+                  <span class="donut-val">${{fmt(t.value)}}</span>
+                  <span class="donut-pct">${{formatPctPtBr(t.value, total)}}</span>
+                </a>
+              </li>
+            `).join("")}}</ul>
+          </details>`
+        : "";
+
+      el.innerHTML = `
+        <figure class="donut-figure" aria-label="${{esc(config.ariaLabel || "")}}">
+          ${{warningHtml}}
+          <div class="donut-layout">
+            <div class="donut-wrap">
+              <svg class="donut-svg" viewBox="0 0 152 152" aria-hidden="true">
+                <circle cx="${{cx}}" cy="${{cy}}" r="${{r}}" fill="none" stroke="var(--surface-subtle)" stroke-width="22" />
+                ${{svgSegments.join("")}}
+              </svg>
+              <div class="donut-center" aria-hidden="true">
+                <span class="donut-total">${{fmt(total)}}</span>
+                <span class="donut-total-label">${{esc(config.totalLabel || "")}}</span>
+              </div>
+            </div>
+            <ul class="donut-legend">${{legendItemsHtml}}</ul>
+          </div>
+          ${{noteHtml}}
+          ${{tailHtml}}
+        </figure>
+      `;
+    }}
+
+    const CAT_DONUT_COLORS = [
+      "var(--chart-1)",
+      "var(--chart-2)",
+      "var(--chart-3)",
+      "var(--chart-4)",
+    ];
+
+    function renderCatChart() {{
+      const counts = {{}};
+      for (const r of rows) {{
+        if (r.categoria) counts[r.categoria] = (counts[r.categoria] || 0) + 1;
+      }}
+      const entries = Object.entries(counts).sort(
+        (a, b) => b[1] - a[1] || catLabel(a[0]).localeCompare(catLabel(b[0]), "pt-BR")
+      );
+      const total = rows.length;
+      const metaEl = document.getElementById("cat-meta");
+      if (metaEl) {{
+        metaEl.textContent = entries.length === 1
+          ? "1 categoria"
+          : `${{fmt(entries.length)}} categorias`;
+      }}
+
+      const topEntries = entries.slice(0, 4);
+      const tailEntries = entries.slice(4);
+      const slices = topEntries.map(([cat, n], idx) => ({{
+        label: catLabel(cat),
+        value: n,
+        color: CAT_DONUT_COLORS[idx % CAT_DONUT_COLORS.length],
+        href: buildFindingsHash({{ cat }}),
+        title: catDesc(cat),
+      }}));
+      let tailItems = [];
+      let note = "";
+      if (tailEntries.length > 0) {{
+        const tailSum = tailEntries.reduce((acc, [, n]) => acc + n, 0);
+        slices.push({{
+          label: "Outras categorias",
+          value: tailSum,
+          color: "var(--chart-muted)",
+          href: "",
         }});
+        tailItems = tailEntries.map(([cat, n]) => ({{
+          label: catLabel(cat),
+          value: n,
+          href: buildFindingsHash({{ cat }}),
+          title: catDesc(cat),
+        }}));
+        note = `Top 4 categorias em destaque; as demais ${{fmt(tailEntries.length)}} agrupadas em Outras categorias. Selecione qualquer categoria para filtrar os achados.`;
+      }} else if (entries.length > 0) {{
+        note = "Selecione qualquer categoria para filtrar os achados.";
+      }}
+
+      renderDonutChart(document.getElementById("cat-chart"), {{
+        ariaLabel: "Distribuição de achados por categoria",
+        total,
+        totalLabel: total === 1 ? "achado" : "achados",
+        slices,
+        tailItems,
+        tailSummary: `Ver ${{fmt(tailEntries.length)}} outras categorias`,
+        note,
+        emptyMessage: "Nenhum achado registrado.",
       }});
     }}
 
@@ -3272,7 +3579,6 @@ def generate_site(
     }}
 
     function formatYearTooltip(point, hasLawsSeries) {{
-      const selected = state.ano === point.year;
       const filterable = point.achados > 0;
       const leisText = hasLawsSeries ? point.leis.toLocaleString("pt-BR") : "Indisponível";
       const achadosText = point.achados.toLocaleString("pt-BR");
@@ -3280,7 +3586,7 @@ def generate_site(
         ? (point.achados / point.leis).toLocaleString("pt-BR", {{ minimumFractionDigits: 2, maximumFractionDigits: 2 }})
         : null;
       const note = filterable
-        ? (selected ? "Clique ou pressione Enter para remover filtro" : "Clique ou pressione Enter para filtrar")
+        ? "Clique ou pressione Enter para ver achados"
         : "Sem achados neste ano";
       const ratioHtml = ratioText !== null
         ? `<div class="chart-tooltip-row"><span class="chart-tooltip-label">Achados por lei publicada</span><span class="chart-tooltip-val">${{esc(ratioText)}}</span></div>`
@@ -3288,7 +3594,6 @@ def generate_site(
       const html = `
         <div class="chart-tooltip-head">
           <span>${{point.year}}</span>
-          ${{selected ? `<span class="chart-tooltip-tag">Filtro ativo</span>` : ""}}
         </div>
         <div class="chart-tooltip-row">
           <span class="chart-tooltip-label"><span class="chart-legend-swatch ${{hasLawsSeries ? "is-hatched" : ""}}" style="background-color:${{hasLawsSeries ? "var(--chart-secondary)" : "var(--text-muted)"}}"></span>Leis publicadas</span>
@@ -3313,7 +3618,6 @@ def generate_site(
         leisText,
         achadosText,
         ratioText,
-        selected,
         filterable,
         html,
         ariaLabel: ariaParts.join(". "),
@@ -3374,23 +3678,11 @@ def generate_site(
       positionYearTooltip(groupEl, clientX, clientY);
     }}
 
-    function toggleYearFilter(year, achados, restoreFocus) {{
+    function openYearFindings(year, achados) {{
       if (achados <= 0) return false;
-      state.ano = state.ano === year ? 0 : year;
-      state.page = 1;
-      syncAuditQueryHash();
-      render();
-      const svg = document.getElementById("year-chart");
-      const nextGroup = svg && typeof svg.querySelector === "function"
-        ? svg.querySelector(`.year-group[data-ano="${{year}}"]`)
-        : null;
-      if (restoreFocus && nextGroup && typeof nextGroup.focus === "function") {{
-        if (document.activeElement !== nextGroup) nextGroup.focus();
-      }} else if (nextGroup) {{
-        const {{ hasLawsSeries, points }} = buildYearTimelineData();
-        const pt = points.find(p => p.year === year);
-        if (pt) showYearTooltip(pt, hasLawsSeries, nextGroup);
-      }}
+      hideYearTooltip();
+      pendingFocusFindingsHeading = true;
+      navigateHash(buildFindingsHash({{ ano: year }}));
       return true;
     }}
 
@@ -3461,29 +3753,21 @@ def generate_site(
       const availW = Math.max(2, step - groupPad * 2);
       const groupedBarW = Math.max(1.5, Math.min(18, (availW - pairGap) / 2));
       const singleBarW = Math.max(3, Math.min(24, step - 3));
-      const preferredYear = focusedYear || state.ano;
-      const focusIdx = Math.max(0, points.findIndex(p => p.year === preferredYear));
+      const focusIdx = Math.max(0, points.findIndex(p => p.year === focusedYear));
 
       points.forEach((p, i) => {{
         const slotX = padL + i * step;
-        const selected = state.ano === p.year;
-        const dimmed = state.ano > 0 && !selected;
         const filterable = p.achados > 0;
         const info = formatYearTooltip(p, hasLawsSeries);
         const cls = [
           "year-group",
           filterable ? "is-filterable" : "is-catalog-only",
-          selected ? "is-selected" : "",
-          dimmed ? "is-dimmed" : "",
-        ].filter(Boolean).join(" ");
+        ].join(" ");
         const tabIdx = i === focusIdx ? "0" : "-1";
-        const roleAttr = filterable ? ` role="button" aria-pressed="${{selected ? "true" : "false"}}"` : ` aria-disabled="true"`;
+        const roleAttr = filterable ? ` role="link"` : ` aria-disabled="true"`;
 
         const groupParts = [];
         groupParts.push(`<rect class="year-hit" x="${{slotX.toFixed(1)}}" y="${{padT}}" width="${{step.toFixed(1)}}" height="${{innerH.toFixed(1)}}" rx="3" />`);
-        if (selected) {{
-          groupParts.push(`<line class="year-sel-bar" x1="${{(slotX + 2).toFixed(1)}}" y1="${{(padT + 1.5).toFixed(1)}}" x2="${{(slotX + step - 2).toFixed(1)}}" y2="${{(padT + 1.5).toFixed(1)}}" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round" />`);
-        }}
 
         if (hasLawsSeries) {{
           const pairW = groupedBarW * 2 + pairGap;
@@ -3544,7 +3828,7 @@ def generate_site(
         group.addEventListener("touchstart", () => showYearTooltip(point, hasLawsSeries, group), {{ passive: true }});
         group.addEventListener("click", () => {{
           if (point.achados > 0) {{
-            toggleYearFilter(point.year, point.achados, false);
+            openYearFindings(point.year, point.achados);
           }} else {{
             showYearTooltip(point, hasLawsSeries, group);
           }}
@@ -3553,7 +3837,7 @@ def generate_site(
           if (e.key === "Enter" || e.key === " ") {{
             if (typeof e.preventDefault === "function") e.preventDefault();
             if (point.achados > 0) {{
-              toggleYearFilter(point.year, point.achados, true);
+              openYearFindings(point.year, point.achados);
             }} else {{
               showYearTooltip(point, hasLawsSeries, group);
             }}
@@ -3598,39 +3882,101 @@ def generate_site(
     }}
 
     function renderExtractionChart() {{
-      const total = resumo.normas_no_catalogo || 0;
-      const comTexto = resumo.normas_com_texto || 0;
-      const ext = resumo.extracao || {{}};
-      const semTexto = (ext.cached_none || 0) + (ext.none || 0);
-      const placeholder = ext.placeholder || 0;
-      const noPdf = ext.no_pdf || 0;
-      const semUrl = ext.sem_url_pdf || 0;
-      const downloadFalhou = Math.max(0, noPdf - semUrl);
+      const total = Number(resumo.normas_no_catalogo || 0);
+      const comTexto = Number(resumo.normas_com_texto || 0);
+      const ext = (resumo.extracao && typeof resumo.extracao === "object") ? resumo.extracao : {{}};
+      const metaEl = document.getElementById("extraction-meta");
+      const chartEl = document.getElementById("extraction-chart");
 
-      const items = [
-        ["Texto extraído", comTexto, "var(--pos)"],
-        ["PDF sem texto / ilegível", semTexto, "var(--neg)"],
-        ["PDF indisponível no SAPL", downloadFalhou, "var(--neg)"],
-        ["Stub de migração", placeholder, "var(--text-muted)"],
-        ["Sem link de PDF", semUrl, "var(--text-muted)"],
-      ].filter(([, n]) => n > 0);
+      if (!Number.isFinite(total) || total <= 0) {{
+        if (metaEl) metaEl.textContent = "Sem dados";
+        renderDonutChart(chartEl, {{
+          ariaLabel: "Extração de texto no catálogo",
+          total: 0,
+          totalLabel: "normas",
+          slices: [],
+          emptyMessage: "Sem dados de extração no catálogo.",
+        }});
+        return;
+      }}
+
+      const cachedNone = Number(ext.cached_none || 0);
+      const rawNone = Number(ext.none || 0);
+      const semTexto = cachedNone + rawNone;
+      const placeholder = Number(ext.placeholder || 0);
+      const noPdf = Number(ext.no_pdf || 0);
+      const semUrl = Number(ext.sem_url_pdf || 0);
+
+      const hasInvalidTotals =
+        !Number.isFinite(comTexto) || comTexto < 0 || comTexto > total;
+      const hasInvalidParts =
+        !Number.isFinite(cachedNone) || cachedNone < 0 ||
+        !Number.isFinite(rawNone) || rawNone < 0 ||
+        !Number.isFinite(placeholder) || placeholder < 0 ||
+        !Number.isFinite(noPdf) || noPdf < 0 ||
+        !Number.isFinite(semUrl) || semUrl < 0 ||
+        noPdf < semUrl;
+
+      const downloadFalhou = hasInvalidParts ? 0 : (noPdf - semUrl);
+      const knownSum = comTexto + semTexto + downloadFalhou + placeholder + semUrl;
+      const overrunsTotal = knownSum > total;
+
+      if (hasInvalidTotals) {{
+        if (metaEl) metaEl.textContent = "Dados inconsistentes";
+        renderDonutChart(chartEl, {{
+          ariaLabel: "Extração de texto no catálogo",
+          total: 0,
+          totalLabel: "normas",
+          slices: [],
+          warning: "Totais de extração inconsistentes no artefato.",
+          emptyMessage: "Detalhamento de extração indisponível.",
+        }});
+        return;
+      }}
 
       const faltam = Math.max(0, total - comTexto);
-      document.getElementById("extraction-meta").textContent =
-        `${{comTexto.toLocaleString("pt-BR")}} / ${{total.toLocaleString("pt-BR")}} (${{faltam.toLocaleString("pt-BR")}} sem texto)`;
+      if (metaEl) {{
+        metaEl.textContent = `${{fmt(comTexto)}} / ${{fmt(total)}} (${{fmt(faltam)}} sem texto)`;
+      }}
 
-      const max = total || 1;
-      document.getElementById("extraction-chart").innerHTML = items.map(([label, n, color]) => `
-        <div class="cat-row is-static">
-          <span class="cat-name">${{esc(label)}}</span>
-          <div class="cat-track"><div class="cat-fill" style="width:${{Math.max(0.8, (n / max) * 100)}}%;background:${{color}}"></div></div>
-          <span class="cat-num">${{n.toLocaleString("pt-BR")}}</span>
-          <span class="cat-pct">${{((n / max) * 100).toFixed(1)}}%</span>
-        </div>
-      `).join("");
+      if (hasInvalidParts || overrunsTotal) {{
+        renderDonutChart(chartEl, {{
+          ariaLabel: "Extração de texto no catálogo",
+          total,
+          totalLabel: total === 1 ? "norma" : "normas",
+          slices: [
+            {{ label: "Texto extraído", value: comTexto, color: "var(--pos)" }},
+            {{ label: "Sem texto extraído", value: faltam, color: "var(--neg)" }},
+          ],
+          warning: "Detalhamento dos motivos de falha inconsistente no artefato; exibindo apenas totais reconciliados.",
+        }});
+        return;
+      }}
+
+      const slices = [
+        {{ label: "Texto extraído", value: comTexto, color: "var(--pos)" }},
+        {{ label: "PDF sem texto / ilegível", value: semTexto, color: "var(--neg)" }},
+        {{ label: "PDF indisponível no SAPL", value: downloadFalhou, color: "var(--chart-4)" }},
+        {{ label: "Stub de migração", value: placeholder, color: "var(--chart-3)" }},
+        {{ label: "Sem link de PDF", value: semUrl, color: "var(--chart-muted)" }},
+      ];
+      const residual = total - knownSum;
+      if (residual > 0) {{
+        slices.push({{
+          label: "Sem texto (motivo não informado)",
+          value: residual,
+          color: "var(--chart-5)",
+        }});
+      }}
+
+      renderDonutChart(chartEl, {{
+        ariaLabel: "Extração de texto no catálogo",
+        total,
+        totalLabel: total === 1 ? "norma" : "normas",
+        slices,
+        emptyMessage: "Sem dados de extração no catálogo.",
+      }});
     }}
-
-    let legislatureExpanded = false;
 
     function formatIsoDatePtBr(iso) {{
       if (typeof iso !== "string") return "";
@@ -3687,24 +4033,12 @@ def generate_site(
       );
     }}
 
-    function renderLegislatureNameCell(item) {{
-      const isUnid = Boolean(item._unidentified);
-      const label = item.rotulo || (isUnid ? "Período não identificado" : `${{item.numero}}ª Legislatura`);
-      const dateRange = !isUnid && item.data_inicio && item.data_fim
-        ? `${{formatIsoDatePtBr(item.data_inicio)}} a ${{formatIsoDatePtBr(item.data_fim)}}`
-        : "";
-      const mayors = !isUnid ? formatLegislatureMayors(item) : "";
-      const badgeHtml = !isUnid && item.em_andamento
-        ? `<span class="badge muted">Em andamento</span>`
-        : "";
-      return `
-        <div class="legislature-name-row">
-          <span class="legislature-label">${{esc(label)}}</span>
-          ${{badgeHtml}}
-        </div>
-        ${{dateRange ? `<span class="legislature-dates">${{esc(dateRange)}}</span>` : ""}}
-        ${{mayors ? `<span class="legislature-mayors">${{esc(mayors)}}</span>` : ""}}
-      `;
+    function sortLegislaturesDesc(legData) {{
+      if (!hasLegislatureData(legData)) return [];
+      return [...legData.legislaturas].sort((a, b) =>
+        (Number(b.numero || 0) - Number(a.numero || 0)) ||
+        String(b.data_inicio || "").localeCompare(String(a.data_inicio || ""))
+      );
     }}
 
     function renderLegislatureSourceHtml(legData) {{
@@ -3799,48 +4133,87 @@ def generate_site(
       }}
       panel.hidden = false;
 
-      const ranked = rankLegislatures(legData);
+      const sorted = sortLegislaturesDesc(legData);
       const unid = legData.periodo_nao_identificado;
       const includeUnid = Boolean(
         unid && (Number(unid.normas_catalogo || 0) > 0 || Number(unid.achados || 0) > 0)
       );
-      const allRows = includeUnid ? [...ranked, {{ ...unid, _unidentified: true }}] : ranked;
-      const visibleRows = legislatureExpanded ? allRows : ranked.slice(0, 3);
+      const allRows = includeUnid ? [...sorted, {{ ...unid, _unidentified: true }}] : sorted;
+      const maxCount = allRows.reduce((m, item) => Math.max(m, Number(item.achados || 0)), 0);
 
       const metaEl = document.getElementById("legislature-meta");
       if (metaEl) {{
-        metaEl.textContent = legislatureExpanded
-          ? `${{allRows.length}} ${{includeUnid ? "períodos" : "legislaturas"}}`
-          : `Top ${{visibleRows.length}} de ${{ranked.length}} legislaturas`;
+        const legLabel = sorted.length === 1 ? "1 legislatura" : `${{fmt(sorted.length)}} legislaturas`;
+        metaEl.textContent = includeUnid
+          ? `${{legLabel}} + período não identificado`
+          : legLabel;
       }}
 
-      const tbody = document.getElementById("legislature-tbody");
-      if (tbody) {{
-        tbody.innerHTML = visibleRows.map(item => `
-            <tr>
-              <td>${{renderLegislatureNameCell(item)}}</td>
-              <td class="r num">${{fmt(item.achados)}}</td>
-              <td class="r num">${{fmt(item.normas_afetadas)}}</td>
-              <td class="r num">${{fmt(item.normas_catalogo)}}</td>
-              <td class="r num">${{esc(formatTextCoverage(item.normas_com_texto, item.normas_catalogo))}}</td>
-            </tr>
-          `).join("");
+      const chartEl = document.getElementById("legislature-chart");
+      if (chartEl) {{
+        chartEl.innerHTML = allRows.map(item => {{
+          const isUnid = Boolean(item._unidentified);
+          const count = Number(item.achados || 0);
+          const widthPct = maxCount > 0 && count > 0
+            ? ((count / maxCount) * 100).toFixed(2)
+            : "0";
+          const term = isUnid
+            ? (item.rotulo || "Período não identificado")
+            : formatLegislatureYears(item);
+          const mayors = !isUnid ? formatLegislatureMayors(item) : "";
+          const badgeHtml = !isUnid && item.em_andamento
+            ? `<span class="badge muted">Em andamento</span>`
+            : "";
+          const catCount = Number(item.normas_catalogo || 0);
+          const coverageText = catCount > 0
+            ? `Com texto extraído: ${{formatTextCoverage(item.normas_com_texto, catCount)}}`
+            : "Cobertura indisponível";
+          const affectedCount = Number(item.normas_afetadas || 0);
+          const affectedText = affectedCount === 1
+            ? "1 norma afetada"
+            : `${{fmt(affectedCount)}} normas afetadas`;
+          const innerHtml = `
+            <div class="legislature-bar-head">
+              <span class="legislature-bar-term">${{esc(term)}}</span>
+              ${{mayors ? `<span class="legislature-bar-mayor">${{esc(mayors)}}</span>` : ""}}
+              ${{badgeHtml}}
+            </div>
+            <span class="legislature-bar-count">${{fmt(count)}}</span>
+            <div class="legislature-bar-track" aria-hidden="true">
+              <div class="legislature-bar-fill" style="width:${{widthPct}}%"></div>
+            </div>
+            <div class="legislature-bar-meta">
+              <span>${{esc(coverageText)}}</span>
+              <span>${{esc(affectedText)}}</span>
+            </div>
+          `;
+          if (!isUnid && count > 0 && Number.isInteger(Number(item.numero)) && Number(item.numero) > 0) {{
+            const href = buildFindingsHash({{ leg: Number(item.numero) }});
+            return `<li class="legislature-bar-item"><a class="legislature-bar-link" href="${{esc(href)}}">${{innerHtml}}</a></li>`;
+          }}
+          return `<li class="legislature-bar-item${{isUnid ? " is-unidentified" : ""}}">${{innerHtml}}</li>`;
+        }}).join("");
       }}
 
       const sourceEl = document.getElementById("legislature-source");
       if (sourceEl) {{
         sourceEl.innerHTML = renderLegislatureSourceHtml(legData);
       }}
+    }}
 
-      const toggleBtn = document.getElementById("legislature-toggle");
-      if (toggleBtn) {{
-        const hasMore = allRows.length > 3;
-        toggleBtn.hidden = !hasMore;
-        toggleBtn.setAttribute("aria-expanded", legislatureExpanded ? "true" : "false");
-        toggleBtn.textContent = legislatureExpanded
-          ? "Mostrar apenas top 3"
-          : "Ver todas as legislaturas";
+    function rowMatchesLegislature(r, legNum) {{
+      if (!legNum) return true;
+      if (Number.isInteger(r.legislatura) && r.legislatura > 0) {{
+        return r.legislatura === legNum;
       }}
+      const legItem = legislatureByNum.get(legNum);
+      if (!legItem) return false;
+      const y = Number(r.ano);
+      if (!Number.isInteger(y) || y <= 0) return false;
+      const startM = typeof legItem.data_inicio === "string" ? /^(\\d{{4}})-/.exec(legItem.data_inicio) : null;
+      const endM = typeof legItem.data_fim === "string" ? /^(\\d{{4}})-/.exec(legItem.data_fim) : null;
+      if (!startM || !endM) return false;
+      return y >= Number(startM[1]) && y <= Number(endM[1]);
     }}
 
     function filteredRows() {{
@@ -3848,6 +4221,7 @@ def generate_site(
       return rows.filter(r => {{
         if (state.sev && catSev(r.categoria) !== state.sev) return false;
         if (state.cat && r.categoria !== state.cat) return false;
+        if (state.leg && !rowMatchesLegislature(r, state.leg)) return false;
         if (state.tipo && r.tipo !== state.tipo) return false;
         if (state.ano && r.ano !== state.ano) return false;
         if (state.lei && r.origin_law_id !== state.lei) return false;
@@ -3886,16 +4260,15 @@ def generate_site(
       `).join("")}}</dl>`;
     }}
 
-    function syncAuditQueryHash() {{
+    function syncFindingsQueryHash() {{
       const hash = String(location.hash || "");
-      if (state.lei <= 0 && !state.sev && !hash.startsWith("#auditoria?")) return;
-      const target = buildAuditHash({{
-        lawId: state.lei,
-        sev: state.sev,
-        cat: state.cat,
-        tipo: state.tipo,
-        ano: state.ano,
-      }});
+      const hasAnyFilter = !!(
+        state.lei > 0 || state.sev || state.cat || state.leg > 0 || state.tipo || state.ano > 0 || state.q.trim()
+      );
+      if (activeView !== "findings" && !hasAnyFilter && !hash.startsWith("#achados?") && !hash.startsWith("#auditoria?")) {{
+        return;
+      }}
+      const target = buildFindingsHash(currentListFilters());
       if (hash !== target) {{
         history.replaceState(null, "", target);
       }}
@@ -3907,6 +4280,11 @@ def generate_site(
       if (state.lei) chips.push(["lei", `Norma: ${{originLawLabels.get(state.lei) || `#${{state.lei}}`}}`]);
       if (state.sev) chips.push(["sev", `Severidade: ${{sevLabel(state.sev)}}`]);
       if (state.cat) chips.push(["cat", `Categoria: ${{catLabel(state.cat)}}`]);
+      if (state.leg) {{
+        const legItem = legislatureByNum.get(state.leg);
+        const legLabel = legItem ? formatLegislatureYears(legItem) : `${{state.leg}}ª Legislatura`;
+        chips.push(["leg", `Legislatura: ${{legLabel}}`]);
+      }}
       if (state.tipo) chips.push(["tipo", `Tipo: ${{TIPO_LABELS[state.tipo] || state.tipo}}`]);
       if (state.ano) chips.push(["ano", `Ano: ${{state.ano}}`]);
       if (state.q.trim()) chips.push(["q", `Busca: "${{state.q.trim()}}"`]);
@@ -3926,15 +4304,16 @@ def generate_site(
           const k = btn.dataset.clear;
           if (k === "ano") state.ano = 0;
           else if (k === "lei") state.lei = 0;
+          else if (k === "leg") state.leg = 0;
           else state[k] = "";
-          if (k === "lei" || k === "sev" || k === "cat" || k === "tipo" || k === "ano") syncAuditQueryHash();
+          syncFindingsQueryHash();
           state.page = 1;
           render();
         }});
       }});
       document.getElementById("clear-all").addEventListener("click", () => {{
-        state.q = ""; state.sev = ""; state.cat = ""; state.tipo = ""; state.ano = 0; state.lei = 0; state.page = 1;
-        syncAuditQueryHash();
+        state.q = ""; state.sev = ""; state.cat = ""; state.leg = 0; state.tipo = ""; state.ano = 0; state.lei = 0; state.page = 1;
+        syncFindingsQueryHash();
         render();
       }});
     }}
@@ -3974,7 +4353,9 @@ def generate_site(
         `${{list.length.toLocaleString("pt-BR")}} / ${{rows.length.toLocaleString("pt-BR")}}`;
 
       const tbody = document.getElementById("tbody");
-      if (!slice.length) {{
+      if (!rows.length) {{
+        tbody.innerHTML = `<div class="empty">Nenhum achado registrado na auditoria atual.</div>`;
+      }} else if (!slice.length) {{
         tbody.innerHTML = `<div class="empty">Nenhum achado encontrado com esses filtros.</div>`;
       }} else {{
         tbody.innerHTML = slice.map(r => {{
@@ -4041,28 +4422,28 @@ def generate_site(
       }}
     }}
 
-    function render() {{
-      syncAuditControls();
+    function renderAuditCharts() {{
       renderCatChart();
       renderYearChart();
+      renderExtractionChart();
+      renderLegislatures();
+    }}
+
+    function render() {{
+      syncAuditControls();
       renderFilterBar();
       renderTable();
     }}
 
+    let activeView = "home";
+    let pendingFocusFindingsHeading = false;
+
     renderStats();
     initAuditFilters();
-    renderExtractionChart();
     renderHomeLegislatures();
-    renderLegislatures();
+    renderAuditCharts();
     renderGlossary();
     render();
-    const legislatureToggleBtn = document.getElementById("legislature-toggle");
-    if (legislatureToggleBtn) {{
-      legislatureToggleBtn.addEventListener("click", () => {{
-        legislatureExpanded = !legislatureExpanded;
-        renderLegislatures();
-      }});
-    }}
     window.addEventListener("resize", () => {{
       if (activeView === "audit") {{
         renderYearChart();
@@ -4074,7 +4455,7 @@ def generate_site(
       auditSevSelect.addEventListener("change", e => {{
         state.sev = e.target.value;
         state.page = 1;
-        syncAuditQueryHash();
+        syncFindingsQueryHash();
         render();
       }});
     }}
@@ -4083,7 +4464,16 @@ def generate_site(
       auditCatSelect.addEventListener("change", e => {{
         state.cat = e.target.value;
         state.page = 1;
-        syncAuditQueryHash();
+        syncFindingsQueryHash();
+        render();
+      }});
+    }}
+    const auditLegSelect = document.getElementById("audit-leg");
+    if (auditLegSelect) {{
+      auditLegSelect.addEventListener("change", e => {{
+        state.leg = Number(e.target.value) || 0;
+        state.page = 1;
+        syncFindingsQueryHash();
         render();
       }});
     }}
@@ -4092,7 +4482,7 @@ def generate_site(
       auditTipoSelect.addEventListener("change", e => {{
         state.tipo = e.target.value;
         state.page = 1;
-        syncAuditQueryHash();
+        syncFindingsQueryHash();
         render();
       }});
     }}
@@ -4101,7 +4491,7 @@ def generate_site(
       auditAnoSelect.addEventListener("change", e => {{
         state.ano = Number(e.target.value) || 0;
         state.page = 1;
-        syncAuditQueryHash();
+        syncFindingsQueryHash();
         render();
       }});
     }}
@@ -4110,6 +4500,7 @@ def generate_site(
     searchInput.addEventListener("input", e => {{
       state.q = e.target.value;
       state.page = 1;
+      syncFindingsQueryHash();
       renderFilterBar();
       renderTable();
     }});
@@ -4127,7 +4518,6 @@ def generate_site(
       "seus","suas","esta","este","isto","isso","aquele","aquela","entre",
       "sobre","ate","sem","sob","aos","foi","sao","ser","tem","ter","num","numa"
     ]);
-    let activeView = "home";
     const catState = {{
       laws: null,
       loading: false,
@@ -4445,7 +4835,7 @@ def generate_site(
       if (link && e.currentTarget.contains(link)) {{
         const rawHref = link.getAttribute("href") || "";
         const evidenceKey = link.dataset.evidenceKey || "";
-        if (!fromCatalog && !evidenceKey && rawHref.startsWith("#auditoria?")) {{
+        if (!fromCatalog && !evidenceKey && (rawHref.startsWith("#achados?") || rawHref.startsWith("#auditoria?"))) {{
           if (location.hash === rawHref) {{
             e.preventDefault();
             applyHashRoute(rawHref);
@@ -5045,19 +5435,26 @@ def generate_site(
       activeView = view;
       const isHome = view === "home";
       const isAudit = view === "audit";
+      const isFindings = view === "findings";
       const isCatalog = view === "catalog";
       const homeEl = document.getElementById("view-home");
       const auditEl = document.getElementById("view-audit");
+      const findingsEl = document.getElementById("view-findings");
       const catalogEl = document.getElementById("view-catalog");
       homeEl.style.display = isHome ? "" : "none";
       auditEl.style.display = isAudit ? "" : "none";
+      findingsEl.style.display = isFindings ? "" : "none";
       catalogEl.style.display = isCatalog ? "" : "none";
       setNavState("tab-home", isHome);
       setNavState("tab-audit", isAudit);
+      setNavState("tab-findings", isFindings);
       setNavState("tab-catalog", isCatalog);
       if (!isAudit) {{
         hideYearTooltip();
+      }}
+      if (!isFindings) {{
         setAuditRouteStatus("");
+        pendingFocusFindingsHeading = false;
       }}
       if (!isCatalog) setCatalogBusy(false);
       if (isHome) {{
@@ -5065,9 +5462,21 @@ def generate_site(
         animateCountUp(document.getElementById("home-stats"));
       }} else if (isAudit) {{
         triggerViewEnter(auditEl);
-        syncAuditControls();
         renderYearChart();
-        animateCountUp(document.getElementById("stats"));
+      }} else if (isFindings) {{
+        triggerViewEnter(findingsEl);
+        syncAuditControls();
+        if (pendingFocusFindingsHeading) {{
+          pendingFocusFindingsHeading = false;
+          const heading = document.getElementById("findings-heading");
+          if (heading && typeof heading.focus === "function") {{
+            try {{
+              heading.focus({{ preventScroll: true }});
+            }} catch (_err) {{
+              heading.focus();
+            }}
+          }}
+        }}
       }} else if (isCatalog) {{
         triggerViewEnter(catalogEl);
         if (catalogSearchInput && catalogSearchInput.value !== catState.q) {{
@@ -5088,13 +5497,6 @@ def generate_site(
       }}
     }}
 
-    function scrollToAuditFindings() {{
-      const panel = document.getElementById("audit-findings-panel");
-      if (panel && typeof panel.scrollIntoView === "function") {{
-        panel.scrollIntoView({{ behavior: "auto", block: "start" }});
-      }}
-    }}
-
     function onStatPillClick(e) {{
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       const link = e.target && typeof e.target.closest === "function" ? e.target.closest("a.delta-link[href]") : null;
@@ -5107,10 +5509,68 @@ def generate_site(
       }}
     }}
 
+    function routeListFilters(route) {{
+      return {{
+        lawId: route.lawId,
+        sev: route.sev,
+        cat: route.cat,
+        leg: route.leg,
+        tipo: route.tipo,
+        ano: route.ano,
+        q: route.q,
+      }};
+    }}
+
+    function routeHasExplicitFilters(route) {{
+      return !!(
+        route.lawId > 0 || route.sev || route.cat || route.leg > 0 || route.tipo || route.ano > 0 || route.q
+      );
+    }}
+
+    function routeFiltersMatchState(route) {{
+      return (
+        route.lawId === state.lei &&
+        route.sev === state.sev &&
+        route.cat === state.cat &&
+        route.leg === state.leg &&
+        route.tipo === state.tipo &&
+        route.ano === state.ano &&
+        route.q === state.q.trim()
+      );
+    }}
+
+    function applyRouteFiltersToState(route) {{
+      state.q = route.q;
+      state.lei = route.lawId;
+      state.sev = route.sev;
+      state.cat = route.cat;
+      state.leg = route.leg;
+      state.tipo = route.tipo;
+      state.ano = route.ano;
+      state.page = 1;
+    }}
+
+    function buildCanonicalModalHash(route) {{
+      return buildFindingsHash({{
+        ...routeListFilters(route),
+        trecho: route.trechoKey || "",
+        rev: route.trechoKey ? (EVIDENCE_FINGERPRINT || "") : "",
+        normaId: route.normaId || 0,
+        achadoId: route.achadoId || "",
+      }});
+    }}
+
     function applyHashRoute(hash = location.hash) {{
       const route = parseHashRoute(hash);
       if (route.view === "home") {{
         setView("home");
+        return;
+      }}
+      if (route.view === "audit") {{
+        if (route.hasQuery) {{
+          history.replaceState(null, "", "#auditoria");
+        }}
+        setView("audit");
         return;
       }}
       if (route.view === "catalog") {{
@@ -5135,54 +5595,42 @@ def generate_site(
           return;
         }}
         history.replaceState(null, "", "#auditoria");
-        if (state.lei !== 0 || state.sev !== "") {{
-          state.lei = 0;
-          state.sev = "";
-          state.page = 1;
-        }}
         setView("audit");
-        render();
         return;
       }}
+
+      const cleaned = buildFindingsHash(routeListFilters(route));
       if (route.trechoStale) {{
-        const cleaned = buildAuditHash({{
-          lawId: route.lawId,
-          sev: route.sev,
-          cat: route.cat,
-          tipo: route.tipo,
-          ano: route.ano,
-        }});
         if (String(hash || "") !== cleaned) {{
           history.replaceState(null, "", cleaned);
         }}
-        if (route.lawId > 0 || route.sev || route.cat || route.tipo || route.ano) {{
-          state.q = "";
-        }}
-        state.sev = route.sev;
-        state.cat = route.cat;
-        state.tipo = route.tipo;
-        state.ano = route.ano;
-        state.lei = route.lawId;
-        state.page = 1;
-        setView("audit");
+        applyRouteFiltersToState(route);
+        setView("findings");
         render();
         setAuditRouteStatus("O link do trecho solicitado não corresponde a esta versão dos achados.");
         return;
       }}
       setAuditRouteStatus("");
       if (route.trechoKey) {{
-        const entry = evidenceByKey.get(route.trechoKey);
-        if (route.lawId > 0 || route.sev || route.cat || route.tipo || route.ano) {{
-          state.q = "";
-          state.sev = route.sev;
-          state.cat = route.cat;
-          state.tipo = route.tipo;
-          state.ano = route.ano;
-          state.lei = route.lawId;
-          state.page = 1;
+        if (route.legacyRedirect) {{
+          const canonical = buildCanonicalModalHash(route);
+          if (String(hash || "") !== canonical) {{
+            history.replaceState(null, "", canonical);
+          }}
         }}
-        setView("audit");
-        render();
+        const entry = evidenceByKey.get(route.trechoKey);
+        const hasExplicit = routeHasExplicitFilters(route);
+        const filtersChanged = !routeFiltersMatchState(route);
+        const needViewEnter = activeView !== "findings";
+        if (hasExplicit && (needViewEnter || filtersChanged)) {{
+          applyRouteFiltersToState(route);
+        }}
+        if (needViewEnter) {{
+          setView("findings");
+          render();
+        }} else if (hasExplicit && filtersChanged) {{
+          render();
+        }}
         if (entry && DATA.catalog_count > 0) {{
           openLawModal(entry.sourceId, {{
             fromCatalog: false,
@@ -5192,27 +5640,22 @@ def generate_site(
         return;
       }}
       if (route.normaId > 0) {{
-        const hasExplicitFacets = !!(route.lawId > 0 || route.sev || route.cat || route.tipo || route.ano);
-        const facetsChanged =
-          route.lawId !== state.lei ||
-          route.sev !== state.sev ||
-          route.cat !== state.cat ||
-          route.tipo !== state.tipo ||
-          route.ano !== state.ano;
-        const needViewEnter = activeView !== "audit";
-        if (hasExplicitFacets && (needViewEnter || facetsChanged)) {{
-          state.q = "";
-          state.sev = route.sev;
-          state.cat = route.cat;
-          state.tipo = route.tipo;
-          state.ano = route.ano;
-          state.lei = route.lawId;
-          state.page = 1;
+        if (route.legacyRedirect) {{
+          const canonical = buildCanonicalModalHash(route);
+          if (String(hash || "") !== canonical) {{
+            history.replaceState(null, "", canonical);
+          }}
+        }}
+        const hasExplicit = routeHasExplicitFilters(route);
+        const filtersChanged = !routeFiltersMatchState(route);
+        const needViewEnter = activeView !== "findings";
+        if (hasExplicit && (needViewEnter || filtersChanged)) {{
+          applyRouteFiltersToState(route);
         }}
         if (needViewEnter) {{
-          setView("audit");
+          setView("findings");
           render();
-        }} else if (hasExplicitFacets && facetsChanged) {{
+        }} else if (hasExplicit && filtersChanged) {{
           render();
         }}
         if (DATA.catalog_count > 0) {{
@@ -5227,79 +5670,17 @@ def generate_site(
         }}
         return;
       }}
-      const facetsMatchState =
-        route.lawId === state.lei &&
-        route.sev === state.sev &&
-        route.cat === state.cat &&
-        route.tipo === state.tipo &&
-        route.ano === state.ano;
-      if (activeView === "audit" && facetsMatchState && closeModalForRoute()) {{
-        const cleaned = buildAuditHash({{
-          lawId: route.lawId,
-          sev: route.sev,
-          cat: route.cat,
-          tipo: route.tipo,
-          ano: route.ano,
-        }});
-        if (route.hasQuery && String(hash || "") !== cleaned) {{
+      if (activeView === "findings" && routeFiltersMatchState(route) && closeModalForRoute()) {{
+        if ((route.hasQuery || route.legacyRedirect) && String(hash || "") !== cleaned) {{
           history.replaceState(null, "", cleaned);
         }}
         return;
       }}
-      if (route.lawId > 0) {{
-        state.q = "";
-        state.sev = route.sev;
-        state.cat = route.cat;
-        state.tipo = route.tipo;
-        state.ano = route.ano;
-        state.lei = route.lawId;
-        state.page = 1;
-        setView("audit");
-        render();
-        scrollToAuditFindings();
-        return;
+      if ((route.hasQuery || route.legacyRedirect) && String(hash || "") !== cleaned) {{
+        history.replaceState(null, "", cleaned);
       }}
-      const hasFacetRoute = !!(route.sev || route.cat || route.tipo || route.ano);
-      if (hasFacetRoute) {{
-        const cleaned = buildAuditHash({{
-          lawId: 0,
-          sev: route.sev,
-          cat: route.cat,
-          tipo: route.tipo,
-          ano: route.ano,
-        }});
-        if (String(hash || "") !== cleaned) {{
-          history.replaceState(null, "", cleaned);
-        }}
-        state.q = "";
-        state.lei = 0;
-        state.sev = route.sev;
-        state.cat = route.cat;
-        state.tipo = route.tipo;
-        state.ano = route.ano;
-        state.page = 1;
-        setView("audit");
-        render();
-        if (route.sev) scrollToAuditFindings();
-        return;
-      }}
-      if (route.hasQuery) {{
-        history.replaceState(null, "", "#auditoria");
-        state.sev = "";
-        state.cat = "";
-        state.tipo = "";
-        state.ano = 0;
-        state.lei = 0;
-        state.page = 1;
-      }} else if (state.lei !== 0 || state.sev !== "" || state.cat !== "" || state.tipo !== "" || state.ano !== 0) {{
-        state.sev = "";
-        state.cat = "";
-        state.tipo = "";
-        state.ano = 0;
-        state.lei = 0;
-        state.page = 1;
-      }}
-      setView("audit");
+      applyRouteFiltersToState(route);
+      setView("findings");
       render();
     }}
 
@@ -5311,21 +5692,20 @@ def generate_site(
       }}
     }}
 
-    document.getElementById("tab-audit-count").textContent = fmt(DATA.rows.length);
+    document.getElementById("tab-findings-count").textContent = fmt(DATA.rows.length);
     if (DATA.catalog_count > 0) {{
       document.getElementById("tab-catalog").style.display = "";
       document.getElementById("tab-catalog-count").textContent = fmt(DATA.catalog_count);
       document.getElementById("home-cta-catalog").style.display = "";
     }}
     document.getElementById("tab-home").addEventListener("click", () => navigateHash("#inicio"));
+    document.getElementById("tab-audit").addEventListener("click", () => navigateHash("#auditoria"));
+    document.getElementById("tab-findings").addEventListener("click", () => navigateHash("#achados"));
     document.getElementById("tab-catalog").addEventListener("click", () => {{
       navigateHash(activeView === "catalog" && location.hash ? location.hash : "#catalogo");
     }});
-    document.getElementById("tab-audit").addEventListener("click", () => navigateHash("#auditoria"));
     const homeStatsEl = document.getElementById("home-stats");
-    const auditStatsEl = document.getElementById("stats");
     if (homeStatsEl) homeStatsEl.addEventListener("click", onStatPillClick);
-    if (auditStatsEl) auditStatsEl.addEventListener("click", onStatPillClick);
 
     document.getElementById("law-tema").addEventListener("change", e => {{
       catState.tema = e.target.value;
@@ -5396,16 +5776,13 @@ def generate_site(
         const body = document.getElementById("modal-body");
         if (body) body.setAttribute("aria-busy", "false");
         const hash = String(location.hash || "");
-        if (hash.startsWith("#auditoria?")) {{
-          const params = new URLSearchParams(hash.slice("#auditoria?".length));
+        const modalPrefix = hash.startsWith("#achados?")
+          ? "#achados?"
+          : (hash.startsWith("#auditoria?") ? "#auditoria?" : "");
+        if (modalPrefix) {{
+          const params = new URLSearchParams(hash.slice(modalPrefix.length));
           if (params.has("trecho") || params.has("norma") || params.has("achado")) {{
-            const cleaned = buildAuditHash({{
-              lawId: state.lei,
-              sev: state.sev,
-              cat: state.cat,
-              tipo: state.tipo,
-              ano: state.ano,
-            }});
+            const cleaned = buildFindingsHash(currentListFilters());
             if (hash !== cleaned) {{
               history.replaceState(null, "", cleaned);
             }}
@@ -5441,7 +5818,7 @@ def generate_site(
         hideYearTooltip();
         return;
       }}
-      if (activeView === "home") return;
+      if (activeView !== "findings" && activeView !== "catalog") return;
       const modal = document.getElementById("law-modal");
       if (modal && modal.open) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
