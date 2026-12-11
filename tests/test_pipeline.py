@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 from scripts.analyze import analyze_corpus, write_results
+from scripts.categorize import categorize_law
 from scripts.desig import decode_artigo, decode_paragrafo, encode_artigo, encode_inciso, encode_paragrafo
 from scripts.extract_text import is_placeholder_text, looks_like_bad_ocr
 from scripts.gen_lean import generate_lean
@@ -47,6 +48,13 @@ class TestUrnAndDesig(unittest.TestCase):
         self.assertTrue(
             looks_like_bad_ocr(
                 "Art. 1º Um.\nArt. 2º Dois.\nArt. 3º Três.\nArt. 4º Quatro.\nArt. 6º Seis."
+            )
+        )
+        self.assertTrue(
+            looks_like_bad_ocr(
+                "LEI 5727/2026\n"
+                + "= a 2 8|5 E) &\n" * 6
+                + "zis 2! bB E e|lg a Ss\n" * 6
             )
         )
         self.assertFalse(
@@ -393,6 +401,12 @@ Art. 2º Esta Lei entra em vigor na data de sua publicação.
                 (docs_dir / "search" / f"{shard_idx:02x}.json").read_text(encoding="utf-8")
             )
             self.assertEqual(shard.get("reciclagem"), [101])
+            self.assertEqual(laws[0]["c"], "tributos")
+            self.assertEqual(laws[1]["c"], "ambiente_rural")
+            self.assertEqual(
+                categorize_law("Altera dispositivos da Lei 100/2020.", "Art. 1º Fica aberto crédito adicional suplementar no orçamento."),
+                "orcamento",
+            )
 
 
 if __name__ == "__main__":

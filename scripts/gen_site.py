@@ -7,6 +7,7 @@ import re
 import unicodedata
 from pathlib import Path
 
+from scripts.categorize import TOPIC_LABELS, categorize_law
 from scripts.extract_text import is_placeholder_text
 
 CATEGORY_META = {
@@ -178,6 +179,7 @@ def generate_catalog_assets(
                 "r": revogadas.get(str(sid), ""),
                 "f": findings_by_norma.get(label, 0),
                 "x": 1 if text else 0,
+                "c": categorize_law(ementa, text),
             }
         )
 
@@ -260,6 +262,7 @@ def generate_site(
             "resumo": resumo_embed,
             "rows": rows,
             "categories": CATEGORY_META,
+            "topics": TOPIC_LABELS,
             "catalog_count": catalog_count,
         },
         ensure_ascii=False,
@@ -889,10 +892,21 @@ def generate_site(
       <main class="content" id="view-catalog" style="display:none">
         <section class="panel">
           <div class="panel-head">
+            <span class="panel-title">Distribuição por tema</span>
+            <span class="panel-meta" id="cat-topic-meta"></span>
+          </div>
+          <div class="panel-body" id="cat-topic-chart"></div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head">
             <span class="panel-title">Catálogo completo de leis</span>
             <span class="panel-meta" id="cat-law-meta"></span>
           </div>
           <div class="cat-controls">
+            <select id="law-tema" aria-label="Tema">
+              <option value="">Todos os temas</option>
+            </select>
             <select id="law-tipo" aria-label="Tipo de norma">
               <option value="">Todos os tipos</option>
               <option value="LO">Lei Ordinária (LO)</option>
@@ -1339,6 +1353,7 @@ def generate_site(
       laws: null,
       loading: false,
       q: "",
+      tema: "",
       tipo: "",
       ano: 0,
       status: "",
@@ -1348,6 +1363,8 @@ def generate_site(
       ftTokens: [],
       ftBusy: false,
     }};
+    const TOPICS = DATA.topics || {{}};
+    function topicLabel(k) {{ return TOPICS[k] || k || "Outros"; }}
     const shardCache = new Map();
     const txtCache = new Map();
 
@@ -1384,6 +1401,16 @@ def generate_site(
         const years = [...new Set(catState.laws.map(l => l.y).filter(Boolean))].sort((a, b) => b - a);
         const sel = document.getElementById("law-ano");
         sel.innerHTML = `<option value="0">Todos os anos</option>` + years.map(y => `<option value="${{y}}">${{y}}</option>`).join("");
+        const topicCounts = {{}};
+        for (const l of catState.laws) {{
+          const k = l.c || "outros";
+          topicCounts[k] = (topicCounts[k] || 0) + 1;
+        }}
+        const topicKeys = Object.keys(topicCounts).sort((a, b) => topicCounts[b] - topicCounts[a]);
+        const temaSel = document.getElementById("law-tema");
+        temaSel.innerHTML = `<option value="">Todos os temas</option>` + topicKeys.map(k =>
+          `<option value="${{esc(k)}}">${{esc(topicLabel(k))}} (${{fmt(topicCounts[k])}})</option>`
+        ).join("");
       }} catch (err) {{
         document.getElementById("law-tbody").innerHTML = `<tr><td colspan="5" class="empty">Não foi possível carregar laws.json.</td></tr>`;
       }} finally {{
@@ -1425,10 +1452,11 @@ def generate_site(
       catState.ftBusy = false;
       renderCatalog();
     }}
-    function filteredLaws() {{
+    function filteredLaws(ignoreTema = false) {{
       if (!catState.laws) return [];
       const qRaw = normAscii(catState.q.trim());
       return catState.laws.filter(l => {{
+        if (!ignoreTema && catState.tema && (l.c || "outros") !== catState.tema) return false;
         if (catState.tipo && l.t !== catState.tipo) return false;
         if (catState.ano && l.y !== catState.ano) return false;
         if (catState.status === "vigente" && l.r) return false;
@@ -1443,8 +1471,42 @@ def generate_site(
         return true;
       }});
     }}
+    function renderTopicChart() {{
+      if (!catState.laws) return;
+      const base = filteredLaws(true);
+      const counts = {{}};
+      for (const l of base) {{
+        const k = l.c || "outros";
+        counts[k] = (counts[k] || 0) + 1;
+      }}
+      const entries = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+      const maxVal = entries.length ? entries[0][1] : 1;
+      const classified = base.filter(l => (l.c || "outros") !== "outros").length;
+      const pct = base.length ? ((classified / base.length) * 100).toFixed(1) : "0.0";
+      document.getElementById("cat-topic-meta").textContent = `${{fmt(classified)}} / ${{fmt(base.length)}} classificadas (${{pct}}%)`;
+      const el = document.getElementById("cat-topic-chart");
+      el.innerHTML = entries.map(([k, n]) => {{
+        const w = Math.max(2, (n / maxVal) * 100).toFixed(1);
+        const active = catState.tema === k ? " active" : "";
+        return `
+          <div class="bar-row${{active}}" data-topic="${{esc(k)}}">
+            <span class="bar-label">${{esc(topicLabel(k))}}</span>
+            <div class="bar-track"><div class="bar-fill" style="width:${{w}}%;background:var(--accent)"></div></div>
+            <span class="bar-val">${{fmt(n)}}</span>
+          </div>`;
+      }}).join("");
+      el.querySelectorAll("[data-topic]").forEach(row => {{
+        row.addEventListener("click", () => {{
+          catState.tema = catState.tema === row.dataset.topic ? "" : row.dataset.topic;
+          document.getElementById("law-tema").value = catState.tema;
+          catState.page = 1;
+          renderCatalog();
+        }});
+      }});
+    }}
     function renderCatalog() {{
       if (!catState.laws) return;
+      renderTopicChart();
       const list = filteredLaws();
       const total = list.length;
       const totalPages = Math.max(1, Math.ceil(total / catState.pageSize));
@@ -1471,7 +1533,10 @@ def generate_site(
                 <a href="${{esc(l.u || "#")}}" data-open-id="${{l.id}}">${{esc(label)}}</a>
               </td>
               <td class="num" style="white-space:nowrap">${{esc(l.d || String(l.y))}}</td>
-              <td>${{esc(l.e || "(sem ementa)")}}</td>
+              <td>
+                <div>${{esc(l.e || "(sem ementa)")}}</div>
+                <div style="margin-top:3px"><span class="badge muted">${{esc(topicLabel(l.c))}}</span></div>
+              </td>
               <td>${{statusHtml}}</td>
               <td class="r">${{achHtml}}</td>
             </tr>`;
@@ -1570,6 +1635,11 @@ def generate_site(
       setView("catalog");
     }});
 
+    document.getElementById("law-tema").addEventListener("change", e => {{
+      catState.tema = e.target.value;
+      catState.page = 1;
+      renderCatalog();
+    }});
     document.getElementById("law-tipo").addEventListener("change", e => {{
       catState.tipo = e.target.value;
       catState.page = 1;
