@@ -14402,6 +14402,12 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
                 None,
             ),
             (
+                "proposta_rejeitada_aspas_duplas_polegada",
+                'Art. 1º Fica rejeitada a seguinte proposta:\n"Art. 2º O tubo mede 12" de diâmetro.\nArt. 3º Fica revogada a Lei nº 10/2010.\nArt. 4º Outra disposição."\n',
+                "Art. 1º Aplica-se a Lei nº 10/2010.\n",
+                None,
+            ),
+            (
                 "inciso_condicional_caput",
                 "Art. 1º Se for constatada fraude, aplicam-se as seguintes medidas:\nI - Fica revogada a Lei nº 10/2010.\n",
                 "Art. 1º Aplica-se a Lei nº 10/2010.\n",

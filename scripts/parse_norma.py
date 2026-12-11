@@ -1195,35 +1195,25 @@ def _is_sentence_dot(text: str, pos: int) -> bool:
 _CLOSING_QUOTES = frozenset(('"', "”", "»", "’", "'"))
 
 
-def _inside_unclosed_quote(text: str, pos: int) -> bool:
-    """Return True if offset ``pos`` falls inside an unclosed or ambiguous quotation in ``text[:pos]``.
+_QUOTE_DELIMITERS = frozenset(('"', "“", "”", "‘", "«", "»"))
 
-    Single-quote characters (``‘``, ``’``, ``'``) also serve as apostrophes (``James’ Bar``) and
-    arcminute marks (``54° 02' oeste``), so once a single-quote delimiter opens before ``pos`` the
-    parser cannot reliably prove that a later single-quote mark closed the quotation rather than
-    acting as an apostrophe or minute mark; fail closed in that case.
+
+def _inside_unclosed_quote(text: str, pos: int) -> bool:
+    """Return True if any quotation delimiter precedes ``pos`` in ``text[:pos]``.
+
+    Pairing quotation marks in raw extracted legislative text is inherently ambiguous because
+    quote glyphs also appear as inch/arcsecond marks (``12"``), arcminute marks (``02'``), and
+    trailing apostrophes (``James’``). Fail closed whenever any quote delimiter appears before
+    ``pos``, ignoring only intra-word apostrophes (letters on both sides).
     """
-    curly_double = 0
-    guillemet = 0
-    straight_double = False
     prefix = text[:pos]
     for i, ch in enumerate(prefix):
-        if ch == "“":
-            curly_double += 1
-        elif ch == "”":
-            curly_double = max(0, curly_double - 1)
-        elif ch == "‘":
+        if ch in _QUOTE_DELIMITERS:
             return True
-        elif ch == "«":
-            guillemet += 1
-        elif ch == "»":
-            guillemet = max(0, guillemet - 1)
-        elif ch == '"':
-            straight_double = not straight_double
-        elif ch == "'":
+        if ch in ("'", "’"):
             if not (i > 0 and i + 1 < len(prefix) and prefix[i - 1].isalpha() and prefix[i + 1].isalpha()):
                 return True
-    return curly_double > 0 or guillemet > 0 or straight_double
+    return False
 
 
 def _find_operative_clause_start(text: str, match_start: int, max_scan: int = 400) -> tuple[int, bool]:
