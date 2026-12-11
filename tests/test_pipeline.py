@@ -3142,6 +3142,7 @@ const plain = v => JSON.parse(JSON.stringify(v));
             # Floating pill nav replaces sidebar and stays a single-row pill on mobile
             self.assertIn('class="nav-wrap"', html)
             self.assertIn('class="nav-pill"', html)
+            self.assertNotIn("nav-brand", html)
             self.assertNotIn('class="sidebar"', html)
             self.assertNotIn('id="audit-nav-cats"', html)
             self.assertNotIn('id="audit-nav-tipos"', html)
@@ -3152,12 +3153,18 @@ const plain = v => JSON.parse(JSON.stringify(v));
             self.assertIsNotNone(mobile_nav_match)
             mobile_nav_css = mobile_nav_match.group(1)
             self.assertRegex(mobile_nav_css, r"\.nav-pill\s*\{[^}]*border-radius:\s*var\(--radius-pill\);")
+            self.assertRegex(mobile_nav_css, r"\.nav-pill\s*\{[^}]*padding:\s*5px;")
             self.assertRegex(mobile_nav_css, r"\.nav-pill\s*\{[^}]*flex-wrap:\s*nowrap;")
-            self.assertRegex(mobile_nav_css, r"\.nav-brand\s*\{[^}]*display:\s*none;")
             self.assertRegex(mobile_nav_css, r"\.nav-links\s*\{[^}]*flex-wrap:\s*nowrap;")
             self.assertRegex(mobile_nav_css, r"\.nav-links\s*\{[^}]*overflow-x:\s*auto;")
+            self.assertRegex(mobile_nav_css, r"\.nav-link\s*\{[^}]*min-height:\s*44px;")
+            self.assertRegex(mobile_nav_css, r"\.nav-link:focus-visible\s*\{[^}]*outline-offset:\s*-2px;")
             self.assertNotRegex(css, r"\.nav-pill\s*\{[^}]*border-radius:\s*var\(--radius-panel\);")
             self.assertNotRegex(css, r"\.nav-link\.active\s*\{[^}]*text-decoration:\s*underline;")
+            self.assertNotRegex(css, r"\.home-hero\s+h1\s*\{[^}]*max-width:")
+            self.assertNotRegex(css, r"\.home-lead\s*\{[^}]*max-width:")
+            self.assertIn('<div class="findings-list" id="tbody"></div>', html)
+            self.assertIn('<tr class="law-row" data-open-id=', html)
 
             # Home KPI strip and always-visible explanations panel
             self.assertIn('id="home-stats"', html)
@@ -4715,7 +4722,7 @@ class TestNegativeControlsAndEvidence(unittest.TestCase):
             html = out_html.read_text(encoding="utf-8")
             self.assertNotIn("Achados verificados", html)
             self.assertNotIn("Teoremas verificados", html)
-            self.assertIn("Ver proposição em Lean", html)
+            self.assertNotIn("Ver proposição em Lean", html)
             self.assertIn("Evidência não registrada", html)
             self.assertIn("ev-badge", html)
 

@@ -608,24 +608,17 @@ def generate_site(
       justify-content: center;
     }}
     .nav-pill {{
-      width: 100%;
-      max-width: min(100%, 1040px);
+      width: fit-content;
+      max-width: 100%;
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius-pill);
-      padding: 6px 10px 6px 16px;
+      padding: 6px;
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      justify-content: space-between;
-      gap: 8px 12px;
-    }}
-    .nav-brand {{
-      font-weight: 600;
-      font-size: 13px;
-      letter-spacing: -0.01em;
-      color: var(--text);
-      white-space: nowrap;
+      justify-content: center;
+      gap: 4px;
     }}
     .nav-links {{
       display: flex;
@@ -686,7 +679,6 @@ def generate_site(
     .hand-rule {{
       display: block;
       width: 100%;
-      max-width: 240px;
       height: 8px;
       color: var(--border-strong);
       margin: 16px 0 0;
@@ -1141,11 +1133,65 @@ def generate_site(
     th.r, td.r {{ text-align: right; }}
     tbody tr {{ transition: background-color 120ms ease; }}
     tbody tr:hover {{ background: var(--surface-hover); }}
+    tbody tr.law-row {{ cursor: pointer; }}
     tbody tr:last-child td {{ border-bottom: none; }}
-    td.empty {{
+    td.empty, .findings-list .empty {{
       text-align: center;
       color: var(--text-secondary);
       padding: 24px 16px;
+    }}
+    .findings-list {{
+      display: flex;
+      flex-direction: column;
+    }}
+    .finding-card {{
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      transition: background-color 120ms ease;
+    }}
+    .finding-card:hover {{ background: var(--surface-hover); }}
+    .finding-card:last-child {{ border-bottom: none; }}
+    .finding-head {{
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 10px;
+    }}
+    .finding-id {{
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }}
+    .finding-laws {{
+      font-size: 13px;
+      line-height: 1.45;
+    }}
+    .finding-year {{
+      margin-left: auto;
+      font-size: 12px;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }}
+    .finding-detail {{
+      margin: 0;
+      font-size: 13.5px;
+      line-height: 1.5;
+      color: var(--text);
+      overflow-wrap: break-word;
+    }}
+    .finding-foot {{
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 10px;
+      padding-top: 2px;
+    }}
+    .finding-foot .scope-badge {{
+      margin-top: 0;
     }}
     .skeleton-line {{
       display: block;
@@ -1194,10 +1240,10 @@ def generate_site(
       line-height: 1.45;
     }}
     .evidence-list {{
-      margin-top: 6px;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
+      margin-top: 2px;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 10px 16px;
     }}
     .evidence-item {{
       border-left: 2px solid var(--border-strong);
@@ -1463,14 +1509,12 @@ def generate_site(
       letter-spacing: -0.02em;
       line-height: 1.25;
       color: var(--text);
-      max-width: 34ch;
     }}
     .home-lead {{
       margin: 10px 0 0;
       font-size: 14px;
       line-height: 1.6;
       color: var(--text-secondary);
-      max-width: 60ch;
     }}
     .home-actions {{
       margin-top: 20px;
@@ -1591,13 +1635,11 @@ def generate_site(
         padding: 8px 0 6px;
       }}
       .nav-pill {{
+        width: 100%;
         border-radius: var(--radius-pill);
-        padding: 4px;
+        padding: 5px;
         flex-wrap: nowrap;
         gap: 0;
-      }}
-      .nav-brand {{
-        display: none;
       }}
       .nav-links {{
         width: 100%;
@@ -1613,10 +1655,13 @@ def generate_site(
       .nav-link {{
         flex: 1 0 auto;
         justify-content: center;
-        min-height: 36px;
+        min-height: 44px;
         padding: 6px 10px;
         font-size: 12.5px;
         gap: 4px;
+      }}
+      .nav-link:focus-visible {{
+        outline-offset: -2px;
       }}
     }}
     @media (max-width: 480px) {{
@@ -1656,7 +1701,6 @@ def generate_site(
   <div class="page-shell">
     <header class="nav-wrap">
       <nav class="nav-pill" aria-label="Navegação principal">
-        <span class="nav-brand">Marechal Cândido Rondon</span>
         <div class="nav-links">
           <button class="nav-link active" id="tab-home" type="button" aria-current="page">
             <span>Início</span>
@@ -1684,7 +1728,7 @@ def generate_site(
           <a class="btn-secondary" id="home-cta-audit" href="#auditoria">Ver auditoria</a>
         </div>
         <svg class="hand-rule" aria-hidden="true" focusable="false" viewBox="0 0 240 8" preserveAspectRatio="none">
-          <path d="M2 5 C48 2, 92 7, 138 4 C178 2, 208 6, 238 4" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" />
+          <path d="M2 5 C48 2, 92 7, 138 4 C178 2, 208 6, 238 4" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" vector-effect="non-scaling-stroke" />
         </svg>
       </section>
 
@@ -1820,27 +1864,7 @@ def generate_site(
         </div>
         <div class="toolbar" id="active-filters" style="display:none"></div>
         <div class="evidence-note route-status" id="audit-route-status" role="status" aria-live="polite" hidden></div>
-        <div class="table-scroll">
-          <table>
-            <colgroup>
-              <col style="width:82px" />
-              <col style="width:225px" />
-              <col style="width:230px" />
-              <col style="width:68px" />
-              <col />
-            </colgroup>
-            <thead>
-              <tr>
-                <th>ID</th>
-                <th>Categoria</th>
-                <th>Leis</th>
-                <th class="r">Ano</th>
-                <th>Detalhe</th>
-              </tr>
-            </thead>
-            <tbody id="tbody"></tbody>
-          </table>
-        </div>
+        <div class="findings-list" id="tbody"></div>
         <div class="table-foot">
           <span class="num" id="page-info"></span>
           <div style="display:flex;gap:8px">
@@ -2935,12 +2959,9 @@ def generate_site(
 
       const tbody = document.getElementById("tbody");
       if (!slice.length) {{
-        tbody.innerHTML = `<tr><td colspan="5" class="empty">Nenhum achado encontrado com esses filtros.</td></tr>`;
+        tbody.innerHTML = `<div class="empty">Nenhum achado encontrado com esses filtros.</div>`;
       }} else {{
         tbody.innerHTML = slice.map(r => {{
-          const idHtml = r.url_prova
-            ? `<a href="${{esc(r.url_prova)}}" target="_blank" rel="noopener" title="Ver proposição em Lean (${{esc(r.teorema)}})">${{esc(r.id)}} ↗</a>`
-            : esc(r.id);
           const origemHtml = r.origin_law_id != null
             ? `<a href="${{esc(r.url_origem || "#")}}" target="_blank" rel="noopener" data-open-id="${{r.origin_law_id}}" data-finding-id="${{esc(r.id)}}">${{esc(r.norma_origem)}}</a>`
             : `<a href="${{esc(r.url_origem)}}" target="_blank" rel="noopener">${{esc(r.norma_origem)}}</a>`;
@@ -2966,29 +2987,25 @@ def generate_site(
               }}).join("")}}</div>`
             : (r.trecho ? `<div class="snippet">${{esc(r.trecho)}}</div>` : "");
           return `
-          <tr>
-            <td class="num" style="white-space:nowrap;color:var(--text-muted)">${{idHtml}}</td>
-            <td>
+          <article class="finding-card">
+            <header class="finding-head">
+              <span class="finding-id num">${{esc(r.id)}}</span>
               <span class="tag" title="${{esc(catDesc(r.categoria))}}">
                 <span class="sev-dot sev-${{catSev(r.categoria)}}"></span>
                 ${{esc(catLabel(r.categoria))}}
               </span>
-              <div class="ev-wrap">
-                <span class="badge ev-badge ${{evClass(r.evidencia)}}">${{esc(evLabel(r.evidencia))}}</span>
-                <div class="ev-desc">${{esc(evDesc(r.evidencia))}}</div>
-              </div>
+              <span class="finding-laws">${{origemHtml}}${{alvoHtml}}</span>
+              <span class="badge muted">${{esc(topicLabel(r.tema))}}</span>
+              <span class="finding-year num">${{r.ano || "—"}}</span>
+            </header>
+            <p class="finding-detail">${{esc(r.detalhe)}}</p>
+            ${{evidenceHtml}}
+            <footer class="finding-foot">
+              <span class="badge ev-badge ${{evClass(r.evidencia)}}">${{esc(evLabel(r.evidencia))}}</span>
               ${{scopeHtml}}
-            </td>
-            <td>
-              <div style="line-height:1.45">${{origemHtml}}${{alvoHtml}}</div>
-              <div style="margin-top:3px"><span class="badge muted">${{esc(topicLabel(r.tema))}}</span></div>
-            </td>
-            <td class="r num" style="color:var(--text-muted)">${{r.ano || "—"}}</td>
-            <td>
-              <div>${{esc(r.detalhe)}}</div>
-              ${{evidenceHtml}}
-            </td>
-          </tr>
+              <span class="ev-desc">${{esc(evDesc(r.evidencia))}}</span>
+            </footer>
+          </article>
         `;
         }}).join("");
       }}
@@ -3286,7 +3303,7 @@ def generate_site(
             ? `<a class="badge-btn" href="${{esc(auditLawHref(l.id))}}">${{l.f}}</a>`
             : `<span style="color:var(--text-muted)">0</span>`;
           return `
-            <tr>
+            <tr class="law-row" data-open-id="${{l.id}}">
               <td class="norma">
                 <a href="${{esc(l.u || "#")}}" data-open-id="${{l.id}}">${{esc(label)}}</a>
               </td>
@@ -3328,20 +3345,34 @@ def generate_site(
     }}
 
     function onLawLinkClick(e) {{
-      const link = e.target.closest("a[data-open-id]");
-      if (!link || !e.currentTarget.contains(link)) return;
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-      e.preventDefault();
-      const id = Number(link.dataset.openId);
       const fromCatalog = e.currentTarget.id === "law-tbody";
-      const rawHref = link.getAttribute("href") || "";
-      const evidenceKey = link.dataset.evidenceKey || "";
-      const findingId = link.dataset.findingId || "";
-      openLawModal(id, {{
-        fromCatalog,
-        findingId,
-        evidenceKey,
-        fallbackTitle: evidenceKey ? "" : link.textContent.trim(),
+      const link = e.target.closest("a[data-open-id]");
+      if (link && e.currentTarget.contains(link)) {{
+        e.preventDefault();
+        const id = Number(link.dataset.openId);
+        const rawHref = link.getAttribute("href") || "";
+        const evidenceKey = link.dataset.evidenceKey || "";
+        const findingId = link.dataset.findingId || "";
+        openLawModal(id, {{
+          fromCatalog,
+          findingId,
+          evidenceKey,
+          fallbackTitle: evidenceKey ? "" : link.textContent.trim(),
+          fallbackUrl: rawHref && !rawHref.startsWith("#") ? rawHref : "",
+        }});
+        return;
+      }}
+      if (!fromCatalog) return;
+      if (e.target.closest("a, button")) return;
+      if (typeof window !== "undefined" && typeof window.getSelection === "function" && String(window.getSelection()).trim()) return;
+      const row = e.target.closest("tr[data-open-id]");
+      if (!row || !e.currentTarget.contains(row)) return;
+      const rowLink = typeof row.querySelector === "function" ? row.querySelector("a[data-open-id]") : null;
+      const rawHref = rowLink ? (rowLink.getAttribute("href") || "") : "";
+      openLawModal(Number(row.dataset.openId), {{
+        fromCatalog: true,
+        fallbackTitle: rowLink ? rowLink.textContent.trim() : "",
         fallbackUrl: rawHref && !rawHref.startsWith("#") ? rawHref : "",
       }});
     }}
