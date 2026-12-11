@@ -595,6 +595,7 @@ class ParsedArtigoOccurrence:
     has_ocr_noise: bool = False
     has_amendment_block: bool = False
     span: TextSpan | None = None
+    closing_boundary_span: TextSpan | None = None
 
 
 @dataclass
@@ -740,6 +741,14 @@ class ParsedNorma:
     has_truncation: bool = False
     source_sha256: str = ""
     source_length: int = 0
+    _source_text: str = field(default="", repr=False)
+    _line_starts: list[int] = field(default_factory=list, repr=False)
+
+    def slice_span(self, start: int, end: int) -> TextSpan | None:
+        """Build an exact contiguous TextSpan over the parsed source text."""
+        if not self._source_text or not (0 <= start < end <= len(self._source_text)):
+            return None
+        return _make_span(self._source_text, self._line_starts, start, end)
 
 
 def _parse_scaled_amount(raw: str) -> int | None:
@@ -1141,6 +1150,8 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
         source_length=len(text),
     )
     line_starts = _line_starts(text)
+    parsed._source_text = text
+    parsed._line_starts = line_starts
     norma_date = _parse_iso_date(norma_data)
     # Trim text at an uppercase ANEXO heading (avoid mid-sentence lowercase wraps like "anexo I da presente lei")
     anexo_match = re.search(r"(?m)^\s*ANEXO(?:\s+[IVXLCDM\d]+|\s*[-–—:]|\s*$)", text)
@@ -1159,6 +1170,16 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
     # 1. Articles and paragraphs (stop at signature block so attached Estatutos/Protocolos are not merged)
     sig_match = RE_SIGNATURE_END.search(body_text)
     articles_text = body_text[: sig_match.start()] if sig_match else body_text
+    if sig_match is not None:
+        norma_terminal_span: TextSpan | None = _heading_line_span(
+            text, line_starts, sig_match.start(), sig_match.end(), len(body_text)
+        )
+    elif anexo_match is not None:
+        norma_terminal_span = _heading_line_span(
+            text, line_starts, anexo_match.start(), anexo_match.end(), len(text)
+        )
+    else:
+        norma_terminal_span = None
     parsed.has_ocr_noise = has_ocr_noise(articles_text)
     parsed.has_unparsed_artigo = bool(RE_BAD_ART_HEAD.search(articles_text))
     parsed.has_truncation = bool(RE_TRUNCATION.search(articles_text))
@@ -1405,6 +1426,9 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
     # Flag OCR ordinal-to-digit misreads on article occurrences (e.g. "Art. 1º" -> "Art. 10" before "Art. 2º")
     occs = parsed.artigo_ocorrencias
     for idx, occ in enumerate(occs):
+        occ.closing_boundary_span = (
+            occs[idx + 1].span if idx + 1 < len(occs) else norma_terminal_span
+        )
         if occ.suspect_ocr or (occ.desig % 100) != 0:
             continue
         n = occ.numero

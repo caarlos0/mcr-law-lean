@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 import csv
 from datetime import date
 import hashlib
@@ -96,6 +96,652 @@ def decode_written_date_strict(quote: str) -> tuple[int, int, int] | None:
     if mes is None:
         return None
     return (int(dia_tok), mes, int(ano_tok))
+
+
+MAX_RECORTE_CODEPOINTS = 8192
+MAX_RECORTE_LINES = 256
+MAX_REPEATED_WORD_LEN = 64
+
+_TIPO_NIVEL = {
+    "artigo": 0,
+    "paragrafo": 1,
+    "inciso": 2,
+    "alinea": 3,
+}
+
+_ROMAN_VAL = {
+    "I": 1,
+    "V": 5,
+    "X": 10,
+    "L": 50,
+    "C": 100,
+    "D": 500,
+    "M": 1000,
+}
+
+_ROMAN_TABLE = (
+    (1000, "M"),
+    (900, "CM"),
+    (500, "D"),
+    (400, "CD"),
+    (100, "C"),
+    (90, "XC"),
+    (50, "L"),
+    (40, "XL"),
+    (10, "X"),
+    (9, "IX"),
+    (5, "V"),
+    (4, "IV"),
+    (1, "I"),
+)
+
+_FOLD_NO_ACCENT = str.maketrans(
+    {
+        **{chr(c): chr(c + 32) for c in range(ord("A"), ord("Z") + 1)},
+        "Á": "a", "À": "a", "Â": "a", "Ã": "a", "Ä": "a", "Å": "a",
+        "á": "a", "à": "a", "â": "a", "ã": "a", "ä": "a", "å": "a",
+        "É": "e", "È": "e", "Ê": "e", "Ë": "e",
+        "é": "e", "è": "e", "ê": "e", "ë": "e",
+        "Í": "i", "Ì": "i", "Î": "i", "Ï": "i",
+        "í": "i", "ì": "i", "î": "i", "ï": "i",
+        "Ó": "o", "Ò": "o", "Ô": "o", "Õ": "o", "Ö": "o",
+        "ó": "o", "ò": "o", "ô": "o", "õ": "o", "ö": "o",
+        "Ú": "u", "Ù": "u", "Û": "u", "Ü": "u",
+        "ú": "u", "ù": "u", "û": "u", "ü": "u",
+        "Ç": "c", "ç": "c",
+        "Ñ": "n", "ñ": "n",
+        "Ý": "y", "ý": "y", "ÿ": "y",
+    }
+)
+
+
+def _is_latin_letter(c: str) -> bool:
+    n = ord(c)
+    return (65 <= n <= 90) or (97 <= n <= 122) or (0xC0 <= n <= 0xD6) or (0xD8 <= n <= 0xF6) or (0xF8 <= n <= 0xFF)
+
+
+def _latin_lower(c: str) -> str:
+    n = ord(c)
+    if (65 <= n <= 90) or (0xC0 <= n <= 0xD6) or (0xD8 <= n <= 0xDE):
+        return chr(n + 32)
+    return c
+
+
+def decode_repeated_word_pair_strict(quote: str) -> tuple[str, str] | None:
+    """Decode strict adjacent repeated word pair matching BrLaw.Texto.decodificarParPalavras."""
+    parts = quote.split(" ")
+    if len(parts) != 2:
+        return None
+    w1_raw, w2_raw = parts
+    if not (1 <= len(w1_raw) <= MAX_REPEATED_WORD_LEN and 1 <= len(w2_raw) <= MAX_REPEATED_WORD_LEN):
+        return None
+    if not (all(_is_latin_letter(c) for c in w1_raw) and all(_is_latin_letter(c) for c in w2_raw)):
+        return None
+    w1 = "".join(_latin_lower(c) for c in w1_raw)
+    w2 = "".join(_latin_lower(c) for c in w2_raw)
+    return (w1, w2)
+
+
+def _is_hspace(c: str) -> bool:
+    return c in (" ", "\t", "\u00a0")
+
+
+def _skip_hspace(s: str, i: int) -> int:
+    n = len(s)
+    while i < n and _is_hspace(s[i]):
+        i += 1
+    return i
+
+
+def _rstrip_line(s: str) -> str:
+    end = len(s)
+    while end > 0 and (_is_hspace(s[end - 1]) or s[end - 1] == "\r"):
+        end -= 1
+    return s[:end]
+
+
+def _is_alnum_latin(c: str) -> bool:
+    return ("0" <= c <= "9") or _is_latin_letter(c)
+
+
+def _fold_no_accent(s: str) -> str:
+    return s.translate(_FOLD_NO_ACCENT)
+
+
+def _leading_word_no_accent(s: str, i: int) -> str:
+    out: list[str] = []
+    n = len(s)
+    while i < n and _is_latin_letter(s[i]):
+        out.append(_fold_no_accent(s[i]))
+        i += 1
+    return "".join(out)
+
+
+def _parse_coupled_suffix(s: str, i: int) -> tuple[int, int] | None:
+    if i >= len(s) or s[i] not in ("-", "\u2013", "\u2014"):
+        return (0, i)
+    if i + 1 < len(s) and "A" <= s[i + 1] <= "Z":
+        if i + 2 >= len(s) or not _is_alnum_latin(s[i + 2]):
+            return (ord(s[i + 1]) - ord("A") + 1, i + 2)
+        return None
+    if i + 1 < len(s) and _is_alnum_latin(s[i + 1]):
+        return None
+    return (0, i)
+
+
+def _is_post_heading_delim(s: str, i: int) -> bool:
+    if i >= len(s):
+        return True
+    ch = s[i]
+    return ch in (".", ",", ":", ";", "\r", "-", "\u2013", "\u2014") or _is_hspace(ch)
+
+
+def _is_article_citation_after_comma(s: str, i: int) -> bool:
+    j = _skip_hspace(s, i)
+    if j >= len(s) or s[j] != ",":
+        return False
+    j = _skip_hspace(s, j + 1)
+    if j < len(s) and s[j] == "§":
+        return True
+    w = _leading_word_no_accent(s, j)
+    return w in ("par", "inciso", "alinea")
+
+
+def _is_article_citation_line(trimmed: str) -> bool:
+    if trimmed.startswith("Artigo"):
+        i = 6
+    elif trimmed.startswith("Art"):
+        i = 3
+    else:
+        return False
+    if i < len(trimmed) and trimmed[i] == ".":
+        i += 1
+    i = _skip_hspace(trimmed, i)
+    d_start = i
+    while i < len(trimmed) and "0" <= trimmed[i] <= "9":
+        i += 1
+    if i == d_start or i - d_start > 4:
+        return False
+    j = _skip_hspace(trimmed, i)
+    if j < len(trimmed) and trimmed[j] in ("º", "°", "o"):
+        i = j + 1
+    return _is_article_citation_after_comma(trimmed, i)
+
+
+def _has_ocr_o_dot(s: str, i: int) -> bool:
+    if i >= len(s) or not _is_hspace(s[i]):
+        return False
+    j = _skip_hspace(s, i + 1)
+    return j + 1 < len(s) and s[j] == "O" and s[j + 1] == "."
+
+
+def _decode_article_heading_strict(line: str) -> int | None:
+    trimmed = line[_skip_hspace(line, 0) :]
+    if trimmed.startswith("Artigo"):
+        i = 6
+        if i < len(trimmed) and trimmed[i] == ".":
+            i += 1
+        elif i >= len(trimmed) or not _is_hspace(trimmed[i]):
+            return None
+    elif trimmed.startswith("Art."):
+        i = 4
+    elif trimmed.startswith("Art"):
+        i = 3
+        if i >= len(trimmed) or not _is_hspace(trimmed[i]):
+            return None
+    else:
+        return None
+    i = _skip_hspace(trimmed, i)
+    d_start = i
+    while i < len(trimmed) and "0" <= trimmed[i] <= "9":
+        i += 1
+    if i == d_start or i - d_start > 4:
+        return None
+    num = int(trimmed[d_start:i])
+    if num == 0 or _has_ocr_o_dot(trimmed, i):
+        return None
+    j = _skip_hspace(trimmed, i)
+    if j < len(trimmed) and trimmed[j] in ("º", "°"):
+        i = j + 1
+    suf_res = _parse_coupled_suffix(trimmed, i)
+    if suf_res is None:
+        return None
+    suf, i = suf_res
+    if not _is_post_heading_delim(trimmed, i):
+        return None
+    if _is_article_citation_after_comma(trimmed, i):
+        return None
+    return num * 100 + suf
+
+
+def _decode_paragraph_heading_strict(line: str) -> int | None:
+    trimmed = line[_skip_hspace(line, 0) :]
+    if trimmed.startswith("§"):
+        i = _skip_hspace(trimmed, 1)
+        d_start = i
+        while i < len(trimmed) and "0" <= trimmed[i] <= "9":
+            i += 1
+        if i == d_start or i - d_start > 3:
+            return None
+        num = int(trimmed[d_start:i])
+        if num == 0:
+            return None
+        j = _skip_hspace(trimmed, i)
+        if j < len(trimmed) and trimmed[j] in ("º", "°"):
+            i = j + 1
+        suf_res = _parse_coupled_suffix(trimmed, i)
+        if suf_res is None:
+            return None
+        suf, i = suf_res
+        if not _is_post_heading_delim(trimmed, i):
+            return None
+        return num * 100 + suf
+    folded = _fold_no_accent(trimmed)
+    if folded.startswith("paragrafo"):
+        i = 9
+        if i >= len(trimmed) or not _is_hspace(trimmed[i]):
+            return None
+        i = _skip_hspace(trimmed, i)
+        if not folded[i:].startswith("unico"):
+            return None
+        i += 5
+        if not _is_post_heading_delim(trimmed, i):
+            return None
+        j = _skip_hspace(trimmed, i)
+        w = _leading_word_no_accent(trimmed, j)
+        if w in ("do", "da", "dos", "das", "deste", "desta", "destes", "destas"):
+            return None
+        return 1
+    return None
+
+
+def _nat_to_roman(n: int) -> str:
+    out: list[str] = []
+    for val, sym in _ROMAN_TABLE:
+        while n >= val:
+            out.append(sym)
+            n -= val
+    return "".join(out)
+
+
+def _decode_roman_canonical_strict(s: str) -> int | None:
+    if not (1 <= len(s) <= 15):
+        return None
+    vals: list[int] = []
+    for c in s:
+        v = _ROMAN_VAL.get(c)
+        if v is None:
+            return None
+        vals.append(v)
+    prev = 0
+    total = 0
+    for v in reversed(vals):
+        if v < prev:
+            if total < v:
+                return None
+            total -= v
+        else:
+            total += v
+        prev = v
+    if 1 <= total <= 3999 and _nat_to_roman(total) == s:
+        return total
+    return None
+
+
+def _decode_inciso_heading_strict(line: str) -> int | None:
+    trimmed = line[_skip_hspace(line, 0) :]
+    i = 0
+    while i < len(trimmed) and trimmed[i] in _ROMAN_VAL:
+        i += 1
+    if i == 0 or i > 15 or i >= len(trimmed):
+        return None
+    rom = trimmed[:i]
+    if _is_alnum_latin(trimmed[i]):
+        return None
+    suf_res = _parse_coupled_suffix(trimmed, i)
+    if suf_res is None:
+        return None
+    suf, i = suf_res
+    i = _skip_hspace(trimmed, i)
+    if i >= len(trimmed):
+        return None
+    delim = trimmed[i]
+    if delim not in ("-", "\u2013", "\u2014", ".", ")"):
+        return None
+    if i + 1 < len(trimmed) and not (_is_hspace(trimmed[i + 1]) or trimmed[i + 1] == "\r"):
+        return None
+    if delim == ")" and len(rom) == 1 and suf == 0:
+        return None
+    val = _decode_roman_canonical_strict(rom)
+    if val is None:
+        return None
+    return val * 100 + suf
+
+
+def _decode_alinea_heading_strict(line: str) -> int | None:
+    trimmed = line[_skip_hspace(line, 0) :]
+    if not trimmed or not ("a" <= trimmed[0] <= "z"):
+        return None
+    suf_res = _parse_coupled_suffix(trimmed, 1)
+    if suf_res is None:
+        return None
+    suf, i = suf_res
+    if i >= len(trimmed) or trimmed[i] != ")":
+        return None
+    if i + 1 < len(trimmed) and not (_is_hspace(trimmed[i + 1]) or trimmed[i + 1] == "\r"):
+        return None
+    return (ord(trimmed[0]) - ord("a") + 1) * 100 + suf
+
+
+def _has_isolated_word_no_accent(line: str, target: str) -> bool:
+    folded = _fold_no_accent(line)
+    tlen = len(target)
+    n = len(folded)
+    prev_letter = False
+    for i in range(n):
+        cur_letter = _is_latin_letter(line[i])
+        if not prev_letter and cur_letter:
+            if folded[i : i + tlen] == target:
+                end = i + tlen
+                if end == n or not _is_latin_letter(line[end]):
+                    return True
+        prev_letter = cur_letter
+    return False
+
+
+def _has_truncation_or_amendment_strict(line: str) -> bool:
+    if "..." in line or "…" in line:
+        return True
+    if _has_isolated_word_no_accent(line, "omissis") or _has_isolated_word_no_accent(line, "ilegivel"):
+        return True
+    return "seguinte redacao:" in _fold_no_accent(line)
+
+
+def _has_revoked_marker_strict(line: str) -> bool:
+    rev_words = {"revogado", "revogada", "vetado", "vetada", "suprimido", "suprimida"}
+    for i, ch in enumerate(line):
+        if ch == "(":
+            j = _skip_hspace(line, i + 1)
+            if _leading_word_no_accent(line, j) in rev_words:
+                return True
+    return False
+
+
+def _is_norm_end_line_strict(line: str) -> bool:
+    trimmed = line[_skip_hspace(line, 0) :]
+    if trimmed.startswith("ANEXO"):
+        rest = trimmed[5:]
+        if not rest or rest[0] in (":", "-", "\u2013", "\u2014", "\r"):
+            return True
+        if _is_hspace(rest[0]):
+            j = _skip_hspace(rest, 1)
+            if j == len(rest) or rest[j] in (":", "-", "\u2013", "\u2014") or ("0" <= rest[j] <= "9") or (rest[j] in _ROMAN_VAL):
+                return True
+    i = 0
+    while i < len(trimmed) and (_is_hspace(trimmed[i]) or trimmed[i] in "'\".,;:|-`"):
+        i += 1
+    sig = _fold_no_accent(trimmed[i:])
+    for phrase in ("gabinete do prefeito", "paco municipal", "sala das sessoes"):
+        if sig.startswith(phrase):
+            end = i + len(phrase)
+            if end == len(trimmed) or not _is_latin_letter(trimmed[end]):
+                return True
+    return False
+
+
+def _prev_line_indicates_wrapped_ref_strict(prev: str, is_art_or_par: bool) -> bool:
+    trimmed = _rstrip_line(prev)
+    if not trimmed:
+        return False
+    if trimmed[-1] == ",":
+        return is_art_or_par
+    i = len(trimmed) - 1
+    chars: list[str] = []
+    while i >= 0 and _is_latin_letter(trimmed[i]):
+        chars.append(_fold_no_accent(trimmed[i]))
+        i -= 1
+    w = "".join(reversed(chars))
+    if w in ("do", "da", "no", "na", "ao", "pelo", "pela"):
+        return True
+    if is_art_or_par:
+        return w in ("o", "a", "e")
+    return w in ("inciso", "alinea")
+
+
+def _is_suspicious_heading_strict(line: str) -> bool:
+    trimmed = line[_skip_hspace(line, 0) :]
+    if _is_article_citation_line(trimmed):
+        return False
+    for prefix in ("Artigo", "Art"):
+        if trimmed.startswith(prefix):
+            rest = trimmed[len(prefix) :]
+            if rest.startswith("."):
+                return True
+            if rest and _is_hspace(rest[0]):
+                j = _skip_hspace(rest, 1)
+                if j < len(rest) and "0" <= rest[j] <= "9":
+                    return True
+    if trimmed.startswith("§"):
+        return True
+    if len(trimmed) >= 2 and "a" <= trimmed[0] <= "z" and trimmed[1] == ")":
+        return True
+    if len(trimmed) >= 4 and "a" <= trimmed[0] <= "z" and trimmed[1] == "-" and trimmed[3] == ")":
+        if len(trimmed) == 4 or _is_hspace(trimmed[4]) or trimmed[4] == "\r":
+            return True
+    i = 0
+    while i < len(trimmed) and trimmed[i] in "IVXLCDMivxlcdm":
+        i += 1
+    if 1 <= i <= 15:
+        rom = trimmed[:i]
+        if rom not in ("Vi", "Li", "Ci", "Di", "Mi", "vi", "li", "ci", "di", "mi"):
+            j = i
+            if j + 1 < len(trimmed) and trimmed[j] == "-" and _is_alnum_latin(trimmed[j + 1]):
+                j += 2
+            j = _skip_hspace(trimmed, j)
+            if j < len(trimmed) and trimmed[j] in ("-", "\u2013", "\u2014", ".", ")"):
+                delim = trimmed[j]
+                if j + 1 == len(trimmed) or _is_hspace(trimmed[j + 1]) or trimmed[j + 1] == "\r":
+                    all_upper = all(c in _ROMAN_VAL for c in rom)
+                    if all_upper or (len(rom) >= 2 and delim != ")"):
+                        return True
+    return False
+
+
+def _scan_recorte_strict(quote: str) -> list[tuple[str, str | None, int, bool]] | None:
+    """Mirror BrLaw.Evidencia.escanearRecorte on a contiguous source slice."""
+    if not quote or len(quote) > MAX_RECORTE_CODEPOINTS:
+        return None
+    raw_lines = [ln[:-1] if ln.endswith("\r") else ln for ln in quote.split("\n")]
+    if not raw_lines or len(raw_lines) > MAX_RECORTE_LINES:
+        return None
+    classified: list[tuple[tuple[str, str | None, int, bool], bool]] = []
+    prev = ""
+    for ln in raw_lines:
+        if _has_truncation_or_amendment_strict(ln):
+            return None
+        if _is_norm_end_line_strict(ln):
+            item: tuple[str, str | None, int, bool] = ("fim_norma", None, 0, False)
+        else:
+            rev = _has_revoked_marker_strict(ln)
+            art_d = _decode_article_heading_strict(ln)
+            if art_d is not None:
+                if _prev_line_indicates_wrapped_ref_strict(prev, True):
+                    return None
+                item = ("cabecalho", "artigo", art_d, rev)
+            else:
+                par_d = _decode_paragraph_heading_strict(ln)
+                if par_d is not None:
+                    if _prev_line_indicates_wrapped_ref_strict(prev, True):
+                        return None
+                    item = ("cabecalho", "paragrafo", par_d, rev)
+                else:
+                    inc_d = _decode_inciso_heading_strict(ln)
+                    if inc_d is not None:
+                        if _prev_line_indicates_wrapped_ref_strict(prev, False):
+                            return None
+                        item = ("cabecalho", "inciso", inc_d, rev)
+                    else:
+                        ali_d = _decode_alinea_heading_strict(ln)
+                        if ali_d is not None:
+                            if _prev_line_indicates_wrapped_ref_strict(prev, False):
+                                return None
+                            item = ("cabecalho", "alinea", ali_d, rev)
+                        elif _is_suspicious_heading_strict(ln):
+                            return None
+                        else:
+                            item = ("texto", None, 0, False)
+        classified.append((item, _has_revoked_marker_strict(ln)))
+        if _skip_hspace(ln, 0) < len(ln):
+            prev = ln
+    out: list[tuple[str, str | None, int, bool]] = []
+    n = len(classified)
+    for idx, (item, _) in enumerate(classified):
+        if item[0] == "cabecalho":
+            body_rev = False
+            j = idx + 1
+            while j < n and classified[j][0][0] == "texto":
+                if classified[j][1]:
+                    body_rev = True
+                    break
+                j += 1
+            out.append((item[0], item[1], item[2], item[3] or body_rev))
+        else:
+            out.append(item)
+    return out
+
+
+def _extract_same_parent_seq_strict(
+    lines: list[tuple[str, str | None, int, bool]],
+    tipo: str,
+    numbered_paragraphs_only: bool,
+) -> list[int] | None:
+    target_lvl = _TIPO_NIVEL[tipo]
+    seq: list[int] = []
+    for idx, (kind, ltipo, desig, _rev) in enumerate(lines):
+        if kind == "fim_norma":
+            return None
+        if kind == "texto":
+            continue
+        assert ltipo is not None
+        lvl = _TIPO_NIVEL[ltipo]
+        if lvl < target_lvl:
+            if idx == 0:
+                continue
+            return None
+        if ltipo == tipo:
+            if numbered_paragraphs_only and tipo == "paragrafo" and desig < 100:
+                return None
+            seq.append(desig)
+    return seq
+
+
+def _lean_duplicados(seq: list[int]) -> list[int]:
+    seen: set[int] = set()
+    dups: list[int] = []
+    for d in seq:
+        if d in seen:
+            if d not in dups:
+                dups.append(d)
+        else:
+            seen.add(d)
+    return dups
+
+
+def _lean_saltos(seq: list[int]) -> list[tuple[int, int]]:
+    gaps: list[tuple[int, int]] = []
+    for a, b in zip(seq, seq[1:]):
+        na, nb = a // 100, b // 100
+        if na >= 1 and nb > na + 1:
+            gaps.append((a, b))
+    return gaps
+
+
+def verify_duplicado_recorte_strict(quote: str, tipo: str, dups: list[int]) -> bool:
+    """Mirror BrLaw.Evidencia.verificarDuplicadoExtraido."""
+    if not dups:
+        return False
+    lines = _scan_recorte_strict(quote)
+    if lines is None:
+        return False
+    seq = _extract_same_parent_seq_strict(lines, tipo, tipo == "paragrafo")
+    if seq is None:
+        return False
+    found = set(_lean_duplicados(seq))
+    return all(d in found for d in dups)
+
+
+def verify_salto_recorte_strict(quote: str, tipo: str, anterior: int, posterior: int) -> bool:
+    """Mirror BrLaw.Evidencia.verificarSaltoExtraido."""
+    lines = _scan_recorte_strict(quote)
+    if lines is None:
+        return False
+    seq = _extract_same_parent_seq_strict(lines, tipo, tipo == "paragrafo")
+    if seq is None:
+        return False
+    return (anterior, posterior) in _lean_saltos(seq)
+
+
+def verify_coexistencia_paragrafo_unico_strict(quote: str, paragrafos_ativos: list[int]) -> bool:
+    """Mirror BrLaw.Evidencia.verificarCoexistenciaParagrafoUnico."""
+    lines = _scan_recorte_strict(quote)
+    if lines is None:
+        return False
+    ativos: list[int] = []
+    for idx, (kind, ltipo, desig, rev) in enumerate(lines):
+        if kind == "fim_norma":
+            return False
+        if kind == "texto":
+            continue
+        if ltipo == "artigo":
+            if idx == 0:
+                continue
+            return False
+        if ltipo == "paragrafo" and not rev:
+            ativos.append(desig)
+    has_conflict = lambda ps: (1 in ps) and any(p >= 100 for p in ps)
+    return has_conflict(ativos) and has_conflict(paragrafos_ativos) and all(p in ativos for p in paragrafos_ativos)
+
+
+def verify_paragrafo_unico_numerado_strict(quote: str, artigo: int) -> bool:
+    """Mirror BrLaw.Evidencia.verificarParagrafoUnicoNumerado."""
+    lines = _scan_recorte_strict(quote)
+    if not lines or len(lines) < 2:
+        return False
+    first = lines[0]
+    if first != ("cabecalho", "artigo", artigo, False):
+        return False
+    last = lines[-1]
+    if not (last[0] == "fim_norma" or (last[0] == "cabecalho" and last[1] == "artigo")):
+        return False
+    ativos: list[int] = []
+    revogados: list[int] = []
+    for kind, ltipo, desig, rev in lines[1:-1]:
+        if kind == "fim_norma" or (kind == "cabecalho" and ltipo == "artigo"):
+            return False
+        if kind == "cabecalho" and ltipo == "paragrafo":
+            if rev:
+                revogados.append(desig)
+            else:
+                ativos.append(desig)
+    return (not revogados) and (1 not in ativos) and ativos == [100]
+
+
+def _try_append_structural_slice(
+    meta: NormaMeta,
+    parsed: ParsedNorma,
+    evidencias: list[EvidenciaFonte],
+    start: int | None,
+    end: int | None,
+    predicate: Callable[[str], bool],
+) -> str:
+    """Append a verified `recorte_estrutural` span if eligible; otherwise fail closed."""
+    if start is None or end is None or start >= end:
+        return "nao_verificada"
+    slice_sp = parsed.slice_span(start, end)
+    if slice_sp is None or not predicate(slice_sp.trecho_exato):
+        return "nao_verificada"
+    evidencias.append(text_span_evidence(meta, parsed, slice_sp, "recorte_estrutural"))
+    return "verificada_no_kernel"
 
 
 _ASCII_SPACES = " \t\n\r"
@@ -991,6 +1637,28 @@ def analyze_corpus(
                             evidencias.append(
                                 text_span_evidence(meta, parsed, art.paragrafo_spans[p], "paragrafo_numerado")
                             )
+                    trecho = " | ".join(ev.trecho_exato for ev in evidencias[:3])
+                    extracao_mode = "nao_verificada"
+                    for occ in parsed.artigo_ocorrencias:
+                        if occ.desig != art.desig or occ.span is None:
+                            continue
+                        occ_end = (
+                            occ.closing_boundary_span.inicio
+                            if occ.closing_boundary_span is not None
+                            else len(parsed._source_text)
+                        )
+                        while occ_end > occ.span.inicio and parsed._source_text[occ_end - 1].isspace():
+                            occ_end -= 1
+                        extracao_mode = _try_append_structural_slice(
+                            meta,
+                            parsed,
+                            evidencias,
+                            occ.span.inicio,
+                            occ_end,
+                            lambda q, ps=active_pars: verify_coexistencia_paragrafo_unico_strict(q, ps),
+                        )
+                        if extracao_mode == "verificada_no_kernel":
+                            break
                     achados.append(
                         Achado(
                             id=aid,
@@ -1005,11 +1673,11 @@ def analyze_corpus(
                             artigo=art.desig,
                             paragrafo=1,
                             detalhe=f"{decode_artigo(art.desig)} declara Parágrafo único e parágrafo numerado (LC 95/1998, art. 10, II)",
-                            trecho=" | ".join(ev.trecho_exato for ev in evidencias[:3]),
+                            trecho=trecho,
                             teorema=thm,
                             payload={"paragrafos": active_pars},
                             evidencias=evidencias,
-                            extracao="nao_verificada",
+                            extracao=extracao_mode,
                         )
                     )
 
@@ -1171,11 +1839,20 @@ def analyze_corpus(
         if dups:
             aid, thm = next_id("dup")
             dup_set = set(dups)
+            dup_spans = [sp for d, sp in mono_ordem_spans if d in dup_set]
             evidencias = [
                 text_span_evidence(meta, parsed, sp, "artigo_duplicado")
-                for d, sp in mono_ordem_spans
-                if d in dup_set
+                for sp in dup_spans
             ]
+            trecho = " | ".join(ev.trecho_exato for ev in evidencias[:3])
+            extracao_mode = _try_append_structural_slice(
+                meta,
+                parsed,
+                evidencias,
+                min((sp.inicio for sp in dup_spans), default=None),
+                max((sp.fim for sp in dup_spans), default=None),
+                lambda q, ds=dups: verify_duplicado_recorte_strict(q, "artigo", ds),
+            )
             achados.append(
                 Achado(
                     id=aid,
@@ -1190,11 +1867,11 @@ def analyze_corpus(
                     artigo=dups[0],
                     paragrafo=0,
                     detalhe=f"Artigo duplicado: {', '.join(decode_artigo(d) for d in dups)}",
-                    trecho=" | ".join(ev.trecho_exato for ev in evidencias[:3]),
+                    trecho=trecho,
                     teorema=thm,
                     payload={"artigos_ordem": ordem_for_lean, "duplicados": dups},
                     evidencias=evidencias,
-                    extracao="nao_verificada",
+                    extracao=extracao_mode,
                 )
             )
 
@@ -1316,6 +1993,28 @@ def analyze_corpus(
                         continue
                     if na >= 1 and nb > na + 1 and (nb - na) <= 20:
                         aid, thm = next_id("salto_art")
+                        gap_art_evs = [
+                            ev
+                            for ev in (
+                                text_span_evidence(meta, parsed, a_occ.span, "artigo_anterior")
+                                if a_occ.span is not None
+                                else None,
+                                text_span_evidence(meta, parsed, b_occ.span, "artigo_posterior")
+                                if b_occ.span is not None
+                                else None,
+                            )
+                            if ev is not None
+                        ]
+                        extracao_mode = _try_append_structural_slice(
+                            meta,
+                            parsed,
+                            gap_art_evs,
+                            a_occ.span.inicio if a_occ.span is not None else None,
+                            b_occ.span.fim if b_occ.span is not None else None,
+                            lambda q, a=a_occ.desig, b=b_occ.desig: verify_salto_recorte_strict(
+                                q, "artigo", a, b
+                            ),
+                        )
                         achados.append(
                             Achado(
                                 id=aid,
@@ -1340,18 +2039,8 @@ def analyze_corpus(
                                     "anterior": a_occ.desig,
                                     "posterior": b_occ.desig,
                                 },
-                                evidencias=[
-                                    ev
-                                    for ev in (
-                                        text_span_evidence(meta, parsed, a_occ.span, "artigo_anterior")
-                                        if a_occ.span is not None
-                                        else None,
-                                        text_span_evidence(meta, parsed, b_occ.span, "artigo_posterior")
-                                        if b_occ.span is not None
-                                        else None,
-                                    )
-                                    if ev is not None
-                                ],
+                                evidencias=gap_art_evs,
+                                extracao=extracao_mode,
                             )
                         )
 
@@ -1366,6 +2055,21 @@ def analyze_corpus(
                     revogados = [p.desig for p in occ.paragrafos if p.revogado]
                     if not revogados and (1 not in ativos) and ativos == [100]:
                         aid, thm = next_id("par_isolado")
+                        lone_par_evs = (
+                            [text_span_evidence(meta, parsed, occ.paragrafos[0].span, "paragrafo_isolado")]
+                            if occ.paragrafos[0].span is not None
+                            else []
+                        )
+                        extracao_mode = _try_append_structural_slice(
+                            meta,
+                            parsed,
+                            lone_par_evs,
+                            occ.span.inicio if occ.span is not None else None,
+                            occ.closing_boundary_span.fim
+                            if occ.closing_boundary_span is not None
+                            else None,
+                            lambda q, art_d=occ.desig: verify_paragrafo_unico_numerado_strict(q, art_d),
+                        )
                         achados.append(
                             Achado(
                                 id=aid,
@@ -1386,11 +2090,8 @@ def analyze_corpus(
                                 trecho=occ.paragrafos[0].snippet,
                                 teorema=thm,
                                 payload={"ativos": ativos, "revogados": revogados},
-                                evidencias=(
-                                    [text_span_evidence(meta, parsed, occ.paragrafos[0].span, "paragrafo_isolado")]
-                                    if occ.paragrafos[0].span is not None
-                                    else []
-                                ),
+                                evidencias=lone_par_evs,
+                                extracao=extracao_mode,
                             )
                         )
 
@@ -1404,6 +2105,17 @@ def analyze_corpus(
                         text_span_evidence(meta, parsed, p.span, f"paragrafo_duplicado_{i + 1}")
                         for i, p in enumerate(p for p in num_par_occs if p.desig == par_dups[0] and p.span is not None)
                     ]
+                    all_dup_par_spans = [
+                        p.span for p in num_par_occs if p.desig in set(par_dups) and p.span is not None
+                    ]
+                    extracao_mode = _try_append_structural_slice(
+                        meta,
+                        parsed,
+                        dup_par_evs,
+                        min((sp.inicio for sp in all_dup_par_spans), default=None),
+                        max((sp.fim for sp in all_dup_par_spans), default=None),
+                        lambda q, ds=par_dups: verify_duplicado_recorte_strict(q, "paragrafo", ds),
+                    )
                     achados.append(
                         Achado(
                             id=aid,
@@ -1425,6 +2137,7 @@ def analyze_corpus(
                             teorema=thm,
                             payload={"sequencia": num_pars, "duplicados": par_dups},
                             evidencias=dup_par_evs,
+                            extracao=extracao_mode,
                         )
                     )
 
@@ -1432,13 +2145,25 @@ def analyze_corpus(
                     for a, b in _find_bounded_gaps(num_pars, max_step=10):
                         aid, thm = next_id("salto_par")
                         gap_par_evs: list[EvidenciaFonte] = []
+                        gap_par_start: int | None = None
+                        gap_par_end: int | None = None
                         for p1, p2 in zip(num_par_occs, num_par_occs[1:]):
                             if p1.desig == a and p2.desig == b:
                                 if p1.span is not None:
                                     gap_par_evs.append(text_span_evidence(meta, parsed, p1.span, "paragrafo_anterior"))
+                                    gap_par_start = p1.span.inicio
                                 if p2.span is not None:
                                     gap_par_evs.append(text_span_evidence(meta, parsed, p2.span, "paragrafo_posterior"))
+                                    gap_par_end = p2.span.fim
                                 break
+                        extracao_mode = _try_append_structural_slice(
+                            meta,
+                            parsed,
+                            gap_par_evs,
+                            gap_par_start,
+                            gap_par_end,
+                            lambda q, ant=a, post=b: verify_salto_recorte_strict(q, "paragrafo", ant, post),
+                        )
                         achados.append(
                             Achado(
                                 id=aid,
@@ -1460,6 +2185,7 @@ def analyze_corpus(
                                 teorema=thm,
                                 payload={"sequencia": num_pars, "anterior": a, "posterior": b},
                                 evidencias=gap_par_evs,
+                                extracao=extracao_mode,
                             )
                         )
 
@@ -1485,6 +2211,17 @@ def analyze_corpus(
                             text_span_evidence(meta, parsed, inc.span, f"inciso_duplicado_{i + 1}")
                             for i, inc in enumerate(inc for inc in scope_incs if inc.desig == inc_dups[0] and inc.span is not None)
                         ]
+                        all_dup_inc_spans = [
+                            inc.span for inc in scope_incs if inc.desig in set(inc_dups) and inc.span is not None
+                        ]
+                        extracao_mode = _try_append_structural_slice(
+                            meta,
+                            parsed,
+                            dup_inc_evs,
+                            min((sp.inicio for sp in all_dup_inc_spans), default=None),
+                            max((sp.fim for sp in all_dup_inc_spans), default=None),
+                            lambda q, ds=inc_dups: verify_duplicado_recorte_strict(q, "inciso", ds),
+                        )
                         achados.append(
                             Achado(
                                 id=aid,
@@ -1506,6 +2243,7 @@ def analyze_corpus(
                                 teorema=thm,
                                 payload={"sequencia": inc_seq, "duplicados": inc_dups},
                                 evidencias=dup_inc_evs,
+                                extracao=extracao_mode,
                             )
                         )
 
@@ -1513,13 +2251,25 @@ def analyze_corpus(
                         for a, b in _find_bounded_gaps(inc_seq, max_step=10):
                             aid, thm = next_id("salto_inc")
                             gap_inc_evs: list[EvidenciaFonte] = []
+                            gap_inc_start: int | None = None
+                            gap_inc_end: int | None = None
                             for i1, i2 in zip(scope_incs, scope_incs[1:]):
                                 if i1.desig == a and i2.desig == b:
                                     if i1.span is not None:
                                         gap_inc_evs.append(text_span_evidence(meta, parsed, i1.span, "inciso_anterior"))
+                                        gap_inc_start = i1.span.inicio
                                     if i2.span is not None:
                                         gap_inc_evs.append(text_span_evidence(meta, parsed, i2.span, "inciso_posterior"))
+                                        gap_inc_end = i2.span.fim
                                     break
+                            extracao_mode = _try_append_structural_slice(
+                                meta,
+                                parsed,
+                                gap_inc_evs,
+                                gap_inc_start,
+                                gap_inc_end,
+                                lambda q, ant=a, post=b: verify_salto_recorte_strict(q, "inciso", ant, post),
+                            )
                             achados.append(
                                 Achado(
                                     id=aid,
@@ -1541,6 +2291,7 @@ def analyze_corpus(
                                     teorema=thm,
                                     payload={"sequencia": inc_seq, "anterior": a, "posterior": b},
                                     evidencias=gap_inc_evs,
+                                    extracao=extracao_mode,
                                 )
                             )
 
@@ -1558,6 +2309,17 @@ def analyze_corpus(
                                 text_span_evidence(meta, parsed, al.span, f"alinea_duplicada_{i + 1}")
                                 for i, al in enumerate(al for al in inc.alineas if al.desig == ali_dups[0] and al.span is not None)
                             ]
+                            all_dup_ali_spans = [
+                                al.span for al in inc.alineas if al.desig in set(ali_dups) and al.span is not None
+                            ]
+                            extracao_mode = _try_append_structural_slice(
+                                meta,
+                                parsed,
+                                dup_ali_evs,
+                                min((sp.inicio for sp in all_dup_ali_spans), default=None),
+                                max((sp.fim for sp in all_dup_ali_spans), default=None),
+                                lambda q, ds=ali_dups: verify_duplicado_recorte_strict(q, "alinea", ds),
+                            )
                             achados.append(
                                 Achado(
                                     id=aid,
@@ -1579,6 +2341,7 @@ def analyze_corpus(
                                     teorema=thm,
                                     payload={"sequencia": ali_seq, "duplicados": ali_dups},
                                     evidencias=dup_ali_evs,
+                                    extracao=extracao_mode,
                                 )
                             )
 
@@ -1586,13 +2349,25 @@ def analyze_corpus(
                             for a, b in _find_bounded_gaps(ali_seq, max_step=10):
                                 aid, thm = next_id("salto_ali")
                                 gap_ali_evs: list[EvidenciaFonte] = []
+                                gap_ali_start: int | None = None
+                                gap_ali_end: int | None = None
                                 for a1, a2 in zip(inc.alineas, inc.alineas[1:]):
                                     if a1.desig == a and a2.desig == b:
                                         if a1.span is not None:
                                             gap_ali_evs.append(text_span_evidence(meta, parsed, a1.span, "alinea_anterior"))
+                                            gap_ali_start = a1.span.inicio
                                         if a2.span is not None:
                                             gap_ali_evs.append(text_span_evidence(meta, parsed, a2.span, "alinea_posterior"))
+                                            gap_ali_end = a2.span.fim
                                         break
+                                extracao_mode = _try_append_structural_slice(
+                                    meta,
+                                    parsed,
+                                    gap_ali_evs,
+                                    gap_ali_start,
+                                    gap_ali_end,
+                                    lambda q, ant=a, post=b: verify_salto_recorte_strict(q, "alinea", ant, post),
+                                )
                                 achados.append(
                                     Achado(
                                         id=aid,
@@ -1614,6 +2389,7 @@ def analyze_corpus(
                                         teorema=thm,
                                         payload={"sequencia": ali_seq, "anterior": a, "posterior": b},
                                         evidencias=gap_ali_evs,
+                                        extracao=extracao_mode,
                                     )
                                 )
 
@@ -1689,7 +2465,15 @@ def analyze_corpus(
         # 4. Repeated adjacent words
         for rep in parsed.repeticoes:
             aid, thm = next_id("rep")
-            evidencias = [text_span_evidence(meta, parsed, rep.span, "palavra_repetida")]
+            ev_rep = text_span_evidence(meta, parsed, rep.span, "palavra_repetida")
+            decoded_pair = decode_repeated_word_pair_strict(ev_rep.trecho_exato)
+            extracao_mode = (
+                "verificada_no_kernel"
+                if rep.span is not None
+                and decoded_pair == (rep.palavra, rep.palavra)
+                and rep.palavra != ""
+                else "nao_verificada"
+            )
             achados.append(
                 Achado(
                     id=aid,
@@ -1707,8 +2491,8 @@ def analyze_corpus(
                     trecho=rep.snippet,
                     teorema=thm,
                     payload={"palavras": [rep.palavra, rep.palavra]},
-                    evidencias=evidencias,
-                    extracao="nao_verificada",
+                    evidencias=[ev_rep],
+                    extracao=extracao_mode,
                 )
             )
 
