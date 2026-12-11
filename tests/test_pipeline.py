@@ -2028,6 +2028,181 @@ class TestFineRangeConflicts(unittest.TestCase):
             self.assertIn("multa_faixa_invertida", html)
             self.assertIn("multa_faixas_incompativeis", html)
 
+    def test_charging_basis_qualifiers_not_collapsed(self) -> None:
+        lc_animal = self._meta(200, "LC", "200", 2020, "2020-05-10")
+        lc_evento = self._meta(201, "LC", "201", 2021, "2021-06-15")
+        lc_animal_conflict = self._meta(202, "LC", "202", 2022, "2022-07-20")
+
+        text_animal = (
+            "Art. 5º Proibição de maus-tratos.\n"
+            "Art. 6º Pela infração ao art. 5º desta Lei, aplicável ao proprietário, "
+            "multa de 10 a 20 UFM por animal.\n"
+        )
+        text_evento = (
+            "Art. 1º Pela infração ao art. 5º da Lei Complementar nº 200/2020, aplicável ao proprietário, "
+            "multa de 30 a 40 UFM por evento.\n"
+        )
+        text_animal_conflict = (
+            "Art. 1º Pela infração ao art. 5º da Lei Complementar nº 200/2020, aplicável ao proprietário, "
+            "multa de 30 a 40 UFM por animal.\n"
+        )
+
+        p_animal = parse_norma_text(text_animal)
+        p_evento = parse_norma_text(text_evento)
+        p_animal_conflict = parse_norma_text(text_animal_conflict)
+        p_unidade = parse_norma_text("Art. 1º Multa de 10 a 20 UFM por unidade.\n")
+
+        self.assertEqual(p_animal.faixas_multa[0].qualifiers, ["por_animal"])
+        self.assertEqual(p_evento.faixas_multa[0].qualifiers, ["por_evento"])
+        self.assertEqual(p_unidade.faixas_multa[0].qualifiers, ["por_unidade"])
+
+        achados_diff, summary_diff = analyze_corpus(
+            [lc_animal, lc_evento],
+            {lc_animal.urn: p_animal, lc_evento.urn: p_evento},
+        )
+        inc_diff = [a for a in achados_diff if a.categoria == "multa_faixas_incompativeis"]
+        self.assertEqual(inc_diff, [])
+        diff_ranges = summary_diff["faixas_multa"]["ranges"]
+        self.assertEqual(len(diff_ranges), 2)
+        self.assertTrue(all(r["operative"] for r in diff_ranges))
+        self.assertEqual(summary_diff["faixas_multa"]["checked_pairs"], 0)
+        self.assertEqual(summary_diff["faixas_multa"]["incompatible_pairs"], 0)
+
+        achados_same, summary_same = analyze_corpus(
+            [lc_animal, lc_animal_conflict],
+            {lc_animal.urn: p_animal, lc_animal_conflict.urn: p_animal_conflict},
+        )
+        inc_same = [a for a in achados_same if a.categoria == "multa_faixas_incompativeis"]
+        self.assertEqual(len(inc_same), 1)
+        same_ranges = summary_same["faixas_multa"]["ranges"]
+        self.assertEqual(len(same_ranges), 2)
+        self.assertTrue(all(r["operative"] for r in same_ranges))
+        self.assertEqual(summary_same["faixas_multa"]["checked_pairs"], 1)
+        self.assertEqual(summary_same["faixas_multa"]["incompatible_pairs"], 1)
+
+    def test_repealed_child_paragraph_does_not_suppress_caput_inversion(self) -> None:
+        lc = self._meta(210, "LC", "210", 2020, "2020-05-10")
+        text = "Art. 1º Multa de 80 a 30 UFM.\n§ 1º (Revogado).\n"
+        parsed = parse_norma_text(text)
+
+        self.assertFalse(parsed.artigos[0].revogado)
+        self.assertFalse(parsed.artigo_ocorrencias[0].revogado)
+        self.assertEqual(parsed.artigos[0].paragrafos_revogados, [100])
+
+        achados, summary = analyze_corpus([lc], {lc.urn: parsed})
+        inv = [a for a in achados if a.categoria == "multa_faixa_invertida"]
+        self.assertEqual(len(inv), 1)
+        self.assertEqual(inv[0].artigo, 100)
+        self.assertEqual(inv[0].paragrafo, 0)
+        self.assertEqual(inv[0].payload["inciso"], 0)
+        self.assertEqual(summary["faixas_multa"]["inverted_ranges"], 1)
+
+    def test_repealed_sibling_inciso_does_not_suppress_active_inciso(self) -> None:
+        lc = self._meta(211, "LC", "211", 2020, "2020-05-10")
+        text = (
+            "Art. 1º Disposições gerais sobre a fiscalização municipal de posturas e "
+            "aplicação de penalidades administrativas previstas nesta Lei Complementar.\n"
+            "§ 1º Para fins de aplicação das penalidades administrativas previstas neste capítulo, "
+            "observar-se-ão os seguintes valores de multa conforme a infração apurada pela fiscalização municipal:\n"
+            "I - Multa de 80 a 30 UFM.\n"
+            "II - Multa de 90 a 20 UFM (Revogado).\n"
+        )
+        parsed = parse_norma_text(text)
+
+        self.assertEqual(len(parsed.faixas_multa), 2)
+        self.assertFalse(parsed.faixas_multa[0].revogado)
+        self.assertTrue(parsed.faixas_multa[1].revogado)
+
+        achados, summary = analyze_corpus([lc], {lc.urn: parsed})
+        inv = [a for a in achados if a.categoria == "multa_faixa_invertida"]
+        self.assertEqual(len(inv), 1)
+        self.assertEqual(inv[0].artigo, 100)
+        self.assertEqual(inv[0].paragrafo, 100)
+        self.assertEqual(inv[0].payload["inciso"], 100)
+        ranges = summary["faixas_multa"]["ranges"]
+        self.assertEqual(summary["faixas_multa"]["total_ranges"], 2)
+        self.assertEqual([r["operative"] for r in ranges], [True, False])
+        self.assertEqual(summary["faixas_multa"]["inverted_ranges"], 1)
+
+    def test_wrapped_reference_does_not_hide_article_repeal(self) -> None:
+        lc = self._meta(212, "LC", "212", 2020, "2020-05-10")
+        text = (
+            "Art. 1º Conforme disposto no\n"
+            "§ 2º desta Lei. (Revogado).\n"
+            "I - Multa de 80 a 30 UFM.\n"
+        )
+        parsed = parse_norma_text(text)
+
+        self.assertTrue(parsed.artigos[0].revogado)
+        self.assertTrue(parsed.artigo_ocorrencias[0].revogado)
+        self.assertEqual(len(parsed.faixas_multa), 1)
+        self.assertTrue(parsed.faixas_multa[0].revogado)
+
+        achados, summary = analyze_corpus([lc], {lc.urn: parsed})
+        inv = [a for a in achados if a.categoria == "multa_faixa_invertida"]
+        self.assertEqual(inv, [])
+        self.assertEqual(summary["faixas_multa"]["inverted_ranges"], 0)
+        self.assertEqual([r["operative"] for r in summary["faixas_multa"]["ranges"]], [False])
+
+    def test_repealed_suffixed_alinea_does_not_suppress_active_inciso(self) -> None:
+        lc = self._meta(213, "LC", "213", 2020, "2020-05-10")
+        text = (
+            "Art. 1º Das penalidades:\n"
+            "I - Multa de 80 a 30 UFM.\n"
+            "a-A) Multa de 90 a 20 UFM (Revogado).\n"
+        )
+        parsed = parse_norma_text(text)
+
+        self.assertEqual(len(parsed.faixas_multa), 2)
+        self.assertFalse(parsed.faixas_multa[0].revogado)
+        self.assertTrue(parsed.faixas_multa[1].revogado)
+
+        achados, summary = analyze_corpus([lc], {lc.urn: parsed})
+        inv = [a for a in achados if a.categoria == "multa_faixa_invertida"]
+        self.assertEqual(len(inv), 1)
+        self.assertEqual(inv[0].artigo, 100)
+        self.assertEqual(inv[0].paragrafo, 0)
+        self.assertEqual(inv[0].payload["inciso"], 100)
+        ranges = summary["faixas_multa"]["ranges"]
+        self.assertEqual(summary["faixas_multa"]["total_ranges"], 2)
+        self.assertEqual([r["operative"] for r in ranges], [True, False])
+        self.assertEqual(summary["faixas_multa"]["inverted_ranges"], 1)
+
+    def test_wrapped_alinea_reference_does_not_hide_parent_repeal(self) -> None:
+        lc_art = self._meta(214, "LC", "214", 2020, "2020-05-10")
+        text_art = (
+            "Art. 1º Conforme disposto na alínea\n"
+            "a) do inciso II desta Lei. (Revogado).\n"
+            "I - Multa de 80 a 30 UFM.\n"
+        )
+        parsed_art = parse_norma_text(text_art)
+        self.assertTrue(parsed_art.artigos[0].revogado)
+        self.assertTrue(parsed_art.artigo_ocorrencias[0].revogado)
+        self.assertEqual(len(parsed_art.faixas_multa), 1)
+        self.assertTrue(parsed_art.faixas_multa[0].revogado)
+
+        achados_art, summary_art = analyze_corpus([lc_art], {lc_art.urn: parsed_art})
+        self.assertEqual([a for a in achados_art if a.categoria == "multa_faixa_invertida"], [])
+        self.assertEqual(summary_art["faixas_multa"]["inverted_ranges"], 0)
+        self.assertEqual([r["operative"] for r in summary_art["faixas_multa"]["ranges"]], [False])
+
+        lc_inc = self._meta(215, "LC", "215", 2020, "2020-05-10")
+        text_inc = (
+            "Art. 1º Das penalidades:\n"
+            "I - Conforme disposto na alínea\n"
+            "a) do inciso II desta Lei. (Revogado).\n"
+            "b) Multa de 80 a 30 UFM.\n"
+        )
+        parsed_inc = parse_norma_text(text_inc)
+        self.assertFalse(parsed_inc.artigos[0].revogado)
+        self.assertEqual(len(parsed_inc.faixas_multa), 1)
+        self.assertTrue(parsed_inc.faixas_multa[0].revogado)
+
+        achados_inc, summary_inc = analyze_corpus([lc_inc], {lc_inc.urn: parsed_inc})
+        self.assertEqual([a for a in achados_inc if a.categoria == "multa_faixa_invertida"], [])
+        self.assertEqual(summary_inc["faixas_multa"]["inverted_ranges"], 0)
+        self.assertEqual([r["operative"] for r in summary_inc["faixas_multa"]["ranges"]], [False])
+
 
 if __name__ == "__main__":
     unittest.main()
