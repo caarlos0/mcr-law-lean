@@ -1196,12 +1196,16 @@ _CLOSING_QUOTES = frozenset(('"', "”", "»", "’", "'"))
 
 
 def _inside_unclosed_quote(text: str, pos: int) -> bool:
-    """Return True if offset ``pos`` falls inside an unclosed quotation in ``text[:pos]``."""
+    """Return True if offset ``pos`` falls inside an unclosed or ambiguous quotation in ``text[:pos]``.
+
+    Single-quote characters (``‘``, ``’``, ``'``) also serve as apostrophes (``James’ Bar``) and
+    arcminute marks (``54° 02' oeste``), so once a single-quote delimiter opens before ``pos`` the
+    parser cannot reliably prove that a later single-quote mark closed the quotation rather than
+    acting as an apostrophe or minute mark; fail closed in that case.
+    """
     curly_double = 0
-    curly_single = 0
     guillemet = 0
     straight_double = False
-    straight_single = False
     prefix = text[:pos]
     for i, ch in enumerate(prefix):
         if ch == "“":
@@ -1209,10 +1213,7 @@ def _inside_unclosed_quote(text: str, pos: int) -> bool:
         elif ch == "”":
             curly_double = max(0, curly_double - 1)
         elif ch == "‘":
-            curly_single += 1
-        elif ch == "’":
-            if not (i > 0 and i + 1 < len(prefix) and prefix[i - 1].isalpha() and prefix[i + 1].isalpha()):
-                curly_single = max(0, curly_single - 1)
+            return True
         elif ch == "«":
             guillemet += 1
         elif ch == "»":
@@ -1221,8 +1222,8 @@ def _inside_unclosed_quote(text: str, pos: int) -> bool:
             straight_double = not straight_double
         elif ch == "'":
             if not (i > 0 and i + 1 < len(prefix) and prefix[i - 1].isalpha() and prefix[i + 1].isalpha()):
-                straight_single = not straight_single
-    return curly_double > 0 or curly_single > 0 or guillemet > 0 or straight_double or straight_single
+                return True
+    return curly_double > 0 or guillemet > 0 or straight_double
 
 
 def _find_operative_clause_start(text: str, match_start: int, max_scan: int = 400) -> tuple[int, bool]:
