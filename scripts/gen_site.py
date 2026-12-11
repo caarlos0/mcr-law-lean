@@ -2940,7 +2940,7 @@ def generate_site(
           <span class="panel-meta" id="match-count" aria-live="polite"></span>
         </div>
         <div class="evidence-note">
-          Por padrão, o Lean prova a regra sobre valores extraídos pelo parser Python, acompanhados do trecho e do hash da fonte para auditoria. Achados com decodificação do trecho no kernel trazem selo próprio (pendente ou verificada). Nenhum selo garante a fidelidade do <abbr title="Portable Document Format">PDF</abbr>, <abbr title="Reconhecimento Óptico de Caracteres">OCR</abbr> ou dos metadados do <abbr title="Sistema de Apoio ao Processo Legislativo">SAPL</abbr>.
+          Por padrão, a regra se aplica a valores extraídos pelo parser Python, com trecho e hash da fonte exibidos quando registrados para auditoria; a verificação pelo kernel do Lean só é confirmada nas execuções que passam pela etapa de verificação e exibem esse selo. Achados com decodificação do trecho no kernel trazem selo próprio (pendente ou verificada). Nenhum selo garante a fidelidade do <abbr title="Portable Document Format">PDF</abbr>, <abbr title="Reconhecimento Óptico de Caracteres">OCR</abbr> ou dos metadados do <abbr title="Sistema de Apoio ao Processo Legislativo">SAPL</abbr>.
         </div>
         <div class="cat-controls" id="audit-controls">
           <div class="control-field">
