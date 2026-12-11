@@ -5550,6 +5550,53 @@ function runApp(opts = {{}}) {{
             res = subprocess.run([node, str(harness)], capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, res.stderr or res.stdout)
 
+    def test_catalog_colgroup_widths_fit_sortable_headers(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_dir = root / "data" / "mcr"
+            (data_dir / "txt").mkdir(parents=True)
+            res_dir = root / "resultados"
+            res_dir.mkdir(parents=True)
+            docs_dir = root / "docs"
+
+            (data_dir / "catalog.json").write_text("[]", encoding="utf-8")
+            (res_dir / "achados.json").write_text("[]", encoding="utf-8")
+            (res_dir / "resumo.json").write_text(
+                json.dumps(
+                    {
+                        "normas_no_catalogo": 0,
+                        "normas_com_texto": 0,
+                        "normas_revogadas_detectadas": 0,
+                        "total_achados": 0,
+                        "revogadas": {},
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            out_html = docs_dir / "index.html"
+            generate_site(res_dir, out_html, data_dir=data_dir)
+            html = out_html.read_text(encoding="utf-8")
+
+            self.assertIn(".table-scroll { overflow-x: auto; }", html)
+            self.assertIn("min-width: 760px;", html)
+            self.assertIn("table-layout: fixed;", html)
+
+            colgroup_match = re.search(
+                r'<div class="table-scroll" id="catalog-results"[^>]*>\s*<table>\s*<colgroup>(.*?)</colgroup>',
+                html,
+                re.S,
+            )
+            self.assertIsNotNone(colgroup_match)
+            cols = re.findall(r"<col(?:\s+style=\"width:(\d+)px\")?\s*/>", colgroup_match.group(1))
+            self.assertEqual(len(cols), 5)
+            norma_w, data_w, ementa_w, situacao_w, achados_w = cols
+            self.assertEqual(ementa_w, "")
+            self.assertGreaterEqual(int(norma_w), 104)
+            self.assertGreaterEqual(int(data_w), 96)
+            self.assertGreaterEqual(int(situacao_w), 100)
+            self.assertGreaterEqual(int(achados_w), 112)
+
     def test_link_arrows_removed_and_catalog_norma_link_styling(self) -> None:
         node = shutil.which("node")
         if not node:
