@@ -94,6 +94,149 @@ RE_TRUNCATION = re.compile(r"(?:\.{3,}|…|\bomissis\b|\bileg[íi]vel\b)", re.IG
 # Explicit inline repeal marker on an article or paragraph
 RE_REVOGADO_INLINE = re.compile(r"\(\s*(?:revogad[oa]|vetad[oa]|suprimid[oa])\b", re.IGNORECASE)
 
+# Inline inactive/historical marker on a clause (repealed, vetoed, or superseded prior text)
+RE_CLAUSE_INACTIVE = re.compile(
+    r"\(\s*(?:revogad[oa]|vetad[oa]|suprimid[oa]|reda[çc][ãa]o\s+anterior|texto\s+anterior|vig[êe]ncia\s+encerrada)\b",
+    re.IGNORECASE,
+)
+
+RE_CANONICAL_ROMAN = re.compile(
+    r"^M{0,3}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})$"
+)
+# Lower subclauses (alíneas "a)" and numbered items "1.") used as split barriers
+RE_SUBCLAUSE_HEAD = re.compile(r"(?m)^[ \t]*(?:[a-z]\)|\d{1,3}\.)\s+")
+
+# Explicit article amendment clause targeting any municipal law (used to detect superseded clauses)
+RE_ALTERA_ARTIGO = re.compile(
+    r"(?:\b(?:altera(?:m)?|d[áa]\s+nova\s+reda[çc][ãa]o\s+a(?:o)?|modifica(?:m)?)\s+(?:o\s+|a\s+)?"
+    r"art(?:igo)?\.?\s*(\d{1,4})(?:\s*[º°o])?(?:\s*-\s*([A-Z]))?\s*,?\s*da\s+"
+    r"(Lei\s+Complementar|Lei\s+Municipal|Lei\s+Ordin[áa]ria|Lei)\s+"
+    r"(?:n[º°o\.]*\s*)?(\d{1,5}(?:\.\d{3})?)"
+    r"(?:\s*/\s*(\d{2,4})|\s*,?\s*de\s+\d{1,2}\s+de\s+[a-zçáéíóúâêôãõ]+\s+de\s+(\d{4}))"
+    r"|\b(?:o\s+)?art(?:igo)?\.?\s*(\d{1,4})(?:\s*[º°o])?(?:\s*-\s*([A-Z]))?\s*,?\s*da\s+"
+    r"(Lei\s+Complementar|Lei\s+Municipal|Lei\s+Ordin[áa]ria|Lei)\s+"
+    r"(?:n[º°o\.]*\s*)?(\d{1,5}(?:\.\d{3})?)"
+    r"(?:\s*/\s*(\d{2,4})|\s*,?\s*de\s+\d{1,2}\s+de\s+[a-zçáéíóúâêôãõ]+\s+de\s+(\d{4}))"
+    r"[^.;\n]{0,60}?\bpassa\s+a\s+vigorar)",
+    re.IGNORECASE,
+)
+
+# Fine range parsing (BRL / UFM / VR normalized to 2-decimal scaled integers)
+_VALID_SCALED_NUM = re.compile(r"^(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{1,2}))?$")
+_FINE_UNIT_POST = (
+    r"UFM(?:'?s)?|Unidades?\s+Fiscais?\s+(?:do\s+Munic[íi]pio|Munic(?:ipal|ipais))"
+    r"|V\.R\.s?|VRs?|Valores?\s+de\s+Refer[êe]ncia(?:\s+Municipal)?"
+)
+_BOUND1 = (
+    r"(?:(?<![A-Za-zÀ-ÖØ-öø-ÿ])(?P<pre1>R\$)\s*|(?<![A-Za-zÀ-ÖØ-öø-ÿ0-9.,$-]))"
+    r"(?P<num1>\d(?:[\d.,]*\d)?)(?![A-Za-zÀ-ÖØ-öø-ÿ0-9%º°ª])"
+    r"(?:\s*\([^()]{1,60}\))?"
+    rf"(?:\s+(?P<post1>{_FINE_UNIT_POST})(?![A-Za-zÀ-ÖØ-öø-ÿ]))?"
+)
+_BOUND2 = (
+    r"(?:(?<![A-Za-zÀ-ÖØ-öø-ÿ])(?P<pre2>R\$)\s*|(?<![A-Za-zÀ-ÖØ-öø-ÿ0-9.,$-]))"
+    r"(?P<num2>\d(?:[\d.,]*\d)?)(?![A-Za-zÀ-ÖØ-öø-ÿ0-9%º°ª])"
+    r"(?:\s*\([^()]{1,60}\))?"
+    rf"(?:\s+(?P<post2>{_FINE_UNIT_POST})(?![A-Za-zÀ-ÖØ-öø-ÿ]))?"
+)
+_FINE_BRIDGE = r"(?:[^.;]|\b[Aa]rt\.|\bn\.|\.(?=\d)){0,100}?"
+
+RE_FINE_RANGE_CONN = re.compile(
+    rf"\bmultas?\b{_FINE_BRIDGE}\b(?P<prep>de|entre)\s+{_BOUND1}\s+(?P<conn>a|at[ée]|e)\s+{_BOUND2}",
+    re.IGNORECASE,
+)
+RE_FINE_RANGE_MINMAX = re.compile(
+    rf"\bmultas?\b{_FINE_BRIDGE}"
+    rf"(?:(?:com\s+|no\s+|de\s+no\s+)?(?:valor\s+)?m[íi]nim[oa]\s+(?:de\s+)?{_BOUND1}"
+    rf"\s*(?:,|e)\s*(?:no\s+)?(?:valor\s+)?m[áa]xim[oa]\s+(?:de\s+)?{_BOUND2})",
+    re.IGNORECASE,
+)
+RE_FINE_INSTALLMENT = re.compile(
+    r"\b(?:parcelas?|parcelamento|presta[çc][õo]es|vezes)\b",
+    re.IGNORECASE,
+)
+RE_FINE_BAD_TRAILING = re.compile(
+    r"^\s*(?:%|por\s+cento\b|parcelas?\b|presta[çc][õo]es\b|vezes\b|"
+    r"sal[áa]rios?\s*[-–—]?\s*m[íi]nimos?\b|ufir\b|btn\b|ncz\$|cr\$|cz\$|"
+    r"ufm(?:'?s)?\b|v\.?r\.?s?\b)",
+    re.IGNORECASE,
+)
+
+# Explicit offense-provision references inside fine clauses
+_OFFENSE_TRIGGER = (
+    r"\b(?:infra[çc][ãa]o|infringir|descumprimento|descumprir|inobserv[âa]ncia|inobservar|"
+    r"viola[çc][ãa]o|violar|transgress[ãa]o|desrespeito|n[ãa]o\s+cumprimento)"
+    r"\s+(?:ao|a|do|da|no|na|de|o|os|as)?\s*(?:disposto\s+n[oa]s?\s+|previsto\s+n[oa]s?\s+)?"
+)
+RE_OFFENSE_MULTI = re.compile(
+    rf"{_OFFENSE_TRIGGER}(?:arts\.?|artigos\b|"
+    r"art(?:igo)?\.?\s*\d{1,4}(?:\s*[º°o])?(?:\s*-\s*[A-Z])?\s*(?:,|e|ou)\s*(?:o\s+)?(?:art(?:igo)?\.?\s*)?\d{1,4})",
+    re.IGNORECASE,
+)
+_CLAUSE_SUBREF = (
+    r"(?:,\s*(?:(par[áa]grafo\s+[úu]nico)|§\s*(\d{1,3})(?:\s*[º°o])?(?:\s*-\s*([A-Z]))?))?"
+    r"(?:,\s*inciso\s+([IVXLCDM]{1,7})(?:\s*-\s*([A-Z]))?)?"
+)
+RE_OFFENSE_EXT = re.compile(
+    rf"{_OFFENSE_TRIGGER}art(?:igo)?\.?\s*(\d{{1,4}})(?:\s*[º°o])?(?:\s*-\s*([A-Z]))?"
+    rf"{_CLAUSE_SUBREF}\s*,?\s*d[oa]\s+"
+    r"(Lei\s+Complementar|Lei\s+Municipal|Lei\s+Ordin[áa]ria|Lei)\s+"
+    r"(?:n[º°o\.]*\s*)?(\d{1,5}(?:\.\d{3})?)"
+    r"(?:\s*/\s*(\d{2,4})|\s*,?\s*de\s+\d{1,2}\s+de\s+[a-zçáéíóúâêôãõ]+\s+de\s+(\d{4}))",
+    re.IGNORECASE,
+)
+RE_OFFENSE_SELF = re.compile(
+    rf"{_OFFENSE_TRIGGER}art(?:igo)?\.?\s*(\d{{1,4}})(?:\s*[º°o])?(?:\s*-\s*([A-Z]))?"
+    rf"{_CLAUSE_SUBREF}\s*,?\s*dest[ae]\s+"
+    r"(?:Lei\s+Complementar|Lei\s+Municipal|Lei\s+Ordin[áa]ria|Lei|C[óo]digo|Diploma)\b",
+    re.IGNORECASE,
+)
+
+# Explicit liable-party patterns (matched on accent-stripped lowercase clause text)
+_LIABLE_PARTY_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
+    ("pessoa_fisica_ou_juridica", re.compile(r"\bpessoas?\s+fisicas?\s+(?:ou|e)\s+(?:pessoas?\s+)?juridicas?\b")),
+    ("pessoa_fisica", re.compile(r"\bpessoas?\s+fisicas?\b")),
+    ("pessoa_juridica", re.compile(r"\bpessoas?\s+juridicas?\b")),
+    ("responsavel_tecnico", re.compile(r"\bresponsave(?:l|is)\s+tecnic[oa]s?\b")),
+    ("prestador_servicos", re.compile(r"\bprestador(?:a|es|as)?\s+de\s+servicos?\b")),
+    ("estabelecimento", re.compile(r"\bestabelecimentos?\b")),
+    ("proprietario", re.compile(r"\bproprietari[oa]s?\b")),
+    ("contribuinte", re.compile(r"\bcontribuintes?\b")),
+    ("infrator", re.compile(r"\binfrator(?:a|es|as)?\b")),
+    ("empregador", re.compile(r"\bempregador(?:a|es|as)?\b")),
+    ("fornecedor", re.compile(r"\bfornecedor(?:a|es|as)?\b")),
+    ("comerciante", re.compile(r"\bcomerciantes?\b")),
+    ("concessionaria", re.compile(r"\bconcessionari[oa]s?\b")),
+    ("permissionaria", re.compile(r"\bpermissionari[oa]s?\b")),
+    ("condutor", re.compile(r"\bcondutor(?:a|es|as)?\b")),
+    ("transportador", re.compile(r"\btransportador(?:a|es|as)?\b")),
+    ("construtor", re.compile(r"\bconstrutor(?:a|es|as)?\b")),
+    ("loteador", re.compile(r"\bloteador(?:a|es|as)?\b")),
+    ("organizador", re.compile(r"\borganizador(?:a|es|as)?\b")),
+    ("responsavel", re.compile(r"\bresponsave(?:l|is)\b")),
+]
+
+# Applicability context qualifiers (matched on accent-stripped lowercase clause text)
+_QUALIFIER_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
+    ("reincidencia", re.compile(r"\breincidenc(?:ia|ias)\b|\breincidentes?\b")),
+    ("primaria", re.compile(r"\b(?:infracao\s+primaria|primeira\s+infracao|infrator\s+primario)\b")),
+    ("leve", re.compile(r"\b(?:infracao|natureza|grau)\s+leve\b")),
+    ("media", re.compile(r"\b(?:infracao|natureza|grau)\s+medi[ao]\b")),
+    ("grave", re.compile(r"\b(?:infracao|natureza|grau)\s+grave\b")),
+    ("gravissima", re.compile(r"\b(?:infracao|natureza|grau)\s+gravissim[ao]\b")),
+    ("diaria", re.compile(r"\b(?:multa\s+diaria|por\s+dia)\b")),
+    ("mensal", re.compile(r"\b(?:multa\s+mensal|por\s+mes)\b")),
+    ("por_unidade", re.compile(r"\bpor\s+(?:unidade|item|exemplar|arvore|animal|veiculo|evento)\b")),
+    ("por_m2", re.compile(r"\bpor\s+(?:m2|metro\s+quadrado)\b")),
+    ("microempresa", re.compile(r"\bmicroempresas?\b")),
+    ("pequeno_porte", re.compile(r"\bpequeno\s+porte\b")),
+    ("grande_porte", re.compile(r"\bgrande\s+porte\b")),
+    ("zona_rural", re.compile(r"\bzona\s+rural\b")),
+    ("zona_urbana", re.compile(r"\bzona\s+urbana\b")),
+    ("noturno", re.compile(r"\b(?:periodo|horario)\s+noturno\b")),
+    ("diurno", re.compile(r"\b(?:periodo|horario)\s+diurno\b")),
+]
+
 # Explicit norm-level repeal clause:
 # "Fica revogada a Lei Complementar nº 12/2001"
 # "Fica revogada, na íntegra, a Lei Municipal nº 5.471/2023"
@@ -374,6 +517,39 @@ class ParsedNumeralPair:
 
 
 @dataclass
+class ParsedArtigoAlterado:
+    target_tipo: str
+    target_numero: str
+    target_ano: int
+    artigo: int
+    snippet: str
+
+
+@dataclass
+class ParsedFineRange:
+    artigo: int
+    paragrafo: int
+    inciso: int
+    min_value: int
+    max_value: int
+    unit: str
+    raw_min: str
+    raw_max: str
+    raw_range: str
+    clause_start: int
+    clause_end: int
+    range_start: int
+    range_end: int
+    start_line: int
+    end_line: int
+    offense_ref: dict | None = None
+    liable_party: str | None = None
+    qualifiers: list[str] = field(default_factory=list)
+    revogado: bool = False
+    snippet: str = ""
+
+
+@dataclass
 class ParsedNorma:
     artigos: list[ParsedArtigo] = field(default_factory=list)
     artigos_ordem: list[int] = field(default_factory=list)
@@ -381,8 +557,10 @@ class ParsedNorma:
     remissoes: list[ParsedRemissao] = field(default_factory=list)
     revogacoes: list[ParsedRevogacao] = field(default_factory=list)
     alteracoes: list[ParsedAlteracao] = field(default_factory=list)
+    artigos_alterados: list[ParsedArtigoAlterado] = field(default_factory=list)
     creditos_orcamentarios: list[ParsedCredito] = field(default_factory=list)
     numerais: list[ParsedNumeralPair] = field(default_factory=list)
+    faixas_multa: list[ParsedFineRange] = field(default_factory=list)
     clausula_revogacao_generica: str | None = None
     datas: list[ParsedData] = field(default_factory=list)
     repeticoes: list[ParsedRepeticao] = field(default_factory=list)
@@ -394,6 +572,322 @@ class ParsedNorma:
     has_ocr_noise: bool = False
     has_unparsed_artigo: bool = False
     has_truncation: bool = False
+
+
+def _parse_scaled_amount(raw: str) -> int | None:
+    """Parse a pt-BR number into a scaled integer (2 decimal places), rejecting malformed tokens."""
+    m = _VALID_SCALED_NUM.fullmatch(raw.strip())
+    if not m:
+        return None
+    whole, _, frac = raw.strip().partition(",")
+    int_part = int(whole.replace(".", ""))
+    if not frac:
+        frac_part = 0
+    elif len(frac) == 1:
+        frac_part = int(frac) * 10
+    else:
+        frac_part = int(frac)
+    return int_part * 100 + frac_part
+
+
+def _normalize_fine_unit(raw: str | None) -> str | None:
+    if not raw:
+        return None
+    low = _strip_accents(raw.strip())
+    if low == "r$":
+        return "BRL"
+    if low.startswith("ufm") or "unidade fiscal" in low or "unidades fiscais" in low:
+        return "UFM"
+    if low in ("vr", "vrs", "v.r.", "v.r", "v.r.s") or "valor de referencia" in low or "valores de referencia" in low:
+        return "VR"
+    return None
+
+
+def _extract_offense_ref(clause_text: str) -> dict | None:
+    """Extract a single unambiguous explicit offense provision reference from a clause."""
+    if RE_OFFENSE_MULTI.search(clause_text):
+        return None
+
+    refs: list[dict] = []
+    seen_keys: set[tuple] = set()
+
+    for m in RE_OFFENSE_EXT.finditer(clause_text):
+        pre = clause_text[max(0, m.start() - 25) : m.start()].lower()
+        post = clause_text[m.end() : min(len(clause_text), m.end() + 25)].lower()
+        if "federal" in pre or "estadual" in pre or "federal" in post or "estadual" in post:
+            continue
+        ano = _norm_year(m.group(10), m.group(11))
+        if ano is None:
+            continue
+        art_desig = encode_artigo(int(m.group(1)), m.group(2))
+        par_desig = 0
+        if m.group(3):
+            par_desig = encode_paragrafo(unico=True)
+        elif m.group(4):
+            par_desig = encode_paragrafo(int(m.group(4)), m.group(5))
+        inc_desig = 0
+        if m.group(6):
+            if not RE_CANONICAL_ROMAN.fullmatch(m.group(6).upper()):
+                continue
+            inc_val = encode_inciso(m.group(6), m.group(7))
+            if inc_val is None:
+                continue
+            inc_desig = inc_val
+        ref = {
+            "scope": "external",
+            "target_tipo": _norm_tipo(m.group(8)),
+            "target_numero": _norm_num(m.group(9)),
+            "target_ano": ano,
+            "artigo": art_desig,
+            "paragrafo": par_desig,
+            "inciso": inc_desig,
+        }
+        key = ("external", ref["target_tipo"], ref["target_numero"], ano, art_desig, par_desig, inc_desig)
+        if key not in seen_keys:
+            seen_keys.add(key)
+            refs.append(ref)
+
+    for m in RE_OFFENSE_SELF.finditer(clause_text):
+        art_desig = encode_artigo(int(m.group(1)), m.group(2))
+        par_desig = 0
+        if m.group(3):
+            par_desig = encode_paragrafo(unico=True)
+        elif m.group(4):
+            par_desig = encode_paragrafo(int(m.group(4)), m.group(5))
+        inc_desig = 0
+        if m.group(6):
+            if not RE_CANONICAL_ROMAN.fullmatch(m.group(6).upper()):
+                continue
+            inc_val = encode_inciso(m.group(6), m.group(7))
+            if inc_val is None:
+                continue
+            inc_desig = inc_val
+        ref = {
+            "scope": "self",
+            "artigo": art_desig,
+            "paragrafo": par_desig,
+            "inciso": inc_desig,
+        }
+        key = ("self", art_desig, par_desig, inc_desig)
+        if key not in seen_keys:
+            seen_keys.add(key)
+            refs.append(ref)
+
+    return refs[0] if len(refs) == 1 else None
+
+
+def _extract_liable_party(clause_text: str) -> str | None:
+    """Extract a single unambiguous explicit liable party from a clause."""
+    norm = _strip_accents(clause_text)
+    found: list[str] = []
+    for label, pat in _LIABLE_PARTY_PATTERNS:
+        if label in ("pessoa_fisica", "pessoa_juridica") and "pessoa_fisica_ou_juridica" in found:
+            continue
+        if label == "responsavel" and "responsavel_tecnico" in found:
+            continue
+        if pat.search(norm):
+            found.append(label)
+    return found[0] if len(found) == 1 else None
+
+
+def _extract_qualifiers(clause_text: str) -> list[str]:
+    norm = _strip_accents(clause_text)
+    return sorted({label for label, pat in _QUALIFIER_PATTERNS if pat.search(norm)})
+
+
+def _extract_fine_ranges_from_clause(
+    full_text: str,
+    clause_start: int,
+    clause_end: int,
+    artigo: int,
+    paragrafo: int,
+    inciso: int,
+    revogado: bool,
+) -> list[ParsedFineRange]:
+    clause_text = full_text[clause_start:clause_end]
+    if "multa" not in clause_text.lower():
+        return []
+    if RE_FINE_INSTALLMENT.search(clause_text):
+        return []
+
+    raw_matches: list[tuple[int, int, re.Match[str], bool]] = []
+    for m in RE_FINE_RANGE_CONN.finditer(clause_text):
+        raw_matches.append((m.start(), m.end(), m, True))
+    for m in RE_FINE_RANGE_MINMAX.finditer(clause_text):
+        raw_matches.append((m.start(), m.end(), m, False))
+    raw_matches.sort(key=lambda x: (x[0], -(x[1] - x[0])))
+
+    results: list[ParsedFineRange] = []
+    used_spans: list[tuple[int, int]] = []
+    offense_ref = _extract_offense_ref(clause_text)
+    liable_party = _extract_liable_party(clause_text)
+    qualifiers = _extract_qualifiers(clause_text)
+    clause_inactive = revogado or bool(RE_CLAUSE_INACTIVE.search(clause_text))
+
+    for start_off, end_off, m, is_conn in raw_matches:
+        if any(s < end_off and start_off < e for s, e in used_spans):
+            continue
+        if is_conn:
+            prep = _strip_accents(m.group("prep"))
+            conn = _strip_accents(m.group("conn"))
+            if prep == "de" and conn not in ("a", "ate"):
+                continue
+            if prep == "entre" and conn != "e":
+                continue
+
+        pre1 = _normalize_fine_unit(m.group("pre1"))
+        post1 = _normalize_fine_unit(m.group("post1"))
+        pre2 = _normalize_fine_unit(m.group("pre2"))
+        post2 = _normalize_fine_unit(m.group("post2"))
+
+        # Reject mixed units on a single bound
+        if (pre1 and post1) or (pre2 and post2):
+            continue
+
+        unit1 = pre1 or post1
+        unit2 = pre2 or post2
+        if unit1 and unit2:
+            if unit1 != unit2:
+                continue
+            unit = unit1
+        elif unit1 and not unit2:
+            if unit1 != "BRL":
+                continue
+            unit = "BRL"
+        elif unit2 and not unit1:
+            if unit2 not in ("UFM", "VR"):
+                continue
+            unit = unit2
+        else:
+            continue
+
+        # Reject bad trailing units/percentages/currency tokens right after bound 2
+        if RE_FINE_BAD_TRAILING.match(clause_text[end_off : end_off + 35]):
+            continue
+
+        min_val = _parse_scaled_amount(m.group("num1"))
+        max_val = _parse_scaled_amount(m.group("num2"))
+        if min_val is None or max_val is None:
+            continue
+
+        b1_start = m.start("pre1") if m.group("pre1") else m.start("num1")
+        b1_end = m.end("post1") if m.group("post1") else m.end("num1")
+        b2_start = m.start("pre2") if m.group("pre2") else m.start("num2")
+        b2_end = m.end("post2") if m.group("post2") else m.end("num2")
+
+        range_start = clause_start + start_off
+        range_end = clause_start + end_off
+        start_line = full_text.count("\n", 0, range_start) + 1
+        end_line = full_text.count("\n", 0, max(range_start, range_end - 1)) + 1
+
+        used_spans.append((start_off, end_off))
+        results.append(
+            ParsedFineRange(
+                artigo=artigo,
+                paragrafo=paragrafo,
+                inciso=inciso,
+                min_value=min_val,
+                max_value=max_val,
+                unit=unit,
+                raw_min=clause_text[b1_start:b1_end],
+                raw_max=clause_text[b2_start:b2_end],
+                raw_range=clause_text[start_off:end_off],
+                clause_start=clause_start,
+                clause_end=clause_end,
+                range_start=range_start,
+                range_end=range_end,
+                start_line=start_line,
+                end_line=end_line,
+                offense_ref=offense_ref,
+                liable_party=liable_party,
+                qualifiers=qualifiers,
+                revogado=clause_inactive,
+                snippet=_snippet(full_text, range_start, range_end),
+            )
+        )
+
+    return results
+
+
+def _split_subclauses(text: str, seg_lo: int, seg_hi: int) -> list[tuple[int, int]]:
+    """Split a clause segment on lower subclause boundaries (alíneas/items) without joining across them."""
+    sub_starts = [m.start() for m in RE_SUBCLAUSE_HEAD.finditer(text, seg_lo, seg_hi)]
+    if not sub_starts:
+        return [(seg_lo, seg_hi)]
+    slices: list[tuple[int, int]] = []
+    if sub_starts[0] > seg_lo:
+        slices.append((seg_lo, sub_starts[0]))
+    for idx, s in enumerate(sub_starts):
+        e = sub_starts[idx + 1] if idx + 1 < len(sub_starts) else seg_hi
+        slices.append((s, e))
+    return slices
+
+
+def _extract_article_fine_ranges(
+    full_text: str,
+    art_base: int,
+    own_body: str,
+    art_desig: int,
+    art_revogado: bool,
+    par_spans: list[tuple[int, int, bool]],
+) -> list[ParsedFineRange]:
+    """Split an article's own body into caput/paragraphs/incisos/subclauses and extract fine ranges."""
+    ranges: list[ParsedFineRange] = []
+
+    par_segments: list[tuple[int, int, int, bool]] = []
+    if not par_spans:
+        par_segments.append((0, len(own_body), 0, art_revogado))
+    else:
+        if par_spans[0][0] > 0:
+            par_segments.append((0, par_spans[0][0], 0, art_revogado))
+        for idx, (p_start, p_desig, p_rev) in enumerate(par_spans):
+            p_end = par_spans[idx + 1][0] if idx + 1 < len(par_spans) else len(own_body)
+            par_segments.append((p_start, p_end, p_desig, art_revogado or p_rev))
+
+    for p_lo, p_hi, p_desig, p_rev in par_segments:
+        inc_matches: list[tuple[int, int, bool]] = []
+        for im in RE_INCISO_HEAD.finditer(own_body, p_lo, p_hi):
+            i_line_start = own_body.rfind("\n", p_lo, im.start()) + 1
+            if i_line_start < p_lo:
+                i_line_start = p_lo
+            i_prefix = own_body[i_line_start : im.start()]
+            if '"' in i_prefix or "“" in i_prefix:
+                continue
+            roman = im.group(1).upper()
+            if not RE_CANONICAL_ROMAN.fullmatch(roman):
+                continue
+            idesig = encode_inciso(roman, im.group(2))
+            if idesig is None:
+                continue
+            i_win = own_body[im.start() : min(p_hi, im.start() + 160)]
+            i_rev = bool(RE_CLAUSE_INACTIVE.search(i_win))
+            inc_matches.append((im.start(), idesig, i_rev))
+
+        inc_segments: list[tuple[int, int, int, bool]] = []
+        if not inc_matches:
+            inc_segments.append((p_lo, p_hi, 0, p_rev))
+        else:
+            if inc_matches[0][0] > p_lo:
+                inc_segments.append((p_lo, inc_matches[0][0], 0, p_rev))
+            for idx, (i_start, i_desig, i_rev) in enumerate(inc_matches):
+                i_end = inc_matches[idx + 1][0] if idx + 1 < len(inc_matches) else p_hi
+                inc_segments.append((i_start, i_end, i_desig, p_rev or i_rev))
+
+        for i_lo, i_hi, i_desig, i_rev in inc_segments:
+            for sub_lo, sub_hi in _split_subclauses(own_body, i_lo, i_hi):
+                ranges.extend(
+                    _extract_fine_ranges_from_clause(
+                        full_text=full_text,
+                        clause_start=art_base + sub_lo,
+                        clause_end=art_base + sub_hi,
+                        artigo=art_desig,
+                        paragrafo=p_desig,
+                        inciso=i_desig,
+                        revogado=i_rev,
+                    )
+                )
+
+    return ranges
 
 
 def parse_norma_text(text: str) -> ParsedNorma:
@@ -508,6 +1002,7 @@ def parse_norma_text(text: str) -> ParsedNorma:
 
         current_par: ParsedParagrafo | None = None
         current_inc: ParsedInciso | None = None
+        par_spans: list[tuple[int, int, bool]] = []
 
         for ev_idx, (ev_start, ev_kind, cm) in enumerate(child_events):
             c_line_start = own_body.rfind("\n", 0, ev_start) + 1
@@ -547,6 +1042,7 @@ def parse_norma_text(text: str) -> ParsedNorma:
                     art.paragrafos.append(pdesig)
                 if ev_rev and pdesig not in art.paragrafos_revogados:
                     art.paragrafos_revogados.append(pdesig)
+                par_spans.append((ev_start, pdesig, ev_rev or bool(RE_CLAUSE_INACTIVE.search(ev_body[:140]))))
 
                 par_occ = ParsedParagrafo(
                     desig=pdesig,
@@ -613,6 +1109,17 @@ def parse_norma_text(text: str) -> ParsedNorma:
                 )
                 if ev_trunc:
                     current_inc.has_truncation = True
+
+        parsed.faixas_multa.extend(
+            _extract_article_fine_ranges(
+                full_text=text,
+                art_base=m.start(),
+                own_body=own_body,
+                art_desig=desig,
+                art_revogado=revogado or bool(RE_CLAUSE_INACTIVE.search(head_window)),
+                par_spans=par_spans,
+            )
+        )
 
     # Flag OCR ordinal-to-digit misreads on article occurrences (e.g. "Art. 1º" -> "Art. 10" before "Art. 2º")
     occs = parsed.artigo_ocorrencias
@@ -786,6 +1293,33 @@ def parse_norma_text(text: str) -> ParsedNorma:
                 target_tipo=_norm_tipo(m.group(1)),
                 target_numero=_norm_num(m.group(2)),
                 target_ano=ano,
+                snippet=_snippet(body_text, m.start(), m.end()),
+            )
+        )
+
+    # 6b. Explicit article-level amendments (for detecting superseded fine clauses)
+    for m in RE_ALTERA_ARTIGO.finditer(body_text):
+        pre = body_text[max(0, m.start() - 25) : m.start()].lower()
+        post = body_text[m.end() : min(len(body_text), m.end() + 25)].lower()
+        if "federal" in pre or "estadual" in pre or "federal" in post or "estadual" in post:
+            continue
+        if m.group(1):
+            art_num, art_suf, t_label, t_num, y1, y2 = (
+                m.group(1), m.group(2), m.group(3), m.group(4), m.group(5), m.group(6)
+            )
+        else:
+            art_num, art_suf, t_label, t_num, y1, y2 = (
+                m.group(7), m.group(8), m.group(9), m.group(10), m.group(11), m.group(12)
+            )
+        ano = _norm_year(y1, y2)
+        if ano is None:
+            continue
+        parsed.artigos_alterados.append(
+            ParsedArtigoAlterado(
+                target_tipo=_norm_tipo(t_label),
+                target_numero=_norm_num(t_num),
+                target_ano=ano,
+                artigo=encode_artigo(int(art_num), art_suf),
                 snippet=_snippet(body_text, m.start(), m.end()),
             )
         )
