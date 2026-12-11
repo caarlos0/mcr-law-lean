@@ -123,27 +123,67 @@ def _fnv1a32(token: str) -> int:
     return h
 
 
+def _resolve_origin_law_ids(
+    achados: list[dict],
+    catalog: list[dict],
+) -> list[int | None]:
+    """Resolve each finding's origin to a catalog source_id via URN (and exact URL tiebreak)."""
+    by_urn: dict[str, list[dict]] = {}
+    for entry in catalog:
+        urn = (entry.get("urn") or "").strip()
+        if urn:
+            by_urn.setdefault(urn, []).append(entry)
+
+    resolved: list[int | None] = []
+    for item in achados:
+        urn = (item.get("urn_origem") or "").strip()
+        if not urn:
+            resolved.append(None)
+            continue
+        candidates = by_urn.get(urn) or []
+        if len(candidates) == 1:
+            resolved.append(int(candidates[0]["source_id"]))
+            continue
+        if len(candidates) > 1:
+            url_origem = (item.get("url_origem") or "").strip()
+            if url_origem:
+                matched = [
+                    c for c in candidates if (c.get("url_norma") or "").strip() == url_origem
+                ]
+                if len(matched) == 1:
+                    resolved.append(int(matched[0]["source_id"]))
+                    continue
+        resolved.append(None)
+    return resolved
+
+
 def generate_catalog_assets(
     data_dir: Path,
     achados: list[dict],
     resumo: dict,
     docs_dir: Path,
     topics_out: dict[str, str] | None = None,
+    origin_ids_out: list[int | None] | None = None,
 ) -> int:
     """Write docs/laws.json, docs/txt/<year>.json, and 64 inverted-index shards."""
     catalog_path = data_dir / "catalog.json"
     if not catalog_path.exists():
+        if origin_ids_out is not None:
+            origin_ids_out[:] = [None] * len(achados)
         return 0
 
     catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
     txt_dir = data_dir / "txt"
     revogadas = resumo.get("revogadas") or {}
 
-    findings_by_norma: dict[str, int] = {}
-    for item in achados:
-        key = item.get("norma_origem", "")
-        if key:
-            findings_by_norma[key] = findings_by_norma.get(key, 0) + 1
+    resolved_origin_ids = _resolve_origin_law_ids(achados, catalog)
+    if origin_ids_out is not None:
+        origin_ids_out[:] = resolved_origin_ids
+
+    findings_by_sid: dict[int, int] = {}
+    for sid in resolved_origin_ids:
+        if sid is not None:
+            findings_by_sid[sid] = findings_by_sid.get(sid, 0) + 1
 
     txt_by_year: dict[int, dict[str, str]] = {}
     shards: list[dict[str, list[int]]] = [{} for _ in range(SEARCH_SHARDS)]
@@ -187,7 +227,7 @@ def generate_catalog_assets(
                 "u": entry.get("url_norma") or "",
                 "p": entry.get("url_pdf") or "",
                 "r": revogadas.get(str(sid), ""),
-                "f": findings_by_norma.get(label, 0),
+                "f": findings_by_sid.get(sid, 0),
                 "x": 1 if text else 0,
                 "c": topic,
             }
@@ -250,16 +290,22 @@ def _compact_rows(
     achados: list[dict],
     theorem_urls: dict[str, str] | None = None,
     topic_by_norma: dict[str, str] | None = None,
+    origin_law_ids: list[int | None] | None = None,
 ) -> list[dict]:
     theorem_urls = theorem_urls or {}
     topic_by_norma = topic_by_norma or {}
     rows: list[dict] = []
-    for item in achados:
+    for idx, item in enumerate(achados):
         norma_origem = item.get("norma_origem", "")
         m = RE_NORMA_LABEL.match(norma_origem)
         tipo = m.group(1) if m else "OUTRO"
         ano = int(m.group(2)) if m else 0
         teorema = item.get("teorema", "")
+        origin_law_id = (
+            origin_law_ids[idx]
+            if origin_law_ids is not None and idx < len(origin_law_ids)
+            else None
+        )
         rows.append(
             {
                 "id": item.get("id", ""),
@@ -268,6 +314,7 @@ def _compact_rows(
                 "tipo": tipo,
                 "ano": ano,
                 "norma_origem": norma_origem,
+                "origin_law_id": origin_law_id,
                 "url_origem": item.get("url_origem", ""),
                 "norma_alvo": item.get("norma_alvo", ""),
                 "url_alvo": item.get("url_alvo", ""),
@@ -295,10 +342,16 @@ def generate_site(
     if data_dir is None:
         data_dir = repo_root / "data" / "mcr"
     topic_by_norma: dict[str, str] = {}
+    origin_law_ids: list[int | None] = []
     catalog_count = generate_catalog_assets(
-        data_dir, achados, resumo, out_path.parent, topics_out=topic_by_norma
+        data_dir,
+        achados,
+        resumo,
+        out_path.parent,
+        topics_out=topic_by_norma,
+        origin_ids_out=origin_law_ids,
     )
-    rows = _compact_rows(achados, theorem_urls, topic_by_norma)
+    rows = _compact_rows(achados, theorem_urls, topic_by_norma, origin_law_ids)
 
     resumo_embed = {k: v for k, v in resumo.items() if k != "revogadas"}
     payload_json = json.dumps(
@@ -895,7 +948,7 @@ def generate_site(
           </div>
         </section>
 
-        <section class="panel">
+        <section class="panel" id="audit-findings-panel">
           <div class="panel-head">
             <span class="panel-title">Achados verificados</span>
             <span class="panel-meta" id="match-count"></span>
@@ -1008,6 +1061,7 @@ def generate_site(
         <div class="modal-sub" id="modal-sub"></div>
       </div>
       <div style="display:flex;gap:8px;align-items:center">
+        <a class="badge-btn" id="modal-achados" style="display:none"></a>
         <a class="badge-btn" id="modal-sapl" href="#" target="_blank" rel="noopener">SAPL ↗</a>
         <a class="badge-btn" id="modal-pdf" href="#" target="_blank" rel="noopener">PDF ↗</a>
         <button class="btn-ghost" id="modal-close" type="button">Fechar</button>
@@ -1021,7 +1075,36 @@ def generate_site(
     const DATA = JSON.parse(document.getElementById("law-data").textContent);
     const {{ resumo, rows, categories }} = DATA;
     const PAGE_SIZE = 100;
-    const state = {{ q: "", cat: "", tipo: "", ano: 0, page: 1 }};
+    const state = {{ q: "", cat: "", tipo: "", ano: 0, lei: 0, page: 1 }};
+    const originLawLabels = new Map();
+    for (const r of rows) {{
+      if (Number.isSafeInteger(r.origin_law_id) && r.origin_law_id > 0 && !originLawLabels.has(r.origin_law_id)) {{
+        originLawLabels.set(r.origin_law_id, r.norma_origem || `Norma #${{r.origin_law_id}}`);
+      }}
+    }}
+
+    function auditLawHref(lawId) {{
+      const params = new URLSearchParams();
+      params.set("lei", String(lawId));
+      return `#auditoria?${{params.toString()}}`;
+    }}
+
+    function parseAuditLawId(hash) {{
+      const raw = String(hash || "").replace(/^#/, "");
+      const qIdx = raw.indexOf("?");
+      const base = qIdx === -1 ? raw : raw.slice(0, qIdx);
+      if (base !== "auditoria") return {{ isAudit: false, hasQuery: false, lawId: 0 }};
+      if (qIdx === -1) return {{ isAudit: true, hasQuery: false, lawId: 0 }};
+      const params = new URLSearchParams(raw.slice(qIdx + 1));
+      if (!params.has("lei")) return {{ isAudit: true, hasQuery: true, lawId: 0 }};
+      const val = (params.get("lei") || "").trim();
+      if (!/^[1-9]\\d*$/.test(val)) return {{ isAudit: true, hasQuery: true, lawId: 0 }};
+      const num = Number(val);
+      if (!Number.isSafeInteger(num) || num <= 0 || !originLawLabels.has(num)) {{
+        return {{ isAudit: true, hasQuery: true, lawId: 0 }};
+      }}
+      return {{ isAudit: true, hasQuery: true, lawId: num }};
+    }}
 
     function esc(s) {{
       return String(s ?? "")
@@ -1255,6 +1338,7 @@ def generate_site(
         if (state.cat && r.categoria !== state.cat) return false;
         if (state.tipo && r.tipo !== state.tipo) return false;
         if (state.ano && r.ano !== state.ano) return false;
+        if (state.lei && r.origin_law_id !== state.lei) return false;
         if (q) {{
           const hay = `${{r.id}} ${{r.norma_origem}} ${{r.norma_alvo}} ${{r.detalhe}} ${{r.trecho}} ${{r.teorema}}`.toLowerCase();
           if (!hay.includes(q)) return false;
@@ -1277,6 +1361,7 @@ def generate_site(
     function renderFilterBar() {{
       const bar = document.getElementById("active-filters");
       const chips = [];
+      if (state.lei) chips.push(["lei", `Norma: ${{originLawLabels.get(state.lei) || `#${{state.lei}}`}}`]);
       if (state.cat) chips.push(["cat", `Categoria: ${{catLabel(state.cat)}}`]);
       if (state.tipo) chips.push(["tipo", `Tipo: ${{state.tipo}}`]);
       if (state.ano) chips.push(["ano", `Ano: ${{state.ano}}`]);
@@ -1296,15 +1381,20 @@ def generate_site(
         btn.addEventListener("click", () => {{
           const k = btn.dataset.clear;
           if (k === "ano") state.ano = 0;
-          else state[k] = "";
+          else if (k === "lei") {{
+            state.lei = 0;
+            if (location.hash !== "#auditoria") history.replaceState(null, "", "#auditoria");
+          }} else state[k] = "";
           if (k === "q") document.getElementById("q").value = "";
           state.page = 1;
           render();
         }});
       }});
       document.getElementById("clear-all").addEventListener("click", () => {{
-        state.q = ""; state.cat = ""; state.tipo = ""; state.ano = 0; state.page = 1;
+        const hadLei = state.lei !== 0;
+        state.q = ""; state.cat = ""; state.tipo = ""; state.ano = 0; state.lei = 0; state.page = 1;
         document.getElementById("q").value = "";
+        if (hadLei && location.hash !== "#auditoria") history.replaceState(null, "", "#auditoria");
         render();
       }});
     }}
@@ -1323,6 +1413,9 @@ def generate_site(
         const idHtml = r.url_prova
           ? `<a href="${{esc(r.url_prova)}}" target="_blank" rel="noopener" title="Ver prova em Lean 4 (${{esc(r.teorema)}})">${{esc(r.id)}} ↗</a>`
           : esc(r.id);
+        const origemHtml = r.origin_law_id != null
+          ? `<a href="${{esc(r.url_origem || "#")}}" target="_blank" rel="noopener" data-open-id="${{r.origin_law_id}}">${{esc(r.norma_origem)}}</a>`
+          : `<a href="${{esc(r.url_origem)}}" target="_blank" rel="noopener">${{esc(r.norma_origem)}}</a>`;
         const alvoHtml = r.norma_alvo && r.norma_alvo !== r.norma_origem
           ? `<span style="color:var(--text-muted);margin:0 5px">→</span><a href="${{esc(r.url_alvo)}}" target="_blank" rel="noopener">${{esc(r.norma_alvo)}}</a>`
           : "";
@@ -1336,7 +1429,7 @@ def generate_site(
             </span>
           </td>
           <td>
-            <div style="line-height:1.45"><a href="${{esc(r.url_origem)}}" target="_blank" rel="noopener">${{esc(r.norma_origem)}}</a>${{alvoHtml}}</div>
+            <div style="line-height:1.45">${{origemHtml}}${{alvoHtml}}</div>
             <div style="margin-top:3px"><span class="badge muted">${{esc(topicLabel(r.tema))}}</span></div>
           </td>
           <td class="r num" style="color:var(--text-muted)">${{r.ano || "—"}}</td>
@@ -1443,33 +1536,48 @@ def generate_site(
       shardCache.set(idx, p);
       return p;
     }}
-    async function loadCatalog() {{
-      if (catState.laws || catState.loading) return;
+    let catalogPromise = null;
+    function loadCatalog() {{
+      if (catState.laws) return Promise.resolve(catState.laws);
+      if (catalogPromise) return catalogPromise;
       catState.loading = true;
-      document.getElementById("law-tbody").innerHTML = `<tr><td colspan="5" class="empty">Carregando catálogo de leis...</td></tr>`;
-      try {{
-        const res = await fetch("laws.json");
-        if (!res.ok) throw new Error(res.statusText);
-        catState.laws = await res.json();
-        const years = [...new Set(catState.laws.map(l => l.y).filter(Boolean))].sort((a, b) => b - a);
-        const sel = document.getElementById("law-ano");
-        sel.innerHTML = `<option value="0">Todos os anos</option>` + years.map(y => `<option value="${{y}}">${{y}}</option>`).join("");
-        const topicCounts = {{}};
-        for (const l of catState.laws) {{
-          const k = l.c || "outros";
-          topicCounts[k] = (topicCounts[k] || 0) + 1;
-        }}
-        const topicKeys = Object.keys(topicCounts).sort((a, b) => topicCounts[b] - topicCounts[a]);
-        const temaSel = document.getElementById("law-tema");
-        temaSel.innerHTML = `<option value="">Todos os temas</option>` + topicKeys.map(k =>
-          `<option value="${{esc(k)}}">${{esc(topicLabel(k))}} (${{fmt(topicCounts[k])}})</option>`
-        ).join("");
-      }} catch (err) {{
-        document.getElementById("law-tbody").innerHTML = `<tr><td colspan="5" class="empty">Não foi possível carregar laws.json.</td></tr>`;
-      }} finally {{
-        catState.loading = false;
-        renderCatalog();
+      if (activeView === "catalog") {{
+        document.getElementById("law-tbody").innerHTML = `<tr><td colspan="5" class="empty">Carregando catálogo de leis...</td></tr>`;
       }}
+      catalogPromise = (async () => {{
+        try {{
+          const res = await fetch("laws.json");
+          if (!res.ok) throw new Error(res.statusText || `HTTP ${{res.status}}`);
+          const laws = await res.json();
+          catState.laws = laws;
+          const years = [...new Set(laws.map(l => l.y).filter(Boolean))].sort((a, b) => b - a);
+          const sel = document.getElementById("law-ano");
+          sel.innerHTML = `<option value="0">Todos os anos</option>` + years.map(y => `<option value="${{y}}">${{y}}</option>`).join("");
+          const topicCounts = {{}};
+          for (const l of laws) {{
+            const k = l.c || "outros";
+            topicCounts[k] = (topicCounts[k] || 0) + 1;
+          }}
+          const topicKeys = Object.keys(topicCounts).sort((a, b) => topicCounts[b] - topicCounts[a]);
+          const temaSel = document.getElementById("law-tema");
+          temaSel.innerHTML = `<option value="">Todos os temas</option>` + topicKeys.map(k =>
+            `<option value="${{esc(k)}}">${{esc(topicLabel(k))}} (${{fmt(topicCounts[k])}})</option>`
+          ).join("");
+          return laws;
+        }} catch (err) {{
+          if (activeView === "catalog") {{
+            document.getElementById("law-tbody").innerHTML = `<tr><td colspan="5" class="empty">Não foi possível carregar laws.json.</td></tr>`;
+          }}
+          throw err;
+        }} finally {{
+          catState.loading = false;
+          catalogPromise = null;
+          if (catState.laws && activeView === "catalog") {{
+            renderCatalog();
+          }}
+        }}
+      }})();
+      return catalogPromise;
     }}
     let ftReqSeq = 0;
     async function runFullTextSearch(rawQ) {{
@@ -1544,7 +1652,7 @@ def generate_site(
             ? `<span class="badge rev" title="Revogada por ${{esc(l.r)}}">Revogada</span>`
             : `<span class="badge ok">Em vigor</span>`;
           const achHtml = l.f > 0
-            ? `<button class="badge-btn" data-audit-q="${{esc(label)}}" type="button">${{l.f}}</button>`
+            ? `<a class="badge-btn" href="${{esc(auditLawHref(l.id))}}">${{l.f}}</a>`
             : `<span style="color:var(--text-muted)">0</span>`;
           return `
             <tr>
@@ -1560,44 +1668,102 @@ def generate_site(
               <td class="r">${{achHtml}}</td>
             </tr>`;
         }}).join("");
-        tbody.querySelectorAll("[data-open-id]").forEach(link => {{
-          link.addEventListener("click", e => {{
-            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-            e.preventDefault();
-            openLawModal(Number(link.dataset.openId));
-          }});
-        }});
-        tbody.querySelectorAll("[data-audit-q]").forEach(btn => {{
-          btn.addEventListener("click", () => {{
-            state.cat = "";
-            state.tipo = "";
-            state.ano = 0;
-            state.q = btn.dataset.auditQ;
-            state.page = 1;
-            setView("audit");
-            render();
-          }});
-        }});
       }}
       document.getElementById("law-page-info").textContent = `Página ${{catState.page}} / ${{totalPages}}`;
       document.getElementById("law-prev-btn").disabled = catState.page <= 1;
       document.getElementById("law-next-btn").disabled = catState.page >= totalPages;
     }}
-    async function openLawModal(id) {{
-      const law = (catState.laws || []).find(l => l.id === id);
-      if (!law) return;
+
+    function onLawLinkClick(e) {{
+      const link = e.target.closest("a[data-open-id]");
+      if (!link || !e.currentTarget.contains(link)) return;
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      const id = Number(link.dataset.openId);
+      const fromCatalog = e.currentTarget.id === "law-tbody";
+      openLawModal(id, {{
+        fromCatalog,
+        fallbackTitle: link.textContent.trim(),
+        fallbackUrl: link.getAttribute("href") || "",
+      }});
+    }}
+    document.getElementById("tbody").addEventListener("click", onLawLinkClick);
+    document.getElementById("law-tbody").addEventListener("click", onLawLinkClick);
+
+    let modalReqSeq = 0;
+    async function openLawModal(id, opts = {{}}) {{
+      const seq = ++modalReqSeq;
+      const fromCatalog = !!opts.fromCatalog;
+      const fallbackTitle = opts.fallbackTitle || "";
+      const fallbackUrl = opts.fallbackUrl && opts.fallbackUrl !== "#" ? opts.fallbackUrl : "";
       const modal = document.getElementById("law-modal");
-      const label = `${{law.t}} ${{law.n}}/${{law.y}}`;
-      document.getElementById("modal-title").textContent = label + (law.d ? ` · ${{law.d}}` : "");
-      document.getElementById("modal-sub").textContent = law.e || "";
+      const titleEl = document.getElementById("modal-title");
+      const subEl = document.getElementById("modal-sub");
+      const achadosLink = document.getElementById("modal-achados");
       const saplLink = document.getElementById("modal-sapl");
-      if (law.u) {{ saplLink.href = law.u; saplLink.style.display = ""; }}
-      else {{ saplLink.style.display = "none"; }}
       const pdfLink = document.getElementById("modal-pdf");
-      if (law.p) {{ pdfLink.href = law.p; pdfLink.style.display = ""; }}
-      else {{ pdfLink.style.display = "none"; }}
       const body = document.getElementById("modal-body");
-      modal.showModal();
+
+      function resetLinks(saplUrl) {{
+        achadosLink.removeAttribute("href");
+        achadosLink.textContent = "";
+        achadosLink.style.display = "none";
+        pdfLink.removeAttribute("href");
+        pdfLink.style.display = "none";
+        if (saplUrl) {{
+          saplLink.href = saplUrl;
+          saplLink.style.display = "";
+        }} else {{
+          saplLink.removeAttribute("href");
+          saplLink.style.display = "none";
+        }}
+      }}
+
+      if (!catState.laws) {{
+        titleEl.textContent = fallbackTitle || `Norma #${{id}}`;
+        subEl.textContent = "Carregando metadados da norma...";
+        resetLinks(fallbackUrl);
+        body.textContent = "Carregando...";
+        if (!modal.open) modal.showModal();
+        try {{
+          await loadCatalog();
+        }} catch (err) {{
+          if (seq !== modalReqSeq) return;
+          subEl.textContent = "Não foi possível carregar os metadados do catálogo.";
+          body.textContent = fallbackUrl
+            ? "Não foi possível carregar laws.json. Use o link SAPL acima para abrir o documento oficial."
+            : "Não foi possível carregar laws.json.";
+          return;
+        }}
+        if (seq !== modalReqSeq) return;
+      }}
+
+      const law = (catState.laws || []).find(l => l.id === id);
+      if (!law) {{
+        titleEl.textContent = fallbackTitle || `Norma #${{id}}`;
+        subEl.textContent = "Norma não encontrada no catálogo.";
+        resetLinks(fallbackUrl);
+        body.textContent = fallbackUrl
+          ? "Esta norma não foi encontrada em laws.json. Use o link SAPL acima para abrir o documento oficial."
+          : "Esta norma não foi encontrada em laws.json.";
+        if (!modal.open) modal.showModal();
+        return;
+      }}
+
+      const label = `${{law.t}} ${{law.n}}/${{law.y}}`;
+      titleEl.textContent = label + (law.d ? ` · ${{law.d}}` : "");
+      subEl.textContent = law.e || "";
+      resetLinks(law.u || fallbackUrl);
+      if (law.p) {{
+        pdfLink.href = law.p;
+        pdfLink.style.display = "";
+      }}
+      if (law.f > 0) {{
+        achadosLink.href = auditLawHref(law.id);
+        achadosLink.textContent = `Ver achados (${{fmt(law.f)}})`;
+        achadosLink.style.display = "";
+      }}
+      if (!modal.open) modal.showModal();
       if (!law.x) {{
         body.textContent = "Texto não extraído para esta norma. Consulte no SAPL ou no PDF oficial.";
         return;
@@ -1609,9 +1775,10 @@ def generate_site(
         txtCache.set(law.y, yearMap);
       }}
       const resolved = await yearMap;
+      if (seq !== modalReqSeq) return;
       const text = resolved[String(law.id)] || "Texto não disponível.";
       let html = esc(text);
-      if (catState.ftTokens.length) {{
+      if (fromCatalog && catState.ftTokens.length) {{
         const pat = catState.ftTokens.map(t => t.replace(/[.*+?^${{}}()|[\\]\\\\]/g, "\\\\$&")).join("|");
         if (pat) html = html.replace(new RegExp(`(${{pat}})`, "gi"), "<mark>$1</mark>");
       }}
@@ -1635,9 +1802,49 @@ def generate_site(
       if (isAudit) {{
         renderYearChart();
         renderLawsByYearChart();
+      }} else if (catState.laws) {{
+        renderCatalog();
       }} else {{
-        loadCatalog();
+        document.getElementById("law-tbody").innerHTML = `<tr><td colspan="5" class="empty">Carregando catálogo de leis...</td></tr>`;
+        loadCatalog().catch(() => {{
+          if (activeView === "catalog") {{
+            document.getElementById("law-tbody").innerHTML = `<tr><td colspan="5" class="empty">Não foi possível carregar laws.json.</td></tr>`;
+          }}
+        }});
       }}
+    }}
+
+    function applyHashRoute(hash = location.hash) {{
+      const route = parseAuditLawId(hash);
+      if (!route.isAudit) {{
+        setView(DATA.catalog_count > 0 ? "catalog" : "audit");
+        return;
+      }}
+      if (route.lawId > 0) {{
+        state.q = "";
+        state.cat = "";
+        state.tipo = "";
+        state.ano = 0;
+        state.lei = route.lawId;
+        state.page = 1;
+        searchInput.value = "";
+        setView("audit");
+        render();
+        const panel = document.getElementById("audit-findings-panel");
+        if (panel && typeof panel.scrollIntoView === "function") {{
+          panel.scrollIntoView({{ behavior: "smooth", block: "start" }});
+        }}
+        return;
+      }}
+      if (route.hasQuery) {{
+        history.replaceState(null, "", "#auditoria");
+      }}
+      if (state.lei !== 0) {{
+        state.lei = 0;
+        state.page = 1;
+      }}
+      setView("audit");
+      render();
     }}
 
     document.getElementById("tab-audit-count").textContent = fmt(DATA.rows.length);
@@ -1646,7 +1853,12 @@ def generate_site(
       document.getElementById("tab-catalog-count").textContent = fmt(DATA.catalog_count);
     }}
     document.getElementById("tab-audit").addEventListener("click", () => {{
-      history.replaceState(null, "", "#auditoria");
+      if (location.hash !== "#auditoria") history.replaceState(null, "", "#auditoria");
+      if (state.lei !== 0) {{
+        state.lei = 0;
+        state.page = 1;
+        render();
+      }}
       setView("audit");
     }});
     document.getElementById("tab-catalog").addEventListener("click", () => {{
@@ -1683,8 +1895,22 @@ def generate_site(
     document.getElementById("modal-close").addEventListener("click", () => {{
       document.getElementById("law-modal").close();
     }});
+    document.getElementById("law-modal").addEventListener("close", () => {{
+      modalReqSeq++;
+    }});
     document.getElementById("law-modal").addEventListener("click", e => {{
       if (e.target === e.currentTarget) e.currentTarget.close();
+    }});
+    document.getElementById("modal-achados").addEventListener("click", e => {{
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const href = e.currentTarget.getAttribute("href");
+      if (!href) return;
+      const modal = document.getElementById("law-modal");
+      if (modal.open) modal.close();
+      if (location.hash === href) {{
+        e.preventDefault();
+        applyHashRoute(href);
+      }}
     }});
     document.addEventListener("keydown", e => {{
       if (e.key === "/" && document.activeElement !== searchInput) {{
@@ -1692,9 +1918,8 @@ def generate_site(
         searchInput.focus();
       }}
     }});
-    if (DATA.catalog_count > 0 && location.hash !== "#auditoria") {{
-      setView("catalog");
-    }}
+    window.addEventListener("hashchange", () => applyHashRoute());
+    applyHashRoute();
   </script>
 </body>
 </html>
