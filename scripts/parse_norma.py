@@ -1195,25 +1195,34 @@ def _is_sentence_dot(text: str, pos: int) -> bool:
 _CLOSING_QUOTES = frozenset(('"', "”", "»", "’", "'"))
 
 
-_QUOTE_DELIMITERS = frozenset(('"', "“", "”", "‘", "«", "»"))
+_AMBIGUOUS_QUOTES = frozenset(('"', "“", "”", "‘"))
 
 
 def _inside_unclosed_quote(text: str, pos: int) -> bool:
-    """Return True if any quotation delimiter precedes ``pos`` in ``text[:pos]``.
+    """Return True if ``pos`` is inside an unclosed guillemet or preceded by an ambiguous quote.
 
-    Pairing quotation marks in raw extracted legislative text is inherently ambiguous because
-    quote glyphs also appear as inch/arcsecond marks (``12"``), arcminute marks (``02'``), and
-    trailing apostrophes (``James’``). Fail closed whenever any quote delimiter appears before
-    ``pos``, ignoring only intra-word apostrophes (letters on both sides).
+    Guillemets (``«``/``»``) have distinct opening and closing glyphs and do not double as
+    apostrophes, arcminute marks, or inch marks, so balanced guillemet pairs in prior articles do
+    not block later repeals (unmatched ``«`` or ``»`` still fail closed). Double and single quote
+    glyphs (``"``, ``“``, ``”``, ``‘``, ``’``, ``'``) are ambiguous with inch/arcsecond marks,
+    arcminute marks, and trailing apostrophes, so any occurrence before ``pos`` fails closed
+    (ignoring only intra-word apostrophes with letters on both sides).
     """
+    guillemet = 0
     prefix = text[:pos]
     for i, ch in enumerate(prefix):
-        if ch in _QUOTE_DELIMITERS:
+        if ch == "«":
+            guillemet += 1
+        elif ch == "»":
+            if guillemet == 0:
+                return True
+            guillemet -= 1
+        elif ch in _AMBIGUOUS_QUOTES:
             return True
-        if ch in ("'", "’"):
+        elif ch in ("'", "’"):
             if not (i > 0 and i + 1 < len(prefix) and prefix[i - 1].isalpha() and prefix[i + 1].isalpha()):
                 return True
-    return False
+    return guillemet > 0
 
 
 def _find_operative_clause_start(text: str, match_start: int, max_scan: int = 400) -> tuple[int, bool]:

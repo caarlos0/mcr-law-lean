@@ -14408,6 +14408,12 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
                 None,
             ),
             (
+                "proposta_rejeitada_guillemet_nao_fechado",
+                "Art. 1º Fica rejeitada a seguinte proposta:\n«A medida produz efeitos imediatos.\nArt. 2º Fica revogada a Lei nº 10/2010.\nArt. 3º Outra disposição.»\n",
+                "Art. 1º Aplica-se a Lei nº 10/2010.\n",
+                None,
+            ),
+            (
                 "inciso_condicional_caput",
                 "Art. 1º Se for constatada fraude, aplicam-se as seguintes medidas:\nI - Fica revogada a Lei nº 10/2010.\n",
                 "Art. 1º Aplica-se a Lei nº 10/2010.\n",
@@ -14468,6 +14474,21 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
                         rev_evs_g[0].trecho_exato.startswith(expect_prefix),
                         rev_evs_g[0].trecho_exato,
                     )
+
+        # 7b1. Balanced guillemet quotation in a prior article does not block a later repeal witness (P2)
+        ach_guil, _ = _run_fixture(
+            [
+                (lo_base, "Art. 1º Regra base.\n"),
+                (
+                    lo_qual,
+                    "Art. 1º Fica instituído o programa «Cidade Limpa».\nArt. 2º Fica revogada a Lei nº 10/2010.\n",
+                ),
+                (lo_src, "Art. 1º Aplica-se a Lei nº 10/2010.\n"),
+            ]
+        )
+        rem_guil = [a for a in ach_guil if a.categoria == "remissao_norma_revogada"]
+        self.assertEqual(len(rem_guil), 1)
+        self.assertEqual(rem_guil[0].extracao, "verificada_no_kernel")
 
         # 7b2. Nonbreaking space (U+00A0) in repeal clause verifies identically in Python and Lean (P2)
         ach_nbsp, _ = _run_fixture(
