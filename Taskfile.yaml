@@ -59,5 +59,4 @@ tasks:
     desc: Run tests, re-analyze cached corpus, and verify Lean proofs
     cmds:
       - task: test
-      - task: analyze
-      - task: build
+      - uv run python -m scripts.run_mcr --tipos {{.TIPOS}} --skip-fetch --skip-download --no-ocr --verify-lean

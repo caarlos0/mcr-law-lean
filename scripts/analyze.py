@@ -8,6 +8,7 @@ import json
 import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from typing import Literal
 
 from scripts.desig import decode_alinea, decode_artigo, decode_inciso, decode_paragrafo
 from scripts.parse_norma import ParsedArtigo, ParsedNorma, TextSpan
@@ -21,6 +22,13 @@ from scripts.quorum import (
 from scripts.sources.sapl import NormaMeta
 
 LC95_EFFECTIVE_DATE = 19980528
+
+Evidencia = Literal["source_extracted", "structurally_checked", "kernel_verified"]
+EVIDENCIA_VALUES: tuple[Evidencia, ...] = (
+    "source_extracted",
+    "structurally_checked",
+    "kernel_verified",
+)
 
 
 STRICT_MONTHS_PT = {
@@ -335,6 +343,7 @@ class Achado:
     teorema: str
     # Extra structured fields for Lean code generation
     payload: dict
+    evidencia: Evidencia = "structurally_checked"
     evidencias: list[EvidenciaFonte] = field(default_factory=list)
     extracao: str = "nao_verificada"
 
@@ -2029,6 +2038,7 @@ def write_results(
         "detalhe",
         "trecho",
         "teorema",
+        "evidencia",
     ]
     with (out_dir / "achados.csv").open("w", encoding="utf-8", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=csv_fields)

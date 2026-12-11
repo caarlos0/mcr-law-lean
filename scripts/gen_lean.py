@@ -1,4 +1,4 @@
-"""Generate Lean 4 theorems (checked with `decide +kernel`) from resultados/achados.json."""
+"""Generate Lean 4 theorem candidates (for checking with `decide +kernel`) from resultados/achados.json."""
 
 from __future__ import annotations
 
@@ -124,7 +124,11 @@ def _validate_item_evidence(item: dict) -> tuple[str, list[dict]]:
     return extracao, evidencias
 
 
-def _render_module(mod: str, items: list[dict]) -> tuple[str, int]:
+def _render_module(
+    mod: str,
+    items: list[dict],
+    seen_theorems: set[str] | None = None,
+) -> tuple[str, int]:
     lines = [
         "import BrLaw.Model",
         "import BrLaw.Texto",
@@ -137,7 +141,7 @@ def _render_module(mod: str, items: list[dict]) -> tuple[str, int]:
         f"# BrLaw.Achados.{mod}",
         "",
         "Arquivo gerado automaticamente por `scripts/gen_lean.py`.",
-        "Cada achado possui um teorema verificado pelo kernel (`decide +kernel`),",
+        "Cada achado gera uma proposição para checagem pelo kernel (`decide +kernel`),",
         "distinguindo decodificação verificada no kernel (`DataExtraidaConfere`) de",
         "regras sobre dados extraídos sem prova da extração (`RegraSobreDadosExtraidos`).",
         "-/",
@@ -145,10 +149,14 @@ def _render_module(mod: str, items: list[dict]) -> tuple[str, int]:
         "",
     ]
 
+    seen = seen_theorems if seen_theorems is not None else set()
     count = 0
     for item in items:
         cat = item["categoria"]
-        thm = item["teorema"]
+        thm = item.get("teorema") or ""
+        if not thm or thm in seen:
+            raise ValueError(f"Teorema duplicado ou vazio: {thm!r} (achado {item.get('id', '?')})")
+        seen.add(thm)
         payload = item["payload"]
         extracao, evidencias = _validate_item_evidence(item)
         comment = " ".join(
@@ -256,13 +264,16 @@ def _render_module(mod: str, items: list[dict]) -> tuple[str, int]:
                     f"BrLaw.Regras.faixasCompativeis "
                     f"{payload['lo1']} {payload['hi1']} {payload['lo2']} {payload['hi2']} = false"
                 )
-
-            if rule_prop is not None:
-                lines.append(
-                    f"theorem {thm} : BrLaw.Evidencia.RegraSobreDadosExtraidos {thm}_evidencias "
-                    f"({rule_prop}) := by decide +kernel"
+            else:
+                raise ValueError(
+                    f"Categoria desconhecida para geração Lean: {cat!r} (achado {item.get('id', '?')})"
                 )
-                count += 1
+
+            lines.append(
+                f"theorem {thm} : BrLaw.Evidencia.RegraSobreDadosExtraidos {thm}_evidencias "
+                f"({rule_prop}) := by decide +kernel"
+            )
+            count += 1
 
         lines.append("")
 
@@ -331,18 +342,26 @@ def generate_lean(
 
     # Render and validate all modules in memory before mutating any generated files.
     rendered_modules: list[tuple[str, str]] = []
+    seen_theorems: set[str] = set()
     total = 0
 
     if len(achados) <= shard_size:
-        content, n = _render_module(module_name, achados)
+        content, n = _render_module(module_name, achados, seen_theorems=seen_theorems)
         rendered_modules.append((module_name, content))
         total += n
     else:
         for idx in range(0, len(achados), shard_size):
             shard_mod = f"{module_name}{(idx // shard_size) + 1:03d}"
-            content, n = _render_module(shard_mod, achados[idx : idx + shard_size])
+            content, n = _render_module(
+                shard_mod,
+                achados[idx : idx + shard_size],
+                seen_theorems=seen_theorems,
+            )
             rendered_modules.append((shard_mod, content))
             total += n
+
+    if total != len(achados):
+        raise ValueError(f"Contagem de teoremas gerados ({total}) difere dos achados ({len(achados)})")
 
     faixas_path = achados_path.parent / "faixas_multa.json"
     if faixas_path.exists():

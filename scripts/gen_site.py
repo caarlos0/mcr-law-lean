@@ -10,6 +10,26 @@ from pathlib import Path
 from scripts.categorize import TOPIC_LABELS, categorize_law
 from scripts.extract_text import is_placeholder_text
 
+EVIDENCE_META = {
+    "source_extracted": (
+        "Dado extraído",
+        "O pipeline extraiu texto ou metadados. Nenhuma regra foi checada para este dado.",
+    ),
+    "structurally_checked": (
+        "Regra checada pelo analisador",
+        "O analisador aplicou uma regra aos valores extraídos. Este resultado não confirma a extração nem registra uma checagem do kernel.",
+    ),
+    "kernel_verified": (
+        "Proposição codificada verificada pelo Lean",
+        "O kernel do Lean aceitou a proposição sobre os valores codificados. Isso não confirma que esses valores correspondam ao texto ou aos metadados da fonte.",
+    ),
+}
+
+EVIDENCE_UNKNOWN = (
+    "Evidência não registrada",
+    "Este artefato não registra um estado de evidência reconhecido. Não presuma verificação pelo kernel nem fidelidade à fonte.",
+)
+
 CATEGORY_META = {
     "hierarquia_normativa": (
         "Hierarquia normativa",
@@ -34,7 +54,7 @@ CATEGORY_META = {
     "remissao_artigo_inexistente": (
         "Artigo inexistente",
         "high",
-        "Artigo cita um número de artigo que não existe na própria lei.",
+        "Norma cita um número de artigo que não aparece no texto extraído da norma referenciada.",
     ),
     "remissao_artigo_revogado": (
         "Artigo revogado",
@@ -74,7 +94,7 @@ CATEGORY_META = {
     "remissao_futura": (
         "Remissão futura",
         "med",
-        "Lei cita outra norma sancionada em data posterior à sua própria publicação.",
+        "Lei cita outra norma cuja data de sanção no catálogo é posterior à sua própria data de sanção.",
     ),
     "remissao_norma_revogada": (
         "Norma revogada",
@@ -84,7 +104,7 @@ CATEGORY_META = {
     "prazo_vencido_na_publicacao": (
         "Prazo vencido",
         "med",
-        "Lei entra em vigor fixando um prazo que já tinha expirado antes da publicação.",
+        "Texto fixa prazo anterior à data de publicação registrada no catálogo (ou à data de sanção quando a publicação não consta).",
     ),
     "clausula_revogacao_generica": (
         "Revogação genérica",
@@ -144,7 +164,7 @@ CATEGORY_META = {
     "palavra_repetida": (
         "Palavra repetida",
         "low",
-        "Repete a mesma palavra em sequência por erro de digitação no texto oficial.",
+        "Texto extraído apresenta a mesma palavra repetida em sequência (pode refletir digitação no original ou artefato de extração/OCR).",
     ),
 }
 
@@ -391,7 +411,7 @@ def _compact_rows(
                 "id": item.get("id", ""),
                 "categoria": item.get("categoria", ""),
                 "grau": item.get("grau", ""),
-                "extracao": item.get("extracao", "nao_verificada"),
+                "extracao": item.get("extracao") or "",
                 "tipo": tipo,
                 "ano": ano,
                 "norma_origem": norma_origem,
@@ -405,6 +425,7 @@ def _compact_rows(
                 "teorema": teorema,
                 "url_prova": theorem_urls.get(teorema, ""),
                 "tema": topic_by_norma.get(norma_origem, "outros"),
+                "evidencia": item.get("evidencia", ""),
             }
         )
     return rows
@@ -441,6 +462,8 @@ def generate_site(
             "resumo": resumo_embed,
             "rows": rows,
             "categories": CATEGORY_META,
+            "evidence": EVIDENCE_META,
+            "evidence_unknown": EVIDENCE_UNKNOWN,
             "topics": TOPIC_LABELS,
             "catalog_count": catalog_count,
         },
@@ -1045,6 +1068,18 @@ def generate_site(
     .badge.ok {{ color: var(--pos); background: var(--pos-bg); }}
     .badge.rev {{ color: var(--neg); background: var(--neg-bg); }}
     .badge.muted {{ color: var(--text-muted); background: var(--surface-subtle); }}
+    .badge.ev-checked {{ color: var(--accent); background: var(--accent-soft); }}
+    .ev-wrap {{ margin-top: 5px; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }}
+    .ev-badge {{ white-space: normal; line-height: 1.3; }}
+    .ev-desc {{ font-size: 11px; color: var(--text-muted); line-height: 1.35; }}
+    .evidence-note {{
+      padding: 8px 14px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-subtle);
+      font-size: 11.5px;
+      color: var(--text-secondary);
+      line-height: 1.45;
+    }}
     .badge-btn {{
       border: 1px solid var(--border);
       background: var(--surface-subtle);
@@ -1404,8 +1439,11 @@ def generate_site(
 
         <section class="panel" id="audit-findings-panel">
           <div class="panel-head">
-            <span class="panel-title">Achados verificados</span>
+            <span class="panel-title">Achados</span>
             <span class="panel-meta" id="match-count"></span>
+          </div>
+          <div class="evidence-note">
+            O selo de evidência indica o estágio da proposição codificada (extração, regra do analisador ou verificação pelo kernel do Lean). Nenhum selo confirma automaticamente a fidelidade da extração de PDF, OCR ou metadados do SAPL.
           </div>
           <div class="toolbar" id="active-filters" style="display:none"></div>
           <div class="table-scroll">
@@ -1522,6 +1560,11 @@ def generate_site(
   <script>
     const DATA = JSON.parse(document.getElementById("law-data").textContent);
     const {{ resumo, rows, categories }} = DATA;
+    const EVIDENCE = DATA.evidence || {{}};
+    const EVIDENCE_FALLBACK = DATA.evidence_unknown || [
+      "Evidência não registrada",
+      "Este artefato não registra um estado de evidência reconhecido. Não presuma verificação pelo kernel nem fidelidade à fonte.",
+    ];
     const PAGE_SIZE = 100;
     const state = {{ q: "", cat: "", tipo: "", ano: 0, lei: 0, page: 1 }};
     const originLawLabels = new Map();
@@ -1579,17 +1622,55 @@ def generate_site(
     function catLabel(c) {{ return (categories[c] && categories[c][0]) || c; }}
     function catSev(c) {{ return (categories[c] && categories[c][1]) || "low"; }}
     function catDesc(c) {{ return (categories[c] && categories[c][2]) || ""; }}
+    function evMeta(ev) {{
+      if (typeof ev === "string" && Object.prototype.hasOwnProperty.call(EVIDENCE, ev)) {{
+        return EVIDENCE[ev];
+      }}
+      return EVIDENCE_FALLBACK;
+    }}
+    function evLabel(ev) {{ return evMeta(ev)[0]; }}
+    function evDesc(ev) {{ return evMeta(ev)[1]; }}
+    function evClass(ev) {{
+      if (ev === "kernel_verified") return "ok";
+      if (ev === "structurally_checked") return "ev-checked";
+      return "muted";
+    }}
     const TOPICS = DATA.topics || {{}};
     function topicLabel(k) {{ return TOPICS[k] || k || "Outros"; }}
-    function extracaoLabel(e) {{
+    function extracaoClass(e, ev) {{
+      return (ev === "kernel_verified" && e === "verificada_no_kernel") ? "ok" : "muted";
+    }}
+    function extracaoLabel(e, ev) {{
+      if (ev !== "kernel_verified") {{
+        return e === "verificada_no_kernel"
+          ? "Decodificação no kernel pendente"
+          : "Escopo: regra sobre dados extraídos";
+      }}
       return e === "verificada_no_kernel"
         ? "Extração verificada no kernel"
         : "Regra sobre dados extraídos";
     }}
-    function extracaoDesc(e) {{
-      return e === "verificada_no_kernel"
-        ? "O kernel do Lean 4 decodifica o trecho exato da fonte e prova a regra sobre os valores decodificados."
-        : "O kernel do Lean 4 prova a regra sobre os valores extraídos pelo parser Python, acompanhados do trecho e do hash da fonte.";
+    function extracaoDesc(e, ev, hasSourceEv) {{
+      if (ev !== "kernel_verified") {{
+        if (e === "verificada_no_kernel") {{
+          return "Proposição gerada para decodificação do trecho no kernel do Lean 4; ainda não verificada pelo kernel.";
+        }}
+        return hasSourceEv
+          ? "Escopo da proposição: regra sobre valores extraídos pelo parser Python, acompanhados do trecho e do hash da fonte (verificação do kernel ainda não confirmada)."
+          : "Escopo da proposição: regra sobre valores extraídos pelo parser Python (sem metadados estruturados de trecho e hash nesta linha e sem verificação do kernel confirmada).";
+      }}
+      if (e === "verificada_no_kernel") {{
+        return "O kernel do Lean 4 decodifica o trecho exato da fonte e prova a regra sobre os valores decodificados.";
+      }}
+      return hasSourceEv
+        ? "O kernel do Lean 4 prova a regra sobre os valores extraídos pelo parser Python, acompanhados do trecho e do hash da fonte."
+        : "O kernel do Lean 4 prova a regra sobre os valores extraídos pelo parser Python (sem metadados estruturados de trecho e hash nesta linha).";
+    }}
+    function renderScopeBadge(r) {{
+      if (!r.extracao) return "";
+      const hasSourceEv = Array.isArray(r.evidencias) && r.evidencias.length > 0;
+      const cls = extracaoClass(r.extracao, r.evidencia);
+      return `<div style="margin-top:4px"><span class="badge ${{cls}}" title="${{esc(extracaoDesc(r.extracao, r.evidencia, hasSourceEv))}}">${{esc(extracaoLabel(r.extracao, r.evidencia))}}</span></div>`;
     }}
     function formatEvidenceLoc(ev) {{
       const parts = [];
@@ -1608,6 +1689,22 @@ def generate_site(
       return parts.join(" · ");
     }}
 
+    function achadosSummarySub(list) {{
+      const verifiedCount = list.filter(r => r.evidencia === "kernel_verified").length;
+      if (verifiedCount > 0) {{
+        return `${{verifiedCount.toLocaleString("pt-BR")}} / ${{list.length.toLocaleString("pt-BR")}} proposições verificadas pelo Lean`;
+      }}
+      const checkedCount = list.filter(r => r.evidencia === "structurally_checked").length;
+      if (checkedCount > 0) {{
+        return `${{checkedCount.toLocaleString("pt-BR")}} / ${{list.length.toLocaleString("pt-BR")}} checados pelo analisador`;
+      }}
+      const extractedCount = list.filter(r => r.evidencia === "source_extracted").length;
+      if (extractedCount > 0) {{
+        return `${{extractedCount.toLocaleString("pt-BR")}} / ${{list.length.toLocaleString("pt-BR")}} dados extraídos`;
+      }}
+      return "0 proposições verificadas pelo Lean";
+    }}
+
     function renderStats() {{
       const total = resumo.normas_no_catalogo || 0;
       const comTexto = resumo.normas_com_texto || 0;
@@ -1616,14 +1713,14 @@ def generate_site(
       const rev = resumo.normas_revogadas_detectadas || 0;
       const ach = resumo.total_achados || rows.length;
       const ocr = (resumo.extracao && resumo.extracao.ocr) || 0;
-      const kernelDecoded = rows.filter(r => r.extracao === "verificada_no_kernel").length;
       const highCount = rows.filter(r => catSev(r.categoria) === "high").length;
+      const achSub = achadosSummarySub(rows);
 
       const tiles = [
         ["Normas no catálogo", total.toLocaleString("pt-BR"), "SAPL", "neu", "LO, LC, LOM e Emendas"],
         ["Textos extraídos", comTexto.toLocaleString("pt-BR"), `${{pct.toFixed(1)}}%`, pctClass, ocr ? `${{ocr.toLocaleString("pt-BR")}} via OCR` : "Extração nativa + cache"],
         ["Normas revogadas", rev.toLocaleString("pt-BR"), `${{comTexto ? ((rev / comTexto) * 100).toFixed(1) : "0.0"}}%`, "neu", "Revogação expressa"],
-        ["Achados com prova", ach.toLocaleString("pt-BR"), highCount ? `${{highCount}} críticos` : "0 críticos", highCount ? "neg" : "pos", `${{kernelDecoded}} com extração no kernel · demais sobre dados extraídos`],
+        ["Achados", ach.toLocaleString("pt-BR"), highCount ? `${{highCount}} críticos` : "0 críticos", highCount ? "neg" : "pos", achSub],
       ];
 
       document.getElementById("stats").innerHTML = tiles.map(([label, val, delta, cls, sub]) => `
@@ -2207,7 +2304,7 @@ def generate_site(
 
       document.getElementById("tbody").innerHTML = slice.map(r => {{
         const idHtml = r.url_prova
-          ? `<a href="${{esc(r.url_prova)}}" target="_blank" rel="noopener" title="Ver prova em Lean 4 (${{esc(r.teorema)}})">${{esc(r.id)}} ↗</a>`
+          ? `<a href="${{esc(r.url_prova)}}" target="_blank" rel="noopener" title="Ver proposição em Lean (${{esc(r.teorema)}})">${{esc(r.id)}} ↗</a>`
           : esc(r.id);
         const origemHtml = r.origin_law_id != null
           ? `<a href="${{esc(r.url_origem || "#")}}" target="_blank" rel="noopener" data-open-id="${{r.origin_law_id}}">${{esc(r.norma_origem)}}</a>`
@@ -2215,8 +2312,7 @@ def generate_site(
         const alvoHtml = r.norma_alvo && r.norma_alvo !== r.norma_origem
           ? `<span style="color:var(--text-muted);margin:0 5px">→</span><a href="${{esc(r.url_alvo)}}" target="_blank" rel="noopener">${{esc(r.norma_alvo)}}</a>`
           : "";
-        const scopeCls = r.extracao === "verificada_no_kernel" ? "ok" : "muted";
-        const scopeBadge = `<span class="badge ${{scopeCls}}" title="${{esc(extracaoDesc(r.extracao))}}">${{esc(extracaoLabel(r.extracao))}}</span>`;
+        const scopeHtml = renderScopeBadge(r);
         const evs = Array.isArray(r.evidencias) ? r.evidencias : [];
         const evidenceHtml = evs.length
           ? `<div class="evidence-list">${{evs.map(ev => `
@@ -2234,7 +2330,11 @@ def generate_site(
               <span class="sev-dot sev-${{catSev(r.categoria)}}"></span>
               ${{esc(catLabel(r.categoria))}}
             </span>
-            <div style="margin-top:4px">${{scopeBadge}}</div>
+            <div class="ev-wrap">
+              <span class="badge ev-badge ${{evClass(r.evidencia)}}">${{esc(evLabel(r.evidencia))}}</span>
+              <div class="ev-desc">${{esc(evDesc(r.evidencia))}}</div>
+            </div>
+            ${{scopeHtml}}
           </td>
           <td>
             <div style="line-height:1.45">${{origemHtml}}${{alvoHtml}}</div>
