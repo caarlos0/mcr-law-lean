@@ -16,6 +16,15 @@ tasks:
     cmds:
       - uv run python -m unittest discover -s tests -v
 
+  test-lean-fixtures:
+    desc: Build BrLaw imports and run opted-in Lean kernel fixture tests
+    cmds:
+      - lake build BrLaw
+      - >-
+        RUN_LEAN_FIXTURES=1 uv run python -m unittest -v
+        tests.test_pipeline.TestParseAnalyzeAndGenLean.test_verified_evidence_theorems_under_lean
+        tests.test_pipeline.TestNegativeControlsAndEvidence.test_negative_control_theorems_under_lean
+
   build:
     desc: Build Lean 4 core and verify all generated theorems
     cmds:
@@ -56,7 +65,8 @@ tasks:
       - npx wrangler pages deploy docs --project-name={{.CF_PROJECT}}
 
   check:
-    desc: Run tests, re-analyze cached corpus, and verify Lean proofs
+    desc: Run tests, Lean kernel fixtures, re-analyze cached corpus, and verify Lean proofs
     cmds:
       - task: test
+      - task: test-lean-fixtures
       - uv run python -m scripts.run_mcr --tipos {{.TIPOS}} --skip-fetch --skip-download --no-ocr --verify-lean

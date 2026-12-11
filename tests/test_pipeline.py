@@ -16,6 +16,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from scripts.analyze import (
     EVIDENCIA_VALUES,
@@ -45,6 +46,15 @@ from scripts.parse_norma import parse_norma_text
 from scripts.run_mcr import emit_and_verify_outputs
 from scripts.sources.sapl import NormaMeta, save_catalog, save_votacoes_cache
 from scripts.urn import build_urn
+
+
+def _require_lean_fixture_lake(tc: unittest.TestCase, reason: str) -> str:
+    if os.environ.get("RUN_LEAN_FIXTURES") != "1":
+        tc.skipTest(f"Set RUN_LEAN_FIXTURES=1 to {reason}")
+    lake = shutil.which("lake")
+    tc.assertIsNotNone(lake, "RUN_LEAN_FIXTURES=1 requires `lake` in PATH")
+    assert lake is not None
+    return lake
 
 
 class TestUrnAndDesig(unittest.TestCase):
@@ -1522,7 +1532,7 @@ III - terceiro.
                 self.assertLess(ev.inicio, ev.fim)
                 self.assertEqual(text[ev.inicio : ev.fim], ev.trecho_exato)
 
-    def test_tampered_or_missing_verified_evidence_fails_generation_and_kernel(self) -> None:
+    def test_tampered_or_missing_verified_evidence_fails_generation(self) -> None:
         meta = NormaMeta(
             urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2024-06-15;7001",
             source_id=7001,
@@ -1607,28 +1617,66 @@ III - terceiro.
             self.assertEqual(shard2.read_text(encoding="utf-8"), prior_shard2)
             self.assertEqual(valid_root.read_text(encoding="utf-8"), prior_root)
 
-            lake = shutil.which("lake")
-            if lake:
-                repo_root = Path(__file__).resolve().parent.parent
-                ok = subprocess.run(
-                    [lake, "env", "lean", str(valid_lean)],
-                    cwd=repo_root,
-                    capture_output=True,
-                    text=True,
-                )
-                self.assertEqual(ok.returncode, 0, ok.stderr + ok.stdout)
+    def test_verified_evidence_theorems_under_lean(self) -> None:
+        lake = _require_lean_fixture_lake(self, "verify extracted-evidence theorems under Lean")
+        meta = NormaMeta(
+            urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2024-06-15;7001",
+            source_id=7001,
+            tipo_id=1,
+            tipo_sigla="LO",
+            tipo_descricao="Lei Ordinária",
+            numero="7001",
+            ano=2024,
+            data="2024-06-15",
+            data_publicacao="2024-06-20",
+            ementa="Teste data impossível",
+            url_norma="https://sapl.marechalcandidorondon.pr.leg.br/norma/7001",
+            url_pdf=None,
+        )
+        text = "Art. 1º O prazo encerra em 31 de abril de 2024.\n"
+        achados, summary = analyze_corpus([meta], {meta.urn: parse_norma_text(text)})
+        date_findings = [a for a in achados if a.categoria == "data_impossivel"]
+        self.assertEqual(len(date_findings), 1)
 
-                tampered_lean = root / "BrLaw" / "Achados" / "TamperedLean.lean"
-                tampered_code = valid_code.replace(" 31 4 2024 :=", " 30 2 2024 :=")
-                self.assertNotEqual(tampered_code, valid_code)
-                tampered_lean.write_text(tampered_code, encoding="utf-8")
-                bad = subprocess.run(
-                    [lake, "env", "lean", str(tampered_lean)],
-                    cwd=repo_root,
-                    capture_output=True,
-                    text=True,
-                )
-                self.assertNotEqual(bad.returncode, 0, "Tampered DataExtraidaConfere theorem unexpectedly compiled")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out_dir = root / "resultados"
+            write_results(date_findings, summary, out_dir)
+            achados_path = out_dir / "achados.json"
+            self.assertEqual(generate_lean(achados_path, root, module_name="Valid"), 1)
+            valid_lean = root / "BrLaw" / "Achados" / "Valid.lean"
+            valid_code = valid_lean.read_text(encoding="utf-8")
+
+            repo_root = Path(__file__).resolve().parent.parent
+            ok = subprocess.run(
+                [lake, "env", "lean", str(valid_lean)],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(ok.returncode, 0, ok.stderr + ok.stdout)
+
+            tampered_lean = root / "BrLaw" / "Achados" / "TamperedLean.lean"
+            tampered_code = valid_code.replace(" 31 4 2024 :=", " 30 2 2024 :=")
+            self.assertNotEqual(tampered_code, valid_code)
+            tampered_lean.write_text(tampered_code, encoding="utf-8")
+            bad = subprocess.run(
+                [lake, "env", "lean", str(tampered_lean)],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(bad.returncode, 0, "Tampered DataExtraidaConfere theorem unexpectedly compiled")
+
+    def test_lean_fixture_opt_in_fails_when_lake_missing(self) -> None:
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("RUN_LEAN_FIXTURES", None)
+            with self.assertRaises(unittest.SkipTest):
+                _require_lean_fixture_lake(self, "verify Lean fixtures")
+        with mock.patch.dict(os.environ, {"RUN_LEAN_FIXTURES": "1"}, clear=False):
+            with mock.patch("shutil.which", return_value=None):
+                with self.assertRaises(AssertionError):
+                    _require_lean_fixture_lake(self, "verify Lean fixtures")
 
     def test_generate_site_home_view_and_minimal_footer(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -5318,11 +5366,7 @@ class TestNegativeControlsAndEvidence(unittest.TestCase):
             )
 
     def test_negative_control_theorems_under_lean(self) -> None:
-        if os.environ.get("RUN_LEAN_FIXTURES") != "1":
-            self.skipTest("Set RUN_LEAN_FIXTURES=1 to verify negative-control theorems under Lean")
-
-        lake = shutil.which("lake")
-        self.assertIsNotNone(lake, "RUN_LEAN_FIXTURES=1 requires `lake` in PATH")
+        lake = _require_lean_fixture_lake(self, "verify negative-control theorems under Lean")
 
         cases = _build_negative_control_cases()
         items = []
