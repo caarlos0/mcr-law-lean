@@ -138,4 +138,13 @@ def saltos : List Desig → List (Desig × Desig)
     if nb > na + 1 then (a, b) :: saltos (b :: t) else saltos (b :: t)
   | _ => []
 
+/-- `true` se `dups` é não vazia e toda designação em `dups` ocorre mais de uma vez em `seq`. -/
+def todosDuplicados (seq dups : List Desig) : Bool :=
+  let encontrados := duplicados seq
+  !dups.isEmpty && dups.all (fun d => encontrados.contains d)
+
+/-- `true` se `(anterior, posterior)` ocorre como salto consecutivo em `seq`. -/
+def temSalto (seq : List Desig) (anterior posterior : Desig) : Bool :=
+  (saltos seq).contains (anterior, posterior)
+
 end BrLaw

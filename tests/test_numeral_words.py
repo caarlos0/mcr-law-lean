@@ -386,7 +386,9 @@ e 10% (dez por cento), além de R$ 100,00 e R$ 200,00 (duzentos reais).
             generate_lean(out_dir / "achados.json", root, module_name="Mcr")
             lean_code = (root / "BrLaw" / "Achados" / "Mcr.lean").read_text(encoding="utf-8")
             self.assertIn(
-                f"theorem {finding.teorema} : BrLaw.Evidencia.RegraSobreDadosExtraidos {finding.teorema}_evidencias ((90000000 : Nat) ≠ 80000000) := by decide +kernel",
+                f"theorem {finding.teorema} : BrLaw.Evidencia.NumeralExtensoDivergenteExtraidoConfere "
+                f"{finding.teorema}_evidencia (some {finding.teorema}_evidencia_data) "
+                f"(.centavos .crReal) 90000000 80000000 := by decide +kernel",
                 lean_code,
             )
 
@@ -530,18 +532,18 @@ Art. 1º A alíquota será de 0,89% (vinte centésimos por cento) e a multa de 0
             self.assertEqual(n, len(achados))
             lean_code = (root / "BrLaw" / "Achados" / "Mcr.lean").read_text(encoding="utf-8")
             self.assertIn(
-                f"theorem {first.teorema} : BrLaw.Evidencia.RegraSobreDadosExtraidos "
-                f"{first.teorema}_evidencias ((100001 : Nat) ≠ 100000) := by decide +kernel",
+                f"theorem {first.teorema} : BrLaw.Evidencia.NumeralExtensoDivergenteExtraidoConfere "
+                f"{first.teorema}_evidencia none (.centavos .brl) 100001 100000 := by decide +kernel",
                 lean_code,
             )
             self.assertIn(
-                f"theorem {second.teorema} : BrLaw.Evidencia.RegraSobreDadosExtraidos "
-                f"{second.teorema}_evidencias ((89 : Nat) ≠ 20) := by decide +kernel",
+                f"theorem {second.teorema} : BrLaw.Evidencia.NumeralExtensoDivergenteExtraidoConfere "
+                f"{second.teorema}_evidencia none .centesimosPercentuais 89 20 := by decide +kernel",
                 lean_code,
             )
             self.assertIn(
-                f"theorem {third.teorema} : BrLaw.Evidencia.RegraSobreDadosExtraidos "
-                f"{third.teorema}_evidencias ((5 : Nat) ≠ 50) := by decide +kernel",
+                f"theorem {third.teorema} : BrLaw.Evidencia.NumeralExtensoDivergenteExtraidoConfere "
+                f"{third.teorema}_evidencia none .centesimosPercentuais 5 50 := by decide +kernel",
                 lean_code,
             )
 

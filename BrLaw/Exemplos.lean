@@ -111,8 +111,14 @@ theorem exemplo_data_evidencia_confere :
 theorem exemplo_data_evidencia_adulterada_rejeitada :
     ¬ Evidencia.DataExtraidaConfere evidenciaDataExemplo 30 2 2024 := by decide +kernel
 
-def evidenciaDataVarianteNaoSuportada : Evidencia.FonteTrecho :=
+def evidenciaDataOrdinalExemplo : Evidencia.FonteTrecho :=
   { evidenciaDataExemplo with trechoExato := "31º de abril de 2024" }
+
+theorem exemplo_data_ordinal_evidencia_confere :
+    Evidencia.DataExtraidaConfere evidenciaDataOrdinalExemplo 31 4 2024 := by decide +kernel
+
+def evidenciaDataVarianteNaoSuportada : Evidencia.FonteTrecho :=
+  { evidenciaDataExemplo with trechoExato := "31/04/2024" }
 
 theorem exemplo_data_variante_nao_decodificada :
     Evidencia.decodificarDataExtenso evidenciaDataVarianteNaoSuportada.trechoExato = none := by
@@ -250,6 +256,185 @@ theorem exemplo_lc95_evidencia_data_invalida_rejeitada :
       evidenciaArtigoLC95Base
       { evidenciaSancaoLC95Base with trechoExato := "\"data\":\"2024-02-30\"" }
       10 true true 20240230 := by decide +kernel
+
+def evidenciaCatalogoSancaoExemplo : Evidencia.FonteTrecho :=
+  { papel := "metadado_sancao"
+    tipoFonte := .catalogoSapl
+    urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2024-06-15;10"
+    sourceId := 10
+    snapshot := "metadata.json"
+    sha256 := "1111111111111111111111111111111111111111111111111111111111111111"
+    trechoExato := "\"data\":\"2024-06-15\""
+    inicio := 0
+    fim := 19
+    linhaInicio := 1
+    linhaFim := 1
+    ponteiroJson := "/data" }
+
+def evidenciaCatalogoPubExemplo : Evidencia.FonteTrecho :=
+  { evidenciaCatalogoSancaoExemplo with
+    papel := "metadado_publicacao"
+    trechoExato := "\"data_publicacao\":\"2024-06-10\""
+    fim := 30
+    ponteiroJson := "/data_publicacao" }
+
+theorem exemplo_publicacao_anterior_sancao_confere :
+    Evidencia.PublicacaoAnteriorSancaoExtraidaConfere
+      evidenciaCatalogoSancaoExemplo evidenciaCatalogoPubExemplo 20240615 20240610 := by
+  decide +kernel
+
+theorem exemplo_publicacao_anterior_sancao_sha_divergente_rejeitada :
+    ¬ Evidencia.PublicacaoAnteriorSancaoExtraidaConfere
+      evidenciaCatalogoSancaoExemplo
+      { evidenciaCatalogoPubExemplo with sha256 := "2222" }
+      20240615 20240610 := by
+  decide +kernel
+
+def evidenciaPrazoExemplo : Evidencia.FonteTrecho :=
+  { papel := "prazo_citado"
+    tipoFonte := .textoExtraido
+    urn := evidenciaCatalogoPubExemplo.urn
+    sourceId := 10
+    snapshot := "txt/10.txt"
+    sha256 := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    trechoExato := "entrega até o dia 1º de junho de 2024"
+    inicio := 12
+    fim := 49
+    linhaInicio := 2
+    linhaFim := 2
+    ponteiroJson := "" }
+
+def evidenciaPrazoPubExemplo : Evidencia.FonteTrecho :=
+  { evidenciaCatalogoPubExemplo with
+    papel := "data_publicacao"
+    snapshot := "catalog.json?source_id=10" }
+
+theorem exemplo_prazo_vencido_confere :
+    Evidencia.PrazoVencidoExtraidoConfere
+      evidenciaPrazoExemplo evidenciaPrazoPubExemplo 20240601 20240610 := by
+  decide +kernel
+
+theorem exemplo_prazo_fallback_data_rejeitado :
+    ¬ Evidencia.PrazoVencidoExtraidoConfere
+      evidenciaPrazoExemplo
+      { evidenciaPrazoPubExemplo with
+        trechoExato := "\"data\":\"2024-06-10\""
+        ponteiroJson := "/data" }
+      20240601 20240610 := by
+  decide +kernel
+
+def evidenciaNumeralBrlExemplo : Evidencia.FonteTrecho :=
+  { papel := "numeral_extenso"
+    tipoFonte := .textoExtraido
+    urn := evidenciaDataExemplo.urn
+    sourceId := 30
+    snapshot := "txt/30.txt"
+    sha256 := evidenciaDataExemplo.sha256
+    trechoExato := "R$ 1.000,00 (dois mil reais)"
+    inicio := 10
+    fim := 38
+    linhaInicio := 3
+    linhaFim := 3
+    ponteiroJson := "" }
+
+theorem exemplo_numeral_brl_confere :
+    Evidencia.NumeralExtensoDivergenteExtraidoConfere
+      evidenciaNumeralBrlExemplo none (.centavos .brl) 100000 200000 := by
+  decide +kernel
+
+theorem exemplo_numeral_brl_adulterado_rejeitado :
+    ¬ Evidencia.NumeralExtensoDivergenteExtraidoConfere
+      evidenciaNumeralBrlExemplo none (.centavos .brl) 100000 300000 := by
+  decide +kernel
+
+def evidenciaNumeralPctExemplo : Evidencia.FonteTrecho :=
+  { evidenciaNumeralBrlExemplo with trechoExato := "8,9% (vinte por cento)" }
+
+theorem exemplo_numeral_pct_confere :
+    Evidencia.NumeralExtensoDivergenteExtraidoConfere
+      evidenciaNumeralPctExemplo none .centesimosPercentuais 890 2000 := by
+  decide +kernel
+
+def evidenciaNumeralCrExemplo : Evidencia.FonteTrecho :=
+  { evidenciaNumeralBrlExemplo with
+    trechoExato := "Cr$ 1.000,00 (dois mil cruzeiros)" }
+
+def evidenciaDataNormaCrExemplo : Evidencia.FonteTrecho :=
+  { papel := "data_norma"
+    tipoFonte := .catalogoSapl
+    urn := evidenciaDataExemplo.urn
+    sourceId := 30
+    snapshot := "catalog.json?source_id=30"
+    sha256 := "3333333333333333333333333333333333333333333333333333333333333333"
+    trechoExato := "\"data\":\"1992-05-10\""
+    inicio := 0
+    fim := 19
+    linhaInicio := 1
+    linhaFim := 1
+    ponteiroJson := "/data" }
+
+theorem exemplo_numeral_cr_com_data_confere :
+    Evidencia.NumeralExtensoDivergenteExtraidoConfere
+      evidenciaNumeralCrExemplo (some evidenciaDataNormaCrExemplo)
+      (.centavos .cr) 100000 200000 := by
+  decide +kernel
+
+theorem exemplo_numeral_cr_sem_data_rejeitado :
+    ¬ Evidencia.NumeralExtensoDivergenteExtraidoConfere
+      evidenciaNumeralCrExemplo none (.centavos .cr) 100000 200000 := by
+  decide +kernel
+
+def evidenciaBlocoCreditoExemplo : Evidencia.FonteTrecho :=
+  { papel := "bloco_credito"
+    tipoFonte := .textoExtraido
+    urn := evidenciaDataExemplo.urn
+    sourceId := 30
+    snapshot := "txt/30.txt"
+    sha256 := evidenciaDataExemplo.sha256
+    trechoExato :=
+      "Crédito Adicional Suplementar, no valor de R$ 100.000,00\n" ++
+      "3.3.90.30.00 Material de Consumo R$ 40.000,00\n" ++
+      "3.3.90.39.00 Serviços de Terceiros R$ 50.000,00\n" ++
+      "TOTAL R$ 100.000,00"
+    inicio := 0
+    fim := 168
+    linhaInicio := 1
+    linhaFim := 4
+    ponteiroJson := "" }
+
+theorem exemplo_credito_soma_incorreta_confere :
+    Evidencia.CreditoAdicionalSomaIncorretaExtraidaConfere
+      evidenciaBlocoCreditoExemplo 10000000 [4000000, 5000000] := by
+  decide +kernel
+
+theorem exemplo_credito_soma_incorreta_adulterada_rejeitada :
+    ¬ Evidencia.CreditoAdicionalSomaIncorretaExtraidaConfere
+      evidenciaBlocoCreditoExemplo 10000000 [4000000, 6000000] := by
+  decide +kernel
+
+def evidenciaFaixaMultaExemplo : Evidencia.FonteTrecho :=
+  { papel := "faixa_multa"
+    tipoFonte := .textoExtraido
+    urn := evidenciaDataExemplo.urn
+    sourceId := 30
+    snapshot := "txt/30.txt"
+    sha256 := evidenciaDataExemplo.sha256
+    trechoExato := "multa de R$ 500,00 a R$ 100,00"
+    inicio := 10
+    fim := 40
+    linhaInicio := 4
+    linhaFim := 4
+    ponteiroJson := "" }
+
+theorem exemplo_faixa_multa_invertida_confere :
+    Evidencia.FaixaMultaInvertidaExtraidaConfere
+      evidenciaFaixaMultaExemplo 50000 10000 .brl := by
+  decide +kernel
+
+theorem exemplo_faixa_multa_unidade_trocada_rejeitada :
+    ¬ Evidencia.FaixaMultaInvertidaExtraidaConfere
+      evidenciaFaixaMultaExemplo 50000 10000 .ufm := by
+  decide +kernel
 
 theorem exemplo_quorum_maioria_absoluta_limite_12 :
     Quorum.avaliar .maioriaAbsoluta (some 12) (some ⟨7, 5, 0⟩) = .atingiu := by decide +kernel
@@ -512,23 +697,14 @@ theorem exemplo_remissao_artigo_revogado_inline_rejeitado :
       { evRevArt5 with trechoExato := "(Revogado)" } catRev1Ex
       .sancaoCatalogo 20251231 500 0 .quebrouEmVida := by decide +kernel
 
--- 5) remissao_artigo_inexistente (positivo + artigo presente rejeitado)
-private def evCab1 : Evidencia.FonteTrecho :=
-  mkTxt "artigo_alvo_001" "urn:alvo:200" "sha_txt_200" "Art. 1º" 200 0 7
-private def evCab2 : Evidencia.FonteTrecho :=
-  mkTxt "artigo_alvo_002" "urn:alvo:200" "sha_txt_200" "Art. 2º" 200 40 47
-private def evCab3 : Evidencia.FonteTrecho :=
-  mkTxt "artigo_alvo_003" "urn:alvo:200" "sha_txt_200" "Art. 3º" 200 80 87
-private def evEncAlvo : Evidencia.FonteTrecho :=
-  mkTxt "encerramento_alvo" "urn:alvo:200" "sha_txt_200" "Esta Lei entra em vigor na data de sua publicação." 200 120 170
+-- 5) Controles de cláusula de revogação com pontuação terminal vs qualificador parcial
+theorem exemplo_revogacao_clausula_com_ponto_confere :
+    Evidencia.decodificarClausulaRevogacao "Fica revogada a Lei nº 10/2010." =
+      some ⟨⟨.lo, 10, 2010⟩, 0, none, .clausulaOperativa⟩ := by decide +kernel
 
-theorem exemplo_remissao_artigo_inexistente_confere :
-    Evidencia.RemissaoArtigoInexistenteConfere
-      evCitAlvo catOrigEx catAlvoEx [evCab1, evCab2, evCab3] evEncAlvo 500 0 := by decide +kernel
-
-theorem exemplo_remissao_artigo_inexistente_presente_rejeitado :
-    ¬ Evidencia.RemissaoArtigoInexistenteConfere
-      evCitAlvo catOrigEx catAlvoEx [evCab1, evCab2, evCab3, evArt5Alvo] evEncAlvo 500 0 := by decide +kernel
+theorem exemplo_revogacao_qualificada_rejeitada :
+    Evidencia.decodificarClausulaRevogacao
+      "Fica revogada a Lei nº 10/2010 apenas quanto aos benefícios fiscais." = none := by decide +kernel
 
 -- 6) quorum_insuficiente (positivo + precedência URN/label/tipo + controles negativos)
 private def catQuorumEx : Evidencia.EvidenciaCatalogo :=
@@ -597,5 +773,148 @@ theorem exemplo_quorum_evidencia_membros_zero_rejeitado :
 theorem exemplo_quorum_evidencia_limiar_adulterado_rejeitado :
     ¬ Quorum.QuorumInsuficienteConfere
       catQuorumEx evVoteOk evCfgOk .maioriaAbsoluta 13 8 6 5 1 9002 7002 := by decide +kernel
+
+private def mkRecorte (papel trecho : String) : Evidencia.FonteTrecho :=
+  { evidenciaDataExemplo with papel := papel, trechoExato := trecho }
+
+-- 1. palavra_repetida (positivo + negativos/adulteração)
+theorem exemplo_palavra_repetida_confere :
+    Evidencia.PalavraRepetidaExtraidaConfere
+      (mkRecorte "palavra_repetida" "Conselho conselho") "conselho" "conselho" := by decide +kernel
+
+theorem exemplo_palavra_repetida_acento_confere :
+    Evidencia.PalavraRepetidaExtraidaConfere
+      (mkRecorte "palavra_repetida" "Órgão órgão") "órgão" "órgão" := by decide +kernel
+
+theorem exemplo_palavra_repetida_adulterada_rejeitada :
+    ¬ Evidencia.PalavraRepetidaExtraidaConfere
+      (mkRecorte "palavra_repetida" "conselho conselho") "outra" "outra" := by decide +kernel
+
+theorem exemplo_palavra_repetida_espaco_duplo_rejeitada :
+    ¬ Evidencia.PalavraRepetidaExtraidaConfere
+      (mkRecorte "palavra_repetida" "conselho  conselho") "conselho" "conselho" := by decide +kernel
+
+theorem exemplo_palavra_repetida_simbolo_multiplicacao_rejeitada :
+    ¬ Evidencia.PalavraRepetidaExtraidaConfere
+      (mkRecorte "palavra_repetida" "a×b a×b") "a×b" "a×b" := by decide +kernel
+
+-- 2. Duplicados (artigo, parágrafo, inciso, alínea)
+theorem exemplo_duplicado_artigo_confere :
+    Evidencia.DuplicadoExtraidoConfere
+      (mkRecorte "recorte_estrutural" "Art. 2º Primeiro.\nArt. 2º Segundo.")
+      .artigo [200] := by decide +kernel
+
+theorem exemplo_duplicado_paragrafo_confere :
+    Evidencia.DuplicadoExtraidoConfere
+      (mkRecorte "recorte_estrutural" "§ 2º A.\n§ 2º B.")
+      .paragrafo [200] := by decide +kernel
+
+theorem exemplo_duplicado_inciso_confere :
+    Evidencia.DuplicadoExtraidoConfere
+      (mkRecorte "recorte_estrutural" "II - primeiro;\nII - segundo.")
+      .inciso [200] := by decide +kernel
+
+theorem exemplo_duplicado_alinea_confere :
+    Evidencia.DuplicadoExtraidoConfere
+      (mkRecorte "recorte_estrutural" "b) primeiro;\nb) segundo.")
+      .alinea [200] := by decide +kernel
+
+theorem exemplo_duplicado_adulterado_rejeitado :
+    ¬ Evidencia.DuplicadoExtraidoConfere
+      (mkRecorte "recorte_estrutural" "Art. 2º Primeiro.\nArt. 2º Segundo.")
+      .artigo [200, 300] := by decide +kernel
+
+theorem exemplo_duplicado_cruza_pai_rejeitado :
+    ¬ Evidencia.DuplicadoExtraidoConfere
+      (mkRecorte "recorte_estrutural" "Art. 1º A:\nI - um;\nArt. 2º B:\nI - dois.")
+      .inciso [100] := by decide +kernel
+
+theorem exemplo_duplicado_romano_nao_canonico_rejeitado :
+    ¬ Evidencia.DuplicadoExtraidoConfere
+      (mkRecorte "recorte_estrutural" "I - um;\nIIV - invalido;\nI - dois.")
+      .inciso [100] := by decide +kernel
+
+theorem exemplo_duplicado_letra_parentese_rejeitado :
+    ¬ Evidencia.DuplicadoExtraidoConfere
+      (mkRecorte "recorte_estrutural" "D) um;\nD) dois.")
+      .inciso [50000] := by decide +kernel
+
+-- 3. Saltos (artigo, parágrafo, inciso, alínea)
+theorem exemplo_salto_artigo_confere :
+    Evidencia.SaltoExtraidoConfere
+      (mkRecorte "recorte_estrutural" "Art. 2º Segundo.\nArt. 4º Quarto.")
+      .artigo 200 400 := by decide +kernel
+
+theorem exemplo_salto_paragrafo_confere :
+    Evidencia.SaltoExtraidoConfere
+      (mkRecorte "recorte_estrutural" "§ 1º Um.\n§ 3º Três.")
+      .paragrafo 100 300 := by decide +kernel
+
+theorem exemplo_salto_inciso_confere :
+    Evidencia.SaltoExtraidoConfere
+      (mkRecorte "recorte_estrutural" "I - um;\nIII - três.")
+      .inciso 100 300 := by decide +kernel
+
+theorem exemplo_salto_alinea_confere :
+    Evidencia.SaltoExtraidoConfere
+      (mkRecorte "recorte_estrutural" "a) um;\nc) três.")
+      .alinea 100 300 := by decide +kernel
+
+theorem exemplo_salto_com_irmao_revogado_rejeitado :
+    ¬ Evidencia.SaltoExtraidoConfere
+      (mkRecorte "recorte_estrutural" "§ 1º Um.\n§ 2º (Revogado).\n§ 3º Três.")
+      .paragrafo 100 300 := by decide +kernel
+
+theorem exemplo_salto_com_omissis_rejeitado :
+    ¬ Evidencia.SaltoExtraidoConfere
+      (mkRecorte "recorte_estrutural" "Art. 2º Segundo.\n(omissis)\nArt. 4º Quarto.")
+      .artigo 200 400 := by decide +kernel
+
+theorem exemplo_salto_com_seguinte_redacao_rejeitado :
+    ¬ Evidencia.SaltoExtraidoConfere
+      (mkRecorte "recorte_estrutural" "Art. 2º Passa a vigorar com a seguinte redação:\nArt. 4º Quarto.")
+      .artigo 200 400 := by decide +kernel
+
+theorem exemplo_salto_referencia_quebrada_rejeitada :
+    ¬ Evidencia.SaltoExtraidoConfere
+      (mkRecorte "recorte_estrutural" "Art. 2º Nos termos do\nArt. 4º desta lei.")
+      .artigo 200 400 := by decide +kernel
+
+-- 4. Coexistência de Parágrafo único com § nº
+theorem exemplo_coexistencia_paragrafo_unico_confere :
+    Evidencia.CoexistenciaParagrafoUnicoConfere
+      (mkRecorte "recorte_estrutural" "Art. 1º Regra.\nParágrafo único. Único.\n§ 1º Numerado.")
+      [1, 100] := by decide +kernel
+
+theorem exemplo_coexistencia_revogado_rejeitada :
+    ¬ Evidencia.CoexistenciaParagrafoUnicoConfere
+      (mkRecorte "recorte_estrutural" "Art. 1º Regra.\nParágrafo único. (Revogado).\n§ 1º Numerado.")
+      [1, 100] := by decide +kernel
+
+theorem exemplo_coexistencia_cruza_artigo_rejeitada :
+    ¬ Evidencia.CoexistenciaParagrafoUnicoConfere
+      (mkRecorte "recorte_estrutural" "Art. 1º Regra.\nParágrafo único. Único.\nArt. 2º Outro.\n§ 1º Numerado.")
+      [1, 100] := by decide +kernel
+
+-- 5. § 1º isolado (paragrafo_unico_numerado)
+theorem exemplo_paragrafo_unico_numerado_proximo_artigo_confere :
+    Evidencia.ParagrafoUnicoNumeradoConfere
+      (mkRecorte "recorte_estrutural" "Art. 1º Regra.\n§ 1º Único numerado.\nArt. 2º Vigência.")
+      100 := by decide +kernel
+
+theorem exemplo_paragrafo_unico_numerado_fim_norma_confere :
+    Evidencia.ParagrafoUnicoNumeradoConfere
+      (mkRecorte "recorte_estrutural" "Art. 1º Regra.\n§ 1º Único numerado.\nGabinete do Prefeito, 2024.")
+      100 := by decide +kernel
+
+theorem exemplo_paragrafo_unico_numerado_sem_fronteira_rejeitado :
+    ¬ Evidencia.ParagrafoUnicoNumeradoConfere
+      (mkRecorte "recorte_estrutural" "Art. 1º Regra.\n§ 1º Único numerado.")
+      100 := by decide +kernel
+
+theorem exemplo_paragrafo_unico_numerado_com_revogado_rejeitado :
+    ¬ Evidencia.ParagrafoUnicoNumeradoConfere
+      (mkRecorte "recorte_estrutural" "Art. 1º Regra.\n§ 1º Único numerado.\n§ 2º (Revogado).\nArt. 2º Vigência.")
+      100 := by decide +kernel
 
 end BrLaw.Exemplos

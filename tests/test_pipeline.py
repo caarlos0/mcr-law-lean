@@ -29,9 +29,14 @@ from scripts.analyze import (
     analyze_corpus,
     canonical_catalog_record,
     catalog_record_evidence,
+    decode_repeated_word_pair_strict,
     resolve_catalog_evidence,
     resolve_quorum_config_evidence,
     resolve_vote_evidence,
+    verify_coexistencia_paragrafo_unico_strict,
+    verify_duplicado_recorte_strict,
+    verify_paragrafo_unico_numerado_strict,
+    verify_salto_recorte_strict,
     write_results,
 )
 from scripts.categorize import categorize_law
@@ -283,7 +288,8 @@ Art. 3º Esta lei entra em vigor na data de sua publicação.
             self.assertIn("decide +kernel", lean_code)
             self.assertIn("BrLaw.Evidencia.DataExtraidaConfere", lean_code)
             self.assertIn("BrLaw.Evidencia.RemissaoNormaRevogadaConfere", lean_code)
-            self.assertIn("BrLaw.Evidencia.RemissaoArtigoInexistenteConfere", lean_code)
+            self.assertNotIn("BrLaw.Evidencia.RemissaoArtigoInexistenteConfere", lean_code)
+            self.assertIn("RegraSobreDadosExtraidos", lean_code)
 
             site_rows = generate_site(out_dir, root / "docs" / "index.html")
             self.assertEqual(site_rows, len(achados))
@@ -438,11 +444,11 @@ Art. 4º Revogam-se as disposições em contrário.
             self.assertEqual(n, len(achados))
             lean_code = (root / "BrLaw" / "Achados" / "Mcr.lean").read_text(encoding="utf-8")
             self.assertIn("BrLaw.Regras.podeAlterar", lean_code)
-            self.assertIn("BrLaw.Regras.conflitoParagrafoUnico", lean_code)
+            self.assertIn("BrLaw.Evidencia.CoexistenciaParagrafoUnicoConfere", lean_code)
             self.assertIn("BrLaw.Evidencia.RevogacaoDuplicadaConfere", lean_code)
             self.assertIn("BrLaw.Evidencia.RemissaoFuturaConfere", lean_code)
-            self.assertIn("BrLaw.Regras.somaConfere", lean_code)
-            self.assertIn("BrLaw.Regras.publicacaoAnteriorSancao", lean_code)
+            self.assertIn("BrLaw.Evidencia.CreditoAdicionalSomaIncorretaExtraidaConfere", lean_code)
+            self.assertIn("BrLaw.Evidencia.PublicacaoAnteriorSancaoExtraidaConfere", lean_code)
             self.assertIn("BrLaw.Regras.clausulaRevogacaoGenericaProibida", lean_code)
 
     def test_audit_false_positive_guards(self) -> None:
@@ -1212,9 +1218,9 @@ III - terceiro.
             self.assertEqual(n, len(achados_full))
             lean_code = (root / "BrLaw" / "Achados" / "Mcr.lean").read_text(encoding="utf-8")
             self.assertIn("BrLaw.Evidencia.ArtigoFormatacaoLC95Confere", lean_code)
-            self.assertIn("BrLaw.Regras.paragrafoNumeradoIsolado", lean_code)
-            self.assertIn("BrLaw.duplicados", lean_code)
-            self.assertIn("BrLaw.saltos", lean_code)
+            self.assertIn("BrLaw.Evidencia.ParagrafoUnicoNumeradoConfere", lean_code)
+            self.assertIn("BrLaw.Evidencia.DuplicadoExtraidoConfere", lean_code)
+            self.assertIn("BrLaw.Evidencia.SaltoExtraidoConfere", lean_code)
             self.assertIn("Artigo 7º", lean_code)
             self.assertEqual(lean_code.count(":= by decide +kernel"), len(achados_full))
             for line in lean_code.splitlines():
@@ -1746,7 +1752,7 @@ III - terceiro.
                 "Parágrafo único. Detalhe único.\n"
                 "§ 1º Primeiro parágrafo conflitante.\n"
                 "Art. 2º Aplica-se a Lei nº 5400/2022 e o art. 2º da Lei Complementar nº 10/2010.\n"
-                "Art. 2º O relatório será entregue até 31 de abril de 2024 e até 31º de abril de 2024, "
+                "Art. 2º O relatório será entregue até 31 de abril de 2024, até 31º de abril de 2024 e até 31 de abríl de 2024, "
                 "além de até 10 de maio de 2018 que que registra o art. 99 da Lei Complementar nº 20/2015.\n"
                 "Art. 3º Fica revogada a Lei Complementar nº 10/2010.\n"
                 "Art. 4º Revogam-se as disposições em contrário.\n"
@@ -1785,19 +1791,31 @@ III - terceiro.
                     self.fail(f"Unexpected tipo_fonte: {ev.tipo_fonte}")
 
         impossible_dates = [a for a in achados if a.categoria == "data_impossivel"]
-        self.assertEqual(len(impossible_dates), 2)
+        self.assertEqual(len(impossible_dates), 3)
         by_quote = {a.evidencias[0].trecho_exato: a for a in impossible_dates}
         self.assertIn("31 de abril de 2024", by_quote)
         self.assertEqual(by_quote["31 de abril de 2024"].extracao, "verificada_no_kernel")
         self.assertIn("31º de abril de 2024", by_quote)
-        self.assertEqual(by_quote["31º de abril de 2024"].extracao, "nao_verificada")
+        self.assertEqual(by_quote["31º de abril de 2024"].extracao, "verificada_no_kernel")
+        self.assertIn("31 de abríl de 2024", by_quote)
+        self.assertEqual(by_quote["31 de abríl de 2024"].extracao, "nao_verificada")
 
         pub_before_sancao = [a for a in achados if a.categoria == "publicacao_anterior_sancao"]
         self.assertEqual(len(pub_before_sancao), 1)
+        self.assertEqual(pub_before_sancao[0].extracao, "verificada_no_kernel")
         self.assertEqual(
             [ev.ponteiro_json for ev in pub_before_sancao[0].evidencias],
             ["/data", "/data_publicacao"],
         )
+
+        credit_findings = [a for a in achados if a.categoria == "credito_adicional_soma_incorreta"]
+        self.assertEqual(len(credit_findings), 1)
+        self.assertEqual(credit_findings[0].extracao, "verificada_no_kernel")
+        self.assertIn("bloco_credito", [ev.papel for ev in credit_findings[0].evidencias])
+
+        numeral_findings = [a for a in achados if a.categoria == "numeral_extenso_divergente"]
+        self.assertEqual(len(numeral_findings), 1)
+        self.assertEqual(numeral_findings[0].extracao, "verificada_no_kernel")
 
         # Saved catalog with nonconsecutive source_ids (and 1-record catalog) must resolve locator + pointers.
         with tempfile.TemporaryDirectory() as tmp:
@@ -1860,8 +1878,14 @@ III - terceiro.
 
         dup_art = [a for a in achados if a.categoria == "numeracao_duplicada"]
         self.assertEqual(len(dup_art), 1)
+        self.assertEqual(dup_art[0].extracao, "verificada_no_kernel")
+        self.assertEqual(dup_art[0].evidencias[-1].papel, "recorte_estrutural")
         self.assertEqual(
-            [(ev.trecho_exato, ev.linha_inicio, ev.linha_fim) for ev in dup_art[0].evidencias],
+            [
+                (ev.trecho_exato, ev.linha_inicio, ev.linha_fim)
+                for ev in dup_art[0].evidencias
+                if ev.papel != "recorte_estrutural"
+            ],
             [
                 ("Art. 2º Primeira ocorrência.", 3, 3),
                 ("Art. 2º Segunda ocorrência.", 17, 17),
@@ -1870,8 +1894,14 @@ III - terceiro.
 
         dup_par = [a for a in achados if a.categoria == "paragrafo_duplicado"]
         self.assertEqual(len(dup_par), 1)
+        self.assertEqual(dup_par[0].extracao, "verificada_no_kernel")
+        self.assertEqual(dup_par[0].evidencias[-1].papel, "recorte_estrutural")
         self.assertEqual(
-            [(ev.trecho_exato, ev.linha_inicio, ev.linha_fim) for ev in dup_par[0].evidencias],
+            [
+                (ev.trecho_exato, ev.linha_inicio, ev.linha_fim)
+                for ev in dup_par[0].evidencias
+                if ev.papel != "recorte_estrutural"
+            ],
             [
                 ("§ 1º Primeiro parágrafo.", 5, 5),
                 ("§ 1º Parágrafo duplicado.", 7, 7),
@@ -1880,8 +1910,14 @@ III - terceiro.
 
         dup_inc = [a for a in achados if a.categoria == "inciso_duplicado"]
         self.assertEqual(len(dup_inc), 1)
+        self.assertEqual(dup_inc[0].extracao, "verificada_no_kernel")
+        self.assertEqual(dup_inc[0].evidencias[-1].papel, "recorte_estrutural")
         self.assertEqual(
-            [(ev.trecho_exato, ev.linha_inicio, ev.linha_fim) for ev in dup_inc[0].evidencias],
+            [
+                (ev.trecho_exato, ev.linha_inicio, ev.linha_fim)
+                for ev in dup_inc[0].evidencias
+                if ev.papel != "recorte_estrutural"
+            ],
             [
                 ("I - Primeiro inciso;", 9, 9),
                 ("I - Inciso duplicado;", 11, 11),
@@ -1890,8 +1926,14 @@ III - terceiro.
 
         dup_al = [a for a in achados if a.categoria == "alinea_duplicada"]
         self.assertEqual(len(dup_al), 1)
+        self.assertEqual(dup_al[0].extracao, "verificada_no_kernel")
+        self.assertEqual(dup_al[0].evidencias[-1].papel, "recorte_estrutural")
         self.assertEqual(
-            [(ev.trecho_exato, ev.linha_inicio, ev.linha_fim) for ev in dup_al[0].evidencias],
+            [
+                (ev.trecho_exato, ev.linha_inicio, ev.linha_fim)
+                for ev in dup_al[0].evidencias
+                if ev.papel != "recorte_estrutural"
+            ],
             [
                 ("a) primeira alínea;", 13, 13),
                 ("a) alínea duplicada.", 15, 15),
@@ -2042,28 +2084,46 @@ III - terceiro.
             numero="7001",
             ano=2024,
             data="2024-06-15",
-            data_publicacao="2024-06-20",
-            ementa="Teste data impossível",
+            data_publicacao="2024-06-10",
+            ementa="Teste todas as seis categorias verificadas no kernel",
             url_norma="https://sapl.marechalcandidorondon.pr.leg.br/norma/7001",
             url_pdf=None,
         )
-        text = "Art. 1º O prazo encerra em 31 de abril de 2024.\nArt. 10º Dez com ordinal indevido.\n"
+        text = (
+            "Art. 1º Fica aberto crédito adicional suplementar no valor de R$ 100.000,00 (duzentos mil reais):\n"
+            "3.3.90.30.0000 - Material de Consumo R$ 40.000,00\n"
+            "3.3.90.39.0000 - Serviços R$ 50.000,00\n"
+            "TOTAL R$ 100.000,00\n"
+            "Art. 2º O relatório será entregue até 1º de junho de 2024 e o prazo encerra em 31 de abril de 2024.\n"
+            "Art. 3º Pela infração ao art. 2º desta Lei, aplicável ao proprietário, multa de 80 a 30 UFM.\n"
+            "Art. 10º Dez com ordinal indevido.\n"
+        )
         achados, summary = analyze_corpus([meta], {meta.urn: parse_norma_text(text)})
-        verified_findings = [
-            a for a in achados if a.categoria in ("data_impossivel", "formatacao_artigo_lc95")
-        ]
-        self.assertEqual(len(verified_findings), 2)
+        expected_cats = {
+            "data_impossivel",
+            "formatacao_artigo_lc95",
+            "publicacao_anterior_sancao",
+            "prazo_vencido_na_publicacao",
+            "numeral_extenso_divergente",
+            "credito_adicional_soma_incorreta",
+            "multa_faixa_invertida",
+        }
+        verified = [a for a in achados if a.categoria in expected_cats]
+        self.assertEqual({a.categoria for a in verified}, expected_cats)
+        for a in verified:
+            self.assertEqual(a.extracao, "verificada_no_kernel", f"{a.categoria} was not verified")
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             out_dir = root / "resultados"
-            write_results(verified_findings, summary, out_dir)
+            write_results(verified, summary, out_dir)
             achados_path = out_dir / "achados.json"
-            self.assertEqual(generate_lean(achados_path, root, module_name="Valid"), 2)
-            valid_lean = root / "BrLaw" / "Achados" / "Valid.lean"
+            self.assertEqual(generate_lean(achados_path, root, module_name="ValidAll"), len(verified))
+            valid_lean = root / "BrLaw" / "Achados" / "ValidAll.lean"
             valid_code = valid_lean.read_text(encoding="utf-8")
             self.assertIn("BrLaw.Evidencia.DataExtraidaConfere", valid_code)
             self.assertIn("BrLaw.Evidencia.ArtigoFormatacaoLC95Confere", valid_code)
+            self.assertNotIn("BrLaw.Evidencia.RegraSobreDadosExtraidos", valid_code)
 
             repo_root = Path(__file__).resolve().parent.parent
             ok = subprocess.run(
@@ -2109,6 +2169,469 @@ III - terceiro.
                         0,
                         f"Tampered ArtigoFormatacaoLC95Confere ({mut_name}) unexpectedly compiled",
                     )
+
+            # High-symbol canonical Roman numeral (288 = CCLXXXVIII) must compile in Lean without fuel truncation.
+            meta_288 = self._mk_meta(91288, data="2024-06-15", ano=2024)
+            txt_288 = (
+                "Art. 1º Regra:\n"
+                "CCLXXXVIII - primeiro item duzentos e oitenta e oito;\n"
+                "CCLXXXVIII - segundo item duzentos e oitenta e oito.\n"
+            )
+            ach_288, _ = analyze_corpus([meta_288], {meta_288.urn: parse_norma_text(txt_288)})
+            dup_288 = [a for a in ach_288 if a.categoria == "inciso_duplicado"]
+            self.assertEqual(len(dup_288), 1)
+            self.assertEqual(dup_288[0].extracao, "verificada_no_kernel")
+            code_288, count_288 = _render_module("Roman288", [asdict(dup_288[0])])
+            self.assertEqual(count_288, 1)
+            self.assertIn("BrLaw.Evidencia.DuplicadoExtraidoConfere", code_288)
+            self.assertIn(".inciso [28800]", code_288)
+            lean_288 = root / "BrLaw" / "Achados" / "Roman288.lean"
+            lean_288.write_text(code_288, encoding="utf-8")
+            ok_288 = subprocess.run(
+                [lake, "env", "lean", str(lean_288)],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(
+                ok_288.returncode,
+                0,
+                f"Expected CCLXXXVIII DuplicadoExtraidoConfere theorem to compile:\n{ok_288.stdout}\n{ok_288.stderr}",
+            )
+
+            # Nonbreaking space (U+00A0) after Art. period must compile in Lean identically to Python.
+            meta_nbsp = self._mk_meta(91289, data="2024-06-15", ano=2024)
+            txt_nbsp = "Art.\u00a01º Um.\nArt. 3º Três.\n"
+            ach_nbsp, _ = analyze_corpus([meta_nbsp], {meta_nbsp.urn: parse_norma_text(txt_nbsp)})
+            gap_nbsp = [a for a in ach_nbsp if a.categoria == "salto_numeracao_artigo"]
+            self.assertEqual(len(gap_nbsp), 1)
+            self.assertEqual(gap_nbsp[0].extracao, "verificada_no_kernel")
+            code_nbsp, count_nbsp = _render_module("NbspGap", [asdict(gap_nbsp[0])])
+            self.assertEqual(count_nbsp, 1)
+            self.assertIn("BrLaw.Evidencia.SaltoExtraidoConfere", code_nbsp)
+            self.assertIn(".artigo 100 300", code_nbsp)
+            lean_nbsp = root / "BrLaw" / "Achados" / "NbspGap.lean"
+            lean_nbsp.write_text(code_nbsp, encoding="utf-8")
+            ok_nbsp = subprocess.run(
+                [lake, "env", "lean", str(lean_nbsp)],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(
+                ok_nbsp.returncode,
+                0,
+                f"Expected U+00A0 SaltoExtraidoConfere theorem to compile:\n{ok_nbsp.stdout}\n{ok_nbsp.stderr}",
+            )
+
+    def test_sequence_duplicate_and_repeated_word_verified_and_tampered(self) -> None:
+        cases = [
+            (
+                "palavra_repetida",
+                "Art. 1º O conselho conselho deliberará mensalmente.\n",
+                "BrLaw.Evidencia.PalavraRepetidaExtraidaConfere",
+                False,
+            ),
+            (
+                "numeracao_duplicada",
+                "Art. 1º Um.\nArt. 2º Dois A.\nArt. 2º Dois B.\nArt. 3º Três.\n",
+                "BrLaw.Evidencia.DuplicadoExtraidoConfere",
+                True,
+            ),
+            (
+                "paragrafo_duplicado",
+                "Art. 1º Regra.\n§ 1º Um.\n§ 2º Dois A.\n§ 2º Dois B.\n",
+                "BrLaw.Evidencia.DuplicadoExtraidoConfere",
+                True,
+            ),
+            (
+                "inciso_duplicado",
+                "Art. 1º Regra:\nI - um;\nII - dois A;\nII - dois B.\n",
+                "BrLaw.Evidencia.DuplicadoExtraidoConfere",
+                True,
+            ),
+            (
+                "alinea_duplicada",
+                "Art. 1º Regra:\nI - um:\na) a;\nb) b1;\nb) b2.\n",
+                "BrLaw.Evidencia.DuplicadoExtraidoConfere",
+                True,
+            ),
+            (
+                "salto_numeracao_artigo",
+                "Art. 1º Um.\nArt. 2º Dois.\nArt. 4º Quatro.\n",
+                "BrLaw.Evidencia.SaltoExtraidoConfere",
+                True,
+            ),
+            (
+                "salto_numeracao_paragrafo",
+                "Art. 1º Regra.\n§ 1º Um.\n§ 3º Três.\n",
+                "BrLaw.Evidencia.SaltoExtraidoConfere",
+                True,
+            ),
+            (
+                "salto_numeracao_inciso",
+                "Art. 1º Regra:\nI - um;\nIII - três.\n",
+                "BrLaw.Evidencia.SaltoExtraidoConfere",
+                True,
+            ),
+            (
+                "salto_numeracao_alinea",
+                "Art. 1º Regra:\nI - um:\na) um;\nc) três.\n",
+                "BrLaw.Evidencia.SaltoExtraidoConfere",
+                True,
+            ),
+            (
+                "paragrafo_unico_com_numerado",
+                "Art. 1º Regra.\nParágrafo único. Único.\n§ 1º Numerado.\n",
+                "BrLaw.Evidencia.CoexistenciaParagrafoUnicoConfere",
+                True,
+            ),
+            (
+                "paragrafo_unico_numerado",
+                "Art. 1º Regra.\n§ 1º Único numerado.\nArt. 2º Vigência.\n",
+                "BrLaw.Evidencia.ParagrafoUnicoNumeradoConfere",
+                True,
+            ),
+        ]
+        for idx, (cat, text, expected_witness, expects_recorte) in enumerate(cases, start=1):
+            with self.subTest(categoria=cat):
+                meta = self._mk_meta(7100 + idx, data="2024-06-15", ano=2024)
+                achados, _ = analyze_corpus([meta], {meta.urn: parse_norma_text(text)})
+                matched = [a for a in achados if a.categoria == cat]
+                self.assertEqual(len(matched), 1)
+                f = matched[0]
+                self.assertEqual(f.extracao, "verificada_no_kernel")
+                for ev in f.evidencias:
+                    self.assertEqual(text[ev.inicio : ev.fim], ev.trecho_exato)
+                if expects_recorte:
+                    self.assertEqual(f.evidencias[-1].papel, "recorte_estrutural")
+                    self.assertGreaterEqual(len(f.evidencias), 2)
+                else:
+                    self.assertEqual([ev.papel for ev in f.evidencias], ["palavra_repetida"])
+
+                item = asdict(f)
+                lean_code, count = _render_module("Single", [item])
+                self.assertEqual(count, 1)
+                self.assertIn(expected_witness, lean_code)
+                self.assertNotIn("BrLaw.Evidencia.RegraSobreDadosExtraidos", lean_code)
+
+                # Tampering source quote must raise ValueError (never silently downgrade)
+                tampered_quote = json.loads(json.dumps(item))
+                tampered_quote["evidencias"][-1]["trecho_exato"] = "Art. 1º Texto adulterado sem falha."
+                with self.assertRaises(ValueError):
+                    _render_module("TamperedQuote", [tampered_quote])
+
+                # Metadata-only tampering (leaving a valid quote intact) must raise ValueError
+                metadata_mutations = [
+                    ("zero_span", {"inicio": 0, "fim": 0}),
+                    ("wrong_urn", {"urn": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2024-06-15;999999"}),
+                    ("wrong_source_id", {"source_id": 999999}),
+                    ("wrong_snapshot", {"snapshot": "missing.txt"}),
+                    ("short_sha256", {"sha256": "x"}),
+                ]
+                if expects_recorte:
+                    metadata_mutations.append(("mismatched_companion_sha256", {"sha256": "0" * 64}))
+                for mut_label, patch in metadata_mutations:
+                    with self.subTest(categoria=cat, metadata_tamper=mut_label):
+                        tampered_meta = json.loads(json.dumps(item))
+                        tampered_meta["evidencias"][-1].update(patch)
+                        with self.assertRaises(ValueError):
+                            _render_module(f"Tampered_{mut_label}", [tampered_meta])
+
+                if expects_recorte:
+                    # Dropping recorte_estrutural while keeping verificada_no_kernel must raise
+                    missing_recorte = json.loads(json.dumps(item))
+                    missing_recorte["evidencias"] = [
+                        ev for ev in missing_recorte["evidencias"] if ev["papel"] != "recorte_estrutural"
+                    ]
+                    with self.assertRaises(ValueError):
+                        _render_module("MissingRecorte", [missing_recorte])
+
+                    # Dropping companion evidence so recorte_estrutural stands alone must raise
+                    recorte_only = json.loads(json.dumps(item))
+                    recorte_only["evidencias"] = [
+                        ev for ev in recorte_only["evidencias"] if ev["papel"] == "recorte_estrutural"
+                    ]
+                    with self.assertRaises(ValueError):
+                        _render_module("RecorteOnly", [recorte_only])
+
+    def test_sequence_duplicate_and_repeated_word_fail_closed_controls(self) -> None:
+        # 1. paragrafo_unico_numerado without closing boundary fails closed; with signature or ANEXO succeeds
+        meta_no_end = self._mk_meta(7201, data="2024-06-15", ano=2024)
+        txt_no_end = "Art. 1º Regra.\n§ 1º Único numerado.\n"
+        ach_no_end, _ = analyze_corpus([meta_no_end], {meta_no_end.urn: parse_norma_text(txt_no_end)})
+        f_no_end = [a for a in ach_no_end if a.categoria == "paragrafo_unico_numerado"]
+        self.assertEqual(len(f_no_end), 1)
+        self.assertEqual(f_no_end[0].extracao, "nao_verificada")
+        self.assertNotIn("recorte_estrutural", [ev.papel for ev in f_no_end[0].evidencias])
+
+        for suffix, sid in (("Gabinete do Prefeito, 2024.\n", 7202), ("ANEXO I\nTabela.\n", 7203)):
+            meta_end = self._mk_meta(sid, data="2024-06-15", ano=2024)
+            txt_end = "Art. 1º Regra.\n§ 1º Único numerado.\n" + suffix
+            ach_end, _ = analyze_corpus([meta_end], {meta_end.urn: parse_norma_text(txt_end)})
+            f_end = [a for a in ach_end if a.categoria == "paragrafo_unico_numerado"]
+            self.assertEqual(len(f_end), 1)
+            self.assertEqual(f_end[0].extracao, "verificada_no_kernel")
+            self.assertEqual(f_end[0].evidencias[-1].papel, "recorte_estrutural")
+
+        # 2. Oversize slice (> 8192 codepoints and > 256 lines) fails closed without recorte_estrutural
+        meta_big = self._mk_meta(7204, data="2024-06-15", ano=2024)
+        txt_big_chars = "Art. 1º Um.\nArt. 2º " + ("x" * 8300) + ".\nArt. 4º Quatro.\n"
+        ach_big, _ = analyze_corpus([meta_big], {meta_big.urn: parse_norma_text(txt_big_chars)})
+        f_big = [a for a in ach_big if a.categoria == "salto_numeracao_artigo"]
+        self.assertEqual(len(f_big), 1)
+        self.assertEqual(f_big[0].extracao, "nao_verificada")
+        self.assertNotIn("recorte_estrutural", [ev.papel for ev in f_big[0].evidencias])
+
+        meta_lines = self._mk_meta(7205, data="2024-06-15", ano=2024)
+        txt_big_lines = "Art. 1º Um.\nArt. 2º Dois.\n" + ("linha de texto\n" * 260) + "Art. 4º Quatro.\n"
+        ach_lines, _ = analyze_corpus([meta_lines], {meta_lines.urn: parse_norma_text(txt_big_lines)})
+        f_lines = [a for a in ach_lines if a.categoria == "salto_numeracao_artigo"]
+        self.assertEqual(len(f_lines), 1)
+        self.assertEqual(f_lines[0].extracao, "nao_verificada")
+        self.assertNotIn("recorte_estrutural", [ev.papel for ev in f_lines[0].evidencias])
+
+        # 3. paragrafo_unico_com_numerado split across two occurrences of Art. 1º fails closed
+        meta_split = self._mk_meta(7206, data="2024-06-15", ano=2024)
+        txt_split = (
+            "Art. 1º Primeira.\nParágrafo único. Único.\n"
+            "Art. 1º Segunda.\n§ 1º Numerado.\n"
+        )
+        ach_split, _ = analyze_corpus([meta_split], {meta_split.urn: parse_norma_text(txt_split)})
+        f_split = [a for a in ach_split if a.categoria == "paragrafo_unico_com_numerado"]
+        self.assertEqual(len(f_split), 1)
+        self.assertEqual(f_split[0].extracao, "nao_verificada")
+        self.assertNotIn("recorte_estrutural", [ev.papel for ev in f_split[0].evidencias])
+
+        # 3b. Malformed alínea heading (`b)Dois;`) between `a)` and `c)` must fail closed
+        meta_mal_ali = self._mk_meta(7207, data="2024-06-15", ano=2024)
+        txt_mal_ali = "Art. 1º Regra:\nI - item:\na) Um;\nb)Dois;\nc) Três.\n"
+        ach_mal_ali, _ = analyze_corpus([meta_mal_ali], {meta_mal_ali.urn: parse_norma_text(txt_mal_ali)})
+        f_mal_ali = [a for a in ach_mal_ali if a.categoria == "salto_numeracao_alinea"]
+        self.assertEqual(len(f_mal_ali), 1)
+        self.assertEqual(f_mal_ali[0].extracao, "nao_verificada")
+        self.assertNotIn("recorte_estrutural", [ev.papel for ev in f_mal_ali[0].evidencias])
+
+        # 4. Direct negative controls on strict Python mirrors (mirroring Lean kernel rules)
+        self.assertFalse(verify_salto_recorte_strict("a) Um;\nb)Dois;\nc) Três.", "alinea", 100, 300))
+        self.assertIsNone(decode_repeated_word_pair_strict("conselho  conselho"))
+        self.assertIsNone(decode_repeated_word_pair_strict("a×b a×b"))
+        self.assertIsNone(decode_repeated_word_pair_strict("a" * 65 + " " + "a" * 65))
+        self.assertIsNone(decode_repeated_word_pair_strict("lei, lei"))
+        self.assertFalse(verify_duplicado_recorte_strict("I - um;\nIIV - invalido;\nI - dois.", "inciso", [100]))
+        self.assertFalse(verify_duplicado_recorte_strict("D) um;\nD) dois.", "inciso", [50000]))
+        self.assertFalse(verify_duplicado_recorte_strict("Art. 1º A:\nI - um;\nArt. 2º B:\nI - dois.", "inciso", [100]))
+        self.assertFalse(verify_duplicado_recorte_strict("Art. 2º A.\nArt. 2º B.", "artigo", [200, 300]))
+        self.assertFalse(verify_salto_recorte_strict("§ 1º Um.\n§ 2º (Revogado).\n§ 3º Três.", "paragrafo", 100, 300))
+        self.assertFalse(verify_salto_recorte_strict("Art. 2º Dois.\n(omissis)\nArt. 4º Quatro.", "artigo", 200, 400))
+        self.assertFalse(
+            verify_salto_recorte_strict(
+                "Art. 2º Passa a vigorar com a seguinte redação:\nArt. 4º Quatro.", "artigo", 200, 400
+            )
+        )
+        self.assertFalse(verify_salto_recorte_strict("Art. 2º Nos termos do\nArt. 4º desta lei.", "artigo", 200, 400))
+        self.assertFalse(
+            verify_coexistencia_paragrafo_unico_strict(
+                "Art. 1º Regra.\nParágrafo único. (Revogado).\n§ 1º Numerado.", [1, 100]
+            )
+        )
+        self.assertFalse(
+            verify_paragrafo_unico_numerado_strict(
+                "Art. 1º Regra.\n§ 1º Único.\n§ 2º (Revogado).\nArt. 2º Vigência.", 100
+            )
+        )
+
+    def test_corpus_active_rows_verify_under_lean(self) -> None:
+        lake = _require_lean_fixture_lake(self, "verify real corpus rows under Lean")
+        repo_root = Path(__file__).resolve().parent.parent
+        corpus_path = repo_root / "resultados" / "achados.json"
+        if not corpus_path.exists():
+            self.skipTest("resultados/achados.json not present")
+        raw_items = json.loads(corpus_path.read_text(encoding="utf-8"))
+        target_cats = {
+            "data_impossivel",
+            "publicacao_anterior_sancao",
+            "prazo_vencido_na_publicacao",
+            "numeral_extenso_divergente",
+            "credito_adicional_soma_incorreta",
+            "multa_faixa_invertida",
+        }
+        selected = []
+        for item in raw_items:
+            if item.get("categoria") not in target_cats:
+                continue
+            copy_item = json.loads(json.dumps(item))
+            copy_item["extracao"] = "verificada_no_kernel"
+            if copy_item["categoria"] == "numeral_extenso_divergente":
+                ev0 = copy_item["evidencias"][0]
+                if ev0["trecho_exato"].startswith(("Cr$", "CR$")) and not any(
+                    ev.get("papel") == "data_norma" for ev in copy_item["evidencias"]
+                ):
+                    m_date = re.search(r"(\d{4}-\d{2}-\d{2})", copy_item["urn_origem"])
+                    self.assertIsNotNone(m_date)
+                    d_iso = m_date.group(1)
+                    copy_item["evidencias"].append(
+                        {
+                            "papel": "data_norma",
+                            "tipo_fonte": "catalogo_sapl",
+                            "urn": ev0["urn"],
+                            "source_id": ev0["source_id"],
+                            "snapshot": f"catalog.json?source_id={ev0['source_id']}",
+                            "sha256": "0" * 64,
+                            "trecho_exato": f'"data":"{d_iso}"',
+                            "inicio": 0,
+                            "fim": 19,
+                            "linha_inicio": 1,
+                            "linha_fim": 1,
+                            "ponteiro_json": "/data",
+                        }
+                    )
+            selected.append(copy_item)
+        self.assertGreaterEqual(len(selected), 36)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            in_path = root / "corpus_target.json"
+            in_path.write_text(json.dumps(selected, ensure_ascii=False), encoding="utf-8")
+            n = generate_lean(in_path, root, module_name="CorpusVerified")
+            self.assertEqual(n, len(selected))
+            lean_file = root / "BrLaw" / "Achados" / "CorpusVerified.lean"
+            lean_code = lean_file.read_text(encoding="utf-8")
+            self.assertNotIn("BrLaw.Evidencia.RegraSobreDadosExtraidos", lean_code)
+            res = subprocess.run(
+                [lake, "env", "lean", str(lean_file)],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+
+    def test_six_verified_categories_fail_closed_and_fallback_rules(self) -> None:
+        # Deadline without real data_publicacao must stay nao_verificada (never verify /data as /data_publicacao).
+        meta_no_pub = NormaMeta(
+            urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2024-06-15;7002",
+            source_id=7002,
+            tipo_id=1,
+            tipo_sigla="LO",
+            tipo_descricao="Lei Ordinária",
+            numero="7002",
+            ano=2024,
+            data="2024-06-15",
+            data_publicacao=None,
+            ementa="Sem data de publicação",
+            url_norma="https://sapl.marechalcandidorondon.pr.leg.br/norma/7002",
+            url_pdf=None,
+        )
+        text_prazo = "Art. 1º O conselho deverá apresentar até 1º de junho de 2024.\n"
+        achados_np, summary_np = analyze_corpus([meta_no_pub], {meta_no_pub.urn: parse_norma_text(text_prazo)})
+        prazos_np = [a for a in achados_np if a.categoria == "prazo_vencido_na_publicacao"]
+        self.assertEqual(len(prazos_np), 1)
+        self.assertEqual(prazos_np[0].extracao, "nao_verificada")
+
+        # Tampering /data as /data_publicacao on a verificada_no_kernel claim must fail generation.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out_dir = root / "resultados"
+            write_results(prazos_np, summary_np, out_dir)
+            raw = json.loads((out_dir / "achados.json").read_text(encoding="utf-8"))
+            raw[0]["extracao"] = "verificada_no_kernel"
+            bad_path = out_dir / "bad_prazo.json"
+            bad_path.write_text(json.dumps(raw), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                generate_lean(bad_path, root, module_name="BadPrazo")
+
+        # Historical Cr$ numeral requires /data catalog evidence; dropping data_norma fails generation.
+        meta_cr = NormaMeta(
+            urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei:1992-05-10;7003",
+            source_id=7003,
+            tipo_id=1,
+            tipo_sigla="LO",
+            tipo_descricao="Lei Ordinária",
+            numero="7003",
+            ano=1992,
+            data="1992-05-10",
+            data_publicacao="1992-05-11",
+            ementa="Cruzeiros",
+            url_norma="https://sapl.marechalcandidorondon.pr.leg.br/norma/7003",
+            url_pdf=None,
+        )
+        text_cr = "Art. 1º Valor de Cr$ 1.000,00 (dois mil cruzeiros).\n"
+        achados_cr, summary_cr = analyze_corpus([meta_cr], {meta_cr.urn: parse_norma_text(text_cr, norma_data=meta_cr.data)})
+        nums_cr = [a for a in achados_cr if a.categoria == "numeral_extenso_divergente"]
+        self.assertEqual(len(nums_cr), 1)
+        self.assertEqual(nums_cr[0].extracao, "verificada_no_kernel")
+        self.assertEqual([ev.papel for ev in nums_cr[0].evidencias], ["numeral_extenso", "data_norma"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out_dir = root / "resultados"
+            write_results(nums_cr, summary_cr, out_dir)
+            raw = json.loads((out_dir / "achados.json").read_text(encoding="utf-8"))
+            raw[0]["evidencias"] = [ev for ev in raw[0]["evidencias"] if ev["papel"] != "data_norma"]
+            bad_path = out_dir / "bad_cr.json"
+            bad_path.write_text(json.dumps(raw), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                generate_lean(bad_path, root, module_name="BadCr")
+
+        # Extra digit on credit TOTAL line (`TOTAL R$ 100.000,001`) must not be truncated or kernel-verified.
+        meta_edge = NormaMeta(
+            urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2024-06-15;7004",
+            source_id=7004,
+            tipo_id=1,
+            tipo_sigla="LO",
+            tipo_descricao="Lei Ordinária",
+            numero="7004",
+            ano=2024,
+            data="2024-06-15",
+            data_publicacao="2024-06-16",
+            ementa="Regressões de borda para crédito e multa",
+            url_norma="https://sapl.marechalcandidorondon.pr.leg.br/norma/7004",
+            url_pdf=None,
+        )
+        text_trunc_total = (
+            "Art. 1º Fica aberto crédito adicional suplementar no valor de R$ 100.000,00:\n"
+            "3.3.90.30.0000 - Material de Consumo R$ 40.000,00\n"
+            "3.3.90.39.0000 - Serviços R$ 50.000,00\n"
+            "TOTAL R$ 100.000,001\n"
+        )
+        achados_tt, summary_tt = analyze_corpus([meta_edge], {meta_edge.urn: parse_norma_text(text_trunc_total)})
+        creds_tt = [a for a in achados_tt if a.categoria == "credito_adicional_soma_incorreta"]
+        self.assertEqual(len(creds_tt), 1)
+        self.assertEqual(creds_tt[0].extracao, "nao_verificada")
+        bloco_evs = [ev for ev in creds_tt[0].evidencias if ev.papel == "bloco_credito"]
+        self.assertEqual(len(bloco_evs), 1)
+        self.assertTrue(bloco_evs[0].trecho_exato.endswith("TOTAL R$ 100.000,001"))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out_dir = root / "resultados"
+            write_results(creds_tt, summary_tt, out_dir)
+            raw = json.loads((out_dir / "achados.json").read_text(encoding="utf-8"))
+            raw[0]["extracao"] = "verificada_no_kernel"
+            bad_path = out_dir / "bad_trunc_total.json"
+            bad_path.write_text(json.dumps(raw), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                generate_lean(bad_path, root, module_name="BadTruncTotal")
+
+        # Nonbreaking space (U+00A0) in fine range must stay nao_verificada (fail closed).
+        text_nbsp_fine = (
+            "Art. 1º Pela infração ao art. 1º desta Lei, aplicável ao proprietário, "
+            "multa de 80 a\u00a030 UFM.\n"
+        )
+        achados_nb, summary_nb = analyze_corpus([meta_edge], {meta_edge.urn: parse_norma_text(text_nbsp_fine)})
+        fines_nb = [a for a in achados_nb if a.categoria == "multa_faixa_invertida"]
+        self.assertEqual(len(fines_nb), 1)
+        self.assertEqual(fines_nb[0].extracao, "nao_verificada")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out_dir = root / "resultados"
+            write_results(fines_nb, summary_nb, out_dir)
+            raw = json.loads((out_dir / "achados.json").read_text(encoding="utf-8"))
+            raw[0]["extracao"] = "verificada_no_kernel"
+            bad_path = out_dir / "bad_nbsp_fine.json"
+            bad_path.write_text(json.dumps(raw), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                generate_lean(bad_path, root, module_name="BadNbspFine")
 
     def test_lean_fixture_opt_in_fails_when_lake_missing(self) -> None:
         with mock.patch.dict(os.environ, {}, clear=False):
@@ -5991,6 +6514,10 @@ function runApp(opts = {{}}) {{
                 r'<a href="[^"]+" target="_blank" rel="noopener noreferrer">GitHub</a>',
             )
             self.assertIn(
+                '<span>Por <a href="https://caarlos0.dev" target="_blank" rel="noopener noreferrer">Carlos Becker</a></span>',
+                foot_html,
+            )
+            self.assertIn(
                 '<a class="badge-btn" id="modal-sapl" href="#" target="_blank" rel="noopener noreferrer" '
                 'aria-label="Abrir norma no SAPL (Sistema de Apoio ao Processo Legislativo)" '
                 'title="Sistema de Apoio ao Processo Legislativo">SAPL</a>',
@@ -6393,7 +6920,7 @@ def _build_negative_control_cases() -> list[dict]:
         {
             "name": "publicacao_anterior_sancao",
             "categoria": "publicacao_anterior_sancao",
-            "lean_token": "BrLaw.Regras.publicacaoAnteriorSancao",
+            "lean_token": "BrLaw.Evidencia.PublicacaoAnteriorSancaoExtraidaConfere",
             "bad": [
                 (
                     _make_meta(100, "LO", "100", "2018-06-15", data_publicacao="2018-06-10"),
@@ -6505,7 +7032,7 @@ def _build_negative_control_cases() -> list[dict]:
         {
             "name": "paragrafo_unico_com_numerado",
             "categoria": "paragrafo_unico_com_numerado",
-            "lean_token": "BrLaw.Regras.conflitoParagrafoUnico",
+            "lean_token": "BrLaw.Evidencia.CoexistenciaParagrafoUnicoConfere",
             "bad": [
                 (
                     _make_meta(300, "LO", "300", "2020-04-10", data_publicacao="2020-04-11"),
@@ -6529,7 +7056,7 @@ def _build_negative_control_cases() -> list[dict]:
         {
             "name": "credito_adicional_soma_incorreta",
             "categoria": "credito_adicional_soma_incorreta",
-            "lean_token": "BrLaw.Regras.somaConfere",
+            "lean_token": "BrLaw.Evidencia.CreditoAdicionalSomaIncorretaExtraidaConfere",
             "bad": [
                 (
                     _make_meta(400, "LO", "400", "2020-05-10", data_publicacao="2020-05-11"),
@@ -6560,7 +7087,7 @@ def _build_negative_control_cases() -> list[dict]:
         {
             "name": "numeral_extenso_divergente",
             "categoria": "numeral_extenso_divergente",
-            "lean_token": "≠",
+            "lean_token": "BrLaw.Evidencia.NumeralExtensoDivergenteExtraidoConfere",
             "bad": [
                 (
                     _make_meta(450, "LO", "450", "2023-08-10", data_publicacao="2023-08-11"),
@@ -6587,7 +7114,7 @@ def _build_negative_control_cases() -> list[dict]:
         {
             "name": "numeracao_duplicada",
             "categoria": "numeracao_duplicada",
-            "lean_token": "BrLaw.duplicados",
+            "lean_token": "BrLaw.Evidencia.DuplicadoExtraidoConfere",
             "bad": [
                 (
                     _make_meta(500, "LO", "500", "2021-07-01", data_publicacao="2021-07-02"),
@@ -6639,7 +7166,7 @@ def _build_negative_control_cases() -> list[dict]:
         {
             "name": "prazo_vencido_na_publicacao",
             "categoria": "prazo_vencido_na_publicacao",
-            "lean_token": "BrLaw.Texto.prazoVencidoNaPublicacao",
+            "lean_token": "BrLaw.Evidencia.PrazoVencidoExtraidoConfere",
             "bad": [
                 (
                     _make_meta(700, "LO", "700", "2024-05-10", data_publicacao="2024-05-11"),
@@ -6662,7 +7189,7 @@ def _build_negative_control_cases() -> list[dict]:
         {
             "name": "palavra_repetida",
             "categoria": "palavra_repetida",
-            "lean_token": "BrLaw.Texto.palavrasRepetidas",
+            "lean_token": "BrLaw.Evidencia.PalavraRepetidaExtraidaConfere",
             "bad": [
                 (
                     _make_meta(800, "LO", "800", "2024-06-01", data_publicacao="2024-06-02"),
@@ -6739,7 +7266,7 @@ def _build_negative_control_cases() -> list[dict]:
         {
             "name": "remissao_artigo_inexistente_out_of_bounds",
             "categoria": "remissao_artigo_inexistente",
-            "lean_token": "BrLaw.Evidencia.RemissaoArtigoInexistenteConfere",
+            "lean_token": ".artigoInexistente",
             "bad": [
                 (lc_well_parsed, text_well_parsed),
                 (
@@ -6766,7 +7293,7 @@ def _build_negative_control_cases() -> list[dict]:
         {
             "name": "remissao_artigo_inexistente_missing_suffix",
             "categoria": "remissao_artigo_inexistente",
-            "lean_token": "BrLaw.Evidencia.RemissaoArtigoInexistenteConfere",
+            "lean_token": ".artigoInexistente",
             "bad": [
                 (lc_well_parsed, text_well_parsed),
                 (
@@ -6897,7 +7424,7 @@ def _build_negative_control_cases() -> list[dict]:
         {
             "name": "salto_numeracao_artigo",
             "categoria": "salto_numeracao_artigo",
-            "lean_token": "BrLaw.saltos",
+            "lean_token": "BrLaw.Evidencia.SaltoExtraidoConfere",
             "bad": [
                 (
                     _make_meta(941, "LO", "941", "2020-06-01", data_publicacao="2020-06-02"),
@@ -6920,7 +7447,7 @@ def _build_negative_control_cases() -> list[dict]:
         {
             "name": "paragrafo_unico_numerado",
             "categoria": "paragrafo_unico_numerado",
-            "lean_token": "BrLaw.Regras.paragrafoNumeradoIsolado",
+            "lean_token": "BrLaw.Evidencia.ParagrafoUnicoNumeradoConfere",
             "bad": [
                 (
                     _make_meta(942, "LO", "942", "2020-06-01", data_publicacao="2020-06-02"),
@@ -6944,7 +7471,7 @@ def _build_negative_control_cases() -> list[dict]:
         {
             "name": "paragrafo_duplicado",
             "categoria": "paragrafo_duplicado",
-            "lean_token": "BrLaw.duplicados",
+            "lean_token": "BrLaw.Evidencia.DuplicadoExtraidoConfere",
             "bad": [
                 (
                     _make_meta(943, "LO", "943", "2020-06-01", data_publicacao="2020-06-02"),
@@ -6968,7 +7495,7 @@ def _build_negative_control_cases() -> list[dict]:
         {
             "name": "salto_numeracao_paragrafo",
             "categoria": "salto_numeracao_paragrafo",
-            "lean_token": "BrLaw.saltos",
+            "lean_token": "BrLaw.Evidencia.SaltoExtraidoConfere",
             "bad": [
                 (
                     _make_meta(944, "LO", "944", "2020-06-01", data_publicacao="2020-06-02"),
@@ -6992,7 +7519,7 @@ def _build_negative_control_cases() -> list[dict]:
         {
             "name": "inciso_duplicado",
             "categoria": "inciso_duplicado",
-            "lean_token": "BrLaw.duplicados",
+            "lean_token": "BrLaw.Evidencia.DuplicadoExtraidoConfere",
             "bad": [
                 (
                     _make_meta(945, "LO", "945", "2020-06-01", data_publicacao="2020-06-02"),
@@ -7016,7 +7543,7 @@ def _build_negative_control_cases() -> list[dict]:
         {
             "name": "salto_numeracao_inciso",
             "categoria": "salto_numeracao_inciso",
-            "lean_token": "BrLaw.saltos",
+            "lean_token": "BrLaw.Evidencia.SaltoExtraidoConfere",
             "bad": [
                 (
                     _make_meta(946, "LO", "946", "2020-06-01", data_publicacao="2020-06-02"),
@@ -7040,7 +7567,7 @@ def _build_negative_control_cases() -> list[dict]:
         {
             "name": "alinea_duplicada",
             "categoria": "alinea_duplicada",
-            "lean_token": "BrLaw.duplicados",
+            "lean_token": "BrLaw.Evidencia.DuplicadoExtraidoConfere",
             "bad": [
                 (
                     _make_meta(947, "LO", "947", "2020-06-01", data_publicacao="2020-06-02"),
@@ -7064,7 +7591,7 @@ def _build_negative_control_cases() -> list[dict]:
         {
             "name": "salto_numeracao_alinea",
             "categoria": "salto_numeracao_alinea",
-            "lean_token": "BrLaw.saltos",
+            "lean_token": "BrLaw.Evidencia.SaltoExtraidoConfere",
             "bad": [
                 (
                     _make_meta(948, "LO", "948", "2020-06-01", data_publicacao="2020-06-02"),
@@ -7088,7 +7615,7 @@ def _build_negative_control_cases() -> list[dict]:
         {
             "name": "multa_faixa_invertida",
             "categoria": "multa_faixa_invertida",
-            "lean_token": "BrLaw.Regras.faixaOrdenada 8000 3000 = false",
+            "lean_token": "BrLaw.Evidencia.FaixaMultaInvertidaExtraidaConfere",
             "bad": [
                 (
                     _make_meta(949, "LC", "949", "2020-06-01", data_publicacao="2020-06-02"),
@@ -8385,10 +8912,10 @@ class TestFineRangeConflicts(unittest.TestCase):
 
             lean_code = (root / "BrLaw" / "Achados" / "Mcr.lean").read_text(encoding="utf-8")
             self.assertIn(
-                "BrLaw.Evidencia.RegraSobreDadosExtraidos",
+                "BrLaw.Evidencia.FaixaMultaInvertidaExtraidaConfere",
                 lean_code,
             )
-            self.assertIn("(BrLaw.Regras.faixaOrdenada 8000 3000 = false) := by decide +kernel", lean_code)
+            self.assertIn("8000 3000 .ufm := by decide +kernel", lean_code)
             self.assertIn("BrLaw.Regras.faixasCompativeis", lean_code)
 
             witness_file = root / "BrLaw" / "Achados" / "McrFaixas.lean"
@@ -13775,14 +14302,66 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
         qa_dup = [a for a in ach_q if a.categoria == "quorum_insuficiente"]
         self.assertEqual(qa_dup, [])
 
-    def test_six_witness_categories_tampering_under_lean(self) -> None:
-        lake = _require_lean_fixture_lake(self, "verify tampering rejection for all 6 new kernel witness categories")
+        # 7. Qualified whole-law repeal must not be clipped or promoted to verificada_no_kernel (P1 #1)
+        lo_base = _make_meta(100, "LO", "10", "2010-05-10")
+        lo_qual = _make_meta(101, "LO", "20", "2015-03-01")
+        lo_src = _make_meta(102, "LO", "30", "2020-08-10")
+        ach_qual, _ = _run_fixture(
+            [
+                (lo_base, "Art. 1º Regra base.\n"),
+                (lo_qual, "Art. 1º Fica revogada a Lei nº 10/2010 apenas quanto aos benefícios fiscais.\n"),
+                (lo_src, "Art. 1º Aplica-se a Lei nº 10/2010.\n"),
+            ]
+        )
+        rem_qual = [a for a in ach_qual if a.categoria == "remissao_norma_revogada"]
+        self.assertEqual(len(rem_qual), 1)
+        self.assertEqual(rem_qual[0].extracao, "nao_verificada")
+        rev_evs = [e for e in rem_qual[0].evidencias if e.papel == "revogacao_alvo"]
+        self.assertTrue(rev_evs)
+        self.assertIn("apenas quanto aos benefícios fiscais", rev_evs[0].trecho_exato)
+
+        ach_unqual, _ = _run_fixture(
+            [
+                (lo_base, "Art. 1º Regra base.\n"),
+                (lo_qual, "Art. 1º Fica revogada a Lei nº 10/2010.\n"),
+                (lo_src, "Art. 1º Aplica-se a Lei nº 10/2010.\n"),
+            ]
+        )
+        rem_unqual = [a for a in ach_unqual if a.categoria == "remissao_norma_revogada"]
+        self.assertEqual(len(rem_unqual), 1)
+        self.assertEqual(rem_unqual[0].extracao, "verificada_no_kernel")
+
+        # 8. Uppercase final article (`ART. 4º`) must never be certified as missing in the kernel (P1 #2)
+        lo_upper = _make_meta(110, "LO", "40", "2010-05-10")
+        lo_ref_upper = _make_meta(111, "LO", "41", "2020-08-10")
+        ach_upper, _ = _run_fixture(
+            [
+                (
+                    lo_upper,
+                    "Art. 1º Primeira regra.\n"
+                    "Art. 2º Segunda regra.\n"
+                    "Art. 3º Terceira regra.\n"
+                    "ART. 4º Esta Lei entra em vigor na data de sua publicação.\n",
+                ),
+                (lo_ref_upper, "Art. 1º Aplica-se o art. 4º da Lei nº 40/2010.\n"),
+            ]
+        )
+        rem_upper = [a for a in ach_upper if a.categoria == "remissao_artigo_inexistente"]
+        for finding in rem_upper:
+            self.assertEqual(finding.extracao, "nao_verificada")
+            self.assertEqual(finding.extracao_motivo, "ausencia_sem_cobertura_integral_no_kernel")
+            forged = asdict(finding)
+            forged["extracao"] = "verificada_no_kernel"
+            with self.assertRaises(ValueError):
+                _render_module("ForgedMissingArt", [forged])
+
+    def test_five_witness_categories_tampering_under_lean(self) -> None:
+        lake = _require_lean_fixture_lake(self, "verify tampering rejection for all 5 new kernel witness categories")
         cases_by_name = {c["name"]: c for c in _build_negative_control_cases()}
         targets = [
             ("revogacao_duplicada", "20150301 20180615", "20150301 20150301"),
             ("remissao_futura", "20180615 20220120", "20220120 20180615"),
             ("remissao_norma_revogada", ".jaQuebradaNaOrigem", ".vigente"),
-            ("remissao_artigo_inexistente_out_of_bounds", " 9900 0 :=", " 100 0 :="),
             ("remissao_artigo_revogado_external_repeal", " 200 0 .jaQuebradaNaOrigem", " 200 0 .vigente"),
             ("quorum_insuficiente", " 13 7 6 5 1 9801 8101 :=", " 13 7 7 5 1 9801 8101 :="),
         ]

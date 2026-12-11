@@ -609,6 +609,7 @@ class ParsedArtigoOccurrence:
     has_ocr_noise: bool = False
     has_amendment_block: bool = False
     span: TextSpan | None = None
+    closing_boundary_span: TextSpan | None = None
 
 
 @dataclass
@@ -678,6 +679,7 @@ class ParsedCredito:
     head_span: TextSpan | None = None
     parcela_spans: list[TextSpan] = field(default_factory=list)
     total_span: TextSpan | None = None
+    block_span: TextSpan | None = None
 
 
 @dataclass
@@ -689,6 +691,7 @@ class ParsedNumeralPair:
     snippet: str
     span: TextSpan | None = None
     moeda: str | None = None  # "BRL", "Cr$", "Cz$", "NCz$", "NCr$", "CR$" for currency; None for percent
+    raw_currency: str | None = None
 
 
 @dataclass
@@ -754,6 +757,14 @@ class ParsedNorma:
     has_truncation: bool = False
     source_sha256: str = ""
     source_length: int = 0
+    _source_text: str = field(default="", repr=False)
+    _line_starts: list[int] = field(default_factory=list, repr=False)
+
+    def slice_span(self, start: int, end: int) -> TextSpan | None:
+        """Build an exact contiguous TextSpan over the parsed source text."""
+        if not self._source_text or not (0 <= start < end <= len(self._source_text)):
+            return None
+        return _make_span(self._source_text, self._line_starts, start, end)
 
 
 def _parse_scaled_amount(raw: str) -> int | None:
@@ -1148,6 +1159,55 @@ def _extract_article_fine_ranges(
     return ranges
 
 
+_CLAUSE_ABBREVS = frozenset(("art", "arts", "n", "no", "nos", "inc", "par", "lc", "lo", "fl", "fls", "p"))
+_RE_CLAUSE_BOUNDARY_LINE = re.compile(
+    r"^[ \t]*(?:"
+    r"art(?:igo)?\.?\s*\d|"
+    r"§\s*\d|"
+    r"par[áa]grafo\s+[úu]nico\b|"
+    r"[IVXLCDM]{1,10}(?:-[A-Z])?[ \t]*(?:[-–—]|\.|(?:\)))(?=\s|$)|"
+    r"[a-z](?:-[A-Z])?\)(?=\s|$)|"
+    r"['\".,;:|\-`]*\s*(?:gabinete\s+do\s+prefeito|pa[çc]o\s+municipal|sala\s+das\s+sess[õo]es)\b"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def _extend_operative_clause_end(text: str, match_end: int, max_scan: int = 400) -> int:
+    """Extend a repeal match end to the end of its operative clause so qualifiers are never clipped."""
+    limit = min(len(text), match_end + max_scan)
+    pos = match_end
+    while pos < limit:
+        ch = text[pos]
+        if ch == ";":
+            return pos + 1
+        if ch == ".":
+            if pos + 1 < len(text) and text[pos + 1].isdigit():
+                pos += 1
+                continue
+            word_start = pos
+            while word_start > match_end and text[word_start - 1].isalpha():
+                word_start -= 1
+            if word_start < pos and text[word_start:pos].lower() in _CLAUSE_ABBREVS:
+                pos += 1
+                continue
+            return pos + 1
+        if ch == "\n":
+            nxt = pos + 1
+            while nxt < limit and text[nxt] in (" ", "\t", "\r"):
+                nxt += 1
+            if nxt >= limit or text[nxt] == "\n":
+                break
+            line_end = text.find("\n", nxt, limit)
+            next_line = text[nxt : line_end if line_end != -1 else limit]
+            if _RE_CLAUSE_BOUNDARY_LINE.match(next_line):
+                break
+        pos += 1
+    while pos > match_end and text[pos - 1].isspace():
+        pos -= 1
+    return pos
+
+
 def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma:
     """Parse a law's extracted text into structured articles, references, repeals, and text facts."""
     parsed = ParsedNorma(
@@ -1155,6 +1215,8 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
         source_length=len(text),
     )
     line_starts = _line_starts(text)
+    parsed._source_text = text
+    parsed._line_starts = line_starts
     norma_date = _parse_iso_date(norma_data)
     # Trim text at an uppercase ANEXO heading (avoid mid-sentence lowercase wraps like "anexo I da presente lei")
     anexo_match = re.search(r"(?m)^\s*ANEXO(?:\s+[IVXLCDM\d]+|\s*[-–—:]|\s*$)", text)
@@ -1201,6 +1263,16 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
     # 1. Articles and paragraphs (stop at signature block so attached Estatutos/Protocolos are not merged)
     sig_match = RE_SIGNATURE_END.search(body_text)
     articles_text = body_text[: sig_match.start()] if sig_match else body_text
+    if sig_match is not None:
+        norma_terminal_span: TextSpan | None = _heading_line_span(
+            text, line_starts, sig_match.start(), sig_match.end(), len(body_text)
+        )
+    elif anexo_match is not None:
+        norma_terminal_span = _heading_line_span(
+            text, line_starts, anexo_match.start(), anexo_match.end(), len(text)
+        )
+    else:
+        norma_terminal_span = None
     parsed.has_ocr_noise = has_ocr_noise(articles_text)
     parsed.has_unparsed_artigo = bool(RE_BAD_ART_HEAD.search(articles_text))
     parsed.has_truncation = bool(RE_TRUNCATION.search(articles_text))
@@ -1447,6 +1519,9 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
     # Flag OCR ordinal-to-digit misreads on article occurrences (e.g. "Art. 1º" -> "Art. 10" before "Art. 2º")
     occs = parsed.artigo_ocorrencias
     for idx, occ in enumerate(occs):
+        occ.closing_boundary_span = (
+            occs[idx + 1].span if idx + 1 < len(occs) else norma_terminal_span
+        )
         if occ.suspect_ocr or (occ.desig % 100) != 0:
             continue
         n = occ.numero
@@ -1467,6 +1542,7 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
         ano = _norm_year(m.group(5), m.group(6))
         if ano is None:
             continue
+        clause_end = _extend_operative_clause_end(body_text, m.end())
         repeal_spans.append((m.start(), m.end()))
         parsed.revogacoes.append(
             ParsedRevogacao(
@@ -1474,8 +1550,8 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
                 target_numero=_norm_num(m.group(4)),
                 target_ano=ano,
                 artigo=encode_artigo(int(m.group(1)), m.group(2)),
-                snippet=_snippet(body_text, m.start(), m.end()),
-                span=_make_span(text, line_starts, m.start(), m.end()),
+                snippet=_snippet(body_text, m.start(), clause_end),
+                span=_make_span(text, line_starts, m.start(), clause_end),
             )
         )
 
@@ -1485,6 +1561,7 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
         ano = _norm_year(m.group(3), m.group(4))
         if ano is None:
             continue
+        clause_end = _extend_operative_clause_end(body_text, m.end())
         repeal_spans.append((m.start(), m.end()))
         parsed.revogacoes.append(
             ParsedRevogacao(
@@ -1492,8 +1569,8 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
                 target_numero=_norm_num(m.group(2)),
                 target_ano=ano,
                 artigo=0,
-                snippet=_snippet(body_text, m.start(), m.end()),
-                span=_make_span(text, line_starts, m.start(), m.end()),
+                snippet=_snippet(body_text, m.start(), clause_end),
+                span=_make_span(text, line_starts, m.start(), clause_end),
             )
         )
 
@@ -1558,8 +1635,11 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
         dia = int(m.group(2))
         ano = int(m.group(4))
         if 1 <= dia <= 31 and 1800 <= ano <= 2100:
-            ctx_before = body_text[max(0, m.start() - 45) : m.start()]
-            is_prazo = bool(m.group(1) and RE_PRAZO_VERB.search(ctx_before + (m.group(1) or "")))
+            ctx_start = max(0, m.start() - 45)
+            ctx_before = body_text[ctx_start : m.start()]
+            verb_m = RE_PRAZO_VERB.search(ctx_before + (m.group(1) or "")) if m.group(1) else None
+            is_prazo = bool(verb_m)
+            prazo_start = (ctx_start + verb_m.start()) if verb_m is not None else m.start()
             parsed.datas.append(
                 ParsedData(
                     dia=dia,
@@ -1568,7 +1648,7 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
                     is_prazo=is_prazo,
                     snippet=_snippet(body_text, m.start(), m.end()),
                     span=_make_span(text, line_starts, m.start(2), m.end(4)),
-                    full_span=_make_span(text, line_starts, m.start(), m.end()),
+                    full_span=_make_span(text, line_starts, prazo_start, m.end()),
                 )
             )
 
@@ -1695,6 +1775,11 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
             parcelas.append(_ptbr_to_scaled_int(vals[0]))
             parcela_spans.append(_make_span(text, line_starts, cm.end() + lm.start(), cm.end() + lm.end()))
         if clean_block and len(parcelas) >= 2:
+            total_line_end = block.find("\n", tm.end())
+            if total_line_end == -1:
+                total_line_end = len(block)
+            if total_line_end > tm.end() and block[total_line_end - 1] == "\r":
+                total_line_end -= 1
             parsed.creditos_orcamentarios.append(
                 ParsedCredito(
                     declarado=declarado,
@@ -1702,7 +1787,8 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
                     snippet=_snippet(body_text, cm.start(), cm.end()),
                     head_span=_make_span(text, line_starts, cm.start(), cm.end()),
                     parcela_spans=parcela_spans,
-                    total_span=_make_span(text, line_starts, cm.end() + tm.start(), cm.end() + tm.end()),
+                    total_span=_make_span(text, line_starts, cm.end() + tm.start(), cm.end() + total_line_end),
+                    block_span=_make_span(text, line_starts, cm.start(), cm.end() + total_line_end),
                 )
             )
 
@@ -1744,6 +1830,7 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
                     snippet=_snippet(articles_text, m.start(), m.end()),
                     span=_make_span(text, line_starts, m.start(), m.end()),
                     moeda=moeda,
+                    raw_currency=raw_currency,
                 ),
             )
         )
