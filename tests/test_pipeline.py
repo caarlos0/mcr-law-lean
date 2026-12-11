@@ -7266,6 +7266,7 @@ class TestLegislatureRankings(unittest.TestCase):
         )
 
     def test_mayor_intervals_split_legislatures_dedup_and_backfill(self) -> None:
+        self.assertTrue(PREFEITURA_PREFEITOS_SOURCE_URL.startswith("https://www.mcr.pr.gov.br/"))
         validate_prefeitos(OFFICIAL_PREFEITOS)
         with self.assertRaises(ValueError):
             validate_prefeitos([])

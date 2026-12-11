@@ -16,7 +16,7 @@ SAPL_LEGISLATURAS_SOURCE_URL = (
 SAPL_LEGISLATURAS_SOURCE_NAME = "SAPL Câmara Municipal de Marechal Cândido Rondon"
 SAPL_LEGISLATURAS_CAPTURED_AT = "2026-12-11"
 PREFEITURA_PREFEITOS_SOURCE_URL = (
-    "https://mcr.pr.gov.br/cidadao/pagina/prefeitos-de-marechal-candido-rondon"
+    "https://www.mcr.pr.gov.br/cidadao/pagina/prefeitos-de-marechal-candido-rondon"
 )
 PREFEITURA_PREFEITOS_SOURCE_NAME = "Prefeitura de Marechal Cândido Rondon (Galeria de Prefeitos)"
 PREFEITURA_PREFEITOS_CAPTURED_AT = "2026-12-11"
@@ -25,7 +25,7 @@ UNIDENTIFIED_PERIOD_LABEL = "Período não identificado"
 PREFEITO_SOURCES: dict[str, str] = {
     "prefeitura": PREFEITURA_PREFEITOS_SOURCE_URL,
     "prefeitura_mirror": "https://marechalcandidorondon.atende.net/cidadao/pagina/prefeitos-de-marechal-candido-rondon",
-    "prefeito_atual": "https://mcr.pr.gov.br/cidadao/pagina/prefeito",
+    "prefeito_atual": "https://www.mcr.pr.gov.br/cidadao/pagina/prefeito",
     "unioeste": "https://tede.unioeste.br/bitstream/tede/6112/5/Edina_Rautenberg_2022.pdf",
     "lamb_posse": "https://memoriarondonense.com.br/colunas/um-capitulo-pouco-conhecido-da-historia-de-marechal-candido-rondon/",
     "poersch_posse": "https://memoriarondonense.com.br/calendario-historico/21-de-fevereiro/",
