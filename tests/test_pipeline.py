@@ -9797,6 +9797,34 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
                 self.assertEqual(saved_meta["pages_expected"], 1)
                 self.assertEqual(saved_meta["pages_with_text"], 1)
 
+            # 7) Novo cruzeiro (NCr$) mutation is rejected without explicit verification
+            from scripts.extract_text import should_replace_cached_text
+
+            ncr_cached = (
+                "GABINETE PreFetTO MuniGiPAL DE MARECHAL CÂNDIDO RONDON.\n"
+                "Art. 1º Fica fixado o vencimento mensal em NCr$ 380,00."
+            )
+            ncr_mutated = (
+                "GABINETE PREFEITO MUNICIPAL DE MARECHAL CÂNDIDO RONDON.\n"
+                "Art. 1º Fica fixado o vencimento mensal em NCr$ 880,00."
+            )
+            accepted_unverified, reason_unverified, _, _ = should_replace_cached_text(
+                ncr_cached,
+                ncr_mutated,
+                good_result.provenance,
+            )
+            self.assertFalse(accepted_unverified)
+            self.assertEqual(reason_unverified, "unverified_legal_value_change")
+
+            accepted_verified, reason_verified, _, _ = should_replace_cached_text(
+                ncr_cached,
+                ncr_mutated,
+                good_result.provenance,
+                verified_legal_values=["NCr$880,00"],
+            )
+            self.assertTrue(accepted_verified)
+            self.assertEqual(reason_verified, "improved_quality")
+
     def test_run_mcr_live_reports_missing_por_ocr_error(self) -> None:
         import contextlib
         import io
@@ -9924,6 +9952,51 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
             self.assertEqual(ctx.exception.code, 1)
             self.assertIn("source_id=13664", stderr_buf.getvalue())
             self.assertIn("por.traineddata", stderr_buf.getvalue())
+            self.assertFalse((txt_dir / "13664.notext").exists())
+
+            # 3) Live uncached text-bearing partial failure (page 1 ok, page 2 fails) must not populate cache
+            partial_failure_result = ExtractionResult(
+                text="Art. 1º Texto da página 1 com mais de quarenta caracteres extraídos antes da falha.",
+                method="ocr",
+                provenance=ExtractionProvenance(
+                    source_pdf_sha256="def456",
+                    method="ocr",
+                    engine="tesseract",
+                    engine_version="tesseract 5.5.5",
+                    settings={"lang": "por", "dpi": 220, "psm": 6},
+                    pages_total=2,
+                    pages_expected=2,
+                    pages_processed=2,
+                    pages_with_text=1,
+                    warnings=["tesseract_page_failed:page-2.png:exit 1"],
+                ),
+            )
+            stderr_buf = io.StringIO()
+            stdout_buf = io.StringIO()
+            with (
+                mock.patch.object(run_mcr, "extract_pdf_text_with_provenance", return_value=partial_failure_result),
+                contextlib.redirect_stdout(stdout_buf),
+                contextlib.redirect_stderr(stderr_buf),
+            ):
+                with self.assertRaises(SystemExit) as ctx:
+                    run_mcr.main(
+                        [
+                            "--skip-fetch",
+                            "--skip-download",
+                            "--source-id",
+                            "13664",
+                            "--ocr-engine",
+                            "tesseract",
+                            "--workers",
+                            "1",
+                        ],
+                        repo_root=root,
+                    )
+            self.assertEqual(ctx.exception.code, 1)
+            self.assertIn("source_id=13664", stderr_buf.getvalue())
+            self.assertIn("tesseract_page_failed:page-2.png", stderr_buf.getvalue())
+            self.assertFalse((txt_dir / "13664.txt").exists())
+            self.assertFalse((txt_dir / "13664.meta.json").exists())
             self.assertFalse((txt_dir / "13664.notext").exists())
 
 

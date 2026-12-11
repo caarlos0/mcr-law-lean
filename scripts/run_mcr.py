@@ -198,6 +198,22 @@ def _process_one(
     )
     if result.method == "placeholder":
         return meta.urn, None, "placeholder"
+
+    engine_errors = ocr_engine_errors(result.provenance)
+    if engine_errors:
+        _record_report(
+            {
+                "source_id": meta.source_id,
+                "urn": meta.urn,
+                "action": "engine_error",
+                "reason": "ocr_engine_failed",
+                "errors": engine_errors,
+                "dry_run": dry_run,
+                "provenance": result.provenance.to_dict(),
+            }
+        )
+        return meta.urn, None, "ocr_error"
+
     if result.text:
         if dry_run:
             _record_report(
@@ -216,21 +232,6 @@ def _process_one(
         if no_text_path.exists():
             no_text_path.unlink()
         return meta.urn, result.text, result.method
-
-    engine_errors = ocr_engine_errors(result.provenance)
-    if engine_errors:
-        _record_report(
-            {
-                "source_id": meta.source_id,
-                "urn": meta.urn,
-                "action": "engine_error",
-                "reason": "ocr_engine_failed",
-                "errors": engine_errors,
-                "dry_run": dry_run,
-                "provenance": result.provenance.to_dict(),
-            }
-        )
-        return meta.urn, None, "ocr_error"
 
     if not dry_run:
         no_text_path.parent.mkdir(parents=True, exist_ok=True)

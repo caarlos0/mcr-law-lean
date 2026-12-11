@@ -36,7 +36,7 @@ RE_DATE_DAY_SWAP = re.compile(
 )
 RE_PDFINFO_PAGES = re.compile(r"^Pages:\s+(\d+)\s*$", re.MULTILINE)
 RE_CURRENCY_VALUE = re.compile(
-    r"\b(?:R\$|Cr\$|NCz\$|Cz\$|UFIR|UFM)\s*\d[\d.]*(?:,\d{1,2})?",
+    r"\b(?:NCz\$|NCr\$|Cz\$|Cr\$|R\$|UFIR|UFM)\s*\d[\d.]*(?:,\d{1,2})?",
     re.IGNORECASE,
 )
 RE_WRITTEN_DATE_VALUE = re.compile(
@@ -408,8 +408,8 @@ def score_ocr_quality(text: str) -> OcrQualityMetrics:
 
 def _normalize_legal_value(value: str) -> str:
     collapsed = re.sub(r"\s+", " ", value.strip()).lower()
-    # Normalize spacing after currency symbols like "Cr$4.560,00" -> "cr$ 4.560,00"
-    return re.sub(r"^(r\$|cr\$|ncz\$|cz\$|ufir|ufm)\s*", r"\1 ", collapsed)
+    # Normalize spacing after currency symbols like "Cr$4.560,00" or "NCr$380,00" -> "ncr$ 380,00"
+    return re.sub(r"^(ncz\$|ncr\$|cz\$|cr\$|r\$|ufir|ufm)\s*", r"\1 ", collapsed)
 
 
 def extract_legal_values(text: str) -> dict[str, Counter[str]]:
