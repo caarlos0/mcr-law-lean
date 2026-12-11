@@ -2318,6 +2318,17 @@ fireHash("");
 assert.equal(getEl("view-home").style.display, "");
 assert.equal(getEl("view-catalog").style.display, "none");
 assert.equal(getEl("law-modal").open, false);
+
+// 5. Enter sorted catalog, open modal (hash unchanged), Back to Início closes modal
+fireHash("#catalogo?sort=achados&dir=desc");
+assert.equal(getEl("view-catalog").style.display, "");
+assert.equal(locationObj.hash, "#catalogo?sort=achados&dir=desc");
+await sandbox.openLawModal(101, {{ fromCatalog: true }});
+assert.equal(getEl("law-modal").open, true);
+assert.equal(locationObj.hash, "#catalogo?sort=achados&dir=desc");
+fireHash("#inicio");
+assert.equal(getEl("view-home").style.display, "");
+assert.equal(getEl("law-modal").open, false);
 """,
                 encoding="utf-8",
             )
@@ -4624,6 +4635,506 @@ function runApp(opts = {{}}) {{
   assert.equal(app.getEl("law-page-info").textContent, "Página 1 / 1");
   assert.equal(app.getEl("law-prev-btn").disabled, true);
   assert.equal(app.getEl("law-next-btn").disabled, true);
+}}
+""",
+                encoding="utf-8",
+            )
+            res = subprocess.run([node, str(harness)], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr or res.stdout)
+
+    def test_catalog_sort_options_headers_select_pagination_and_hash(self) -> None:
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_dir = root / "data" / "mcr"
+            (data_dir / "txt").mkdir(parents=True)
+            res_dir = root / "resultados"
+            res_dir.mkdir(parents=True)
+            docs_dir = root / "docs"
+
+            catalog = [
+                {
+                    "urn": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-02-10;100",
+                    "source_id": 101,
+                    "tipo_sigla": "LO",
+                    "numero": "100",
+                    "ano": 2020,
+                    "data": "2020-02-10",
+                    "ementa": "Lei de teste.",
+                    "url_norma": "https://example.org/norma/101",
+                    "url_pdf": None,
+                },
+            ]
+            (data_dir / "catalog.json").write_text(json.dumps(catalog), encoding="utf-8")
+            (data_dir / "txt" / "101.txt").write_text("Art. 1º Texto da lei.", encoding="utf-8")
+            (res_dir / "achados.json").write_text("[]", encoding="utf-8")
+            (res_dir / "resumo.json").write_text(
+                json.dumps(
+                    {
+                        "normas_no_catalogo": 1,
+                        "normas_com_texto": 1,
+                        "normas_revogadas_detectadas": 0,
+                        "total_achados": 0,
+                        "revogadas": {},
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            out_html = docs_dir / "index.html"
+            generate_site(res_dir, out_html, data_dir=data_dir)
+            html = out_html.read_text(encoding="utf-8")
+
+            # Markup & accessibility checks
+            self.assertIn('<label for="law-sort">Ordenar por</label>', html)
+            self.assertIn('<select id="law-sort">', html)
+            for opt_val in (
+                "",
+                "achados:desc",
+                "achados:asc",
+                "data:desc",
+                "data:asc",
+                "norma:asc",
+                "norma:desc",
+            ):
+                self.assertIn(f'<option value="{opt_val}">', html)
+            for key, label in (("norma", "Norma"), ("data", "Data"), ("achados", "Achados")):
+                self.assertRegex(
+                    html,
+                    rf'<th scope="col"[^>]*id="cat-th-{key}" aria-sort="none">\s*'
+                    rf'<button class="sort-btn" id="cat-sort-{key}" type="button" data-sort-key="{key}">\s*'
+                    rf'<span>{label}</span>\s*'
+                    rf'<span class="sort-ind" aria-hidden="true"></span>\s*'
+                    rf'</button>\s*</th>',
+                )
+            self.assertIn('<th scope="col">Ementa</th>', html)
+            self.assertIn('<th scope="col">Situação</th>', html)
+            self.assertNotIn("↗", html)
+            self.assertNotIn("→", html)
+
+            data_match = re.search(
+                r'<script id="law-data" type="application/json">(.*?)</script>', html, re.S
+            )
+            script_match = re.search(r"<script>\n(.*?)\n  </script>", html, re.S)
+            self.assertIsNotNone(data_match)
+            self.assertIsNotNone(script_match)
+
+            harness = root / "test_catalog_sort.mjs"
+            harness.write_text(
+                f"""
+import assert from "node:assert/strict";
+import vm from "node:vm";
+
+const basePayload = JSON.parse({json.dumps(data_match.group(1))});
+const scriptSrc = {json.dumps(script_match.group(1))};
+
+// 12 rows (>10) with generator-like order where highest achados (id 12) and newest date (id 11) sit on page 2.
+const fixtureLaws = [
+  {{ id: 20, t: "LO",  n: "10",  y: 2021, d: "2021-06-15", e: "LO 10/2021",   c: "tributos", r: false, f: 3, x: 1, u: "https://ex/20" }},
+  {{ id: 10, t: "LO",  n: "10",  y: 2021, d: "2021-06-15", e: "LO 10/2021 b", c: "tributos", r: false, f: 3, x: 1, u: "https://ex/10" }},
+  {{ id: 15, t: "LO",  n: "10",  y: 2020, d: "2020-03-10", e: "LO 10/2020",   c: "obras",    r: false, f: 0, x: 1, u: "https://ex/15" }},
+  {{ id: 5,  t: "LO",  n: "2",   y: 2022, d: "2022-05-01", e: "LO 2/2022",    c: "obras",    r: true,  f: 1, x: 1, u: "https://ex/5"  }},
+  {{ id: 30, t: "LC",  n: "15",  y: 2022, d: "",           e: "LC sem data",  c: "tributos", r: false, f: 2, x: 1, u: "https://ex/30" }},
+  {{ id: 8,  t: "LC",  n: "3",   y: 2019, d: "2019",       e: "LC data ano",  c: "tributos", r: false, f: 0, x: 1, u: "https://ex/8"  }},
+  {{ id: 4,  t: "ELO", n: "1",   y: 2023, d: "2023-01-02", e: "ELO 1/2023",   c: "saude",    r: false, f: 4, x: 1, u: "https://ex/4"  }},
+  {{ id: 18, t: "LOM", n: "S/N", y: 1990, d: "1990-04-05", e: "LOM 1990",     c: "saude",    r: false, f: 5, x: 1, u: "https://ex/18" }},
+  {{ id: 22, t: "LO",  n: "2-A", y: 2022, d: "2022-05-01", e: "LO 2-A/2022",  c: "tributos", r: false, f: 0, x: 1, u: "https://ex/22" }},
+  {{ id: 25, t: "LC",  n: "100", y: 2024, d: null,         e: "LC null data", c: "obras",    r: false, f: 1, x: 1, u: "https://ex/25" }},
+  {{ id: 11, t: "LO",  n: "50",  y: 2025, d: "2025-12-01", e: "Mais recente", c: "tributos", r: false, f: 2, x: 1, u: "https://ex/11" }},
+  {{ id: 12, t: "LO",  n: "51",  y: 2024, d: "2024-08-20", e: "Mais achados", c: "tributos", r: false, f: 9, x: 1, u: "https://ex/12" }},
+];
+const originalOrder = fixtureLaws.map(l => l.id);
+
+function runApp(opts = {{}}) {{
+  const elements = new Map();
+  const winListeners = new Map();
+  const docListeners = new Map();
+  const timers = [];
+  let viewEnterCount = 0;
+
+  function makeEl(id) {{
+    const listeners = new Map();
+    const classes = new Set();
+    const attrs = new Map();
+    const el = {{
+      id,
+      style: {{ display: "" }},
+      hidden: false,
+      value: "",
+      textContent: "",
+      innerHTML: "",
+      offsetWidth: 100,
+      open: false,
+      disabled: false,
+      placeholder: "",
+      parentElement: {{ clientWidth: 640, clientHeight: 240 }},
+      classList: {{
+        add(name) {{ classes.add(name); }},
+        remove(name) {{ classes.delete(name); }},
+        toggle(name, force) {{
+          if (id === "view-catalog" && name === "view-enter" && force) viewEnterCount++;
+          if (force === undefined) {{
+            if (classes.has(name)) classes.delete(name);
+            else classes.add(name);
+          }} else if (force) {{
+            classes.add(name);
+          }} else {{
+            classes.delete(name);
+          }}
+        }},
+        contains(name) {{ return classes.has(name); }},
+      }},
+      addEventListener(type, fn) {{
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      }},
+      dispatchEvent(type, ev = {{}}) {{
+        if (!ev.target) ev.target = el;
+        if (!ev.currentTarget) ev.currentTarget = el;
+        for (const fn of listeners.get(type) || []) fn(ev);
+      }},
+      querySelectorAll() {{ return []; }},
+      querySelector() {{ return null; }},
+      contains(node) {{ return node === el; }},
+      setAttribute(k, v) {{ attrs.set(k, String(v)); }},
+      getAttribute(k) {{ return attrs.get(k) ?? null; }},
+      removeAttribute(k) {{ attrs.delete(k); }},
+      getBoundingClientRect() {{ return {{ width: 640, height: 240, left: 0, top: 0 }}; }},
+      blur() {{}},
+      focus() {{}},
+      showModal() {{ el.open = true; }},
+      close() {{ el.open = false; }},
+    }};
+    return el;
+  }}
+
+  function getEl(id) {{
+    if (!elements.has(id)) elements.set(id, makeEl(id));
+    return elements.get(id);
+  }}
+
+  getEl("law-data").textContent = JSON.stringify(structuredClone(basePayload));
+  const locationObj = {{ hash: opts.hash ?? "#catalogo" }};
+
+  const sandbox = {{
+    console,
+    URLSearchParams,
+    performance: {{ now: () => 1000 }},
+    setTimeout(fn, ms) {{
+      const entry = {{ id: timers.length + 1, fn, ms, cleared: false }};
+      timers.push(entry);
+      return entry.id;
+    }},
+    clearTimeout(id) {{
+      const entry = timers.find(t => t.id === id);
+      if (entry) entry.cleared = true;
+    }},
+    requestAnimationFrame(fn) {{ return 1; }},
+    cancelAnimationFrame() {{}},
+    location: locationObj,
+    history: {{ replaceState(_s, _t, url) {{ locationObj.hash = url; }} }},
+    document: {{
+      activeElement: null,
+      documentElement: makeEl("html"),
+      getElementById: getEl,
+      addEventListener(type, fn) {{
+        if (!docListeners.has(type)) docListeners.set(type, []);
+        docListeners.get(type).push(fn);
+      }},
+    }},
+    window: {{
+      matchMedia() {{ return {{ matches: false }}; }},
+      addEventListener(type, fn) {{
+        if (!winListeners.has(type)) winListeners.set(type, []);
+        winListeners.get(type).push(fn);
+      }},
+    }},
+    fetch: opts.fetch,
+  }};
+
+  const ctx = vm.createContext(sandbox);
+  vm.runInContext(scriptSrc, ctx);
+
+  function fireHashChange() {{
+    for (const fn of winListeners.get("hashchange") || []) fn();
+  }}
+  function renderedIds() {{
+    return Array.from(
+      getEl("law-tbody").innerHTML.matchAll(/<tr class="law-row" data-open-id="(\\d+)">/g),
+      m => Number(m[1])
+    );
+  }}
+  function allSortedIds() {{
+    const p1 = renderedIds();
+    if (!getEl("law-next-btn").disabled) {{
+      getEl("law-next-btn").dispatchEvent("click");
+      const p2 = renderedIds();
+      getEl("law-prev-btn").dispatchEvent("click");
+      return [...p1, ...p2];
+    }}
+    return p1;
+  }}
+
+  return {{
+    sandbox,
+    getEl,
+    timers,
+    fireHashChange,
+    renderedIds,
+    allSortedIds,
+    getViewEnterCount: () => viewEnterCount,
+    evalExpr: expr => vm.runInContext(expr, ctx),
+  }};
+}}
+
+// 1. Default order, header clicks, select sync, pagination reset, comparators, tie-breakers, and no re-fetch
+{{
+  let lawsFetchCount = 0;
+  const app = runApp({{
+    hash: "#catalogo",
+    fetch: async url => {{
+      if (url === "laws.json") {{
+        lawsFetchCount++;
+        return {{ ok: true, json: async () => structuredClone(fixtureLaws) }};
+      }}
+      throw new Error(`unexpected fetch: ${{url}}`);
+    }},
+  }});
+  await new Promise(r => setImmediate(r));
+
+  assert.equal(lawsFetchCount, 1);
+  assert.equal(app.getViewEnterCount(), 1);
+  assert.deepEqual(app.allSortedIds(), originalOrder);
+  assert.equal(app.getEl("law-sort").value, "");
+  assert.equal(app.getEl("cat-th-norma").getAttribute("aria-sort"), "none");
+  assert.equal(app.getEl("cat-th-data").getAttribute("aria-sort"), "none");
+  assert.equal(app.getEl("cat-th-achados").getAttribute("aria-sort"), "none");
+
+  // Move to page 2 before clicking Achados header -> must sort globally, reset to page 1, no re-fetch, no view-enter replay
+  app.getEl("law-next-btn").dispatchEvent("click");
+  assert.equal(app.evalExpr("catState.page"), 2);
+  app.getEl("cat-sort-achados").dispatchEvent("click");
+  assert.equal(app.sandbox.location.hash, "#catalogo?sort=achados&dir=desc");
+  app.fireHashChange();
+  assert.equal(app.evalExpr("catState.page"), 1);
+  assert.equal(lawsFetchCount, 1);
+  assert.equal(app.getViewEnterCount(), 1);
+  assert.equal(app.getEl("law-sort").value, "achados:desc");
+  assert.equal(app.getEl("cat-th-achados").getAttribute("aria-sort"), "descending");
+  assert.equal(app.getEl("cat-th-data").getAttribute("aria-sort"), "none");
+  assert.equal(app.getEl("cat-th-norma").getAttribute("aria-sort"), "none");
+  // Achados desc: 9(12), 5(18), 4(4), 3(10,20), 2(11,30), 1(5,25), 0(8,15,22)
+  assert.deepEqual(app.allSortedIds(), [12, 18, 4, 10, 20, 11, 30, 5, 25, 8, 15, 22]);
+
+  // Re-clicking active Catálogo tab on page 2 preserves hash, sort controls, page, and rows
+  app.getEl("law-next-btn").dispatchEvent("click");
+  assert.equal(app.evalExpr("catState.page"), 2);
+  assert.deepEqual(app.renderedIds(), [15, 22]);
+  app.getEl("tab-catalog").dispatchEvent("click");
+  assert.equal(app.sandbox.location.hash, "#catalogo?sort=achados&dir=desc");
+  assert.equal(app.evalExpr("catState.page"), 2);
+  assert.equal(app.getEl("law-sort").value, "achados:desc");
+  assert.equal(app.getEl("cat-th-achados").getAttribute("aria-sort"), "descending");
+  assert.deepEqual(app.renderedIds(), [15, 22]);
+  assert.equal(app.getViewEnterCount(), 1);
+  app.getEl("law-prev-btn").dispatchEvent("click");
+
+  // Clicking active Achados header toggles to ascending (ties STILL id ascending!)
+  app.getEl("cat-sort-achados").dispatchEvent("click");
+  assert.equal(app.sandbox.location.hash, "#catalogo?sort=achados&dir=asc");
+  app.fireHashChange();
+  assert.equal(app.getEl("law-sort").value, "achados:asc");
+  assert.equal(app.getEl("cat-th-achados").getAttribute("aria-sort"), "ascending");
+  assert.deepEqual(app.allSortedIds(), [8, 15, 22, 5, 25, 11, 30, 10, 20, 4, 18, 12]);
+
+  // Clicking Data defaults to desc; missing/non-ISO dates (8, 25, 30) placed LAST in id-asc order
+  app.getEl("cat-sort-data").dispatchEvent("click");
+  assert.equal(app.sandbox.location.hash, "#catalogo?sort=data&dir=desc");
+  app.fireHashChange();
+  assert.equal(app.getEl("law-sort").value, "data:desc");
+  assert.equal(app.getEl("cat-th-data").getAttribute("aria-sort"), "descending");
+  assert.equal(app.getEl("cat-th-achados").getAttribute("aria-sort"), "none");
+  // Dated desc: 2025-12-01(11), 2024-08-20(12), 2023-01-02(4), 2022-05-01(5,22), 2021-06-15(10,20), 2020-03-10(15), 1990-04-05(18); Missing: 8,25,30
+  assert.deepEqual(app.allSortedIds(), [11, 12, 4, 5, 22, 10, 20, 15, 18, 8, 25, 30]);
+
+  // Clicking Data again toggles to asc; missing/non-ISO dates STILL LAST in id-asc order
+  app.getEl("cat-sort-data").dispatchEvent("click");
+  assert.equal(app.sandbox.location.hash, "#catalogo?sort=data&dir=asc");
+  app.fireHashChange();
+  assert.equal(app.getEl("law-sort").value, "data:asc");
+  assert.equal(app.getEl("cat-th-data").getAttribute("aria-sort"), "ascending");
+  assert.deepEqual(app.allSortedIds(), [18, 15, 10, 20, 5, 22, 4, 12, 11, 8, 25, 30]);
+
+  // Clicking Norma defaults to asc: ELO < LC < LO < LOM, numeric n (2 < 10), year (2020 < 2021), tie id asc
+  app.getEl("cat-sort-norma").dispatchEvent("click");
+  assert.equal(app.sandbox.location.hash, "#catalogo?sort=norma&dir=asc");
+  app.fireHashChange();
+  assert.equal(app.getEl("law-sort").value, "norma:asc");
+  assert.equal(app.getEl("cat-th-norma").getAttribute("aria-sort"), "ascending");
+  // ELO 1/2023(4); LC 3/2019(8), 15/2022(30), 100/2024(25); LO 2/2022(5,22), 10/2020(15), 10/2021(10,20), 50/2025(11), 51/2024(12); LOM 0/1990(18)
+  assert.deepEqual(app.allSortedIds(), [4, 8, 30, 25, 5, 22, 15, 10, 20, 11, 12, 18]);
+
+  // Clicking Norma again toggles to desc; ties (5,22) and (10,20) remain id asc!
+  app.getEl("cat-sort-norma").dispatchEvent("click");
+  assert.equal(app.sandbox.location.hash, "#catalogo?sort=norma&dir=desc");
+  app.fireHashChange();
+  assert.equal(app.getEl("law-sort").value, "norma:desc");
+  assert.equal(app.getEl("cat-th-norma").getAttribute("aria-sort"), "descending");
+  assert.deepEqual(app.allSortedIds(), [18, 12, 11, 10, 20, 15, 5, 22, 25, 30, 8, 4]);
+
+  // Select control sets explicit direction and clears back to source order
+  const sortSel = app.getEl("law-sort");
+  sortSel.value = "data:desc";
+  sortSel.dispatchEvent("change", {{ target: sortSel }});
+  assert.equal(app.sandbox.location.hash, "#catalogo?sort=data&dir=desc");
+  app.fireHashChange();
+  assert.equal(app.getEl("cat-th-data").getAttribute("aria-sort"), "descending");
+  assert.equal(app.renderedIds()[0], 11);
+
+  sortSel.value = "";
+  sortSel.dispatchEvent("change", {{ target: sortSel }});
+  assert.equal(app.sandbox.location.hash, "#catalogo");
+  app.fireHashChange();
+  assert.equal(app.getEl("cat-th-data").getAttribute("aria-sort"), "none");
+  assert.deepEqual(app.allSortedIds(), originalOrder);
+
+  // Underlying catState.laws array was never mutated
+  assert.deepEqual(app.evalExpr("catState.laws.map(l => l.id)"), originalOrder);
+}}
+
+// 2. Pre-fetch hash sync, Back/Forward, bad key/dir handling, and unrelated param preservation
+{{
+  let resolveLaws;
+  const app = runApp({{
+    hash: "#catalogo?foo=bar&sort=achados&dir=desc",
+    fetch: url => {{
+      if (url === "laws.json") {{
+        return new Promise(r => {{ resolveLaws = r; }});
+      }}
+      throw new Error(`unexpected fetch: ${{url}}`);
+    }},
+  }});
+
+  // Before laws.json resolves, select and aria-sort are already synced
+  assert.equal(app.getEl("law-sort").value, "achados:desc");
+  assert.equal(app.getEl("cat-th-achados").getAttribute("aria-sort"), "descending");
+  assert.equal(app.getEl("cat-th-norma").getAttribute("aria-sort"), "none");
+
+  resolveLaws({{ ok: true, json: async () => structuredClone(fixtureLaws) }});
+  await new Promise(r => setImmediate(r));
+  assert.equal(app.renderedIds()[0], 12);
+
+  // Changing sort preserves unrelated params (foo=bar)
+  app.getEl("cat-sort-norma").dispatchEvent("click");
+  assert.equal(app.sandbox.location.hash, "#catalogo?foo=bar&sort=norma&dir=asc");
+  app.fireHashChange();
+  assert.equal(app.renderedIds()[0], 4);
+
+  // Clearing sort removes only sort & dir, keeping foo=bar
+  const sortSel = app.getEl("law-sort");
+  sortSel.value = "";
+  sortSel.dispatchEvent("change", {{ target: sortSel }});
+  assert.equal(app.sandbox.location.hash, "#catalogo?foo=bar");
+  app.fireHashChange();
+  assert.deepEqual(app.allSortedIds(), originalOrder);
+
+  // Invalid sort key falls back to source order; valid key with missing/bad dir uses default
+  app.sandbox.location.hash = "#catalogo?sort=bogus&dir=asc";
+  app.fireHashChange();
+  assert.equal(app.evalExpr("catState.sort"), "");
+  assert.equal(app.getEl("law-sort").value, "");
+  assert.deepEqual(app.allSortedIds(), originalOrder);
+
+  app.sandbox.location.hash = "#catalogo?sort=data";
+  app.fireHashChange();
+  assert.equal(app.evalExpr("catState.sort"), "data");
+  assert.equal(app.evalExpr("catState.dir"), "desc");
+  assert.equal(app.getEl("law-sort").value, "data:desc");
+  assert.equal(app.renderedIds()[0], 11);
+
+  app.sandbox.location.hash = "#catalogo?sort=norma&dir=invalid";
+  app.fireHashChange();
+  assert.equal(app.evalExpr("catState.sort"), "norma");
+  assert.equal(app.evalExpr("catState.dir"), "asc");
+  assert.equal(app.getEl("law-sort").value, "norma:asc");
+  assert.equal(app.renderedIds()[0], 4);
+}}
+
+// 3. Sorting with active filters and pending full-text search
+{{
+  let resolveShard;
+  let lawsFetchCount = 0;
+  const app = runApp({{
+    hash: "#catalogo",
+    fetch: url => {{
+      if (url === "laws.json") {{
+        lawsFetchCount++;
+        return Promise.resolve({{ ok: true, json: async () => structuredClone(fixtureLaws) }});
+      }}
+      if (url.startsWith("search/")) {{
+        return new Promise(r => {{ resolveShard = r; }});
+      }}
+      throw new Error(`unexpected fetch: ${{url}}`);
+    }},
+  }});
+  await new Promise(r => setImmediate(r));
+
+  // Filter to LO only and start full-text search
+  const tipoSel = app.getEl("law-tipo");
+  tipoSel.value = "LO";
+  tipoSel.dispatchEvent("change", {{ target: tipoSel }});
+  const lawQ = app.getEl("law-q");
+  lawQ.value = "tributo";
+  lawQ.dispatchEvent("input", {{ target: lawQ }});
+  app.timers[app.timers.length - 1].fn();
+  assert.equal(app.evalExpr("catState.ftBusy"), true);
+
+  // Change sort while full-text shard is in flight -> no new laws.json fetch
+  app.getEl("cat-sort-achados").dispatchEvent("click");
+  app.fireHashChange();
+  assert.equal(lawsFetchCount, 1);
+  assert.equal(app.evalExpr("catState.ftBusy"), true);
+
+  // Resolve full-text shard with LO IDs 15 (f=0), 5 (f=1), 12 (f=9) and LC ID 30 (filtered out by tipo=LO)
+  resolveShard({{ ok: true, json: async () => ({{ tributo: [15, 5, 12, 30] }}) }});
+  await new Promise(r => setImmediate(r));
+  assert.equal(app.evalExpr("catState.ftBusy"), false);
+  // Only LO matches rendered, in active achados:desc order: 12 (f=9), 5 (f=1), 15 (f=0)
+  assert.deepEqual(app.renderedIds(), [12, 5, 15]);
+}}
+
+// 4. Failed initial laws.json load retries when re-clicking active Catálogo tab and preserves active sort
+{{
+  let attempt = 0;
+  const app = runApp({{
+    hash: "#catalogo?sort=achados&dir=desc",
+    fetch: async url => {{
+      if (url === "laws.json") {{
+        attempt++;
+        if (attempt === 1) throw new Error("network down");
+        return {{ ok: true, json: async () => structuredClone(fixtureLaws) }};
+      }}
+      throw new Error(`unexpected fetch: ${{url}}`);
+    }},
+  }});
+  await new Promise(r => setImmediate(r));
+
+  assert.equal(attempt, 1);
+  assert.equal(app.evalExpr("catState.laws"), null);
+  assert.equal(app.evalExpr("catState.loading"), false);
+  assert.match(app.getEl("law-tbody").innerHTML, /Não foi possível carregar laws\\.json/);
+
+  // Re-click active Catálogo tab -> retries fetch and renders sorted rows
+  app.getEl("tab-catalog").dispatchEvent("click");
+  await new Promise(r => setImmediate(r));
+  assert.equal(attempt, 2);
+  assert.equal(app.sandbox.location.hash, "#catalogo?sort=achados&dir=desc");
+  assert.equal(app.getEl("law-sort").value, "achados:desc");
+  assert.equal(app.getEl("cat-th-achados").getAttribute("aria-sort"), "descending");
+  assert.equal(app.renderedIds()[0], 12);
 }}
 """,
                 encoding="utf-8",

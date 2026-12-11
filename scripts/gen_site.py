@@ -1501,6 +1501,69 @@ def generate_site(
       white-space: nowrap;
     }}
     th.r, td.r {{ text-align: right; }}
+    th .sort-btn {{
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin: -4px -6px;
+      padding: 4px 6px;
+      border: 0;
+      border-radius: 4px;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      text-transform: inherit;
+      letter-spacing: inherit;
+      cursor: pointer;
+      transition: color 120ms ease, background-color 120ms ease;
+    }}
+    th.r .sort-btn {{
+      justify-content: flex-end;
+    }}
+    th .sort-btn:hover {{
+      color: var(--text);
+      background: var(--surface-hover);
+    }}
+    th[aria-sort="ascending"] .sort-btn,
+    th[aria-sort="descending"] .sort-btn {{
+      color: var(--accent);
+    }}
+    .sort-ind {{
+      display: inline-flex;
+      flex-direction: column;
+      gap: 2px;
+      width: 8px;
+      flex-shrink: 0;
+    }}
+    .sort-ind::before,
+    .sort-ind::after {{
+      content: "";
+      display: block;
+      width: 0;
+      height: 0;
+      border-left: 4px solid transparent;
+      border-right: 4px solid transparent;
+      opacity: 0.35;
+      transition: opacity 120ms ease, border-color 120ms ease;
+    }}
+    .sort-ind::before {{
+      border-bottom: 4px solid currentColor;
+    }}
+    .sort-ind::after {{
+      border-top: 4px solid currentColor;
+    }}
+    th[aria-sort="ascending"] .sort-ind::before {{
+      opacity: 1;
+    }}
+    th[aria-sort="ascending"] .sort-ind::after {{
+      opacity: 0.2;
+    }}
+    th[aria-sort="descending"] .sort-ind::before {{
+      opacity: 0.2;
+    }}
+    th[aria-sort="descending"] .sort-ind::after {{
+      opacity: 1;
+    }}
     tbody tr {{ transition: background-color 120ms ease; }}
     tbody tr:hover {{ background: var(--surface-hover); }}
     tbody tr.law-row {{ cursor: pointer; }}
@@ -2482,6 +2545,18 @@ def generate_site(
               <option value="sem_texto">Sem texto extraído</option>
             </select>
           </div>
+          <div class="control-field">
+            <label for="law-sort">Ordenar por</label>
+            <select id="law-sort">
+              <option value="">Ordem padrão</option>
+              <option value="achados:desc">Achados: mais primeiro</option>
+              <option value="achados:asc">Achados: menos primeiro</option>
+              <option value="data:desc">Data: mais recentes</option>
+              <option value="data:asc">Data: mais antigas</option>
+              <option value="norma:asc">Norma: A–Z / crescente</option>
+              <option value="norma:desc">Norma: Z–A / decrescente</option>
+            </select>
+          </div>
           <div class="control-field is-search">
             <label for="law-q">Buscar leis</label>
             <div class="search-input-wrap">
@@ -2501,11 +2576,26 @@ def generate_site(
             </colgroup>
             <thead>
               <tr>
-                <th>Norma</th>
-                <th>Data</th>
-                <th>Ementa</th>
-                <th>Situação</th>
-                <th class="r">Achados</th>
+                <th scope="col" id="cat-th-norma" aria-sort="none">
+                  <button class="sort-btn" id="cat-sort-norma" type="button" data-sort-key="norma">
+                    <span>Norma</span>
+                    <span class="sort-ind" aria-hidden="true"></span>
+                  </button>
+                </th>
+                <th scope="col" id="cat-th-data" aria-sort="none">
+                  <button class="sort-btn" id="cat-sort-data" type="button" data-sort-key="data">
+                    <span>Data</span>
+                    <span class="sort-ind" aria-hidden="true"></span>
+                  </button>
+                </th>
+                <th scope="col">Ementa</th>
+                <th scope="col">Situação</th>
+                <th scope="col" class="r" id="cat-th-achados" aria-sort="none">
+                  <button class="sort-btn" id="cat-sort-achados" type="button" data-sort-key="achados">
+                    <span>Achados</span>
+                    <span class="sort-ind" aria-hidden="true"></span>
+                  </button>
+                </th>
               </tr>
             </thead>
             <tbody id="law-tbody"></tbody>
@@ -2727,12 +2817,46 @@ def generate_site(
       return {{ isAudit: true, hasQuery: true, lawId: num }};
     }}
 
+    const CATALOG_SORT_DEFAULTS = new Map([
+      ["norma", "asc"],
+      ["data", "desc"],
+      ["achados", "desc"],
+    ]);
+
+    function buildCatalogHash(sort, dir, currentHash = location.hash) {{
+      const raw = String(currentHash || "").replace(/^#/, "");
+      const qIdx = raw.indexOf("?");
+      const base = qIdx === -1 ? raw : raw.slice(0, qIdx);
+      const params = base === "catalogo" && qIdx !== -1
+        ? new URLSearchParams(raw.slice(qIdx + 1))
+        : new URLSearchParams();
+      if (CATALOG_SORT_DEFAULTS.has(sort)) {{
+        const resolvedDir = dir === "asc" || dir === "desc" ? dir : CATALOG_SORT_DEFAULTS.get(sort);
+        params.set("sort", sort);
+        params.set("dir", resolvedDir);
+      }} else {{
+        params.delete("sort");
+        params.delete("dir");
+      }}
+      const qs = params.toString();
+      return qs ? `#catalogo?${{qs}}` : "#catalogo";
+    }}
+
     function parseHashRoute(hash) {{
       const raw = String(hash || "").replace(/^#/, "");
       const qIdx = raw.indexOf("?");
       const base = qIdx === -1 ? raw : raw.slice(0, qIdx);
       if (base === "" || base === "inicio") return {{ view: "home" }};
-      if (base === "catalogo") return {{ view: "catalog" }};
+      if (base === "catalogo") {{
+        const params = qIdx === -1 ? new URLSearchParams() : new URLSearchParams(raw.slice(qIdx + 1));
+        const sortParam = (params.get("sort") || "").trim();
+        const dirParam = (params.get("dir") || "").trim();
+        const sort = CATALOG_SORT_DEFAULTS.has(sortParam) ? sortParam : "";
+        const dir = sort
+          ? (dirParam === "asc" || dirParam === "desc" ? dirParam : CATALOG_SORT_DEFAULTS.get(sort))
+          : "";
+        return {{ view: "catalog", sort, dir }};
+      }}
       if (base === "auditoria") {{
         const audit = parseAuditLawId(hash);
         const params = qIdx === -1 ? new URLSearchParams() : new URLSearchParams(raw.slice(qIdx + 1));
@@ -4012,6 +4136,8 @@ def generate_site(
       tipo: "",
       ano: 0,
       status: "",
+      sort: "",
+      dir: "",
       page: 1,
       ftIds: null,
       ftTokens: [],
@@ -4192,9 +4318,57 @@ def generate_site(
         return true;
       }});
     }}
+    function parseLawNumber(n) {{
+      const digits = String(n ?? "").replace(/[^0-9]/g, "");
+      return digits ? Number(digits) : 0;
+    }}
+    function isoDateOrEmpty(d) {{
+      const s = String(d ?? "").trim();
+      return /^\\d{{4}}-\\d{{2}}-\\d{{2}}$/.test(s) ? s : "";
+    }}
+    function compareCatalogLaws(a, b, key, dir) {{
+      const mult = dir === "desc" ? -1 : 1;
+      if (key === "norma") {{
+        const ta = String(a.t || "");
+        const tb = String(b.t || "");
+        let cmp = ta < tb ? -1 : (ta > tb ? 1 : 0);
+        if (cmp === 0) cmp = parseLawNumber(a.n) - parseLawNumber(b.n);
+        if (cmp === 0) cmp = (Number(a.y) || 0) - (Number(b.y) || 0);
+        if (cmp !== 0) return cmp * mult;
+      }} else if (key === "data") {{
+        const da = isoDateOrEmpty(a.d);
+        const db = isoDateOrEmpty(b.d);
+        if (!da && !db) return (Number(a.id) || 0) - (Number(b.id) || 0);
+        if (!da) return 1;
+        if (!db) return -1;
+        if (da !== db) return (da < db ? -1 : 1) * mult;
+      }} else if (key === "achados") {{
+        const cmp = (Number(a.f) || 0) - (Number(b.f) || 0);
+        if (cmp !== 0) return cmp * mult;
+      }}
+      return (Number(a.id) || 0) - (Number(b.id) || 0);
+    }}
+    function syncCatalogSortControls() {{
+      const sel = document.getElementById("law-sort");
+      const expectedVal = catState.sort ? `${{catState.sort}}:${{catState.dir}}` : "";
+      if (sel && sel.value !== expectedVal) {{
+        sel.value = expectedVal;
+      }}
+      for (const key of CATALOG_SORT_DEFAULTS.keys()) {{
+        const th = document.getElementById(`cat-th-${{key}}`);
+        if (!th) continue;
+        th.setAttribute(
+          "aria-sort",
+          catState.sort === key ? (catState.dir === "asc" ? "ascending" : "descending") : "none"
+        );
+      }}
+    }}
     function renderCatalog() {{
       if (!catState.laws) return;
       const list = filteredLaws();
+      if (CATALOG_SORT_DEFAULTS.has(catState.sort)) {{
+        list.sort((a, b) => compareCatalogLaws(a, b, catState.sort, catState.dir));
+      }}
       const total = list.length;
       const {{ slice }} = paginateList(list, catState, {{
         info: "law-page-info",
@@ -4941,7 +5115,23 @@ def generate_site(
       }}
       if (route.view === "catalog") {{
         if (DATA.catalog_count > 0) {{
-          setView("catalog");
+          const sortChanged = route.sort !== catState.sort || route.dir !== catState.dir;
+          catState.sort = route.sort;
+          catState.dir = route.dir;
+          if (sortChanged) {{
+            catState.page = 1;
+          }}
+          syncCatalogSortControls();
+          if (activeView === "catalog") {{
+            closeModalForRoute();
+            if (catState.laws) {{
+              renderCatalog();
+            }} else if (!catState.loading && !catalogPromise) {{
+              setView("catalog");
+            }}
+          }} else {{
+            setView("catalog");
+          }}
           return;
         }}
         history.replaceState(null, "", "#auditoria");
@@ -5128,7 +5318,9 @@ def generate_site(
       document.getElementById("home-cta-catalog").style.display = "";
     }}
     document.getElementById("tab-home").addEventListener("click", () => navigateHash("#inicio"));
-    document.getElementById("tab-catalog").addEventListener("click", () => navigateHash("#catalogo"));
+    document.getElementById("tab-catalog").addEventListener("click", () => {{
+      navigateHash(activeView === "catalog" && location.hash ? location.hash : "#catalogo");
+    }});
     document.getElementById("tab-audit").addEventListener("click", () => navigateHash("#auditoria"));
     const homeStatsEl = document.getElementById("home-stats");
     const auditStatsEl = document.getElementById("stats");
@@ -5155,6 +5347,35 @@ def generate_site(
       catState.page = 1;
       renderCatalog();
     }});
+    function setCatalogSort(sort, dir) {{
+      navigateHash(buildCatalogHash(sort, dir));
+    }}
+    const lawSortSelect = document.getElementById("law-sort");
+    if (lawSortSelect) {{
+      lawSortSelect.addEventListener("change", e => {{
+        const val = String(e.target.value || "");
+        if (!val) {{
+          setCatalogSort("", "");
+          return;
+        }}
+        const [key, dir] = val.split(":");
+        if (CATALOG_SORT_DEFAULTS.has(key)) {{
+          setCatalogSort(key, dir);
+        }} else {{
+          setCatalogSort("", "");
+        }}
+      }});
+    }}
+    for (const [key, defaultDir] of CATALOG_SORT_DEFAULTS) {{
+      const btn = document.getElementById(`cat-sort-${{key}}`);
+      if (!btn) continue;
+      btn.addEventListener("click", () => {{
+        const nextDir = catState.sort === key
+          ? (catState.dir === "asc" ? "desc" : "asc")
+          : defaultDir;
+        setCatalogSort(key, nextDir);
+      }});
+    }}
     document.getElementById("law-prev-btn").addEventListener("click", () => {{
       if (catState.page > 1) {{ catState.page--; renderCatalog(); }}
     }});
