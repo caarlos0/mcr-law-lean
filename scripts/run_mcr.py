@@ -30,6 +30,7 @@ from scripts.extract_text import (
     has_pending_ocr_retry,
     is_placeholder_text,
     looks_like_bad_ocr,
+    mark_ocr_retry_completed,
     ocr_engine_errors,
     should_replace_cached_text,
     write_provenance,
@@ -176,6 +177,8 @@ def _process_one(
             write_text_atomic(txt_path, result.text)
             write_provenance(txt_path, result.provenance)
             return meta.urn, result.text, "reocr"
+        if retry_pending and reason != "incomplete_page_coverage":
+            mark_ocr_retry_completed(txt_path, reason=reason)
         return meta.urn, cached_text, "reocr_rejected"
 
     if not pdf_path.exists() and not skip_download and meta.url_pdf and not dry_run:

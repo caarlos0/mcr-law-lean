@@ -11354,7 +11354,8 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
             )
 
             # 5) Automatic retry must apply the replacement gate: reject unverified amount mutation
-            #    (R$ 100,00 -> R$ 900,00) and preserve the published snapshot.
+            #    (R$ 100,00 -> R$ 900,00), preserve the published snapshot + extraction provenance,
+            #    and clear pending retry so the next ordinary fetch hits cache without re-running OCR.
             embedded_meta = NormaMeta(**catalog_rows[1])
             unverified_retry_result = ExtractionResult(
                 text=(
@@ -11394,8 +11395,28 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
             self.assertEqual(text, embedded_text)
             self.assertEqual((txt_dir / "13664.txt").read_text(encoding="utf-8"), embedded_text)
             self.assertEqual(rejected_retry_report[0]["reason"], "unverified_legal_value_change")
+            sidecar_after_reject = json.loads((txt_dir / "13664.meta.json").read_text(encoding="utf-8"))
+            self.assertEqual(sidecar_after_reject["method"], "pdftotext")
+            self.assertTrue(sidecar_after_reject["ocr_retry_completed"])
+            self.assertEqual(sidecar_after_reject["ocr_retry_resolution"], "unverified_legal_value_change")
 
-            # 6) Automatic retry promotes a clean improvement that preserves legal values (or uses verified fields)
+            # 6) Next ordinary fetch hits cache without re-running OCR
+            with mock.patch.object(
+                run_mcr, "extract_pdf_text_with_provenance", side_effect=AssertionError("should use cache")
+            ):
+                _urn, text, method = run_mcr._process_one(
+                    embedded_meta,
+                    pdf_dir,
+                    txt_dir,
+                    skip_download=True,
+                    ocr=True,
+                    ocr_max_pages=30,
+                    reocr_bad=False,
+                )
+            self.assertEqual(method, "cached")
+            self.assertEqual(text, embedded_text)
+
+            # 7) Explicit --reocr-bad remains available and promotes a clean value-preserving improvement
             restored_ocr_text = (
                 "GABINETE PREFEITO MUNICIPAL DE MARECHAL CÂNDIDO RONDON.\n"
                 "Art. 1º Fica autorizado o pagamento de R$ 100,00 (cem reais) para suplemento de vitamina B12.\n"
@@ -11426,14 +11447,14 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
                     skip_download=True,
                     ocr=True,
                     ocr_max_pages=30,
-                    reocr_bad=False,
+                    reocr_bad=True,
                 )
             retry_extract_mock.assert_called_once()
             self.assertEqual(method, "reocr")
             self.assertEqual(text, restored_ocr_text)
             self.assertEqual((txt_dir / "13664.txt").read_text(encoding="utf-8"), restored_ocr_text)
 
-            # 7) Once OCR succeeds and clears retry-pending provenance, a subsequent normal run uses cache
+            # 8) Once OCR succeeds and replaces provenance, a subsequent normal run uses cache
             with mock.patch.object(
                 run_mcr, "extract_pdf_text_with_provenance", side_effect=AssertionError("should use cache")
             ):
@@ -11448,6 +11469,75 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
                 )
             self.assertEqual(method, "cached")
             self.assertEqual(text, restored_ocr_text)
+
+            # 9) Unchanged successful retry (no_quality_improvement) clears pending retry while
+            #    preserving text and original extraction provenance, so the next ordinary fetch hits cache
+            unchanged_txt = txt_dir / "13665.txt"
+            unchanged_pdf = pdf_dir / "13665.pdf"
+            unchanged_pdf.write_bytes(b"%PDF-1.4\n%%EOF\n")
+            unchanged_meta = NormaMeta(
+                **{
+                    **catalog_rows[1],
+                    "source_id": 13665,
+                    "numero": "872",
+                    "urn": "urn:mcr:lo:872:1972",
+                }
+            )
+            unchanged_txt.write_text(embedded_text, encoding="utf-8")
+            run_mcr.write_provenance(unchanged_txt, embedded_fallback_result.provenance)
+            unchanged_ocr_result = ExtractionResult(
+                text=embedded_text,
+                method="ocr",
+                provenance=ExtractionProvenance(
+                    source_pdf_sha256="ghi789",
+                    method="ocr",
+                    engine="tesseract",
+                    engine_version="tesseract 5.5.5",
+                    settings={"lang": "por", "dpi": 220, "psm": 6},
+                    pages_total=1,
+                    pages_expected=1,
+                    pages_processed=1,
+                    pages_with_text=1,
+                    warnings=[],
+                ),
+            )
+            unchanged_report: list[dict[str, object]] = []
+            with mock.patch.object(
+                run_mcr, "extract_pdf_text_with_provenance", return_value=unchanged_ocr_result
+            ) as unchanged_retry_mock:
+                _urn, text, method = run_mcr._process_one(
+                    unchanged_meta,
+                    pdf_dir,
+                    txt_dir,
+                    skip_download=True,
+                    ocr=True,
+                    ocr_max_pages=30,
+                    reocr_bad=False,
+                    report_out=unchanged_report,
+                )
+            unchanged_retry_mock.assert_called_once()
+            self.assertEqual(method, "reocr_rejected")
+            self.assertEqual(text, embedded_text)
+            self.assertEqual(unchanged_report[0]["reason"], "no_quality_improvement")
+            unchanged_sidecar = json.loads((txt_dir / "13665.meta.json").read_text(encoding="utf-8"))
+            self.assertEqual(unchanged_sidecar["method"], "pdftotext")
+            self.assertEqual(unchanged_sidecar["warnings"], embedded_fallback_result.provenance.warnings)
+            self.assertTrue(unchanged_sidecar["ocr_retry_completed"])
+            self.assertEqual(unchanged_sidecar["ocr_retry_resolution"], "no_quality_improvement")
+            with mock.patch.object(
+                run_mcr, "extract_pdf_text_with_provenance", side_effect=AssertionError("should use cache")
+            ):
+                _urn, text, method = run_mcr._process_one(
+                    unchanged_meta,
+                    pdf_dir,
+                    txt_dir,
+                    skip_download=True,
+                    ocr=True,
+                    ocr_max_pages=30,
+                    reocr_bad=False,
+                )
+            self.assertEqual(method, "cached")
+            self.assertEqual(text, embedded_text)
 
 
 class TestTextQualityIndexAndUI(unittest.TestCase):

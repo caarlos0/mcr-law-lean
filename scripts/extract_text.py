@@ -452,6 +452,8 @@ def has_pending_ocr_retry(txt_path: Path) -> bool:
         return False
     if not isinstance(data, dict) or data.get("method") not in {"pdftotext", "pypdf"}:
         return False
+    if data.get("ocr_retry_completed") is True:
+        return False
     warnings = data.get("warnings")
     if not isinstance(warnings, list):
         return False
@@ -463,6 +465,24 @@ def has_pending_ocr_retry(txt_path: Path) -> bool:
         warnings=[str(w) for w in warnings],
     )
     return bool(ocr_engine_errors(prov))
+
+
+def mark_ocr_retry_completed(txt_path: Path, reason: str | None = None) -> Path | None:
+    """Clear pending automatic OCR retry in the sidecar without altering snapshot extraction provenance."""
+    meta_path = provenance_path_for(txt_path)
+    if not meta_path.exists():
+        return None
+    try:
+        data = json.loads(meta_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    data["ocr_retry_completed"] = True
+    if reason:
+        data["ocr_retry_resolution"] = reason
+    write_text_atomic(meta_path, json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+    return meta_path
 
 
 def should_replace_cached_text(
