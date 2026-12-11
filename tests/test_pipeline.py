@@ -1365,6 +1365,84 @@ assert.equal(getEl("law-modal").open, false);
             res = subprocess.run([node, str(harness)], capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, res.stderr or res.stdout)
 
+    def test_audit_charts_grid_and_wrapping_labels(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            res_dir = root / "resultados"
+            res_dir.mkdir(parents=True)
+            (res_dir / "achados.json").write_text("[]", encoding="utf-8")
+            (res_dir / "resumo.json").write_text(
+                json.dumps(
+                    {
+                        "normas_no_catalogo": 10,
+                        "normas_com_texto": 8,
+                        "normas_revogadas_detectadas": 0,
+                        "total_achados": 0,
+                        "revogadas": {},
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            out_html = root / "index.html"
+            generate_site(res_dir, out_html)
+            html = out_html.read_text(encoding="utf-8")
+
+            self.assertEqual(html.count('<section class="charts-grid">'), 1)
+            self.assertNotIn('<section class="grid-2">', html)
+
+            grid_match = re.search(r'<section class="charts-grid">(.*?)</section>', html, re.S)
+            self.assertIsNotNone(grid_match)
+            grid_html = grid_match.group(1)
+
+            cat_pos = grid_html.find('id="cat-chart"')
+            stack_pos = grid_html.find('<div class="charts-stack">')
+            year_pos = grid_html.find('id="year-chart"')
+            ext_pos = grid_html.find('id="extraction-chart"')
+            laws_pos = grid_html.find('id="laws-year-chart"')
+            self.assertTrue(0 < cat_pos < stack_pos < year_pos < ext_pos < laws_pos)
+
+            grid_css = re.search(r"\.charts-grid\s*\{([^}]*)\}", html)
+            self.assertIsNotNone(grid_css)
+            self.assertIn("align-items: start;", grid_css.group(1))
+
+            stack_css = re.search(r"\.charts-stack\s*\{([^}]*)\}", html)
+            self.assertIsNotNone(stack_css)
+            self.assertIn("grid-template-columns: minmax(0, 1fr);", stack_css.group(1))
+
+            media_960 = re.search(r"@media\s*\(max-width:\s*960px\)\s*\{(.*?)\n    \}", html, re.S)
+            self.assertIsNotNone(media_960)
+            self.assertRegex(
+                media_960.group(1),
+                r"\.charts-grid[^{]*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\);",
+            )
+
+            cat_row_css = re.search(r"\.cat-row\s*\{([^}]*)\}", html)
+            self.assertIsNotNone(cat_row_css)
+            self.assertNotIn("150px", cat_row_css.group(1))
+            self.assertIn("minmax(0, 3fr)", cat_row_css.group(1))
+            self.assertIn("minmax(0, 2fr)", cat_row_css.group(1))
+
+            cat_name_css = re.search(r"\.cat-name\s*\{([^}]*)\}", html)
+            self.assertIsNotNone(cat_name_css)
+            self.assertIn("overflow-wrap: anywhere;", cat_name_css.group(1))
+            self.assertNotIn("white-space: nowrap", cat_name_css.group(1))
+            self.assertNotIn("overflow: hidden", cat_name_css.group(1))
+            self.assertNotIn("text-overflow: ellipsis", cat_name_css.group(1))
+
+            media_480 = re.search(r"@media\s*\(max-width:\s*480px\)\s*\{(.*?)\n    \}", html, re.S)
+            self.assertIsNotNone(media_480)
+            self.assertIn("grid-column: 1 / -1; grid-row: 2;", media_480.group(1))
+
+            node = shutil.which("node")
+            if node:
+                m = re.search(r"<script>\n(.*?)\n  </script>", html, re.S)
+                self.assertIsNotNone(m)
+                js_file = root / "dashboard.js"
+                js_file.write_text(m.group(1), encoding="utf-8")
+                res = subprocess.run([node, "--check", str(js_file)], capture_output=True, text=True)
+                self.assertEqual(res.returncode, 0, res.stderr)
+
 
 class TestFineRangeConflicts(unittest.TestCase):
     @staticmethod
