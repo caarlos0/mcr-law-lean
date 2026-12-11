@@ -54,15 +54,21 @@ from scripts.gen_site import (
 from scripts.legislaturas import (
     DATE_OVERRIDES,
     OFFICIAL_LEGISLATURAS,
+    OFFICIAL_PREFEITOS,
+    PREFEITURA_PREFEITOS_SOURCE_URL,
     SAPL_LEGISLATURAS_CAPTURED_AT,
     SAPL_LEGISLATURAS_SOURCE_URL,
     DateOverride,
     Legislatura,
+    PrefeitoMandato,
     assign_legislatura,
+    backfill_legislature_mayors,
     compute_legislature_aggregates,
     parse_strict_iso_date,
+    prefeitos_for_interval,
     resolve_origin_law_ids,
     validate_legislaturas,
+    validate_prefeitos,
 )
 from scripts.parse_norma import parse_norma_text
 from scripts.run_mcr import emit_and_verify_outputs
@@ -2035,9 +2041,11 @@ III - terceiro.
             self.assertLess(idx_home_stats, idx_home_leg)
             self.assertLess(idx_home_leg, idx_home_grid)
             self.assertIn("Achados por legislatura", home_html)
-            self.assertIn('role="group" aria-label="Ordenar ranking por"', home_html)
-            self.assertIn("Total de achados", home_html)
-            self.assertIn("Achados por 100 normas", home_html)
+            self.assertIn('id="home-legislature-chart"', home_html)
+            self.assertNotIn('id="home-legislature-metric-total"', home_html)
+            self.assertNotIn('id="home-legislature-metric-rate"', home_html)
+            self.assertNotIn("Ordenar ranking por", home_html)
+            self.assertNotIn("Achados por 100 normas", home_html)
             self.assertIn('id="home-legislature-audit-link" href="#auditoria">Ver detalhes na auditoria</a>', home_html)
             self.assertNotIn("↗", home_html)
             self.assertNotIn("→", home_html)
@@ -7257,6 +7265,108 @@ class TestLegislatureRankings(unittest.TestCase):
             rec["achados_total"],
         )
 
+    def test_mayor_intervals_split_legislatures_dedup_and_backfill(self) -> None:
+        validate_prefeitos(OFFICIAL_PREFEITOS)
+        with self.assertRaises(ValueError):
+            validate_prefeitos([])
+        with self.assertRaises(ValueError):
+            validate_prefeitos([PrefeitoMandato("", "2021-01-01", "2024-12-31", "eleito", ("prefeitura",))])
+        with self.assertRaises(ValueError):
+            validate_prefeitos([PrefeitoMandato("A", "2024-12-31", "2021-01-01", "eleito", ("prefeitura",))])
+        with self.assertRaises(ValueError):
+            validate_prefeitos([PrefeitoMandato("A", "2024-02-30", "2024-12-31", "eleito", ("prefeitura",))])
+        with self.assertRaises(ValueError):
+            validate_prefeitos([PrefeitoMandato("A", "2021-01-01", "2024-12-31", "eleito", ())])
+        with self.assertRaises(ValueError):
+            validate_prefeitos(
+                [
+                    PrefeitoMandato("A", "2021-01-01", "2024-12-31", "eleito", ("prefeitura",)),
+                    PrefeitoMandato("B", "2024-12-31", "2028-12-31", "eleito", ("prefeitura",)),
+                ]
+            )
+
+        expected_by_leg = {
+            1: ["Arlindo Alberto Lamb"],
+            2: ["Werner Wanderer"],
+            3: ["Werner Wanderer", "Dealmo Selmiro Poersch", "Almiro Bauermann"],
+            4: ["Almiro Bauermann"],
+            5: ["Almiro Bauermann", "Verno Scherer"],
+            6: ["Verno Scherer", "Dieter Leonhard Seyboth", "Ilmar Priesnitz"],
+            7: ["Dieter Leonhard Seyboth"],
+            8: ["Ademir Bier"],
+            9: ["Aríston Limberger"],
+            10: ["Edson Wasem"],
+            11: ["Edson Wasem"],
+            12: ["Moacir Froehlich"],
+            13: ["Moacir Froehlich"],
+            14: ["Marcio Rauber"],
+            15: ["Marcio Rauber"],
+            16: ["Adriano Backes"],
+        }
+        for leg in OFFICIAL_LEGISLATURAS:
+            self.assertEqual(
+                prefeitos_for_interval(leg.data_inicio, leg.data_fim),
+                expected_by_leg[leg.numero],
+                f"legislature {leg.numero}",
+            )
+
+        # Consecutive same-person statuses (Verno Scherer interino + nomeado) deduplicate cleanly
+        self.assertEqual(
+            prefeitos_for_interval("1978-04-17", "1983-01-31"),
+            ["Verno Scherer"],
+        )
+
+        agg = compute_legislature_aggregates([], [])
+        self.assertEqual(agg["fonte_prefeitos"]["url"], PREFEITURA_PREFEITOS_SOURCE_URL)
+        by_num = {row["numero"]: row for row in agg["legislaturas"]}
+        for num, expected_names in expected_by_leg.items():
+            self.assertEqual(by_num[num]["prefeitos"], expected_names)
+
+        # Backfill older persisted summary without prefeitos/fonte_prefeitos; counts stay untouched
+        old_persisted = {
+            "versao": 1,
+            "fonte": agg["fonte"],
+            "dados_ate": "2025-06-01",
+            "legislaturas": [
+                {
+                    "numero": 15,
+                    "rotulo": "15ª Legislatura",
+                    "data_inicio": "2021-01-01",
+                    "data_fim": "2024-12-31",
+                    "achados": 77,
+                    "normas_catalogo": 100,
+                },
+                {
+                    "numero": 3,
+                    "rotulo": "3ª Legislatura",
+                    "data_inicio": "1970-01-31",
+                    "data_fim": "1973-01-30",
+                    "achados": 12,
+                    "normas_catalogo": 20,
+                },
+                {
+                    "numero": 15,
+                    "rotulo": "15ª Legislatura (custom dates)",
+                    "data_inicio": "2021-02-01",
+                    "data_fim": "2024-12-31",
+                    "achados": 5,
+                    "normas_catalogo": 5,
+                },
+            ],
+        }
+        backfilled = backfill_legislature_mayors(old_persisted)
+        self.assertEqual(backfilled["fonte_prefeitos"]["url"], PREFEITURA_PREFEITOS_SOURCE_URL)
+        self.assertEqual(backfilled["legislaturas"][0]["prefeitos"], ["Marcio Rauber"])
+        self.assertEqual(backfilled["legislaturas"][0]["achados"], 77)
+        self.assertEqual(
+            backfilled["legislaturas"][1]["prefeitos"],
+            ["Werner Wanderer", "Dealmo Selmiro Poersch", "Almiro Bauermann"],
+        )
+        self.assertEqual(backfilled["legislaturas"][1]["achados"], 12)
+        self.assertNotIn("prefeitos", backfilled["legislaturas"][2])
+        # Original dict was not mutated
+        self.assertNotIn("prefeitos", old_persisted["legislaturas"][0])
+
     def test_dashboard_legislature_panel_rendering_a11y_mobile_and_legacy_resumo(self) -> None:
         # Build fixture spanning 5 terms with distinct denominators and ties + 1 unidentified norm
         n12 = self._meta(301, "100", 2010, "2010-05-01")
@@ -7335,25 +7445,37 @@ class TestLegislatureRankings(unittest.TestCase):
             self.assertLess(home_stats_idx, home_leg_idx)
             self.assertLess(home_leg_idx, home_grid_idx)
 
+            home_section_match = re.search(
+                r'<main class="content" id="view-home">(.*?)</main>',
+                html,
+                re.S,
+            )
+            self.assertIsNotNone(home_section_match)
+            home_section_html = home_section_match.group(1)
+
             # Copy, a11y, mobile CSS, flat hairline style (no box-shadow), no arrow glyphs in links
             self.assertIn(
                 "Achados da auditoria agrupados pela data da norma. Os números não indicam autoria nem responsabilidade. Uma mesma norma pode ter múltiplos achados.",
                 html,
             )
             self.assertIn("Achados / 100 normas", html)
+            self.assertNotIn("Achados / 100 normas", home_section_html)
+            self.assertNotIn("Achados por 100 normas", home_section_html)
+            self.assertNotIn("home-legislature-metric-total", home_section_html)
+            self.assertNotIn("home-legislature-metric-rate", home_section_html)
+            self.assertIn('id="home-legislature-chart"', home_section_html)
             self.assertIn("Ver todas as legislaturas", html)
             self.assertIn('aria-controls="legislature-table-wrap"', html)
             self.assertIn('<th scope="col">Legislatura / Período</th>', html)
             self.assertIn(".legislature-table-wrap", html)
+            self.assertIn(".legislature-chart", html)
             self.assertRegex(html, r"#legislature-panel\[hidden\],\s*#home-legislature-panel\[hidden\]\s*\{\s*display:\s*none;\s*\}")
             self.assertNotIn("box-shadow", html)
             self.assertIn("SAPL (legislaturas oficiais)</a>", html)
+            self.assertIn("Prefeitura (galeria de prefeitos)</a>", html)
             self.assertNotIn("SAPL (legislaturas oficiais) ↗", html)
+            self.assertNotIn("Prefeitura (galeria de prefeitos) ↗", html)
             self.assertIn('id="home-legislature-audit-link" href="#auditoria">Ver detalhes na auditoria</a>', html)
-            self.assertIn(
-                '<div class="legislature-table-wrap" id="home-legislature-table-wrap" role="region" aria-label="Ranking de achados por legislatura" tabindex="0">',
-                html,
-            )
             self.assertIn(".legislature-table-wrap:focus-visible", html)
 
             # Legacy resumo.json without achados_por_legislatura and WITHOUT catalog stays hidden
@@ -7456,6 +7578,59 @@ class TestLegislatureRankings(unittest.TestCase):
                 persisted_resumo["achados_por_legislatura"],
             )
 
+            # Old persisted resumo.json lacking prefeitos/fonte_prefeitos backfills mayors while persisted counts win
+            old_persisted_out = root / "resultados_old_persisted"
+            old_persisted_out.mkdir(parents=True)
+            (old_persisted_out / "achados.json").write_text(
+                (out_dir / "achados.json").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            old_persisted_resumo = json.loads((out_dir / "resumo.json").read_text(encoding="utf-8"))
+            old_leg = old_persisted_resumo["achados_por_legislatura"]
+            old_leg.pop("fonte_prefeitos", None)
+            for row in old_leg["legislaturas"]:
+                row.pop("prefeitos", None)
+                if row["numero"] == 3:
+                    row["achados"] = 99
+            (old_persisted_out / "resumo.json").write_text(
+                json.dumps(old_persisted_resumo), encoding="utf-8"
+            )
+            old_persisted_html_path = root / "docs_old_persisted" / "index.html"
+            generate_site(old_persisted_out, old_persisted_html_path, data_dir=conflict_data_dir)
+            old_persisted_match = re.search(
+                r'<script id="law-data" type="application/json">(.*?)</script>',
+                old_persisted_html_path.read_text(encoding="utf-8"),
+                re.S,
+            )
+            self.assertIsNotNone(old_persisted_match)
+            old_persisted_embedded = json.loads(old_persisted_match.group(1))
+            old_embedded_leg = old_persisted_embedded["resumo"]["achados_por_legislatura"]
+            self.assertEqual(
+                old_embedded_leg["fonte_prefeitos"]["url"],
+                PREFEITURA_PREFEITOS_SOURCE_URL,
+            )
+            old_by_num = {r["numero"]: r for r in old_embedded_leg["legislaturas"]}
+            self.assertEqual(old_by_num[3]["achados"], 99)
+            self.assertEqual(
+                old_by_num[3]["prefeitos"],
+                ["Werner Wanderer", "Dealmo Selmiro Poersch", "Almiro Bauermann"],
+            )
+            self.assertEqual(old_by_num[15]["achados"], 2)
+            self.assertEqual(old_by_num[15]["prefeitos"], ["Marcio Rauber"])
+
+            # All-zero findings fixture to verify zero-width proportional bars
+            zero_out = root / "resultados_zero"
+            zero_out.mkdir(parents=True)
+            (zero_out / "achados.json").write_text("[]", encoding="utf-8")
+            zero_resumo = json.loads((out_dir / "resumo.json").read_text(encoding="utf-8"))
+            zero_resumo["total_achados"] = 0
+            for row in zero_resumo["achados_por_legislatura"]["legislaturas"]:
+                row["achados"] = 0
+                row["achados_por_100_normas"] = 0.0 if row["normas_catalogo"] > 0 else None
+            (zero_out / "resumo.json").write_text(json.dumps(zero_resumo), encoding="utf-8")
+            zero_html_path = root / "docs_zero" / "index.html"
+            generate_site(zero_out, zero_html_path)
+
             node = shutil.which("node")
             if node:
                 probe = root / "probe_legislatures.mjs"
@@ -7525,7 +7700,7 @@ function runDashboard(htmlPath) {{
     clearTimeout,
   }};
   vm.runInNewContext(appJs, sandbox);
-  return {{ getEl }};
+  return {{ getEl, html }};
 }}
 
 const full = runDashboard({json.dumps(str(docs_dir / "index.html"))});
@@ -7551,53 +7726,45 @@ assert.ok(!source.innerHTML.includes("→"));
 // Rate formatted with 1 decimal and no percent sign
 assert.ok(tbody.innerHTML.includes(">50,0<") && tbody.innerHTML.includes(">100,0<"));
 
-// Home top 3 in default total mode: 15 (2/4=50,0), 16 (1/1=100,0), 14 (1/1=100,0)
+// Home top 3 horizontal bar chart strictly by absolute achados desc, tiebreak numero desc:
+// 15 (2021-2024, Marcio Rauber, 2), 16 (2025-2028, Adriano Backes, 1, Em andamento), 14 (2017-2020, Marcio Rauber, 1)
 const homePanel = full.getEl("home-legislature-panel");
-const homeTbody = full.getEl("home-legislature-tbody");
+const homeChart = full.getEl("home-legislature-chart");
 const homeMeta = full.getEl("home-legislature-meta");
 const homeSource = full.getEl("home-legislature-source");
-const totalBtn = full.getEl("home-legislature-metric-total");
-const rateBtn = full.getEl("home-legislature-metric-rate");
-const totalTh = full.getEl("home-legislature-th-total");
-const rateTh = full.getEl("home-legislature-th-rate");
 
 assert.equal(homePanel.hidden, false);
-assert.equal(totalBtn.getAttribute("aria-pressed"), "true");
-assert.equal(rateBtn.getAttribute("aria-pressed"), "false");
-assert.equal(totalTh.getAttribute("aria-sort"), "descending");
-assert.equal(rateTh.getAttribute("aria-sort"), undefined);
-assert.equal([...homeTbody.innerHTML.matchAll(/<tr>/g)].length, 3);
-assert.ok(homeTbody.innerHTML.includes("15ª Legislatura"), homeTbody.innerHTML);
-assert.ok(homeTbody.innerHTML.includes("16ª Legislatura"), homeTbody.innerHTML);
-assert.ok(homeTbody.innerHTML.includes("14ª Legislatura"), homeTbody.innerHTML);
-assert.ok(homeTbody.innerHTML.indexOf("15ª Legislatura") < homeTbody.innerHTML.indexOf("16ª Legislatura"));
-assert.ok(homeTbody.innerHTML.indexOf("16ª Legislatura") < homeTbody.innerHTML.indexOf("14ª Legislatura"));
-assert.ok(homeTbody.innerHTML.includes("Em andamento"));
-assert.ok(!homeTbody.innerHTML.includes("Período não identificado"));
+const barItems = [...homeChart.innerHTML.matchAll(/<li class="legislature-bar-item">([\\s\\S]*?)<\\/li>/g)].map(m => m[1]);
+assert.equal(barItems.length, 3, homeChart.innerHTML);
+
+// Bar 1: 15th legislature (2021-2024, Marcio Rauber, count 2, 100.00% width)
+assert.ok(barItems[0].includes("2021-2024"), barItems[0]);
+assert.ok(barItems[0].includes("Marcio Rauber"), barItems[0]);
+assert.ok(barItems[0].includes('<span class="legislature-bar-count">2</span>'), barItems[0]);
+assert.ok(barItems[0].includes('aria-hidden="true"'), barItems[0]);
+assert.ok(barItems[0].includes('style="width:100.00%"'), barItems[0]);
+
+// Bar 2: 16th legislature (2025-2028, Adriano Backes, Em andamento, count 1, 50.00% width)
+assert.ok(barItems[1].includes("2025-2028"), barItems[1]);
+assert.ok(barItems[1].includes("Adriano Backes"), barItems[1]);
+assert.ok(barItems[1].includes("Em andamento"), barItems[1]);
+assert.ok(barItems[1].includes('<span class="legislature-bar-count">1</span>'), barItems[1]);
+assert.ok(barItems[1].includes('style="width:50.00%"'), barItems[1]);
+
+// Bar 3: 14th legislature (2017-2020, Marcio Rauber, count 1, 50.00% width)
+assert.ok(barItems[2].includes("2017-2020"), barItems[2]);
+assert.ok(barItems[2].includes("Marcio Rauber"), barItems[2]);
+assert.ok(barItems[2].includes('<span class="legislature-bar-count">1</span>'), barItems[2]);
+assert.ok(barItems[2].includes('style="width:50.00%"'), barItems[2]);
+
+assert.ok(!homeChart.innerHTML.includes("Período não identificado"));
 assert.ok(homeMeta.textContent.includes("Top 3 de 16 legislaturas"));
 assert.ok(homeSource.innerHTML.includes("SAPL (legislaturas oficiais)"));
+assert.ok(homeSource.innerHTML.includes("Prefeitura (galeria de prefeitos)"));
 assert.ok(!homeSource.innerHTML.includes("↗"));
 assert.ok(!homeSource.innerHTML.includes("→"));
-
-// Switch Home metric to rate mode: reorders to 16 (100,0), 14 (100,0), 15 (50,0) and omits 11 null-rate terms
-rateBtn.click();
-assert.equal(totalBtn.getAttribute("aria-pressed"), "false");
-assert.equal(rateBtn.getAttribute("aria-pressed"), "true");
-assert.equal(totalTh.getAttribute("aria-sort"), undefined);
-assert.equal(rateTh.getAttribute("aria-sort"), "descending");
-assert.equal([...homeTbody.innerHTML.matchAll(/<tr>/g)].length, 3);
-assert.ok(homeTbody.innerHTML.includes("16ª Legislatura"), homeTbody.innerHTML);
-assert.ok(homeTbody.innerHTML.includes("14ª Legislatura"), homeTbody.innerHTML);
-assert.ok(homeTbody.innerHTML.includes("15ª Legislatura"), homeTbody.innerHTML);
-assert.ok(homeTbody.innerHTML.indexOf("16ª Legislatura") < homeTbody.innerHTML.indexOf("14ª Legislatura"), homeTbody.innerHTML);
-assert.ok(homeTbody.innerHTML.indexOf("14ª Legislatura") < homeTbody.innerHTML.indexOf("15ª Legislatura"), homeTbody.innerHTML);
-assert.ok(homeMeta.textContent.includes("Top 3 de 5 legislaturas"));
-assert.ok(!homeTbody.innerHTML.includes("Período não identificado"));
-
-// Switch back to total mode restores original order
-totalBtn.click();
-assert.equal(totalBtn.getAttribute("aria-pressed"), "true");
-assert.ok(homeTbody.innerHTML.indexOf("15ª Legislatura") < homeTbody.innerHTML.indexOf("16ª Legislatura"));
+assert.ok(!full.html.includes('id="home-legislature-metric-total"'));
+assert.ok(!full.html.includes('id="home-legislature-metric-rate"'));
 
 // Audit toggle reveals all 16 legislatures + Período não identificado (17 rows)
 toggle.click();
@@ -7607,16 +7774,36 @@ assert.equal(expandedRows.length, 17);
 assert.ok(tbody.innerHTML.includes("Período não identificado"));
 assert.ok(tbody.innerHTML.includes(">—<"));
 
+// All-zero fixture renders 0% width bars without NaN or division errors
+const zero = runDashboard({json.dumps(str(zero_html_path))});
+const zeroChart = zero.getEl("home-legislature-chart");
+const zeroItems = [...zeroChart.innerHTML.matchAll(/<li class="legislature-bar-item">([\\s\\S]*?)<\\/li>/g)].map(m => m[1]);
+assert.equal(zeroItems.length, 3);
+for (const itemHtml of zeroItems) {{
+  assert.ok(itemHtml.includes('style="width:0%"'), itemHtml);
+  assert.ok(itemHtml.includes('<span class="legislature-bar-count">0</span>'), itemHtml);
+}}
+
+// Old persisted resumo without prefeitos backfills split mayor names and preserves persisted counts
+const oldPersisted = runDashboard({json.dumps(str(old_persisted_html_path))});
+const oldChart = oldPersisted.getEl("home-legislature-chart");
+const oldItems = [...oldChart.innerHTML.matchAll(/<li class="legislature-bar-item">([\\s\\S]*?)<\\/li>/g)].map(m => m[1]);
+assert.equal(oldItems.length, 3);
+assert.ok(oldItems[0].includes("1970-1973"), oldItems[0]);
+assert.ok(oldItems[0].includes("Werner Wanderer, Dealmo Selmiro Poersch, Almiro Bauermann"), oldItems[0]);
+assert.ok(oldItems[0].includes('<span class="legislature-bar-count">99</span>'), oldItems[0]);
+
 // Legacy resumo WITHOUT catalog keeps both Audit and Home legislature panels hidden cleanly
 const legacy = runDashboard({json.dumps(str(legacy_html_path))});
 assert.equal(legacy.getEl("legislature-panel").hidden, true);
 assert.equal(legacy.getEl("home-legislature-panel").hidden, true);
 
-// Legacy resumo WITH catalog renders both Audit and Home panels via fallback
+// Legacy resumo WITH catalog renders both Audit and Home panels via fallback with mayor names
 const fallback = runDashboard({json.dumps(str(fallback_html_path))});
 assert.equal(fallback.getEl("legislature-panel").hidden, false);
 assert.equal(fallback.getEl("home-legislature-panel").hidden, false);
-assert.ok(fallback.getEl("home-legislature-tbody").innerHTML.includes("15ª Legislatura"));
+assert.ok(fallback.getEl("home-legislature-chart").innerHTML.includes("2021-2024"));
+assert.ok(fallback.getEl("home-legislature-chart").innerHTML.includes("Marcio Rauber"));
 """,
                     encoding="utf-8",
                 )
