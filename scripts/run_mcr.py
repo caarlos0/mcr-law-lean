@@ -98,6 +98,71 @@ def _process_one(
     return meta.urn, None, "none"
 
 
+def extract_corpus_texts(
+    catalog: list,
+    pdf_dir: Path,
+    txt_dir: Path,
+    *,
+    skip_download: bool,
+    use_ocr: bool,
+    ocr_max_pages: int = 30,
+    reocr_bad: bool = False,
+    workers: int = 4,
+    progress: bool = False,
+) -> tuple[dict[str, ParsedNorma], set[int], dict[str, int | bool]]:
+    parsed_by_urn: dict[str, ParsedNorma] = {}
+    counts: dict[str, int | bool] = {
+        "cached": 0,
+        "pdftotext": 0,
+        "pypdf": 0,
+        "ocr": 0,
+        "reocr": 0,
+        "placeholder": 0,
+        "none": 0,
+        "no_pdf": 0,
+        "no_pdf_sem_url": 0,
+        "cached_none": 0,
+        "skip_download": bool(skip_download),
+    }
+    usable_text_source_ids: set[int] = set()
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+        future_to_meta = {
+            pool.submit(
+                _process_one,
+                meta,
+                pdf_dir,
+                txt_dir,
+                skip_download,
+                use_ocr,
+                ocr_max_pages,
+                reocr_bad,
+            ): meta
+            for meta in catalog
+        }
+        done = 0
+        for fut in as_completed(future_to_meta):
+            meta = future_to_meta[fut]
+            urn, text, method = fut.result()
+            counts[method] = int(counts.get(method, 0)) + 1
+            if method == "no_pdf" and not meta.url_pdf:
+                counts["no_pdf_sem_url"] = int(counts["no_pdf_sem_url"]) + 1
+            if text and text.strip():
+                usable_text_source_ids.add(meta.source_id)
+                parsed_by_urn[urn] = parse_norma_text(
+                    text,
+                    norma_data=meta.data,
+                )
+            done += 1
+            if progress and (done % 100 == 0 or done == len(catalog)):
+                print(
+                    f"      Processed {done}/{len(catalog)} "
+                    f"(text={len(parsed_by_urn)}, ocr={counts['ocr']}, none={int(counts['none']) + int(counts['no_pdf'])})",
+                    flush=True,
+                )
+    counts["sem_url_pdf"] = sum(1 for m in catalog if not m.url_pdf)
+    return parsed_by_urn, usable_text_source_ids, counts
+
+
 def _run_lake_build(repo_root: Path) -> int:
     try:
         res = subprocess.run(["lake", "build"], cwd=repo_root, check=False)
@@ -298,52 +363,17 @@ def main() -> None:
 
     use_ocr = not args.no_ocr
     print(f"[2/4] Downloading PDFs and extracting text (workers={args.workers}, ocr={use_ocr})...", flush=True)
-    parsed_by_urn: dict[str, ParsedNorma] = {}
-    counts = {
-        "cached": 0,
-        "pdftotext": 0,
-        "pypdf": 0,
-        "ocr": 0,
-        "reocr": 0,
-        "placeholder": 0,
-        "none": 0,
-        "no_pdf": 0,
-        "cached_none": 0,
-    }
-
-    usable_text_source_ids: set[int] = set()
-    with ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
-        future_to_meta = {
-            pool.submit(
-                _process_one,
-                meta,
-                pdf_dir,
-                txt_dir,
-                args.skip_download,
-                use_ocr,
-                args.ocr_max_pages,
-                args.reocr_bad,
-            ): meta
-            for meta in catalog
-        }
-        done = 0
-        for fut in as_completed(future_to_meta):
-            meta = future_to_meta[fut]
-            urn, text, method = fut.result()
-            counts[method] = counts.get(method, 0) + 1
-            if text and text.strip():
-                usable_text_source_ids.add(meta.source_id)
-                parsed_by_urn[urn] = parse_norma_text(
-                    text,
-                    norma_data=meta.data,
-                )
-            done += 1
-            if done % 100 == 0 or done == len(catalog):
-                print(
-                    f"      Processed {done}/{len(catalog)} "
-                    f"(text={len(parsed_by_urn)}, ocr={counts['ocr']}, none={counts['none'] + counts['no_pdf']})",
-                    flush=True,
-                )
+    parsed_by_urn, usable_text_source_ids, counts = extract_corpus_texts(
+        catalog,
+        pdf_dir,
+        txt_dir,
+        skip_download=args.skip_download,
+        use_ocr=use_ocr,
+        ocr_max_pages=args.ocr_max_pages,
+        reocr_bad=args.reocr_bad,
+        workers=args.workers,
+        progress=True,
+    )
 
     print("[3/4] Analyzing corpus...", flush=True)
     quorum_config = load_quorum_config(Path(args.quorum_config)) if args.quorum_config else None
@@ -377,7 +407,6 @@ def main() -> None:
         votacoes_source=votacoes_source,
         usable_text_source_ids=usable_text_source_ids,
     )
-    counts["sem_url_pdf"] = sum(1 for m in catalog if not m.url_pdf)
     summary["extracao"] = counts
     por_ano: dict[int, int] = {}
     for m in catalog:
