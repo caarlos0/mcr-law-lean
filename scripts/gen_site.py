@@ -2973,6 +2973,20 @@ def generate_site(
               <option value="0">Todos os anos</option>
             </select>
           </div>
+          <div class="control-field">
+            <label for="audit-sort">Ordenar por</label>
+            <select id="audit-sort">
+              <option value="">Ordem padrão</option>
+              <option value="sev:desc">Severidade: críticos primeiro</option>
+              <option value="sev:asc">Severidade: baixos primeiro</option>
+              <option value="norma:asc">Norma de origem: crescente</option>
+              <option value="norma:desc">Norma de origem: decrescente</option>
+              <option value="ano:desc">Ano: mais recentes</option>
+              <option value="ano:asc">Ano: mais antigos</option>
+              <option value="cat:asc">Categoria: A–Z</option>
+              <option value="cat:desc">Categoria: Z–A</option>
+            </select>
+          </div>
           <div class="control-field is-search">
             <label for="q">Buscar achados</label>
             <div class="search-input-wrap">
@@ -3185,8 +3199,16 @@ def generate_site(
       low: "Baixo",
     }};
     const SEVERITY_ORDER = Object.keys(SEVERITIES);
+    const SEVERITY_RANK = {{ low: 1, med: 2, high: 3 }};
+    const FINDINGS_SORT_DEFAULTS = new Map([
+      ["sev", "desc"],
+      ["norma", "asc"],
+      ["ano", "desc"],
+      ["cat", "asc"],
+    ]);
     const validAuditSevs = new Set(SEVERITY_ORDER);
-    const state = {{ q: "", sev: "", cat: "", leg: 0, tipo: "", ano: 0, lei: 0, page: 1 }};
+    const state = {{ q: "", sev: "", cat: "", leg: 0, tipo: "", ano: 0, lei: 0, sort: "", dir: "", page: 1 }};
+    const rowInputOrder = new Map(rows.map((r, idx) => [r, idx]));
     const originLawLabels = new Map();
     const linkedNormMeta = new Map();
     const validAuditCats = new Set();
@@ -3452,6 +3474,8 @@ def generate_site(
         tipo: state.tipo,
         ano: state.ano,
         q: state.q,
+        sort: state.sort,
+        dir: state.dir,
       }};
     }}
 
@@ -3465,6 +3489,14 @@ def generate_site(
       if (opts.ano > 0 && validAuditYears.has(opts.ano)) params.set("ano", String(opts.ano));
       const trimmedQ = typeof opts.q === "string" ? opts.q.trim() : "";
       if (trimmedQ) params.set("q", trimmedQ);
+      const sortKey = typeof opts.sort === "string" ? opts.sort.trim() : "";
+      if (FINDINGS_SORT_DEFAULTS.has(sortKey)) {{
+        const resolvedDir = opts.dir === "asc" || opts.dir === "desc"
+          ? opts.dir
+          : FINDINGS_SORT_DEFAULTS.get(sortKey);
+        params.set("sort", sortKey);
+        params.set("dir", resolvedDir);
+      }}
       if (opts.trecho) {{
         params.set("trecho", String(opts.trecho));
         if (opts.rev) params.set("rev", String(opts.rev));
@@ -3522,6 +3554,12 @@ def generate_site(
       const tipo = validAuditTipos.has(tipoParam) ? tipoParam : "";
       const anoNum = /^[1-9]\\d*$/.test(anoParam) ? Number(anoParam) : 0;
       const ano = validAuditYears.has(anoNum) ? anoNum : 0;
+      const sortParam = (params.get("sort") || "").trim();
+      const dirParam = (params.get("dir") || "").trim();
+      const sort = FINDINGS_SORT_DEFAULTS.has(sortParam) ? sortParam : "";
+      const dir = sort
+        ? (dirParam === "asc" || dirParam === "desc" ? dirParam : FINDINGS_SORT_DEFAULTS.get(sort))
+        : "";
 
       const hasTrecho = params.has("trecho");
       const trechoParam = (params.get("trecho") || "").trim();
@@ -3561,6 +3599,8 @@ def generate_site(
         tipo,
         ano,
         q: qParam,
+        sort,
+        dir,
         trechoKey,
         trechoStale,
         normaId,
@@ -3912,12 +3952,15 @@ def generate_site(
       const legSel = document.getElementById("audit-leg");
       const tipoSel = document.getElementById("audit-tipo");
       const anoSel = document.getElementById("audit-ano");
+      const sortSel = document.getElementById("audit-sort");
       const qEl = document.getElementById("q");
       if (sevSel) sevSel.value = state.sev || "";
       if (catSel) catSel.value = state.cat || "";
       if (legSel) legSel.value = String(state.leg || 0);
       if (tipoSel) tipoSel.value = state.tipo || "";
       if (anoSel) anoSel.value = String(state.ano || 0);
+      const expectedSortVal = state.sort ? `${{state.sort}}:${{state.dir}}` : "";
+      if (sortSel && sortSel.value !== expectedSortVal) sortSel.value = expectedSortVal;
       if (qEl && qEl.value !== state.q) qEl.value = state.q;
     }}
 
@@ -4833,7 +4876,7 @@ def generate_site(
     function syncFindingsQueryHash() {{
       const hash = String(location.hash || "");
       const hasAnyFilter = !!(
-        state.lei > 0 || state.sev || state.cat || state.leg > 0 || state.tipo || state.ano > 0 || state.q.trim()
+        state.lei > 0 || state.sev || state.cat || state.leg > 0 || state.tipo || state.ano > 0 || state.q.trim() || state.sort
       );
       if (activeView !== "findings" && !hasAnyFilter && !hash.startsWith("#achados?") && !hash.startsWith("#auditoria?")) {{
         return;
@@ -4911,8 +4954,77 @@ def generate_site(
       return text;
     }}
 
+    function compareNaturalId(a, b) {{
+      const sa = String(a ?? "");
+      const sb = String(b ?? "");
+      if (sa === sb) return 0;
+      const cmp = sa.localeCompare(sb, "pt-BR", {{ numeric: true }});
+      if (cmp !== 0) return cmp;
+      return sa < sb ? -1 : 1;
+    }}
+
+    function compareFindingTieBreak(a, b) {{
+      const idCmp = compareNaturalId(a && a.id, b && b.id);
+      if (idCmp !== 0) return idCmp;
+      return (rowInputOrder.get(a) ?? 0) - (rowInputOrder.get(b) ?? 0);
+    }}
+
+    function parseFindingOriginNorm(row) {{
+      const label = String((row && row.norma_origem) || "").trim();
+      const m = /^([A-Z]+)\\s+(.+?)\\/(\\d{{4}})$/.exec(label);
+      if (!m) return null;
+      const tipo = m[1];
+      const rawNum = m[2].trim();
+      const year = Number(m[3]);
+      if (!rawNum || !Number.isInteger(year) || year <= 0) return null;
+      return {{ tipo, num: parseLawNumber(rawNum), year }};
+    }}
+
+    function parseFindingYear(row) {{
+      const y = Number(row && row.ano);
+      return Number.isInteger(y) && y > 0 ? y : 0;
+    }}
+
+    function compareFindings(a, b, key, dir) {{
+      const mult = dir === "desc" ? -1 : 1;
+      if (key === "sev") {{
+        const sa = SEVERITY_RANK[catSev(a && a.categoria)] || 0;
+        const sb = SEVERITY_RANK[catSev(b && b.categoria)] || 0;
+        if (sa !== sb) return (sa - sb) * mult;
+      }} else if (key === "norma") {{
+        const na = parseFindingOriginNorm(a);
+        const nb = parseFindingOriginNorm(b);
+        if (!na && !nb) return compareFindingTieBreak(a, b);
+        if (!na) return 1;
+        if (!nb) return -1;
+        let cmp = na.tipo < nb.tipo ? -1 : (na.tipo > nb.tipo ? 1 : 0);
+        if (cmp === 0) cmp = na.num - nb.num;
+        if (cmp === 0) cmp = na.year - nb.year;
+        if (cmp !== 0) return cmp * mult;
+      }} else if (key === "ano") {{
+        const ya = parseFindingYear(a);
+        const yb = parseFindingYear(b);
+        if (!ya && !yb) return compareFindingTieBreak(a, b);
+        if (!ya) return 1;
+        if (!yb) return -1;
+        if (ya !== yb) return (ya - yb) * mult;
+      }} else if (key === "cat") {{
+        const ca = String(catLabel(a && a.categoria) || "").trim();
+        const cb = String(catLabel(b && b.categoria) || "").trim();
+        if (!ca && !cb) return compareFindingTieBreak(a, b);
+        if (!ca) return 1;
+        if (!cb) return -1;
+        const cmp = ca.localeCompare(cb, "pt-BR");
+        if (cmp !== 0) return cmp * mult;
+      }}
+      return compareFindingTieBreak(a, b);
+    }}
+
     function renderTable() {{
       const list = filteredRows();
+      if (FINDINGS_SORT_DEFAULTS.has(state.sort)) {{
+        list.sort((a, b) => compareFindings(a, b, state.sort, state.dir));
+      }}
       const {{ slice }} = paginateList(list, state, {{
         info: "page-info",
         prev: "prev-btn",
@@ -5065,6 +5177,25 @@ def generate_site(
         state.page = 1;
         syncFindingsQueryHash();
         render();
+      }});
+    }}
+    function setFindingsSort(sort, dir) {{
+      navigateHash(buildFindingsHash({{ ...currentListFilters(), sort, dir }}));
+    }}
+    const auditSortSelect = document.getElementById("audit-sort");
+    if (auditSortSelect) {{
+      auditSortSelect.addEventListener("change", e => {{
+        const val = String(e.target.value || "");
+        if (!val) {{
+          setFindingsSort("", "");
+          return;
+        }}
+        const [key, dir] = val.split(":");
+        if (FINDINGS_SORT_DEFAULTS.has(key)) {{
+          setFindingsSort(key, dir);
+        }} else {{
+          setFindingsSort("", "");
+        }}
       }});
     }}
 
@@ -5868,7 +5999,9 @@ def generate_site(
         pdfLink.style.display = "";
       }}
       if (law.f > 0) {{
-        achadosLink.href = auditLawHref(law.id);
+        achadosLink.href = !fromCatalog
+          ? buildFindingsHash({{ lawId: law.id, sort: state.sort, dir: state.dir }})
+          : auditLawHref(law.id);
         achadosLink.textContent = `Ver achados (${{fmt(law.f)}})`;
         achadosLink.style.display = "";
       }}
@@ -6098,12 +6231,14 @@ def generate_site(
         tipo: route.tipo,
         ano: route.ano,
         q: route.q,
+        sort: route.sort,
+        dir: route.dir,
       }};
     }}
 
     function routeHasExplicitFilters(route) {{
       return !!(
-        route.lawId > 0 || route.sev || route.cat || route.leg > 0 || route.tipo || route.ano > 0 || route.q
+        route.lawId > 0 || route.sev || route.cat || route.leg > 0 || route.tipo || route.ano > 0 || route.q || route.sort
       );
     }}
 
@@ -6115,11 +6250,14 @@ def generate_site(
         route.leg === state.leg &&
         route.tipo === state.tipo &&
         route.ano === state.ano &&
-        route.q === state.q.trim()
+        route.q === state.q.trim() &&
+        route.sort === state.sort &&
+        route.dir === state.dir
       );
     }}
 
     function applyRouteFiltersToState(route) {{
+      const changed = !routeFiltersMatchState(route);
       state.q = route.q;
       state.lei = route.lawId;
       state.sev = route.sev;
@@ -6127,7 +6265,11 @@ def generate_site(
       state.leg = route.leg;
       state.tipo = route.tipo;
       state.ano = route.ano;
-      state.page = 1;
+      state.sort = route.sort;
+      state.dir = route.dir;
+      if (changed) {{
+        state.page = 1;
+      }}
     }}
 
     function buildCanonicalModalHash(route) {{
