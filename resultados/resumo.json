@@ -2,16 +2,30 @@
   "normas_no_catalogo": 5543,
   "normas_com_texto": 5002,
   "normas_revogadas_detectadas": 170,
-  "total_achados": 401,
+  "total_achados": 1759,
   "por_categoria": {
     "revogacao_duplicada": 1,
+    "salto_numeracao_inciso": 166,
+    "inciso_duplicado": 119,
+    "alinea_duplicada": 15,
+    "paragrafo_unico_numerado": 28,
+    "salto_numeracao_artigo": 91,
+    "formatacao_artigo_lc95": 886,
+    "salto_numeracao_alinea": 15,
     "publicacao_anterior_sancao": 11,
     "paragrafo_unico_com_numerado": 20,
     "clausula_revogacao_generica": 248,
     "numeracao_duplicada": 11,
+    "salto_numeracao_paragrafo": 11,
+    "numeral_extenso_divergente": 24,
+    "paragrafo_duplicado": 3,
     "remissao_norma_revogada": 107,
     "remissao_futura": 2,
     "data_impossivel": 1
+  },
+  "por_extracao": {
+    "nao_verificada": 1758,
+    "verificada_no_kernel": 1
   },
   "revogadas": {
     "11394": "LO 5717/2026",
@@ -185,16 +199,24 @@
     "14496": "Cabeçalho oficial",
     "13459": "Cabeçalho oficial"
   },
+  "faixas_multa": {
+    "total_ranges": 17,
+    "ordered_ranges": 4,
+    "inverted_ranges": 0,
+    "checked_pairs": 0,
+    "compatible_pairs": 0,
+    "incompatible_pairs": 0
+  },
   "extracao": {
-    "cached": 3984,
+    "cached": 5002,
     "pdftotext": 0,
     "pypdf": 0,
     "ocr": 0,
-    "reocr": 1018,
+    "reocr": 0,
     "placeholder": 100,
-    "none": 214,
+    "none": 0,
     "no_pdf": 227,
-    "cached_none": 0,
+    "cached_none": 214,
     "sem_url_pdf": 26
   },
   "normas_por_ano": {

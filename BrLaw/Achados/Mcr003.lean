@@ -2,271 +2,337 @@ import BrLaw.Model
 import BrLaw.Texto
 import BrLaw.Historico
 import BrLaw.Regras
+import BrLaw.Evidencia
+import BrLaw.Quorum
 
 /-!
 # BrLaw.Achados.Mcr003
 
 Arquivo gerado automaticamente por `scripts/gen_lean.py`.
-Cada achado possui um teorema verificado pelo kernel (`decide +kernel`).
+Cada achado gera uma proposição para checagem pelo kernel (`decide +kernel`),
+distinguindo decodificação verificada no kernel (`DataExtraidaConfere`) de
+regras sobre dados extraídos sem prova da extração (`RegraSobreDadosExtraidos`).
 -/
 namespace BrLaw.Achados.Mcr003
 
--- MCR-00161 | LO 3730/2006 | Art. 11 declara Parágrafo único e parágrafo numerado (LC 95/1998, art. 10, II)
-theorem par_conf_00161 : BrLaw.Regras.conflitoParagrafoUnico [1, 101, 215] = true := by decide +kernel
-
--- MCR-00162 | LO 3706/2006 | Cláusula genérica de revogação vedada após LC 107/2001 (20061011)
-theorem rev_gen_00162 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20061011 = true := by decide +kernel
-
--- MCR-00163 | LO 3685/2006 | Cláusula genérica de revogação vedada após LC 107/2001 (20060620)
-theorem rev_gen_00163 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20060620 = true := by decide +kernel
-
--- MCR-00164 | LO 3679/2006 | Artigo duplicado: Art. 8
-theorem dup_00164 : (BrLaw.duplicados [100, 200, 300, 400, 500, 600, 700, 800, 800]).contains 800 = true := by decide +kernel
-
--- MCR-00165 | LO 3675/2006 | Cláusula genérica de revogação vedada após LC 107/2001 (20060525)
-theorem rev_gen_00165 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20060525 = true := by decide +kernel
-
--- MCR-00166 | LO 3672/2006 | Cláusula genérica de revogação vedada após LC 107/2001 (20060427)
-theorem rev_gen_00166 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20060427 = true := by decide +kernel
-
--- MCR-00167 | LO 3661/2006 | Cláusula genérica de revogação vedada após LC 107/2001 (20060216)
-theorem rev_gen_00167 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20060216 = true := by decide +kernel
-
--- MCR-00168 | LO 3658/2005 | Cláusula genérica de revogação vedada após LC 107/2001 (20051227)
-theorem rev_gen_00168 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20051227 = true := by decide +kernel
-
--- MCR-00169 | LO 3657/2005 | Cláusula genérica de revogação vedada após LC 107/2001 (20051227)
-theorem rev_gen_00169 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20051227 = true := by decide +kernel
-
--- MCR-00170 | LO 3644/2005 | Cláusula genérica de revogação vedada após LC 107/2001 (20051212)
-theorem rev_gen_00170 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20051212 = true := by decide +kernel
-
--- MCR-00171 | LO 3638/2005 | Cláusula genérica de revogação vedada após LC 107/2001 (20050921)
-theorem rev_gen_00171 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20050921 = true := by decide +kernel
-
--- MCR-00172 | LO 3636/2005 | Cláusula genérica de revogação vedada após LC 107/2001 (20050908)
-theorem rev_gen_00172 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20050908 = true := by decide +kernel
-
--- MCR-00173 | LO 3634/2005 | Cláusula genérica de revogação vedada após LC 107/2001 (20050831)
-theorem rev_gen_00173 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20050831 = true := by decide +kernel
-
--- MCR-00174 | LO 3630/2005 | Art. 8 declara Parágrafo único e parágrafo numerado (LC 95/1998, art. 10, II)
-theorem par_conf_00174 : BrLaw.Regras.conflitoParagrafoUnico [1, 200] = true := by decide +kernel
-
--- MCR-00175 | LO 3614/2005 | Cláusula genérica de revogação vedada após LC 107/2001 (20050524)
-theorem rev_gen_00175 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20050524 = true := by decide +kernel
-
--- MCR-00176 | LO 3599/2005 | Cláusula genérica de revogação vedada após LC 107/2001 (20050328)
-theorem rev_gen_00176 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20050328 = true := by decide +kernel
-
--- MCR-00177 | LO 3593/2005 | Remissão à norma revogada LO 3395/2002
-def rem_norma_rev_00177_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00177 : BrLaw.avaliar rem_norma_rev_00177_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
-
--- MCR-00178 | LO 3586/2004 | Cláusula genérica de revogação vedada após LC 107/2001 (20041222)
-theorem rev_gen_00178 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20041222 = true := by decide +kernel
-
--- MCR-00179 | LO 3585/2004 | Cláusula genérica de revogação vedada após LC 107/2001 (20041221)
-theorem rev_gen_00179 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20041221 = true := by decide +kernel
-
--- MCR-00180 | LO 3581/2004 | Cláusula genérica de revogação vedada após LC 107/2001 (20041209)
-theorem rev_gen_00180 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20041209 = true := by decide +kernel
-
--- MCR-00181 | LO 3575/2004 | Cláusula genérica de revogação vedada após LC 107/2001 (20040827)
-theorem rev_gen_00181 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20040827 = true := by decide +kernel
-
--- MCR-00182 | LO 3569/2004 | Cláusula genérica de revogação vedada após LC 107/2001 (20040812)
-theorem rev_gen_00182 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20040812 = true := by decide +kernel
-
--- MCR-00183 | LO 3566/2004 | Cláusula genérica de revogação vedada após LC 107/2001 (20040730)
-theorem rev_gen_00183 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20040730 = true := by decide +kernel
-
--- MCR-00184 | LO 3565/2004 | Cláusula genérica de revogação vedada após LC 107/2001 (20040730)
-theorem rev_gen_00184 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20040730 = true := by decide +kernel
-
--- MCR-00185 | LO 3559/2004 | Cláusula genérica de revogação vedada após LC 107/2001 (20040701)
-theorem rev_gen_00185 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20040701 = true := by decide +kernel
-
--- MCR-00186 | LO 3554/2004 | Cláusula genérica de revogação vedada após LC 107/2001 (20040617)
-theorem rev_gen_00186 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20040617 = true := by decide +kernel
-
--- MCR-00187 | LO 3552/2004 | Cláusula genérica de revogação vedada após LC 107/2001 (20040617)
-theorem rev_gen_00187 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20040617 = true := by decide +kernel
-
--- MCR-00188 | LO 3545/2004 | Cláusula genérica de revogação vedada após LC 107/2001 (20040507)
-theorem rev_gen_00188 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20040507 = true := by decide +kernel
-
--- MCR-00189 | LO 3544/2004 | Cláusula genérica de revogação vedada após LC 107/2001 (20040506)
-theorem rev_gen_00189 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20040506 = true := by decide +kernel
-
--- MCR-00190 | LO 3544/2004 | Remissão à norma revogada LO 3159/1998
-def rem_norma_rev_00190_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00190 : BrLaw.avaliar rem_norma_rev_00190_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
-
--- MCR-00191 | LO 3543/2004 | Cláusula genérica de revogação vedada após LC 107/2001 (20040506)
-theorem rev_gen_00191 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20040506 = true := by decide +kernel
-
--- MCR-00192 | LO 3540/2004 | Cláusula genérica de revogação vedada após LC 107/2001 (20040428)
-theorem rev_gen_00192 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20040428 = true := by decide +kernel
-
--- MCR-00193 | LO 3539/2004 | Cláusula genérica de revogação vedada após LC 107/2001 (20040414)
-theorem rev_gen_00193 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20040414 = true := by decide +kernel
-
--- MCR-00194 | LO 3533/2004 | Cláusula genérica de revogação vedada após LC 107/2001 (20040311)
-theorem rev_gen_00194 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20040311 = true := by decide +kernel
-
--- MCR-00195 | LO 3531/2004 | Cláusula genérica de revogação vedada após LC 107/2001 (20040311)
-theorem rev_gen_00195 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20040311 = true := by decide +kernel
-
--- MCR-00196 | LO 3529/2004 | Cláusula genérica de revogação vedada após LC 107/2001 (20040206)
-theorem rev_gen_00196 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20040206 = true := by decide +kernel
-
--- MCR-00197 | LO 3528/2004 | Cláusula genérica de revogação vedada após LC 107/2001 (20040204)
-theorem rev_gen_00197 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20040204 = true := by decide +kernel
-
--- MCR-00198 | LO 3522/2003 | Cláusula genérica de revogação vedada após LC 107/2001 (20031219)
-theorem rev_gen_00198 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20031219 = true := by decide +kernel
-
--- MCR-00199 | LO 3520/2003 | Remissão à norma revogada LO 2070/1989
-def rem_norma_rev_00199_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00199 : BrLaw.avaliar rem_norma_rev_00199_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
-
--- MCR-00200 | LO 3517/2003 | Cláusula genérica de revogação vedada após LC 107/2001 (20031209)
-theorem rev_gen_00200 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20031209 = true := by decide +kernel
-
--- MCR-00201 | LO 3516/2003 | Cláusula genérica de revogação vedada após LC 107/2001 (20031208)
-theorem rev_gen_00201 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20031208 = true := by decide +kernel
-
--- MCR-00202 | LO 3511/2003 | Cláusula genérica de revogação vedada após LC 107/2001 (20031030)
-theorem rev_gen_00202 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20031030 = true := by decide +kernel
-
--- MCR-00203 | LO 3509/2003 | Cláusula genérica de revogação vedada após LC 107/2001 (20030926)
-theorem rev_gen_00203 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20030926 = true := by decide +kernel
-
--- MCR-00204 | LO 3506/2003 | Cláusula genérica de revogação vedada após LC 107/2001 (20030905)
-theorem rev_gen_00204 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20030905 = true := by decide +kernel
-
--- MCR-00205 | LO 3504/2003 | Cláusula genérica de revogação vedada após LC 107/2001 (20030905)
-theorem rev_gen_00205 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20030905 = true := by decide +kernel
-
--- MCR-00206 | LO 3503/2003 | Cláusula genérica de revogação vedada após LC 107/2001 (20030902)
-theorem rev_gen_00206 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20030902 = true := by decide +kernel
-
--- MCR-00207 | LO 3502/2003 | Cláusula genérica de revogação vedada após LC 107/2001 (20030902)
-theorem rev_gen_00207 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20030902 = true := by decide +kernel
-
--- MCR-00208 | LO 3501/2003 | Cláusula genérica de revogação vedada após LC 107/2001 (20030902)
-theorem rev_gen_00208 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20030902 = true := by decide +kernel
-
--- MCR-00209 | LO 3499/2003 | Cláusula genérica de revogação vedada após LC 107/2001 (20030820)
-theorem rev_gen_00209 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20030820 = true := by decide +kernel
-
--- MCR-00210 | LO 3497/2003 | Cláusula genérica de revogação vedada após LC 107/2001 (20030724)
-theorem rev_gen_00210 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20030724 = true := by decide +kernel
-
--- MCR-00211 | LO 3493/2003 | Cláusula genérica de revogação vedada após LC 107/2001 (20030709)
-theorem rev_gen_00211 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20030709 = true := by decide +kernel
-
--- MCR-00212 | LO 3491/2003 | Cláusula genérica de revogação vedada após LC 107/2001 (20030709)
-theorem rev_gen_00212 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20030709 = true := by decide +kernel
-
--- MCR-00213 | LO 3482/2003 | Cláusula genérica de revogação vedada após LC 107/2001 (20030515)
-theorem rev_gen_00213 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20030515 = true := by decide +kernel
-
--- MCR-00214 | LO 3479/2003 | Cláusula genérica de revogação vedada após LC 107/2001 (20030429)
-theorem rev_gen_00214 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20030429 = true := by decide +kernel
-
--- MCR-00215 | LO 3476/2003 | Remissão à norma revogada LO 2070/1989
-def rem_norma_rev_00215_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00215 : BrLaw.avaliar rem_norma_rev_00215_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
-
--- MCR-00216 | LO 3473/2003 | Remissão à norma revogada LO 3439/2002
-def rem_norma_rev_00216_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00216 : BrLaw.avaliar rem_norma_rev_00216_alvo ⟨1, 200, 0, 0⟩ = .normaRevogada := by decide +kernel
-
--- MCR-00217 | LO 3470/2003 | Cláusula genérica de revogação vedada após LC 107/2001 (20030314)
-theorem rev_gen_00217 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20030314 = true := by decide +kernel
-
--- MCR-00218 | LO 3469/2003 | Cláusula genérica de revogação vedada após LC 107/2001 (20030314)
-theorem rev_gen_00218 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20030314 = true := by decide +kernel
-
--- MCR-00219 | LO 3466/2003 | Cláusula genérica de revogação vedada após LC 107/2001 (20030217)
-theorem rev_gen_00219 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20030217 = true := by decide +kernel
-
--- MCR-00220 | LO 3464/2002 | Cláusula genérica de revogação vedada após LC 107/2001 (20030203)
-theorem rev_gen_00220 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20030203 = true := by decide +kernel
-
--- MCR-00221 | LO 3463/2002 | Cláusula genérica de revogação vedada após LC 107/2001 (20030203)
-theorem rev_gen_00221 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20030203 = true := by decide +kernel
-
--- MCR-00222 | LO 3462/2002 | Cláusula genérica de revogação vedada após LC 107/2001 (20021224)
-theorem rev_gen_00222 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20021224 = true := by decide +kernel
-
--- MCR-00223 | LO 3460/2002 | Cláusula genérica de revogação vedada após LC 107/2001 (20021220)
-theorem rev_gen_00223 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20021220 = true := by decide +kernel
-
--- MCR-00224 | LO 3455/2002 | Cláusula genérica de revogação vedada após LC 107/2001 (20021220)
-theorem rev_gen_00224 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20021220 = true := by decide +kernel
-
--- MCR-00225 | LO 3452/2002 | Cláusula genérica de revogação vedada após LC 107/2001 (20021218)
-theorem rev_gen_00225 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20021218 = true := by decide +kernel
-
--- MCR-00226 | LO 3452/2002 | Remissão à norma revogada LO 2463/1991
-def rem_norma_rev_00226_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00226 : BrLaw.avaliar rem_norma_rev_00226_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
-
--- MCR-00227 | LO 3461/2002 | Remissão à norma revogada LO 3159/1998
-def rem_norma_rev_00227_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00227 : BrLaw.avaliar rem_norma_rev_00227_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
-
--- MCR-00228 | LO 3447/2002 | Cláusula genérica de revogação vedada após LC 107/2001 (20021213)
-theorem rev_gen_00228 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20021213 = true := by decide +kernel
-
--- MCR-00229 | LO 3445/2002 | Remissão à norma revogada LO 2070/1989
-def rem_norma_rev_00229_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00229 : BrLaw.avaliar rem_norma_rev_00229_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
-
--- MCR-00230 | LO 3443/2002 | Cláusula genérica de revogação vedada após LC 107/2001 (20021017)
-theorem rev_gen_00230 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20021017 = true := by decide +kernel
-
--- MCR-00231 | LO 3441/2002 | Cláusula genérica de revogação vedada após LC 107/2001 (20021003)
-theorem rev_gen_00231 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20021003 = true := by decide +kernel
-
--- MCR-00232 | LO 3440/2002 | Cláusula genérica de revogação vedada após LC 107/2001 (20021003)
-theorem rev_gen_00232 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20021003 = true := by decide +kernel
-
--- MCR-00233 | LO 3439/2002 | Cláusula genérica de revogação vedada após LC 107/2001 (20021003)
-theorem rev_gen_00233 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20021003 = true := by decide +kernel
-
--- MCR-00234 | LO 3438/2002 | Cláusula genérica de revogação vedada após LC 107/2001 (20020925)
-theorem rev_gen_00234 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20020925 = true := by decide +kernel
-
--- MCR-00235 | LO 3436/2002 | Cláusula genérica de revogação vedada após LC 107/2001 (20020911)
-theorem rev_gen_00235 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20020911 = true := by decide +kernel
-
--- MCR-00236 | LO 3429/2002 | Cláusula genérica de revogação vedada após LC 107/2001 (20020906)
-theorem rev_gen_00236 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20020906 = true := by decide +kernel
-
--- MCR-00237 | LO 3427/2002 | Remissão à norma revogada LO 2070/1989
-def rem_norma_rev_00237_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00237 : BrLaw.avaliar rem_norma_rev_00237_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
-
--- MCR-00238 | LO 3425/2002 | Cláusula genérica de revogação vedada após LC 107/2001 (20020822)
-theorem rev_gen_00238 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20020822 = true := by decide +kernel
-
--- MCR-00239 | LO 3424/2002 | Cláusula genérica de revogação vedada após LC 107/2001 (20020716)
-theorem rev_gen_00239 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20020716 = true := by decide +kernel
-
--- MCR-00240 | LO 3423/2002 | Cláusula genérica de revogação vedada após LC 107/2001 (20020716)
-theorem rev_gen_00240 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20020716 = true := by decide +kernel
+-- MCR-00161 | LO 5250/2021 | nao_verificada | Publicação (20210623) anterior à sanção (20210624)
+def pub_ant_00161_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "metadado_sancao", tipoFonte := .catalogoSapl, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-06-24;5250", sourceId := 10351, snapshot := "catalog.json?source_id=10351", sha256 := "a73aa61faca2202dc9d9196173df593c2b018ad109994158587eec62baa24768", trechoExato := "\"data\":\"2021-06-24\"", inicio := 12, fim := 31, linhaInicio := 1, linhaFim := 1, ponteiroJson := "/data" }, { papel := "metadado_publicacao", tipoFonte := .catalogoSapl, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-06-24;5250", sourceId := 10351, snapshot := "catalog.json?source_id=10351", sha256 := "a73aa61faca2202dc9d9196173df593c2b018ad109994158587eec62baa24768", trechoExato := "\"data_publicacao\":\"2021-06-23\"", inicio := 32, fim := 62, linhaInicio := 1, linhaFim := 1, ponteiroJson := "/data_publicacao" }]
+theorem pub_ant_00161 : BrLaw.Evidencia.RegraSobreDadosExtraidos pub_ant_00161_evidencias (BrLaw.Regras.publicacaoAnteriorSancao 20210624 20210623 = true) := by decide +kernel
+
+-- MCR-00162 | LO 5242/2021 | nao_verificada | Salto na numeração de incisos em Art. 3: II seguido de IV
+def salto_inc_00162_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-06-07;5242", sourceId := 10334, snapshot := "txt/10334.txt", sha256 := "bfc60dcdce6dd921edf5caa7fde3aa1296c9ccf60d554813180db9fc8e737794", trechoExato := "II - Apoiar o munícipe e conscientizá-Io de seu papel como agente de", inicio := 1316, fim := 1384, linhaInicio := 33, linhaFim := 33, ponteiroJson := "" }, { papel := "inciso_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-06-07;5242", sourceId := 10334, snapshot := "txt/10334.txt", sha256 := "bfc60dcdce6dd921edf5caa7fde3aa1296c9ccf60d554813180db9fc8e737794", trechoExato := "IV - Estimulara guarda e proteção responsável dos animais, conforme as", inicio := 1512, fim := 1582, linhaInicio := 37, linhaFim := 37, ponteiroJson := "" }]
+theorem salto_inc_00162 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_inc_00162_evidencias ((BrLaw.saltos [100, 200, 400, 500, 600, 700, 900, 1000, 1100, 1200]).contains (200, 400) = true) := by decide +kernel
+
+-- MCR-00163 | LO 5242/2021 | nao_verificada | Salto na numeração de incisos em Art. 3: VII seguido de IX
+def salto_inc_00163_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-06-07;5242", sourceId := 10334, snapshot := "txt/10334.txt", sha256 := "bfc60dcdce6dd921edf5caa7fde3aa1296c9ccf60d554813180db9fc8e737794", trechoExato := "VII - Conscientizar a população sobre a necessidade de se adotarem os", inicio := 1900, fim := 1969, linhaInicio := 43, linhaFim := 43, ponteiroJson := "" }, { papel := "inciso_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-06-07;5242", sourceId := 10334, snapshot := "txt/10334.txt", sha256 := "bfc60dcdce6dd921edf5caa7fde3aa1296c9ccf60d554813180db9fc8e737794", trechoExato := "IX - Divulgar a existência de legislação federal e municipal de proteção", inicio := 2266, fim := 2338, linhaInicio := 48, linhaFim := 48, ponteiroJson := "" }]
+theorem salto_inc_00163 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_inc_00163_evidencias ((BrLaw.saltos [100, 200, 400, 500, 600, 700, 900, 1000, 1100, 1200]).contains (700, 900) = true) := by decide +kernel
+
+-- MCR-00164 | LO 5240/2021 | nao_verificada | Art. 1: LC 95/1998, art. 10, I prevê numeração ordinal até o 9º
+def fmt_art_00164_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "artigo_formatacao", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-05-07;5240", sourceId := 10311, snapshot := "txt/10311.txt", sha256 := "49de0709d2af0202066fb2ecac78f7b64d69e4a50bfc3bec62faa6e09ba03b0a", trechoExato := "Art. 1 Fica revogado a Lei n? 1568,de 05 de dezembro de 1985.", inicio := 750, fim := 811, linhaInicio := 22, linhaFim := 22, ponteiroJson := "" }]
+theorem fmt_art_00164 : BrLaw.Evidencia.RegraSobreDadosExtraidos fmt_art_00164_evidencias (BrLaw.Regras.formatacaoArtigoLC95Valida 1 true false = false) := by decide +kernel
+
+-- MCR-00165 | LO 5239/2021 | nao_verificada | Salto na numeração de artigos: Art. 8 seguido de Art. 10
+def salto_art_00165_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "artigo_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-04-27;5239", sourceId := 10303, snapshot := "txt/10303.txt", sha256 := "066cb790deaaf4b7cdbc6d925c1ad167e5dcc6b7b6aa1136f2fcfb5e87f08aa0", trechoExato := "Art. 8° Poderão ser instituídas, pelo COMMUR, cornissoes temáticas, de", inicio := 8795, fim := 8865, linhaInicio := 182, linhaFim := 182, ponteiroJson := "" }, { papel := "artigo_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-04-27;5239", sourceId := 10303, snapshot := "txt/10303.txt", sha256 := "066cb790deaaf4b7cdbc6d925c1ad167e5dcc6b7b6aa1136f2fcfb5e87f08aa0", trechoExato := "Art. 10. O Regimento Interno do COMMUR definirá a estrutura, o", inicio := 9519, fim := 9581, linhaInicio := 196, linhaFim := 196, ponteiroJson := "" }]
+theorem salto_art_00165 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_art_00165_evidencias ((BrLaw.saltos [100, 200, 300, 400, 500, 600, 700, 800, 1000, 1100, 1200]).contains (800, 1000) = true) := by decide +kernel
+
+-- MCR-00166 | LO 5239/2021 | nao_verificada | Inciso duplicado em Art. 2: I
+def inc_dup_00166_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_duplicado_1", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-04-27;5239", sourceId := 10303, snapshot := "txt/10303.txt", sha256 := "066cb790deaaf4b7cdbc6d925c1ad167e5dcc6b7b6aa1136f2fcfb5e87f08aa0", trechoExato := "I - elaborar e propor modificações em seu Regimento Interno;", inicio := 1250, fim := 1310, linhaInicio := 32, linhaFim := 32, ponteiroJson := "" }, { papel := "inciso_duplicado_2", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-04-27;5239", sourceId := 10303, snapshot := "txt/10303.txt", sha256 := "066cb790deaaf4b7cdbc6d925c1ad167e5dcc6b7b6aa1136f2fcfb5e87f08aa0", trechoExato := "I - colaborar com os demais órgãos da administração pública municipal no", inicio := 1324, fim := 1396, linhaInicio := 33, linhaFim := 33, ponteiroJson := "" }]
+theorem inc_dup_00166 : BrLaw.Evidencia.RegraSobreDadosExtraidos inc_dup_00166_evidencias ((BrLaw.duplicados [100, 100, 300, 400, 500, 600, 700, 800, 900, 1100, 1200, 1300, 1400, 1500, 1600, 1700, 1800, 1900, 2000]).contains 100 = true) := by decide +kernel
+
+-- MCR-00167 | LO 5239/2021 | nao_verificada | Salto na numeração de incisos em Art. 2: I seguido de III
+def salto_inc_00167_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-04-27;5239", sourceId := 10303, snapshot := "txt/10303.txt", sha256 := "066cb790deaaf4b7cdbc6d925c1ad167e5dcc6b7b6aa1136f2fcfb5e87f08aa0", trechoExato := "I - colaborar com os demais órgãos da administração pública municipal no", inicio := 1324, fim := 1396, linhaInicio := 33, linhaFim := 33, ponteiroJson := "" }, { papel := "inciso_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-04-27;5239", sourceId := 10303, snapshot := "txt/10303.txt", sha256 := "066cb790deaaf4b7cdbc6d925c1ad167e5dcc6b7b6aa1136f2fcfb5e87f08aa0", trechoExato := "III - estimular, apoiar e desenvolver estudos, debates e campanhas", inicio := 1578, fim := 1644, linhaInicio := 36, linhaFim := 36, ponteiroJson := "" }]
+theorem salto_inc_00167 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_inc_00167_evidencias ((BrLaw.saltos [100, 100, 300, 400, 500, 600, 700, 800, 900, 1100, 1200, 1300, 1400, 1500, 1600, 1700, 1800, 1900, 2000]).contains (100, 300) = true) := by decide +kernel
+
+-- MCR-00168 | LO 5239/2021 | nao_verificada | Salto na numeração de incisos em Art. 2: IX seguido de XI
+def salto_inc_00168_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-04-27;5239", sourceId := 10303, snapshot := "txt/10303.txt", sha256 := "066cb790deaaf4b7cdbc6d925c1ad167e5dcc6b7b6aa1136f2fcfb5e87f08aa0", trechoExato := "IX - articular-se com os movimentos de mulheres, conselho estadual e", inicio := 2745, fim := 2813, linhaInicio := 52, linhaFim := 52, ponteiroJson := "" }, { papel := "inciso_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-04-27;5239", sourceId := 10303, snapshot := "txt/10303.txt", sha256 := "066cb790deaaf4b7cdbc6d925c1ad167e5dcc6b7b6aa1136f2fcfb5e87f08aa0", trechoExato := "XI - acompanhar a execução da Política Municipal de atendimento", inicio := 3564, fim := 3627, linhaInicio := 69, linhaFim := 69, ponteiroJson := "" }]
+theorem salto_inc_00168 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_inc_00168_evidencias ((BrLaw.saltos [100, 100, 300, 400, 500, 600, 700, 800, 900, 1100, 1200, 1300, 1400, 1500, 1600, 1700, 1800, 1900, 2000]).contains (900, 1100) = true) := by decide +kernel
+
+-- MCR-00169 | LO 5239/2021 | nao_verificada | Salto na numeração de incisos em Art. 11: I seguido de IV
+def salto_inc_00169_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-04-27;5239", sourceId := 10303, snapshot := "txt/10303.txt", sha256 := "066cb790deaaf4b7cdbc6d925c1ad167e5dcc6b7b6aa1136f2fcfb5e87f08aa0", trechoExato := "I - renúncia;", inicio := 9797, fim := 9810, linhaInicio := 203, linhaFim := 203, ponteiroJson := "" }, { papel := "inciso_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-04-27;5239", sourceId := 10303, snapshot := "txt/10303.txt", sha256 := "066cb790deaaf4b7cdbc6d925c1ad167e5dcc6b7b6aa1136f2fcfb5e87f08aa0", trechoExato := "IV - grave ofensa às disposiçõesregimentais do órgão.", inicio := 10005, fim := 10058, linhaInicio := 207, linhaFim := 207, ponteiroJson := "" }]
+theorem salto_inc_00169 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_inc_00169_evidencias ((BrLaw.saltos [100, 400]).contains (100, 400) = true) := by decide +kernel
+
+-- MCR-00170 | LO 5236/2021 | nao_verificada | Salto na numeração de incisos em Art. 4: I seguido de III
+def salto_inc_00170_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-04-14;5236", sourceId := 10294, snapshot := "txt/10294.txt", sha256 := "920fa502f770768ff953d5f3519fa0d786258639cbc582f33c6c55fe50fd9ada", trechoExato := "I - caso o crédito tributário esteja sendo cobrado judicialmente, o contribuinte", inicio := 5838, fim := 5918, linhaInicio := 86, linhaFim := 86, ponteiroJson := "" }, { papel := "inciso_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-04-14;5236", sourceId := 10294, snapshot := "txt/10294.txt", sha256 := "920fa502f770768ff953d5f3519fa0d786258639cbc582f33c6c55fe50fd9ada", trechoExato := "III - caso haja impugnação manejado pelo requerente/interessado e", inicio := 6785, fim := 6850, linhaInicio := 102, linhaFim := 102, ponteiroJson := "" }]
+theorem salto_inc_00170 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_inc_00170_evidencias ((BrLaw.saltos [100, 300]).contains (100, 300) = true) := by decide +kernel
+
+-- MCR-00171 | LO 5236/2021 | nao_verificada | Salto na numeração de incisos em Art. 5: I seguido de III
+def salto_inc_00171_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-04-14;5236", sourceId := 10294, snapshot := "txt/10294.txt", sha256 := "920fa502f770768ff953d5f3519fa0d786258639cbc582f33c6c55fe50fd9ada", trechoExato := "I - na imposição, ao sujeito passivo/responsável (legal), da aceitação plena de", inicio := 7565, fim := 7644, linhaInicio := 113, linhaFim := 113, ponteiroJson := "" }, { papel := "inciso_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-04-14;5236", sourceId := 10294, snapshot := "txt/10294.txt", sha256 := "920fa502f770768ff953d5f3519fa0d786258639cbc582f33c6c55fe50fd9ada", trechoExato := "III - na manutenção da dívida, por sua origem, sem configurar novação e na", inicio := 8819, fim := 8893, linhaInicio := 128, linhaFim := 128, ponteiroJson := "" }]
+theorem salto_inc_00171 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_inc_00171_evidencias ((BrLaw.saltos [100, 300, 400]).contains (100, 300) = true) := by decide +kernel
+
+-- MCR-00172 | LO 5233/2021 | nao_verificada | Publicação (20210331) anterior à sanção (20210405)
+def pub_ant_00172_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "metadado_sancao", tipoFonte := .catalogoSapl, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-04-05;5233", sourceId := 10286, snapshot := "catalog.json?source_id=10286", sha256 := "a420f17bcc16a4f217112fa75c99a29cc32d31e050c47ee41498fe7ec1ccfcc3", trechoExato := "\"data\":\"2021-04-05\"", inicio := 12, fim := 31, linhaInicio := 1, linhaFim := 1, ponteiroJson := "/data" }, { papel := "metadado_publicacao", tipoFonte := .catalogoSapl, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-04-05;5233", sourceId := 10286, snapshot := "catalog.json?source_id=10286", sha256 := "a420f17bcc16a4f217112fa75c99a29cc32d31e050c47ee41498fe7ec1ccfcc3", trechoExato := "\"data_publicacao\":\"2021-03-31\"", inicio := 32, fim := 62, linhaInicio := 1, linhaFim := 1, ponteiroJson := "/data_publicacao" }]
+theorem pub_ant_00172 : BrLaw.Evidencia.RegraSobreDadosExtraidos pub_ant_00172_evidencias (BrLaw.Regras.publicacaoAnteriorSancao 20210405 20210331 = true) := by decide +kernel
+
+-- MCR-00173 | LO 5232/2021 | nao_verificada | Valor numérico (R$ 464.666,67) diverge do valor por extenso (R$ 464.664,67)
+def num_extenso_00173_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "numeral_extenso", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-03-31;5232", sourceId := 10284, snapshot := "txt/10284.txt", sha256 := "e875136579354c75f8ee4109d3c9339fc439bc4aa57887e9f67dfd47246beacb", trechoExato := "R$ 464.666,67 (quatrocentos\ne sessenta e quatro mil, seiscentos e sessenta e quatro reais e sessenta e sete centavos)", inicio := 3816, fim := 3933, linhaInicio := 58, linhaFim := 59, ponteiroJson := "" }]
+theorem num_extenso_00173 : BrLaw.Evidencia.RegraSobreDadosExtraidos num_extenso_00173_evidencias ((46466667 : Nat) ≠ 46466467) := by decide +kernel
+
+-- MCR-00174 | LO 5231/2021 | nao_verificada | Inciso duplicado em Art. 2: VII
+def inc_dup_00174_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_duplicado_1", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-03-24;5231", sourceId := 10270, snapshot := "txt/10270.txt", sha256 := "82bd89417e9d9eca2f4a7b9c074b41959883ec58f09933b58a7516df6c5c17cc", trechoExato := "VII- 01 (um) representante do Conselho Munit£ipal de Educação- CME;", inicio := 1935, fim := 2002, linhaInicio := 53, linhaFim := 53, ponteiroJson := "" }, { papel := "inciso_duplicado_2", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-03-24;5231", sourceId := 10270, snapshot := "txt/10270.txt", sha256 := "82bd89417e9d9eca2f4a7b9c074b41959883ec58f09933b58a7516df6c5c17cc", trechoExato := "VII — 01 (Um) representante do Conselho Tutelar, previsto na Lei Federal nº", inicio := 2140, fim := 2215, linhaInicio := 63, linhaFim := 63, ponteiroJson := "" }]
+theorem inc_dup_00174 : BrLaw.Evidencia.RegraSobreDadosExtraidos inc_dup_00174_evidencias ((BrLaw.duplicados [400, 500, 600, 700, 700]).contains 700 = true) := by decide +kernel
+
+-- MCR-00175 | LO 5231/2021 | nao_verificada | Inciso duplicado em Art. 3: IV
+def inc_dup_00175_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_duplicado_1", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-03-24;5231", sourceId := 10270, snapshot := "txt/10270.txt", sha256 := "82bd89417e9d9eca2f4a7b9c074b41959883ec58f09933b58a7516df6c5c17cc", trechoExato := "IV — nos casos de organizações da sociedade civil, em processo eletivo", inicio := 3361, fim := 3431, linhaInicio := 91, linhaFim := 91, ponteiroJson := "" }, { papel := "inciso_duplicado_2", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-03-24;5231", sourceId := 10270, snapshot := "txt/10270.txt", sha256 := "82bd89417e9d9eca2f4a7b9c074b41959883ec58f09933b58a7516df6c5c17cc", trechoExato := "IV — desenvolver atividades relacionadas à educação ou ao controle social", inicio := 4031, fim := 4104, linhaInicio := 107, linhaFim := 107, ponteiroJson := "" }]
+theorem inc_dup_00175 : BrLaw.Evidencia.RegraSobreDadosExtraidos inc_dup_00175_evidencias ((BrLaw.duplicados [400, 400]).contains 400 = true) := by decide +kernel
+
+-- MCR-00176 | LO 5226/2021 | nao_verificada | Cláusula genérica de revogação vedada após LC 107/2001 (20210310)
+def rev_gen_00176_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "clausula_revogacao_generica", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-03-10;5226", sourceId := 10260, snapshot := "txt/10260.txt", sha256 := "d8518deb9b8b5f4e54801c1f55f37fa19b91eab52697b28e72176fb3687ca09d", trechoExato := "revogadas as\n disposições em contrário", inicio := 8722, fim := 8760, linhaInicio := 172, linhaFim := 173, ponteiroJson := "" }, { papel := "data_norma", tipoFonte := .catalogoSapl, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-03-10;5226", sourceId := 10260, snapshot := "catalog.json?source_id=10260", sha256 := "f83361082e014d9fe27bb510130f9cbde8062e2005fbb63066d52cae8185a6d8", trechoExato := "\"data\":\"2021-03-10\"", inicio := 12, fim := 31, linhaInicio := 1, linhaFim := 1, ponteiroJson := "/data" }]
+theorem rev_gen_00176 : BrLaw.Evidencia.RegraSobreDadosExtraidos rev_gen_00176_evidencias (BrLaw.Regras.clausulaRevogacaoGenericaProibida 20210310 = true) := by decide +kernel
+
+-- MCR-00177 | LO 5226/2021 | nao_verificada | Salto na numeração de incisos em Art. 5: I seguido de III
+def salto_inc_00177_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-03-10;5226", sourceId := 10260, snapshot := "txt/10260.txt", sha256 := "d8518deb9b8b5f4e54801c1f55f37fa19b91eab52697b28e72176fb3687ca09d", trechoExato := "I - participarão do processo de escolha dos vereadores jovens, as escolas e", inicio := 2439, fim := 2514, linhaInicio := 55, linhaFim := 55, ponteiroJson := "" }, { papel := "inciso_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-03-10;5226", sourceId := 10260, snapshot := "txt/10260.txt", sha256 := "d8518deb9b8b5f4e54801c1f55f37fa19b91eab52697b28e72176fb3687ca09d", trechoExato := "III - cada escola e colégio poderá enviar um número limitado de candidatos,", inicio := 3167, fim := 3242, linhaInicio := 71, linhaFim := 71, ponteiroJson := "" }]
+theorem salto_inc_00177 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_inc_00177_evidencias ((BrLaw.saltos [100, 300, 400]).contains (100, 300) = true) := by decide +kernel
+
+-- MCR-00178 | LO 5226/2021 | nao_verificada | Salto na numeração de incisos em Art. 7: II seguido de IV
+def salto_inc_00178_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-03-10;5226", sourceId := 10260, snapshot := "txt/10260.txt", sha256 := "d8518deb9b8b5f4e54801c1f55f37fa19b91eab52697b28e72176fb3687ca09d", trechoExato := "II - ao cronograma para realização das atividades de organização;", inicio := 7075, fim := 7140, linhaInicio := 141, linhaFim := 141, ponteiroJson := "" }, { papel := "inciso_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-03-10;5226", sourceId := 10260, snapshot := "txt/10260.txt", sha256 := "d8518deb9b8b5f4e54801c1f55f37fa19b91eab52697b28e72176fb3687ca09d", trechoExato := "IV - os trabalhos e realização das sessõesplenárias da Câmara Jovem;", inicio := 7217, fim := 7285, linhaInicio := 143, linhaFim := 143, ponteiroJson := "" }]
+theorem salto_inc_00178 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_inc_00178_evidencias ((BrLaw.saltos [100, 200, 400, 500]).contains (200, 400) = true) := by decide +kernel
+
+-- MCR-00179 | LO 5222/2021 | nao_verificada | Inciso duplicado em Art. 1: XI
+def inc_dup_00179_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_duplicado_1", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-02-02;5222", sourceId := 10239, snapshot := "txt/10239.txt", sha256 := "bc308ca470ff965deb95d71fe3f675ed25d125b64e7adafbdb8d7431c192499d", trechoExato := "XI- 25 (vinte e cinco) cargos de Coordenador de Programas |;", inicio := 1145, fim := 1205, linhaInicio := 27, linhaFim := 27, ponteiroJson := "" }, { papel := "inciso_duplicado_2", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-02-02;5222", sourceId := 10239, snapshot := "txt/10239.txt", sha256 := "bc308ca470ff965deb95d71fe3f675ed25d125b64e7adafbdb8d7431c192499d", trechoExato := "XI - 23 (vinte e três) cargos de Coordenador de Programas Il.", inicio := 1206, fim := 1267, linhaInicio := 28, linhaFim := 28, ponteiroJson := "" }]
+theorem inc_dup_00179 : BrLaw.Evidencia.RegraSobreDadosExtraidos inc_dup_00179_evidencias ((BrLaw.duplicados [500, 600, 800, 900, 1100, 1100]).contains 1100 = true) := by decide +kernel
+
+-- MCR-00180 | LO 5222/2021 | nao_verificada | Inciso duplicado em Art. 2: VII
+def inc_dup_00180_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_duplicado_1", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-02-02;5222", sourceId := 10239, snapshot := "txt/10239.txt", sha256 := "bc308ca470ff965deb95d71fe3f675ed25d125b64e7adafbdb8d7431c192499d", trechoExato := "VII- 01 (um) cargo de Assessor de Gabinete do Vice-Prefeito; N", inicio := 1716, fim := 1778, linhaInicio := 37, linhaFim := 37, ponteiroJson := "" }, { papel := "inciso_duplicado_2", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-02-02;5222", sourceId := 10239, snapshot := "txt/10239.txt", sha256 := "bc308ca470ff965deb95d71fe3f675ed25d125b64e7adafbdb8d7431c192499d", trechoExato := "VII — 10 (dez) cargos de Chefe de Coordenação Regional;", inicio := 1914, fim := 1969, linhaInicio := 46, linhaFim := 46, ponteiroJson := "" }]
+theorem inc_dup_00180 : BrLaw.Evidencia.RegraSobreDadosExtraidos inc_dup_00180_evidencias ((BrLaw.duplicados [600, 700, 700, 900, 1000, 1100]).contains 700 = true) := by decide +kernel
+
+-- MCR-00181 | LO 5222/2021 | nao_verificada | Inciso duplicado em Art. 14: IV, V, VI
+def inc_dup_00181_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_duplicado_1", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-02-02;5222", sourceId := 10239, snapshot := "txt/10239.txt", sha256 := "bc308ca470ff965deb95d71fe3f675ed25d125b64e7adafbdb8d7431c192499d", trechoExato := "IV — 02 (dois) cargos de Assessores de Secretaria.", inicio := 9242, fim := 9292, linhaInicio := 222, linhaFim := 222, ponteiroJson := "" }, { papel := "inciso_duplicado_2", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-02-02;5222", sourceId := 10239, snapshot := "txt/10239.txt", sha256 := "bc308ca470ff965deb95d71fe3f675ed25d125b64e7adafbdb8d7431c192499d", trechoExato := "IV — 10 (dez) cargos de Chefe de Coordenação Regional.", inicio := 9519, fim := 9573, linhaInicio := 228, linhaFim := 228, ponteiroJson := "" }, { papel := "inciso_duplicado_3", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-02-02;5222", sourceId := 10239, snapshot := "txt/10239.txt", sha256 := "bc308ca470ff965deb95d71fe3f675ed25d125b64e7adafbdb8d7431c192499d", trechoExato := "IV — 02 (dois) cargos de Assessor de Secretaria (setor de recursos humanos e", inicio := 10370, fim := 10446, linhaInicio := 243, linhaFim := 243, ponteiroJson := "" }, { papel := "inciso_duplicado_4", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-02-02;5222", sourceId := 10239, snapshot := "txt/10239.txt", sha256 := "bc308ca470ff965deb95d71fe3f675ed25d125b64e7adafbdb8d7431c192499d", trechoExato := "IV — 02 (dois) cargos de Assessor de Secretaria;", inicio := 12185, fim := 12233, linhaInicio := 282, linhaFim := 282, ponteiroJson := "" }, { papel := "inciso_duplicado_5", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-02-02;5222", sourceId := 10239, snapshot := "txt/10239.txt", sha256 := "bc308ca470ff965deb95d71fe3f675ed25d125b64e7adafbdb8d7431c192499d", trechoExato := "IV — 02 (dois) cargos de Chefe de Setor (setor de fomento à agricultura e", inicio := 12706, fim := 12779, linhaInicio := 296, linhaFim := 296, ponteiroJson := "" }, { papel := "inciso_duplicado_6", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-02-02;5222", sourceId := 10239, snapshot := "txt/10239.txt", sha256 := "bc308ca470ff965deb95d71fe3f675ed25d125b64e7adafbdb8d7431c192499d", trechoExato := "IV — 03 (três) cargos de Chefe de Setor (setor de manutenção de máquinas", inicio := 13747, fim := 13819, linhaInicio := 316, linhaFim := 316, ponteiroJson := "" }, { papel := "inciso_duplicado_7", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2021-02-02;5222", sourceId := 10239, snapshot := "txt/10239.txt", sha256 := "bc308ca470ff965deb95d71fe3f675ed25d125b64e7adafbdb8d7431c192499d", trechoExato := "IV — 083 (três) cargos de Chefe de Setor (setor de planejamento e sistema de", inicio := 14232, fim := 14308, linhaInicio := 325, linhaFim := 325, ponteiroJson := "" }]
+theorem inc_dup_00181 : BrLaw.Evidencia.RegraSobreDadosExtraidos inc_dup_00181_evidencias ((BrLaw.duplicados [400, 400, 500, 400, 100, 500, 400, 400, 500, 600, 400, 500, 600, 400, 500, 500]).contains 400 = true) := by decide +kernel
+
+-- MCR-00182 | LO 5208/2020 | nao_verificada | Art. 3 declara Parágrafo único e parágrafo numerado (LC 95/1998, art. 10, II)
+def par_conf_00182_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "artigo_conflitante", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-10-08;5208", sourceId := 10142, snapshot := "txt/10142.txt", sha256 := "c4dcfd665324ebda8088a17853e6f56b024343adec3ccb46a2c88d97f8bc80a2", trechoExato := "Art. 3° Os Secretários Municipais e o Procurador Geral ficam vinculados,", inicio := 1044, fim := 1116, linhaInicio := 30, linhaFim := 30, ponteiroJson := "" }, { papel := "paragrafo_unico", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-10-08;5208", sourceId := 10142, snapshot := "txt/10142.txt", sha256 := "c4dcfd665324ebda8088a17853e6f56b024343adec3ccb46a2c88d97f8bc80a2", trechoExato := "Parágrafo único. Excetua-se da previsco do caput o pagamento de", inicio := 1474, fim := 1537, linhaInicio := 38, linhaFim := 38, ponteiroJson := "" }, { papel := "paragrafo_numerado", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-10-08;5208", sourceId := 10142, snapshot := "txt/10142.txt", sha256 := "c4dcfd665324ebda8088a17853e6f56b024343adec3ccb46a2c88d97f8bc80a2", trechoExato := "§ 1 ° Os subsídios dos Secretários Municipais e do Procurador Geral, nos", inicio := 1215, fim := 1287, linhaInicio := 33, linhaFim := 33, ponteiroJson := "" }]
+theorem par_conf_00182 : BrLaw.Evidencia.RegraSobreDadosExtraidos par_conf_00182_evidencias (BrLaw.Regras.conflitoParagrafoUnico [1, 100] = true) := by decide +kernel
+
+-- MCR-00183 | LO 5199/2020 | nao_verificada | Cláusula genérica de revogação vedada após LC 107/2001 (20200921)
+def rev_gen_00183_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "clausula_revogacao_generica", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-09-21;5199", sourceId := 10127, snapshot := "txt/10127.txt", sha256 := "8d930cacec08c89338fa73292d4c673b58c74839d340609695fab7bf7b0558b4", trechoExato := "revogadas as\ndisposições em contrário", inicio := 14847, fim := 14884, linhaInicio := 268, linhaFim := 269, ponteiroJson := "" }, { papel := "data_norma", tipoFonte := .catalogoSapl, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-09-21;5199", sourceId := 10127, snapshot := "catalog.json?source_id=10127", sha256 := "f45afb450aa273fb1b9e91b128e75c35299cd479214d8f15b21194999467f987", trechoExato := "\"data\":\"2020-09-21\"", inicio := 12, fim := 31, linhaInicio := 1, linhaFim := 1, ponteiroJson := "/data" }]
+theorem rev_gen_00183 : BrLaw.Evidencia.RegraSobreDadosExtraidos rev_gen_00183_evidencias (BrLaw.Regras.clausulaRevogacaoGenericaProibida 20200921 = true) := by decide +kernel
+
+-- MCR-00184 | LO 5199/2020 | nao_verificada | Salto na numeração de alíneas em Art. 7, inciso II: b) seguida de d)
+def salto_ali_00184_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "alinea_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-09-21;5199", sourceId := 10127, snapshot := "txt/10127.txt", sha256 := "8d930cacec08c89338fa73292d4c673b58c74839d340609695fab7bf7b0558b4", trechoExato := "b) conectar agentes produtivos para o melhor aproveitamento da mão de", inicio := 10674, fim := 10743, linhaInicio := 188, linhaFim := 188, ponteiroJson := "" }, { papel := "alinea_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-09-21;5199", sourceId := 10127, snapshot := "txt/10127.txt", sha256 := "8d930cacec08c89338fa73292d4c673b58c74839d340609695fab7bf7b0558b4", trechoExato := "d) promover à certificação profissional, por meio de parcerias com", inicio := 10862, fim := 10928, linhaInicio := 192, linhaFim := 192, ponteiroJson := "" }]
+theorem salto_ali_00184 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_ali_00184_evidencias ((BrLaw.saltos [100, 200, 400, 500, 600, 700, 800]).contains (200, 400) = true) := by decide +kernel
+
+-- MCR-00185 | LO 5188/2020 | nao_verificada | Cláusula genérica de revogação vedada após LC 107/2001 (20200812)
+def rev_gen_00185_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "clausula_revogacao_generica", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-08-12;5188", sourceId := 10089, snapshot := "txt/10089.txt", sha256 := "0553650d533e5db85a92aaa523d04ccfd9f6e9fe11bccd6039e2ecc2f88fedd2", trechoExato := "revogadas as\ndisposições em contrário", inicio := 2755, fim := 2792, linhaInicio := 64, linhaFim := 65, ponteiroJson := "" }, { papel := "data_norma", tipoFonte := .catalogoSapl, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-08-12;5188", sourceId := 10089, snapshot := "catalog.json?source_id=10089", sha256 := "ba2c95d17ef6e3ed902ead0fe4042516898473810192afc532fee3f9c25c96f4", trechoExato := "\"data\":\"2020-08-12\"", inicio := 12, fim := 31, linhaInicio := 1, linhaFim := 1, ponteiroJson := "/data" }]
+theorem rev_gen_00185 : BrLaw.Evidencia.RegraSobreDadosExtraidos rev_gen_00185_evidencias (BrLaw.Regras.clausulaRevogacaoGenericaProibida 20200812 = true) := by decide +kernel
+
+-- MCR-00186 | LO 5187/2020 | nao_verificada | Salto na numeração de artigos: Art. 5 seguido de Art. 7
+def salto_art_00186_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "artigo_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-07-24;5187", sourceId := 10080, snapshot := "txt/10080.txt", sha256 := "766b48cb076787a0e1503b4496e5379846b6398ec0b8321bedea5fcc8bbed545", trechoExato := "Art. 5° O SAAE deverá dar ampla publicidade, através de mensagem em", inicio := 5180, fim := 5247, linhaInicio := 94, linhaFim := 94, ponteiroJson := "" }, { papel := "artigo_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-07-24;5187", sourceId := 10080, snapshot := "txt/10080.txt", sha256 := "766b48cb076787a0e1503b4496e5379846b6398ec0b8321bedea5fcc8bbed545", trechoExato := "Art. 7° As despesas decorrentes da execução desta Lei correrão por conta das", inicio := 5653, fim := 5729, linhaInicio := 105, linhaFim := 105, ponteiroJson := "" }]
+theorem salto_art_00186 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_art_00186_evidencias ((BrLaw.saltos [100, 200, 300, 400, 500, 700, 800]).contains (500, 700) = true) := by decide +kernel
+
+-- MCR-00187 | LO 5186/2020 | nao_verificada | Salto na numeração de artigos: Art. 2 seguido de Art. 4
+def salto_art_00187_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "artigo_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-07-21;5186", sourceId := 10077, snapshot := "txt/10077.txt", sha256 := "3b948e00de55299780b0e34fbb3f79e750540521d3d5da68741bdd5998c61f39", trechoExato := "Art. 2º Durante o acesso à base de dados deverão constar, para fins de", inicio := 662, fim := 732, linhaInicio := 22, linhaFim := 22, ponteiroJson := "" }, { papel := "artigo_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-07-21;5186", sourceId := 10077, snapshot := "txt/10077.txt", sha256 := "3b948e00de55299780b0e34fbb3f79e750540521d3d5da68741bdd5998c61f39", trechoExato := "Art. 4º Esta Lei entra em vigor na data da sua publicação.", inicio := 1529, fim := 1587, linhaInicio := 49, linhaFim := 49, ponteiroJson := "" }]
+theorem salto_art_00187 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_art_00187_evidencias ((BrLaw.saltos [100, 200, 400]).contains (200, 400) = true) := by decide +kernel
+
+-- MCR-00188 | LO 5185/2020 | nao_verificada | Inciso duplicado em Art. 33: IV
+def inc_dup_00188_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_duplicado_1", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-07-16;5185", sourceId := 10079, snapshot := "txt/10079.txt", sha256 := "2a92911cf30ed0b2569b1359af47cb179dfd09ce65a75542fc87a25fa6f64296", trechoExato := "IV - Adendo 4: Evolução do patrimônio líquido;", inicio := 26196, fim := 26242, linhaInicio := 516, linhaFim := 516, ponteiroJson := "" }, { papel := "inciso_duplicado_2", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-07-16;5185", sourceId := 10079, snapshot := "txt/10079.txt", sha256 := "2a92911cf30ed0b2569b1359af47cb179dfd09ce65a75542fc87a25fa6f64296", trechoExato := "IV - as decorrentes de convênios, acordo e ajustes firmados com o Governo", inicio := 29280, fim := 29353, linhaInicio := 569, linhaFim := 569, ponteiroJson := "" }]
+theorem inc_dup_00188 : BrLaw.Evidencia.RegraSobreDadosExtraidos inc_dup_00188_evidencias ((BrLaw.duplicados [400, 800, 400, 500]).contains 400 = true) := by decide +kernel
+
+-- MCR-00189 | LO 5183/2020 | nao_verificada | Cláusula genérica de revogação vedada após LC 107/2001 (20200708)
+def rev_gen_00189_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "clausula_revogacao_generica", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-07-08;5183", sourceId := 10170, snapshot := "txt/10170.txt", sha256 := "d1f74efe8b765bc0cd5b3b194e19859c4048c3498908a7abde08dfbb098c45e9", trechoExato := "revogadas as\ndisposições em contrário", inicio := 3918, fim := 3955, linhaInicio := 82, linhaFim := 83, ponteiroJson := "" }, { papel := "data_norma", tipoFonte := .catalogoSapl, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-07-08;5183", sourceId := 10170, snapshot := "catalog.json?source_id=10170", sha256 := "5e2eed05162eb7e9e82b1fcb7381ca45fa096be62b5afde8e9914a59dc0884f8", trechoExato := "\"data\":\"2020-07-08\"", inicio := 12, fim := 31, linhaInicio := 1, linhaFim := 1, ponteiroJson := "/data" }]
+theorem rev_gen_00189 : BrLaw.Evidencia.RegraSobreDadosExtraidos rev_gen_00189_evidencias (BrLaw.Regras.clausulaRevogacaoGenericaProibida 20200708 = true) := by decide +kernel
+
+-- MCR-00190 | LO 5172/2020 | nao_verificada | Inciso duplicado em Art. 2: I
+def inc_dup_00190_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_duplicado_1", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-04-14;5172", sourceId := 10017, snapshot := "txt/10017.txt", sha256 := "f4e57be03f839b0ea1652c4af8620c2f451ae496eeedd2f12ec65420b5b9a93c", trechoExato := "I - possuam ervas daninhas com altura igualou        superior a 50 (cinquenta)", inicio := 1341, fim := 1419, linhaInicio := 32, linhaFim := 32, ponteiroJson := "" }, { papel := "inciso_duplicado_2", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-04-14;5172", sourceId := 10017, snapshot := "txt/10017.txt", sha256 := "f4e57be03f839b0ea1652c4af8620c2f451ae496eeedd2f12ec65420b5b9a93c", trechoExato := "I - estejam acumulando resíduos sólidos inertes, não inertes ou perigosos,", inicio := 1446, fim := 1520, linhaInicio := 34, linhaFim := 34, ponteiroJson := "" }]
+theorem inc_dup_00190 : BrLaw.Evidencia.RegraSobreDadosExtraidos inc_dup_00190_evidencias ((BrLaw.duplicados [100, 100]).contains 100 = true) := by decide +kernel
+
+-- MCR-00191 | LO 5172/2020 | nao_verificada | Inciso duplicado em Art. 3, § 1º: I
+def inc_dup_00191_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_duplicado_1", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-04-14;5172", sourceId := 10017, snapshot := "txt/10017.txt", sha256 := "f4e57be03f839b0ea1652c4af8620c2f451ae496eeedd2f12ec65420b5b9a93c", trechoExato := "I - data e hora da identificação   da infração:", inicio := 2666, fim := 2713, linhaInicio := 57, linhaFim := 57, ponteiroJson := "" }, { papel := "inciso_duplicado_2", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-04-14;5172", sourceId := 10017, snapshot := "txt/10017.txt", sha256 := "f4e57be03f839b0ea1652c4af8620c2f451ae496eeedd2f12ec65420b5b9a93c", trechoExato := "I - identificação do proprietário do imóvel;", inicio := 2729, fim := 2773, linhaInicio := 58, linhaFim := 58, ponteiroJson := "" }]
+theorem inc_dup_00191 : BrLaw.Evidencia.RegraSobreDadosExtraidos inc_dup_00191_evidencias ((BrLaw.duplicados [100, 100, 300, 400, 500, 600]).contains 100 = true) := by decide +kernel
+
+-- MCR-00192 | LO 5172/2020 | nao_verificada | Salto na numeração de incisos em Art. 3, § 1º: I seguido de III
+def salto_inc_00192_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-04-14;5172", sourceId := 10017, snapshot := "txt/10017.txt", sha256 := "f4e57be03f839b0ea1652c4af8620c2f451ae496eeedd2f12ec65420b5b9a93c", trechoExato := "I - identificação do proprietário do imóvel;", inicio := 2729, fim := 2773, linhaInicio := 58, linhaFim := 58, ponteiroJson := "" }, { papel := "inciso_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-04-14;5172", sourceId := 10017, snapshot := "txt/10017.txt", sha256 := "f4e57be03f839b0ea1652c4af8620c2f451ae496eeedd2f12ec65420b5b9a93c", trechoExato := "III - identificação do fiscal responsável pela lavratura do auto;", inicio := 3107, fim := 3172, linhaInicio := 68, linhaFim := 68, ponteiroJson := "" }]
+theorem salto_inc_00192 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_inc_00192_evidencias ((BrLaw.saltos [100, 100, 300, 400, 500, 600]).contains (100, 300) = true) := by decide +kernel
+
+-- MCR-00193 | LO 5163/2020 | nao_verificada | Cláusula genérica de revogação vedada após LC 107/2001 (20200309)
+def rev_gen_00193_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "clausula_revogacao_generica", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-03-09;5163", sourceId := 9986, snapshot := "txt/9986.txt", sha256 := "b7c37218fe2f93c3e259e1f73d3d80a095aebedac5c10068301e1cf2e7a716ef", trechoExato := "revogadas as disposições em contrário", inicio := 1961, fim := 1998, linhaInicio := 48, linhaFim := 48, ponteiroJson := "" }, { papel := "data_norma", tipoFonte := .catalogoSapl, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-03-09;5163", sourceId := 9986, snapshot := "catalog.json?source_id=9986", sha256 := "0300b3323003b65ee3880d86cce916cf9fb5ce3ff138b8b37d5af0500774fa5c", trechoExato := "\"data\":\"2020-03-09\"", inicio := 12, fim := 31, linhaInicio := 1, linhaFim := 1, ponteiroJson := "/data" }]
+theorem rev_gen_00193 : BrLaw.Evidencia.RegraSobreDadosExtraidos rev_gen_00193_evidencias (BrLaw.Regras.clausulaRevogacaoGenericaProibida 20200309 = true) := by decide +kernel
+
+-- MCR-00194 | LO 5149/2019 | nao_verificada | Cláusula genérica de revogação vedada após LC 107/2001 (20191206)
+def rev_gen_00194_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "clausula_revogacao_generica", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-12-06;5149", sourceId := 9925, snapshot := "txt/9925.txt", sha256 := "c51ae5bfc5103a3759740bddf61f86d7ec3b17547e6ca2b40fe9472790d0720a", trechoExato := "revogadas as disposições em contrário", inicio := 2398, fim := 2435, linhaInicio := 46, linhaFim := 46, ponteiroJson := "" }, { papel := "data_norma", tipoFonte := .catalogoSapl, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-12-06;5149", sourceId := 9925, snapshot := "catalog.json?source_id=9925", sha256 := "ef7f0d33bf7553b55861a29d714d7149c29c4128964e81b11fe97a02ab2f2eba", trechoExato := "\"data\":\"2019-12-06\"", inicio := 12, fim := 31, linhaInicio := 1, linhaFim := 1, ponteiroJson := "/data" }]
+theorem rev_gen_00194 : BrLaw.Evidencia.RegraSobreDadosExtraidos rev_gen_00194_evidencias (BrLaw.Regras.clausulaRevogacaoGenericaProibida 20191206 = true) := by decide +kernel
+
+-- MCR-00195 | LO 5145/2019 | nao_verificada | Salto na numeração de incisos em Art. 3: II seguido de IV
+def salto_inc_00195_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-12-02;5145", sourceId := 9922, snapshot := "txt/9922.txt", sha256 := "ef1de4bd8c1c8c57cec6dd3103e514e2a9527c339eb9904770f56a921ae7adb2", trechoExato := "II - 03 (três) orçamentos, dos quais deverão constar todas as providências", inicio := 1827, fim := 1901, linhaInicio := 41, linhaFim := 41, ponteiroJson := "" }, { papel := "inciso_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-12-02;5145", sourceId := 9922, snapshot := "txt/9922.txt", sha256 := "ef1de4bd8c1c8c57cec6dd3103e514e2a9527c339eb9904770f56a921ae7adb2", trechoExato := "IV - proposta inicial das condições do acordo pretendido.", inicio := 2042, fim := 2099, linhaInicio := 44, linhaFim := 44, ponteiroJson := "" }]
+theorem salto_inc_00195 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_inc_00195_evidencias ((BrLaw.saltos [100, 200, 400]).contains (200, 400) = true) := by decide +kernel
+
+-- MCR-00196 | LO 5143/2019 | nao_verificada | Salto na numeração de incisos em Art. 2: II seguido de IV
+def salto_inc_00196_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-11-28;5143", sourceId := 9918, snapshot := "txt/9918.txt", sha256 := "96869aa3c5fc805b2648fe0104db2e69e398eec53f3bd3fba48cceecca83f81f", trechoExato := "II - a participação da comunidade na formulação de políticas públicas", inicio := 2331, fim := 2400, linhaInicio := 45, linhaFim := 45, ponteiroJson := "" }, { papel := "inciso_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-11-28;5143", sourceId := 9918, snapshot := "txt/9918.txt", sha256 := "96869aa3c5fc805b2648fe0104db2e69e398eec53f3bd3fba48cceecca83f81f", trechoExato := "IV - a garantia de inclusão dos estudantes com Transtorno do Espectro Autista", inicio := 2656, fim := 2733, linhaInicio := 50, linhaFim := 50, ponteiroJson := "" }]
+theorem salto_inc_00196 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_inc_00196_evidencias ((BrLaw.saltos [100, 200, 400, 500, 600, 700, 800]).contains (200, 400) = true) := by decide +kernel
+
+-- MCR-00197 | LO 5143/2019 | nao_verificada | Alínea duplicada em Art. 3, inciso I: a)
+def ali_dup_00197_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "alinea_duplicada_1", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-11-28;5143", sourceId := 9918, snapshot := "txt/9918.txt", sha256 := "96869aa3c5fc805b2648fe0104db2e69e398eec53f3bd3fba48cceecca83f81f", trechoExato := "a)   a criação de programas de inserção para pessoas autistas no mercado de", inicio := 4590, fim := 4665, linhaInicio := 83, linhaFim := 83, ponteiroJson := "" }, { papel := "alinea_duplicada_2", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-11-28;5143", sourceId := 9918, snapshot := "txt/9918.txt", sha256 := "96869aa3c5fc805b2648fe0104db2e69e398eec53f3bd3fba48cceecca83f81f", trechoExato := "a) o diagnóstico precoce, ainda que não definitivo;", inicio := 4819, fim := 4870, linhaInicio := 87, linhaFim := 87, ponteiroJson := "" }]
+theorem ali_dup_00197 : BrLaw.Evidencia.RegraSobreDadosExtraidos ali_dup_00197_evidencias ((BrLaw.duplicados [100, 100, 200, 300, 400, 500, 600, 700]).contains 100 = true) := by decide +kernel
+
+-- MCR-00198 | LO 5140/2019 | nao_verificada | Salto na numeração de incisos em Art. 2: I seguido de IV
+def salto_inc_00198_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-10-25;5140", sourceId := 9903, snapshot := "txt/9903.txt", sha256 := "33b300f6d94783302f435b2a5c593ad21feff592103bec86fabd7baf9b2accc9", trechoExato := "I.        para pagamento à vista, redução de 100% (cem por cento) dos valores", inicio := 2625, fim := 2702, linhaInicio := 46, linhaFim := 46, ponteiroJson := "" }, { papel := "inciso_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-10-25;5140", sourceId := 9903, snapshot := "txt/9903.txt", sha256 := "33b300f6d94783302f435b2a5c593ad21feff592103bec86fabd7baf9b2accc9", trechoExato := "IV. parcelamento em até 24 (vinte e quatro) prestações mensais, com redução", inicio := 3200, fim := 3275, linhaInicio := 53, linhaFim := 53, ponteiroJson := "" }]
+theorem salto_inc_00198 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_inc_00198_evidencias ((BrLaw.saltos [100, 400, 500, 600, 700]).contains (100, 400) = true) := by decide +kernel
+
+-- MCR-00199 | LO 5138/2019 | nao_verificada | Salto na numeração de incisos em Art. 1: I seguido de V
+def salto_inc_00199_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-10-02;5138", sourceId := 9886, snapshot := "txt/9886.txt", sha256 := "9f37b5c76f3913aa3e527314a7951f39586b8d1fc7171dc5f5a73fccccc1dc7e", trechoExato := "I. Efetuar o cadastramento junto à Secretaria Municipal de Agricultura e", inicio := 886, fim := 958, linhaInicio := 23, linhaFim := 23, ponteiroJson := "" }, { papel := "inciso_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-10-02;5138", sourceId := 9886, snapshot := "txt/9886.txt", sha256 := "9f37b5c76f3913aa3e527314a7951f39586b8d1fc7171dc5f5a73fccccc1dc7e", trechoExato := "V. Apresentar comprovante do cadastro das matrizes na ADAPAR;", inicio := 1231, fim := 1292, linhaInicio := 30, linhaFim := 30, ponteiroJson := "" }]
+theorem salto_inc_00199 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_inc_00199_evidencias ((BrLaw.saltos [100, 500, 600]).contains (100, 500) = true) := by decide +kernel
+
+-- MCR-00200 | LO 5137/2019 | nao_verificada | Cláusula genérica de revogação vedada após LC 107/2001 (20190917)
+def rev_gen_00200_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "clausula_revogacao_generica", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-09-17;5137", sourceId := 9874, snapshot := "txt/9874.txt", sha256 := "ba90d6f11471026fb62621c32ee2405c7d9906e0da01d91df70e4e9197595717", trechoExato := "revogadas as\ndisposições em contrário", inicio := 5403, fim := 5440, linhaInicio := 78, linhaFim := 79, ponteiroJson := "" }, { papel := "data_norma", tipoFonte := .catalogoSapl, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-09-17;5137", sourceId := 9874, snapshot := "catalog.json?source_id=9874", sha256 := "1ddeebcba632f30e5d344b60f8b306ad84b6ac7cdb63488007890ec9e28f9647", trechoExato := "\"data\":\"2019-09-17\"", inicio := 12, fim := 31, linhaInicio := 1, linhaFim := 1, ponteiroJson := "/data" }]
+theorem rev_gen_00200 : BrLaw.Evidencia.RegraSobreDadosExtraidos rev_gen_00200_evidencias (BrLaw.Regras.clausulaRevogacaoGenericaProibida 20190917 = true) := by decide +kernel
+
+-- MCR-00201 | LO 5134/2019 | nao_verificada | Salto na numeração de incisos em Art. 3: I seguido de III
+def salto_inc_00201_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-08-16;5134", sourceId := 9853, snapshot := "txt/9853.txt", sha256 := "093c30ead17f414c35f6444dfe85f92d49cf8e571ea8a61ace43379d365fecde", trechoExato := "I - Controlado ria Geral do Município - CGM: o órgão central de", inicio := 1564, fim := 1627, linhaInicio := 40, linhaFim := 40, ponteiroJson := "" }, { papel := "inciso_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-08-16;5134", sourceId := 9853, snapshot := "txt/9853.txt", sha256 := "093c30ead17f414c35f6444dfe85f92d49cf8e571ea8a61ace43379d365fecde", trechoExato := "III - Sistema de Controle Interno: conjunto de unidades técnicas, articuladas", inicio := 3578, fim := 3655, linhaInicio := 73, linhaFim := 73, ponteiroJson := "" }]
+theorem salto_inc_00201 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_inc_00201_evidencias ((BrLaw.saltos [100, 300, 400, 500, 600]).contains (100, 300) = true) := by decide +kernel
+
+-- MCR-00202 | LO 5134/2019 | nao_verificada | Salto na numeração de incisos em Art. 6: II seguido de IV
+def salto_inc_00202_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-08-16;5134", sourceId := 9853, snapshot := "txt/9853.txt", sha256 := "093c30ead17f414c35f6444dfe85f92d49cf8e571ea8a61ace43379d365fecde", trechoExato := "II - avaliar os atos de gestão orçamentária, financeira e patrimonial quanto", inicio := 6461, fim := 6537, linhaInicio := 132, linhaFim := 132, ponteiroJson := "" }, { papel := "inciso_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-08-16;5134", sourceId := 9853, snapshot := "txt/9853.txt", sha256 := "093c30ead17f414c35f6444dfe85f92d49cf8e571ea8a61ace43379d365fecde", trechoExato := "IV - apoiar o controle externo no exercício de sua missãoinstitucional;", inicio := 6883, fim := 6954, linhaInicio := 138, linhaFim := 138, ponteiroJson := "" }]
+theorem salto_inc_00202 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_inc_00202_evidencias ((BrLaw.saltos [100, 200, 400, 500, 600, 700, 800, 900, 1000, 1100, 1200, 1300, 1400, 1500, 1600, 1700, 1800, 1900, 2000, 2100]).contains (200, 400) = true) := by decide +kernel
+
+-- MCR-00203 | LO 5134/2019 | nao_verificada | Salto na numeração de incisos em Art. 13: I seguido de IV
+def salto_inc_00203_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-08-16;5134", sourceId := 9853, snapshot := "txt/9853.txt", sha256 := "093c30ead17f414c35f6444dfe85f92d49cf8e571ea8a61ace43379d365fecde", trechoExato := "I - corrigir a irregularidade apurada;", inicio := 16730, fim := 16768, linhaInicio := 329, linhaFim := 329, ponteiroJson := "" }, { papel := "inciso_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-08-16;5134", sourceId := 9853, snapshot := "txt/9853.txt", sha256 := "093c30ead17f414c35f6444dfe85f92d49cf8e571ea8a61ace43379d365fecde", trechoExato := "IV - abertura de sindicâncias para apuração dos fatos.", inicio := 16896, fim := 16950, linhaInicio := 332, linhaFim := 332, ponteiroJson := "" }]
+theorem salto_inc_00203 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_inc_00203_evidencias ((BrLaw.saltos [100, 400]).contains (100, 400) = true) := by decide +kernel
+
+-- MCR-00204 | LO 5134/2019 | nao_verificada | Salto na numeração de incisos em Art. 17, § 1º: II seguido de IV
+def salto_inc_00204_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-08-16;5134", sourceId := 9853, snapshot := "txt/9853.txt", sha256 := "093c30ead17f414c35f6444dfe85f92d49cf8e571ea8a61ace43379d365fecde", trechoExato := "II - estiverem no 1 ° ano do estágio probatório;", inicio := 20533, fim := 20581, linhaInicio := 409, linhaFim := 409, ponteiroJson := "" }, { papel := "inciso_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-08-16;5134", sourceId := 9853, snapshot := "txt/9853.txt", sha256 := "093c30ead17f414c35f6444dfe85f92d49cf8e571ea8a61ace43379d365fecde", trechoExato := "IV - participarem, de qualquer forma, de atividade político-partidária; e", inicio := 20700, fim := 20773, linhaInicio := 412, linhaFim := 412, ponteiroJson := "" }]
+theorem salto_inc_00204 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_inc_00204_evidencias ((BrLaw.saltos [100, 200, 400, 500]).contains (200, 400) = true) := by decide +kernel
+
+-- MCR-00205 | LO 5134/2019 | nao_verificada | Inciso duplicado em Art. 22: I
+def inc_dup_00205_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_duplicado_1", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-08-16;5134", sourceId := 9853, snapshot := "txt/9853.txt", sha256 := "093c30ead17f414c35f6444dfe85f92d49cf8e571ea8a61ace43379d365fecde", trechoExato := "I - a fiscalização do controle interno da Administração Direta e Indireta e de", inicio := 25689, fim := 25767, linhaInicio := 514, linhaFim := 514, ponteiroJson := "" }, { papel := "inciso_duplicado_2", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-08-16;5134", sourceId := 9853, snapshot := "txt/9853.txt", sha256 := "093c30ead17f414c35f6444dfe85f92d49cf8e571ea8a61ace43379d365fecde", trechoExato := "I - regular (fiscalizar e propor medidas) os gastos públicos no que tange à", inicio := 25872, fim := 25947, linhaInicio := 517, linhaFim := 517, ponteiroJson := "" }]
+theorem inc_dup_00205 : BrLaw.Evidencia.RegraSobreDadosExtraidos inc_dup_00205_evidencias ((BrLaw.duplicados [100, 100, 400]).contains 100 = true) := by decide +kernel
+
+-- MCR-00206 | LO 5134/2019 | nao_verificada | Salto na numeração de incisos em Art. 22: I seguido de IV
+def salto_inc_00206_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-08-16;5134", sourceId := 9853, snapshot := "txt/9853.txt", sha256 := "093c30ead17f414c35f6444dfe85f92d49cf8e571ea8a61ace43379d365fecde", trechoExato := "I - regular (fiscalizar e propor medidas) os gastos públicos no que tange à", inicio := 25872, fim := 25947, linhaInicio := 517, linhaFim := 517, ponteiroJson := "" }, { papel := "inciso_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-08-16;5134", sourceId := 9853, snapshot := "txt/9853.txt", sha256 := "093c30ead17f414c35f6444dfe85f92d49cf8e571ea8a61ace43379d365fecde", trechoExato := "IV - avaliar a regularidade de procedimentos licltctórios. dispensas ou", inicio := 26252, fim := 26323, linhaInicio := 522, linhaFim := 522, ponteiroJson := "" }]
+theorem salto_inc_00206 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_inc_00206_evidencias ((BrLaw.saltos [100, 100, 400]).contains (100, 400) = true) := by decide +kernel
+
+-- MCR-00207 | LO 5133/2019 | nao_verificada | Salto na numeração de incisos em Art. 30: I seguido de III
+def salto_inc_00207_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-08-16;5133", sourceId := 9852, snapshot := "txt/9852.txt", sha256 := "4d437035b3745ff0ed875ea138b7f37861d80813d26bce6b0e39d6dda1778b85", trechoExato := "I - o público a ser beneficiado com a recuperação da área;", inicio := 20674, fim := 20732, linhaInicio := 324, linhaFim := 324, ponteiroJson := "" }, { papel := "inciso_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-08-16;5133", sourceId := 9852, snapshot := "txt/9852.txt", sha256 := "4d437035b3745ff0ed875ea138b7f37861d80813d26bce6b0e39d6dda1778b85", trechoExato := "III - o volume de recursos públicos necessários à recuperação.", inicio := 20814, fim := 20876, linhaInicio := 327, linhaFim := 327, ponteiroJson := "" }]
+theorem salto_inc_00207 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_inc_00207_evidencias ((BrLaw.saltos [100, 300, 400]).contains (100, 300) = true) := by decide +kernel
+
+-- MCR-00208 | LO 5132/2019 | nao_verificada | Art. 33 possui apenas § 1º; LC 95/1998, art. 10, II prevê 'Parágrafo único'
+def par_isolado_00208_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "paragrafo_isolado", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-07-09;5132", sourceId := 9829, snapshot := "txt/9829.txt", sha256 := "b5122490e5f364d1d041069c80e06ed0b41a66ea89460908e3092d7829a608cc", trechoExato := "§ 1º Exclui-se das exigências estabelecidas neste artigo, a despesa", inicio := 22413, fim := 22480, linhaInicio := 400, linhaFim := 400, ponteiroJson := "" }]
+theorem par_isolado_00208 : BrLaw.Evidencia.RegraSobreDadosExtraidos par_isolado_00208_evidencias (BrLaw.Regras.paragrafoNumeradoIsolado [100] [] = true) := by decide +kernel
+
+-- MCR-00209 | LO 5129/2019 | nao_verificada | Salto na numeração de incisos em Art. 1: II seguido de IV
+def salto_inc_00209_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-06-27;5129", sourceId := 9816, snapshot := "txt/9816.txt", sha256 := "939873456926e0f00e2446ac25a823cb38b529faf08f00fb7c4e54177fd9cd55", trechoExato := "II - os que tiverem suas contas relativas ao exercício de cargos ou funções", inicio := 2254, fim := 2329, linhaInicio := 43, linhaFim := 43, ponteiroJson := "" }, { papel := "inciso_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-06-27;5129", sourceId := 9816, snapshot := "txt/9816.txt", sha256 := "939873456926e0f00e2446ac25a823cb38b529faf08f00fb7c4e54177fd9cd55", trechoExato := "IV - os que forem condenados, em decisão transitado em julgado ou proferido", inicio := 2964, fim := 3039, linhaInicio := 52, linhaFim := 52, ponteiroJson := "" }]
+theorem salto_inc_00209 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_inc_00209_evidencias ((BrLaw.saltos [100, 200, 400, 500, 600, 700, 800, 900]).contains (200, 400) = true) := by decide +kernel
+
+-- MCR-00210 | LO 5127/2019 | nao_verificada | Cláusula genérica de revogação vedada após LC 107/2001 (20190624)
+def rev_gen_00210_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "clausula_revogacao_generica", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-06-24;5127", sourceId := 9814, snapshot := "txt/9814.txt", sha256 := "1632a6e9c2230588232df71b9525e2d96cb7725e8d65018312defba68bc20b40", trechoExato := "revogadas as\ndisposições em contrário", inicio := 1840, fim := 1877, linhaInicio := 39, linhaFim := 40, ponteiroJson := "" }, { papel := "data_norma", tipoFonte := .catalogoSapl, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-06-24;5127", sourceId := 9814, snapshot := "catalog.json?source_id=9814", sha256 := "a6b92723a7e54a9528f429e8bbcf90cdc2340e175a7afebe2163b929a2948bdf", trechoExato := "\"data\":\"2019-06-24\"", inicio := 12, fim := 31, linhaInicio := 1, linhaFim := 1, ponteiroJson := "/data" }]
+theorem rev_gen_00210 : BrLaw.Evidencia.RegraSobreDadosExtraidos rev_gen_00210_evidencias (BrLaw.Regras.clausulaRevogacaoGenericaProibida 20190624 = true) := by decide +kernel
+
+-- MCR-00211 | LO 5123/2019 | nao_verificada | Salto na numeração de incisos em Art. 2: I seguido de III
+def salto_inc_00211_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-05-29;5123", sourceId := 9792, snapshot := "txt/9792.txt", sha256 := "4ac2732e2ca703993fbb182a83fb4849f48e997ae45068ffa6d9c43a5102b70e", trechoExato := "I - Pagamentos à vista (parcela única) com redução de 90% (noventa por", inicio := 4028, fim := 4098, linhaInicio := 73, linhaFim := 73, ponteiroJson := "" }, { papel := "inciso_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-05-29;5123", sourceId := 9792, snapshot := "txt/9792.txt", sha256 := "4ac2732e2ca703993fbb182a83fb4849f48e997ae45068ffa6d9c43a5102b70e", trechoExato := "III - Parcelamentos em até 16 (dezesseis)parcelas com vencimentos mensais e", inicio := 4451, fim := 4526, linhaInicio := 78, linhaFim := 78, ponteiroJson := "" }]
+theorem salto_inc_00211 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_inc_00211_evidencias ((BrLaw.saltos [100, 300, 400]).contains (100, 300) = true) := by decide +kernel
+
+-- MCR-00212 | LO 5123/2019 | nao_verificada | Inciso duplicado em Art. 7: I
+def inc_dup_00212_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_duplicado_1", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-05-29;5123", sourceId := 9792, snapshot := "txt/9792.txt", sha256 := "4ac2732e2ca703993fbb182a83fb4849f48e997ae45068ffa6d9c43a5102b70e", trechoExato := "I - O valor da prestação mensal não poderá ser inferior a R$ 80,00 (oitenta", inicio := 12329, fim := 12404, linhaInicio := 205, linhaFim := 205, ponteiroJson := "" }, { papel := "inciso_duplicado_2", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-05-29;5123", sourceId := 9792, snapshot := "txt/9792.txt", sha256 := "4ac2732e2ca703993fbb182a83fb4849f48e997ae45068ffa6d9c43a5102b70e", trechoExato := "I - Os juros do parcelamento, em percentual não inferior a 1,00 % (um por", inicio := 12426, fim := 12499, linhaInicio := 207, linhaFim := 207, ponteiroJson := "" }]
+theorem inc_dup_00212 : BrLaw.Evidencia.RegraSobreDadosExtraidos inc_dup_00212_evidencias ((BrLaw.duplicados [100, 100]).contains 100 = true) := by decide +kernel
+
+-- MCR-00213 | LO 5122/2019 | nao_verificada | Cláusula genérica de revogação vedada após LC 107/2001 (20190515)
+def rev_gen_00213_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "clausula_revogacao_generica", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-05-15;5122", sourceId := 9775, snapshot := "txt/9775.txt", sha256 := "01bca0ea87d0f3c69095743b97c7c9828d3a79e80d93b9efa9bdc4d0527eda19", trechoExato := "revogadas as disposições em contrário", inicio := 2652, fim := 2689, linhaInicio := 66, linhaFim := 66, ponteiroJson := "" }, { papel := "data_norma", tipoFonte := .catalogoSapl, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-05-15;5122", sourceId := 9775, snapshot := "catalog.json?source_id=9775", sha256 := "deb9d4d4f4d91306aa6e00434964f906a833920d3e4e73603193cbf6512f1eea", trechoExato := "\"data\":\"2019-05-15\"", inicio := 12, fim := 31, linhaInicio := 1, linhaFim := 1, ponteiroJson := "/data" }]
+theorem rev_gen_00213 : BrLaw.Evidencia.RegraSobreDadosExtraidos rev_gen_00213_evidencias (BrLaw.Regras.clausulaRevogacaoGenericaProibida 20190515 = true) := by decide +kernel
+
+-- MCR-00214 | LO 5121/2019 | nao_verificada | Salto na numeração de incisos em Art. 2: I seguido de IV
+def salto_inc_00214_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-05-15;5121", sourceId := 9773, snapshot := "txt/9773.txt", sha256 := "25e7626bb613d294d71714d0ab55a408280b932d94046e6e9c77b94f8a38afdc", trechoExato := "I - nome completo da criança;", inicio := 1311, fim := 1340, linhaInicio := 31, linhaFim := 31, ponteiroJson := "" }, { papel := "inciso_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-05-15;5121", sourceId := 9773, snapshot := "txt/9773.txt", sha256 := "25e7626bb613d294d71714d0ab55a408280b932d94046e6e9c77b94f8a38afdc", trechoExato := "IV - nome do responsável solicitante;", inicio := 1525, fim := 1562, linhaInicio := 35, linhaFim := 35, ponteiroJson := "" }]
+theorem salto_inc_00214 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_inc_00214_evidencias ((BrLaw.saltos [100, 400, 500, 600, 700, 800]).contains (100, 400) = true) := by decide +kernel
+
+-- MCR-00215 | LO 5121/2019 | nao_verificada | Inciso duplicado em Art. 6: I
+def inc_dup_00215_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_duplicado_1", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-05-15;5121", sourceId := 9773, snapshot := "txt/9773.txt", sha256 := "25e7626bb613d294d71714d0ab55a408280b932d94046e6e9c77b94f8a38afdc", trechoExato := "I - deixar de incluir no sistemaum pedido de vaga;", inicio := 4631, fim := 4681, linhaInicio := 96, linhaFim := 96, ponteiroJson := "" }, { papel := "inciso_duplicado_2", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-05-15;5121", sourceId := 9773, snapshot := "txt/9773.txt", sha256 := "25e7626bb613d294d71714d0ab55a408280b932d94046e6e9c77b94f8a38afdc", trechoExato := "I - cadastrar informações falsasde que saiba a não veracidade;", inicio := 4696, fim := 4758, linhaInicio := 97, linhaFim := 97, ponteiroJson := "" }]
+theorem inc_dup_00215 : BrLaw.Evidencia.RegraSobreDadosExtraidos inc_dup_00215_evidencias ((BrLaw.duplicados [100, 100, 300, 400, 500]).contains 100 = true) := by decide +kernel
+
+-- MCR-00216 | LO 5121/2019 | nao_verificada | Salto na numeração de incisos em Art. 6: I seguido de III
+def salto_inc_00216_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-05-15;5121", sourceId := 9773, snapshot := "txt/9773.txt", sha256 := "25e7626bb613d294d71714d0ab55a408280b932d94046e6e9c77b94f8a38afdc", trechoExato := "I - cadastrar informações falsasde que saiba a não veracidade;", inicio := 4696, fim := 4758, linhaInicio := 97, linhaFim := 97, ponteiroJson := "" }, { papel := "inciso_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-05-15;5121", sourceId := 9773, snapshot := "txt/9773.txt", sha256 := "25e7626bb613d294d71714d0ab55a408280b932d94046e6e9c77b94f8a38afdc", trechoExato := "III - deixar de atualizar e alimentar o sistema             na mesma data da", inicio := 4770, fim := 4846, linhaInicio := 98, linhaFim := 98, ponteiroJson := "" }]
+theorem salto_inc_00216 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_inc_00216_evidencias ((BrLaw.saltos [100, 100, 300, 400, 500]).contains (100, 300) = true) := by decide +kernel
+
+-- MCR-00217 | LO 5119/2019 | nao_verificada | Cláusula genérica de revogação vedada após LC 107/2001 (20190515)
+def rev_gen_00217_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "clausula_revogacao_generica", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-05-15;5119", sourceId := 9776, snapshot := "txt/9776.txt", sha256 := "7618630435a2d9bef00f402c9b047f26cb227d3b2da52f2a636da808d623159e", trechoExato := "Revogam-se as disposições em contrário", inicio := 2996, fim := 3034, linhaInicio := 88, linhaFim := 88, ponteiroJson := "" }, { papel := "data_norma", tipoFonte := .catalogoSapl, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-05-15;5119", sourceId := 9776, snapshot := "catalog.json?source_id=9776", sha256 := "48edd3b82b1e97746d60d89c5a77e7c06a7ad47a0c6b40a5eccfadf8e50b55b0", trechoExato := "\"data\":\"2019-05-15\"", inicio := 12, fim := 31, linhaInicio := 1, linhaFim := 1, ponteiroJson := "/data" }]
+theorem rev_gen_00217 : BrLaw.Evidencia.RegraSobreDadosExtraidos rev_gen_00217_evidencias (BrLaw.Regras.clausulaRevogacaoGenericaProibida 20190515 = true) := by decide +kernel
+
+-- MCR-00218 | LO 5119/2019 | nao_verificada | Inciso duplicado em Art. 5: VI
+def inc_dup_00218_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_duplicado_1", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-05-15;5119", sourceId := 9776, snapshot := "txt/9776.txt", sha256 := "7618630435a2d9bef00f402c9b047f26cb227d3b2da52f2a636da808d623159e", trechoExato := "VI - Porto Mendes: 31,5 km;", inicio := 1825, fim := 1852, linhaInicio := 56, linhaFim := 56, ponteiroJson := "" }, { papel := "inciso_duplicado_2", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-05-15;5119", sourceId := 9776, snapshot := "txt/9776.txt", sha256 := "7618630435a2d9bef00f402c9b047f26cb227d3b2da52f2a636da808d623159e", trechoExato := "VI - São Roque: 24,2 Km.", inicio := 1854, fim := 1878, linhaInicio := 58, linhaFim := 58, ponteiroJson := "" }]
+theorem inc_dup_00218 : BrLaw.Evidencia.RegraSobreDadosExtraidos inc_dup_00218_evidencias ((BrLaw.duplicados [400, 600, 600]).contains 600 = true) := by decide +kernel
+
+-- MCR-00219 | LO 5116/2019 | nao_verificada | Cláusula genérica de revogação vedada após LC 107/2001 (20190502)
+def rev_gen_00219_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "clausula_revogacao_generica", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-05-02;5116", sourceId := 9764, snapshot := "txt/9764.txt", sha256 := "5c950b6698dda4bb7e219c766f94d25718f517d760448162f4c955d93000beb3", trechoExato := "revogadas as\ndisposições em contrário", inicio := 1071, fim := 1108, linhaInicio := 22, linhaFim := 23, ponteiroJson := "" }, { papel := "data_norma", tipoFonte := .catalogoSapl, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-05-02;5116", sourceId := 9764, snapshot := "catalog.json?source_id=9764", sha256 := "f983ab07e33fd68d90fabf067099c6060d17269d346102bc32ad64a2d3274a90", trechoExato := "\"data\":\"2019-05-02\"", inicio := 12, fim := 31, linhaInicio := 1, linhaFim := 1, ponteiroJson := "/data" }]
+theorem rev_gen_00219 : BrLaw.Evidencia.RegraSobreDadosExtraidos rev_gen_00219_evidencias (BrLaw.Regras.clausulaRevogacaoGenericaProibida 20190502 = true) := by decide +kernel
+
+-- MCR-00220 | LO 5114/2019 | nao_verificada | Art. 3: LC 95/1998, art. 10, I prevê numeração ordinal até o 9º
+def fmt_art_00220_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "artigo_formatacao", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-04-15;5114", sourceId := 9744, snapshot := "txt/9744.txt", sha256 := "8b1d340f56b33a7375681bd95e468343996437e0b0395564d30b97c9d2b9a88e", trechoExato := "Art. 3 Esta Lei entra em vigor na data de sua publicação.", inicio := 743, fim := 800, linhaInicio := 18, linhaFim := 18, ponteiroJson := "" }]
+theorem fmt_art_00220 : BrLaw.Evidencia.RegraSobreDadosExtraidos fmt_art_00220_evidencias (BrLaw.Regras.formatacaoArtigoLC95Valida 3 true false = false) := by decide +kernel
+
+-- MCR-00221 | LO 5110/2019 | nao_verificada | Cláusula genérica de revogação vedada após LC 107/2001 (20190321)
+def rev_gen_00221_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "clausula_revogacao_generica", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-03-21;5110", sourceId := 9717, snapshot := "txt/9717.txt", sha256 := "5cd9b0d57a54771e05ba13857cf26878f708bef2aea61655eec64d36a5515663", trechoExato := "Revogam-se    as disposições em contrário", inicio := 1140, fim := 1181, linhaInicio := 31, linhaFim := 31, ponteiroJson := "" }, { papel := "data_norma", tipoFonte := .catalogoSapl, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-03-21;5110", sourceId := 9717, snapshot := "catalog.json?source_id=9717", sha256 := "20f95bc22bf73fd51e724f2eebd871e64e3bd4d0169cd809d4b1cf15960a98f1", trechoExato := "\"data\":\"2019-03-21\"", inicio := 12, fim := 31, linhaInicio := 1, linhaFim := 1, ponteiroJson := "/data" }]
+theorem rev_gen_00221 : BrLaw.Evidencia.RegraSobreDadosExtraidos rev_gen_00221_evidencias (BrLaw.Regras.clausulaRevogacaoGenericaProibida 20190321 = true) := by decide +kernel
+
+-- MCR-00222 | LO 5106/2019 | nao_verificada | Inciso duplicado em Art. 4: V
+def inc_dup_00222_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_duplicado_1", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-02-12;5106", sourceId := 9684, snapshot := "txt/9684.txt", sha256 := "9928c95be6ec4132136e6e348d921a07d79a7da2a0c4ee60a47e62e687a5c8e7", trechoExato := "V - Setor de Fiscalização;", inicio := 4499, fim := 4525, linhaInicio := 85, linhaFim := 85, ponteiroJson := "" }, { papel := "inciso_duplicado_2", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-02-12;5106", sourceId := 9684, snapshot := "txt/9684.txt", sha256 := "9928c95be6ec4132136e6e348d921a07d79a7da2a0c4ee60a47e62e687a5c8e7", trechoExato := "V - Setor de Assessoria Jurídica;", inicio := 4526, fim := 4559, linhaInicio := 86, linhaFim := 86, ponteiroJson := "" }]
+theorem inc_dup_00222 : BrLaw.Evidencia.RegraSobreDadosExtraidos inc_dup_00222_evidencias ((BrLaw.duplicados [100, 200, 300, 500, 500, 600, 700]).contains 500 = true) := by decide +kernel
+
+-- MCR-00223 | LO 5106/2019 | nao_verificada | Salto na numeração de incisos em Art. 4: III seguido de V
+def salto_inc_00223_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-02-12;5106", sourceId := 9684, snapshot := "txt/9684.txt", sha256 := "9928c95be6ec4132136e6e348d921a07d79a7da2a0c4ee60a47e62e687a5c8e7", trechoExato := "III - Setor de Atendimento ao Consumidor;", inicio := 4457, fim := 4498, linhaInicio := 84, linhaFim := 84, ponteiroJson := "" }, { papel := "inciso_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-02-12;5106", sourceId := 9684, snapshot := "txt/9684.txt", sha256 := "9928c95be6ec4132136e6e348d921a07d79a7da2a0c4ee60a47e62e687a5c8e7", trechoExato := "V - Setor de Fiscalização;", inicio := 4499, fim := 4525, linhaInicio := 85, linhaFim := 85, ponteiroJson := "" }]
+theorem salto_inc_00223 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_inc_00223_evidencias ((BrLaw.saltos [100, 200, 300, 500, 500, 600, 700]).contains (300, 500) = true) := by decide +kernel
+
+-- MCR-00224 | LO 5106/2019 | nao_verificada | Inciso duplicado em Art. 14, parágrafo único: V
+def inc_dup_00224_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_duplicado_1", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-02-12;5106", sourceId := 9684, snapshot := "txt/9684.txt", sha256 := "9928c95be6ec4132136e6e348d921a07d79a7da2a0c4ee60a47e62e687a5c8e7", trechoExato := "V - Na modernização administrativa do PROCON;", inicio := 13137, fim := 13182, linhaInicio := 239, linhaFim := 239, ponteiroJson := "" }, { papel := "inciso_duplicado_2", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2019-02-12;5106", sourceId := 9684, snapshot := "txt/9684.txt", sha256 := "9928c95be6ec4132136e6e348d921a07d79a7da2a0c4ee60a47e62e687a5c8e7", trechoExato := "V - No financiamento de projetos relacionados com os objetivos da Política", inicio := 13183, fim := 13257, linhaInicio := 240, linhaFim := 240, ponteiroJson := "" }]
+theorem inc_dup_00224 : BrLaw.Evidencia.RegraSobreDadosExtraidos inc_dup_00224_evidencias ((BrLaw.duplicados [200, 300, 500, 500, 600, 700]).contains 500 = true) := by decide +kernel
+
+-- MCR-00225 | LO 5103/2018 | nao_verificada | Parágrafo duplicado em Art. 8: § 1º, § 2º
+def par_dup_00225_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "paragrafo_duplicado_1", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2018-12-21;5103", sourceId := 9662, snapshot := "txt/9662.txt", sha256 := "d7e1d4cb0a672ad7df5dcc78f4820b9584551218eaa779e141206a5de8057b84", trechoExato := "§ 1° A receita será realizada mediante arrecadação de rendas e", inicio := 12219, fim := 12281, linhaInicio := 286, linhaFim := 286, ponteiroJson := "" }, { papel := "paragrafo_duplicado_2", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2018-12-21;5103", sourceId := 9662, snapshot := "txt/9662.txt", sha256 := "d7e1d4cb0a672ad7df5dcc78f4820b9584551218eaa779e141206a5de8057b84", trechoExato := "§ 1° A utilização dos recursos da Reserva de Contingência será feita por ato", inicio := 13960, fim := 14036, linhaInicio := 329, linhaFim := 329, ponteiroJson := "" }]
+theorem par_dup_00225 : BrLaw.Evidencia.RegraSobreDadosExtraidos par_dup_00225_evidencias ((BrLaw.duplicados [100, 200, 100, 200, 300]).contains 100 = true) := by decide +kernel
+
+-- MCR-00226 | LO 5100/2018 | nao_verificada | Cláusula genérica de revogação vedada após LC 107/2001 (20181219)
+def rev_gen_00226_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "clausula_revogacao_generica", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2018-12-19;5100", sourceId := 9657, snapshot := "txt/9657.txt", sha256 := "ce59ba68457bb8b1413ed59b2180d5f0381bfb4dc585b44aecfb78c96248ceb0", trechoExato := "revogadas as disposições em contrário", inicio := 1297, fim := 1334, linhaInicio := 31, linhaFim := 31, ponteiroJson := "" }, { papel := "data_norma", tipoFonte := .catalogoSapl, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2018-12-19;5100", sourceId := 9657, snapshot := "catalog.json?source_id=9657", sha256 := "5a3db2a7d40f6d79274a765c1a9f992d7ed58335c580b8b74749c4639e179e26", trechoExato := "\"data\":\"2018-12-19\"", inicio := 12, fim := 31, linhaInicio := 1, linhaFim := 1, ponteiroJson := "/data" }]
+theorem rev_gen_00226 : BrLaw.Evidencia.RegraSobreDadosExtraidos rev_gen_00226_evidencias (BrLaw.Regras.clausulaRevogacaoGenericaProibida 20181219 = true) := by decide +kernel
+
+-- MCR-00227 | LO 5095/2018 | nao_verificada | Cláusula genérica de revogação vedada após LC 107/2001 (20181128)
+def rev_gen_00227_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "clausula_revogacao_generica", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2018-11-28;5095", sourceId := 9611, snapshot := "txt/9611.txt", sha256 := "6a85b55e830517a01e60f6db465a2d1c9e7a45cccd8492cfd597d42062ca4ea7", trechoExato := "revogadas as\ndisposições em contrário", inicio := 862, fim := 899, linhaInicio := 17, linhaFim := 18, ponteiroJson := "" }, { papel := "data_norma", tipoFonte := .catalogoSapl, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2018-11-28;5095", sourceId := 9611, snapshot := "catalog.json?source_id=9611", sha256 := "e2b12ca55dddddea5e7fe21fbd363ccb2e3b6db40455d601804a2fa84f3e95d6", trechoExato := "\"data\":\"2018-11-28\"", inicio := 12, fim := 31, linhaInicio := 1, linhaFim := 1, ponteiroJson := "/data" }]
+theorem rev_gen_00227 : BrLaw.Evidencia.RegraSobreDadosExtraidos rev_gen_00227_evidencias (BrLaw.Regras.clausulaRevogacaoGenericaProibida 20181128 = true) := by decide +kernel
+
+-- MCR-00228 | LO 5080/2018 | nao_verificada | Inciso duplicado em Art. 1: I, VI
+def inc_dup_00228_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_duplicado_1", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2018-10-11;5080", sourceId := 9569, snapshot := "txt/9569.txt", sha256 := "dbb07937f8f1353a4d02cfd9acadcc248d254ed9294fd1b905045ae460fd621f", trechoExato := "I - Módulo Industria nO 01 - Incubadora Industrial, localizada no Parque", inicio := 1144, fim := 1216, linhaInicio := 27, linhaFim := 27, ponteiroJson := "" }, { papel := "inciso_duplicado_2", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2018-10-11;5080", sourceId := 9569, snapshot := "txt/9569.txt", sha256 := "dbb07937f8f1353a4d02cfd9acadcc248d254ed9294fd1b905045ae460fd621f", trechoExato := "I - Módulo Industria nO 02 - Incubadora Industrial, localizada no Parque", inicio := 1509, fim := 1581, linhaInicio := 32, linhaFim := 32, ponteiroJson := "" }]
+theorem inc_dup_00228 : BrLaw.Evidencia.RegraSobreDadosExtraidos inc_dup_00228_evidencias ((BrLaw.duplicados [100, 100, 300, 400, 500, 600, 600, 800]).contains 100 = true) := by decide +kernel
+
+-- MCR-00229 | LO 5080/2018 | nao_verificada | Salto na numeração de incisos em Art. 1: I seguido de III
+def salto_inc_00229_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2018-10-11;5080", sourceId := 9569, snapshot := "txt/9569.txt", sha256 := "dbb07937f8f1353a4d02cfd9acadcc248d254ed9294fd1b905045ae460fd621f", trechoExato := "I - Módulo Industria nO 02 - Incubadora Industrial, localizada no Parque", inicio := 1509, fim := 1581, linhaInicio := 32, linhaFim := 32, ponteiroJson := "" }, { papel := "inciso_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2018-10-11;5080", sourceId := 9569, snapshot := "txt/9569.txt", sha256 := "dbb07937f8f1353a4d02cfd9acadcc248d254ed9294fd1b905045ae460fd621f", trechoExato := "III - Módulo Industria nO 03 - Incubadora Industrial, localizada no Parque", inicio := 1874, fim := 1948, linhaInicio := 37, linhaFim := 37, ponteiroJson := "" }]
+theorem salto_inc_00229 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_inc_00229_evidencias ((BrLaw.saltos [100, 100, 300, 400, 500, 600, 600, 800]).contains (100, 300) = true) := by decide +kernel
+
+-- MCR-00230 | LO 5080/2018 | nao_verificada | Salto na numeração de incisos em Art. 1: VI seguido de VIII
+def salto_inc_00230_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2018-10-11;5080", sourceId := 9569, snapshot := "txt/9569.txt", sha256 := "dbb07937f8f1353a4d02cfd9acadcc248d254ed9294fd1b905045ae460fd621f", trechoExato := "VI - Módulo Industria nO 07 - Incubadora Industrial. localizada no Parque", inicio := 3764, fim := 3837, linhaInicio := 68, linhaFim := 68, ponteiroJson := "" }, { papel := "inciso_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2018-10-11;5080", sourceId := 9569, snapshot := "txt/9569.txt", sha256 := "dbb07937f8f1353a4d02cfd9acadcc248d254ed9294fd1b905045ae460fd621f", trechoExato := "VIII - Módulo Industria n? 08 - Incubadora Industrial. localizada no Parque", inicio := 4138, fim := 4213, linhaInicio := 73, linhaFim := 73, ponteiroJson := "" }]
+theorem salto_inc_00230 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_inc_00230_evidencias ((BrLaw.saltos [100, 100, 300, 400, 500, 600, 600, 800]).contains (600, 800) = true) := by decide +kernel
+
+-- MCR-00231 | LO 5074/2018 | nao_verificada | Inciso duplicado em Art. 3: V
+def inc_dup_00231_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_duplicado_1", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2018-10-04;5074", sourceId := 9562, snapshot := "txt/9562.txt", sha256 := "b06f2a8dffbfd63642cb89f839388e86493ff80a50a10ee7005b1652386f3c27", trechoExato := "V - Órgãos municipais gestores das políticas de Assistência Social,", inicio := 2400, fim := 2467, linhaInicio := 47, linhaFim := 47, ponteiroJson := "" }, { papel := "inciso_duplicado_2", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2018-10-04;5074", sourceId := 9562, snapshot := "txt/9562.txt", sha256 := "b06f2a8dffbfd63642cb89f839388e86493ff80a50a10ee7005b1652386f3c27", trechoExato := "V - Conselho (s) Tutelar (es).", inicio := 2522, fim := 2552, linhaInicio := 49, linhaFim := 49, ponteiroJson := "" }]
+theorem inc_dup_00231 : BrLaw.Evidencia.RegraSobreDadosExtraidos inc_dup_00231_evidencias ((BrLaw.duplicados [100, 200, 300, 500, 500]).contains 500 = true) := by decide +kernel
+
+-- MCR-00232 | LO 5074/2018 | nao_verificada | Salto na numeração de incisos em Art. 3: III seguido de V
+def salto_inc_00232_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2018-10-04;5074", sourceId := 9562, snapshot := "txt/9562.txt", sha256 := "b06f2a8dffbfd63642cb89f839388e86493ff80a50a10ee7005b1652386f3c27", trechoExato := "III - Conselho dos Direitos da Criança e do Adolescente;", inicio := 2234, fim := 2290, linhaInicio := 41, linhaFim := 41, ponteiroJson := "" }, { papel := "inciso_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2018-10-04;5074", sourceId := 9562, snapshot := "txt/9562.txt", sha256 := "b06f2a8dffbfd63642cb89f839388e86493ff80a50a10ee7005b1652386f3c27", trechoExato := "V - Órgãos municipais gestores das políticas de Assistência Social,", inicio := 2400, fim := 2467, linhaInicio := 47, linhaFim := 47, ponteiroJson := "" }]
+theorem salto_inc_00232 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_inc_00232_evidencias ((BrLaw.saltos [100, 200, 300, 500, 500]).contains (300, 500) = true) := by decide +kernel
+
+-- MCR-00233 | LO 5074/2018 | nao_verificada | Salto na numeração de incisos em Art. 8: I seguido de III
+def salto_inc_00233_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2018-10-04;5074", sourceId := 9562, snapshot := "txt/9562.txt", sha256 := "b06f2a8dffbfd63642cb89f839388e86493ff80a50a10ee7005b1652386f3c27", trechoExato := "I - bolsa-auxílio para as famílias acolhedoras;", inicio := 4230, fim := 4277, linhaInicio := 75, linhaFim := 75, ponteiroJson := "" }, { papel := "inciso_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2018-10-04;5074", sourceId := 9562, snapshot := "txt/9562.txt", sha256 := "b06f2a8dffbfd63642cb89f839388e86493ff80a50a10ee7005b1652386f3c27", trechoExato := "III - espaço físico adequado e equipamentos necessários para que os", inicio := 4377, fim := 4444, linhaInicio := 78, linhaFim := 78, ponteiroJson := "" }]
+theorem salto_inc_00233 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_inc_00233_evidencias ((BrLaw.saltos [100, 300, 400]).contains (100, 300) = true) := by decide +kernel
+
+-- MCR-00234 | LO 5072/2018 | nao_verificada | Salto na numeração de incisos em Art. 2: I seguido de III
+def salto_inc_00234_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2018-09-20;5072", sourceId := 9546, snapshot := "txt/9546.txt", sha256 := "ded236c7eb97b899da935e9f360c7bba8b78bb7a991c7f13d1fefbeb3776ea73", trechoExato := "I - a proteção social, que visa à garantia da vida, à redução de danos e à", inicio := 757, fim := 831, linhaInicio := 18, linhaFim := 18, ponteiroJson := "" }, { papel := "inciso_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2018-09-20;5072", sourceId := 9546, snapshot := "txt/9546.txt", sha256 := "ded236c7eb97b899da935e9f360c7bba8b78bb7a991c7f13d1fefbeb3776ea73", trechoExato := "III - a defesa de direitos, que visa a garantir o pleno acesso aos direitos no", inicio := 1365, fim := 1443, linhaInicio := 29, linhaFim := 29, ponteiroJson := "" }]
+theorem salto_inc_00234 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_inc_00234_evidencias ((BrLaw.saltos [100, 300, 400, 500, 600]).contains (100, 300) = true) := by decide +kernel
+
+-- MCR-00235 | LO 5072/2018 | nao_verificada | Alínea duplicada em Art. 2, inciso I: a)
+def ali_dup_00235_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "alinea_duplicada_1", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2018-09-20;5072", sourceId := 9546, snapshot := "txt/9546.txt", sha256 := "ded236c7eb97b899da935e9f360c7bba8b78bb7a991c7f13d1fefbeb3776ea73", trechoExato := "a) a proteção à família, à maternidade, à infância, à adolescência e à", inicio := 882, fim := 952, linhaInicio := 20, linhaFim := 20, ponteiroJson := "" }, { papel := "alinea_duplicada_2", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2018-09-20;5072", sourceId := 9546, snapshot := "txt/9546.txt", sha256 := "ded236c7eb97b899da935e9f360c7bba8b78bb7a991c7f13d1fefbeb3776ea73", trechoExato := "a) a habilitação e reabilitação das pessoas com deficiência e a promoção", inicio := 1067, fim := 1139, linhaInicio := 24, linhaFim := 24, ponteiroJson := "" }]
+theorem ali_dup_00235 : BrLaw.Evidencia.RegraSobreDadosExtraidos ali_dup_00235_evidencias ((BrLaw.duplicados [100, 200, 300, 100]).contains 100 = true) := by decide +kernel
+
+-- MCR-00236 | LO 5072/2018 | nao_verificada | Inciso duplicado em Art. 17: V
+def inc_dup_00236_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_duplicado_1", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2018-09-20;5072", sourceId := 9546, snapshot := "txt/9546.txt", sha256 := "ded236c7eb97b899da935e9f360c7bba8b78bb7a991c7f13d1fefbeb3776ea73", trechoExato := "V - atender às ações socioassistenciais de caráter de emergência;", inicio := 15004, fim := 15069, linhaInicio := 275, linhaFim := 275, ponteiroJson := "" }, { papel := "inciso_duplicado_2", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2018-09-20;5072", sourceId := 9546, snapshot := "txt/9546.txt", sha256 := "ded236c7eb97b899da935e9f360c7bba8b78bb7a991c7f13d1fefbeb3776ea73", trechoExato := "V - prestar os serviços socioassistenciais de que trata o art. 23, da Lei Federal", inicio := 15070, fim := 15151, linhaInicio := 276, linhaFim := 276, ponteiroJson := "" }]
+theorem inc_dup_00236 : BrLaw.Evidencia.RegraSobreDadosExtraidos inc_dup_00236_evidencias ((BrLaw.duplicados [200, 300, 500, 500, 600, 700, 800, 900, 1000, 1100, 1200, 1300, 1400, 1500, 1600, 1700, 1800, 1900, 2000, 2100, 2200, 2300, 2400, 2500, 2600, 2700, 2800, 2900, 3000, 3100, 3200]).contains 500 = true) := by decide +kernel
+
+-- MCR-00237 | LO 5072/2018 | nao_verificada | Salto na numeração de alíneas em Art. 17, inciso XII: c) seguida de e)
+def salto_ali_00237_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "alinea_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2018-09-20;5072", sourceId := 9546, snapshot := "txt/9546.txt", sha256 := "ded236c7eb97b899da935e9f360c7bba8b78bb7a991c7f13d1fefbeb3776ea73", trechoExato := "c) cumprir o plano de providências, no caso de pendências e", inicio := 18096, fim := 18155, linhaInicio := 335, linhaFim := 335, ponteiroJson := "" }, { papel := "alinea_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2018-09-20;5072", sourceId := 9546, snapshot := "txt/9546.txt", sha256 := "ded236c7eb97b899da935e9f360c7bba8b78bb7a991c7f13d1fefbeb3776ea73", trechoExato := "e) executar a política de recursos humanos, de acordo com a NOB/RH -", inicio := 18322, fim := 18390, linhaInicio := 339, linhaFim := 339, ponteiroJson := "" }]
+theorem salto_ali_00237 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_ali_00237_evidencias ((BrLaw.saltos [100, 200, 300, 500, 600, 700]).contains (300, 500) = true) := by decide +kernel
+
+-- MCR-00238 | LO 5072/2018 | nao_verificada | Inciso duplicado em Art. 18, § 1º: V
+def inc_dup_00238_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_duplicado_1", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2018-09-20;5072", sourceId := 9546, snapshot := "txt/9546.txt", sha256 := "ded236c7eb97b899da935e9f360c7bba8b78bb7a991c7f13d1fefbeb3776ea73", trechoExato := "V - ações estratégicas para sua implementação;", inicio := 24536, fim := 24582, linhaInicio := 448, linhaFim := 448, ponteiroJson := "" }, { papel := "inciso_duplicado_2", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2018-09-20;5072", sourceId := 9546, snapshot := "txt/9546.txt", sha256 := "ded236c7eb97b899da935e9f360c7bba8b78bb7a991c7f13d1fefbeb3776ea73", trechoExato := "V - metas estabelecidas;", inicio := 24583, fim := 24607, linhaInicio := 449, linhaFim := 449, ponteiroJson := "" }]
+theorem inc_dup_00238 : BrLaw.Evidencia.RegraSobreDadosExtraidos inc_dup_00238_evidencias ((BrLaw.duplicados [200, 300, 500, 500, 600, 700, 800, 900, 1000]).contains 500 = true) := by decide +kernel
+
+-- MCR-00239 | LO 5072/2018 | nao_verificada | Inciso duplicado em Art. 25: V
+def inc_dup_00239_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_duplicado_1", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2018-09-20;5072", sourceId := 9546, snapshot := "txt/9546.txt", sha256 := "ded236c7eb97b899da935e9f360c7bba8b78bb7a991c7f13d1fefbeb3776ea73", trechoExato := "V - publicidade de seus resultados;", inicio := 28808, fim := 28843, linhaInicio := 526, linhaFim := 526, ponteiroJson := "" }, { papel := "inciso_duplicado_2", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2018-09-20;5072", sourceId := 9546, snapshot := "txt/9546.txt", sha256 := "ded236c7eb97b899da935e9f360c7bba8b78bb7a991c7f13d1fefbeb3776ea73", trechoExato := "V - determinação do modelo de acompanhamento de suas deliberações;", inicio := 28844, fim := 28910, linhaInicio := 527, linhaFim := 527, ponteiroJson := "" }]
+theorem inc_dup_00239 : BrLaw.Evidencia.RegraSobreDadosExtraidos inc_dup_00239_evidencias ((BrLaw.duplicados [100, 200, 300, 500, 500, 600]).contains 500 = true) := by decide +kernel
+
+-- MCR-00240 | LO 5072/2018 | nao_verificada | Salto na numeração de incisos em Art. 25: III seguido de V
+def salto_inc_00240_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2018-09-20;5072", sourceId := 9546, snapshot := "txt/9546.txt", sha256 := "ded236c7eb97b899da935e9f360c7bba8b78bb7a991c7f13d1fefbeb3776ea73", trechoExato := "III - estabelecimento de critérios e procedimentos para a designação dos", inicio := 28659, fim := 28731, linhaInicio := 524, linhaFim := 524, ponteiroJson := "" }, { papel := "inciso_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2018-09-20;5072", sourceId := 9546, snapshot := "txt/9546.txt", sha256 := "ded236c7eb97b899da935e9f360c7bba8b78bb7a991c7f13d1fefbeb3776ea73", trechoExato := "V - publicidade de seus resultados;", inicio := 28808, fim := 28843, linhaInicio := 526, linhaFim := 526, ponteiroJson := "" }]
+theorem salto_inc_00240 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_inc_00240_evidencias ((BrLaw.saltos [100, 200, 300, 500, 500, 600]).contains (300, 500) = true) := by decide +kernel
 
 end BrLaw.Achados.Mcr003

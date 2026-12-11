@@ -2,361 +2,345 @@ import BrLaw.Model
 import BrLaw.Texto
 import BrLaw.Historico
 import BrLaw.Regras
+import BrLaw.Evidencia
+import BrLaw.Quorum
 
 /-!
 # BrLaw.Achados.Mcr005
 
 Arquivo gerado automaticamente por `scripts/gen_lean.py`.
-Cada achado possui um teorema verificado pelo kernel (`decide +kernel`).
+Cada achado gera uma proposição para checagem pelo kernel (`decide +kernel`),
+distinguindo decodificação verificada no kernel (`DataExtraidaConfere`) de
+regras sobre dados extraídos sem prova da extração (`RegraSobreDadosExtraidos`).
 -/
 namespace BrLaw.Achados.Mcr005
 
--- MCR-00321 | LO 3197/1999 | Remissão à norma revogada LO 3159/1998
-def rem_norma_rev_00321_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00321 : BrLaw.avaliar rem_norma_rev_00321_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00321 | LO 4890/2016 | nao_verificada | Inciso duplicado em Art. 7: V
+def inc_dup_00321_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_duplicado_1", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2016-11-22;4890", sourceId := 8843, snapshot := "txt/8843.txt", sha256 := "cf6395f4e076ebc8fdb972264ffbc3aae4fd40011e36ff10ccc08d412e8467cb", trechoExato := "V - Acompanhamento da equipe técnica.", inicio := 5122, fim := 5159, linhaInicio := 71, linhaFim := 71, ponteiroJson := "" }, { papel := "inciso_duplicado_2", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2016-11-22;4890", sourceId := 8843, snapshot := "txt/8843.txt", sha256 := "cf6395f4e076ebc8fdb972264ffbc3aae4fd40011e36ff10ccc08d412e8467cb", trechoExato := "V - Articulação com a rede de serviços sobre o Programa;", inicio := 5160, fim := 5216, linhaInicio := 72, linhaFim := 72, ponteiroJson := "" }]
+theorem inc_dup_00321 : BrLaw.Evidencia.RegraSobreDadosExtraidos inc_dup_00321_evidencias ((BrLaw.duplicados [200, 500, 500, 600, 700]).contains 500 = true) := by decide +kernel
 
--- MCR-00322 | LO 3197/1999 | Remissão à norma revogada LO 3183/1998
-def rem_norma_rev_00322_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00322 : BrLaw.avaliar rem_norma_rev_00322_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00322 | LO 4879/2016 | nao_verificada | Art. 10°: LC 95/1998, art. 10, I prevê numeração cardinal a partir do 10
+def fmt_art_00322_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "artigo_formatacao", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2016-10-03;4879", sourceId := 1973, snapshot := "txt/1973.txt", sha256 := "7cf66f725b7f50cbc4712b5a481cf240e38483faabbe1549a0ce7d498003664e", trechoExato := "Art. 10° - Todas as viagens deverão ser realizadas com veículo oficial do", inicio := 11766, fim := 11839, linhaInicio := 203, linhaFim := 203, ponteiroJson := "" }]
+theorem fmt_art_00322 : BrLaw.Evidencia.RegraSobreDadosExtraidos fmt_art_00322_evidencias (BrLaw.Regras.formatacaoArtigoLC95Valida 10 true true = false) := by decide +kernel
 
--- MCR-00323 | LO 3131/1997 | Remissão à norma revogada LO 2070/1989
-def rem_norma_rev_00323_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00323 : BrLaw.avaliar rem_norma_rev_00323_alvo ⟨1, 200, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00323 | LO 4879/2016 | nao_verificada | Art. 11°: LC 95/1998, art. 10, I prevê numeração cardinal a partir do 10
+def fmt_art_00323_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "artigo_formatacao", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2016-10-03;4879", sourceId := 1973, snapshot := "txt/1973.txt", sha256 := "7cf66f725b7f50cbc4712b5a481cf240e38483faabbe1549a0ce7d498003664e", trechoExato := "Art. 11° - O responsável pela diária apresentará relatório circunstanciado da", inicio := 12621, fim := 12698, linhaInicio := 217, linhaFim := 217, ponteiroJson := "" }]
+theorem fmt_art_00323 : BrLaw.Evidencia.RegraSobreDadosExtraidos fmt_art_00323_evidencias (BrLaw.Regras.formatacaoArtigoLC95Valida 11 true true = false) := by decide +kernel
 
--- MCR-00324 | LO 3111/1997 | Remissão à norma revogada LO 2981/1995
-def rem_norma_rev_00324_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00324 : BrLaw.avaliar rem_norma_rev_00324_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00324 | LO 4879/2016 | nao_verificada | Art. 12°: LC 95/1998, art. 10, I prevê numeração cardinal a partir do 10
+def fmt_art_00324_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "artigo_formatacao", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2016-10-03;4879", sourceId := 1973, snapshot := "txt/1973.txt", sha256 := "7cf66f725b7f50cbc4712b5a481cf240e38483faabbe1549a0ce7d498003664e", trechoExato := "Art. 12° - Não haverá liberação de novas diárias, para quem estiver com", inicio := 14190, fim := 14261, linhaInicio := 246, linhaFim := 246, ponteiroJson := "" }]
+theorem fmt_art_00324 : BrLaw.Evidencia.RegraSobreDadosExtraidos fmt_art_00324_evidencias (BrLaw.Regras.formatacaoArtigoLC95Valida 12 true true = false) := by decide +kernel
 
--- MCR-00325 | LO 3101/1997 | Remissão à norma revogada LO 2463/1991
-def rem_norma_rev_00325_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00325 : BrLaw.avaliar rem_norma_rev_00325_alvo ⟨1, 800, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00325 | LO 4867/2016 | nao_verificada | Art. 24 declara Parágrafo único e parágrafo numerado (LC 95/1998, art. 10, II)
+def par_conf_00325_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "artigo_conflitante", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2016-07-13;4867", sourceId := 1965, snapshot := "txt/1965.txt", sha256 := "2cdb2c8cf0bd457591dfbf7307c5ea2d19ee148138484d59eb3a93a79d8f428e", trechoExato := "Art. 24. Os projetos e atividades priorizados na Lei Orçamentária com", inicio := 15115, fim := 15184, linhaInicio := 289, linhaFim := 289, ponteiroJson := "" }, { papel := "paragrafo_unico", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2016-07-13;4867", sourceId := 1965, snapshot := "txt/1965.txt", sha256 := "2cdb2c8cf0bd457591dfbf7307c5ea2d19ee148138484d59eb3a93a79d8f428e", trechoExato := "parágrafo único e Art. 50. inciso 1, da LRF).", inicio := 15512, fim := 15557, linhaInicio := 294, linhaFim := 294, ponteiroJson := "" }, { papel := "paragrafo_numerado", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2016-07-13;4867", sourceId := 1965, snapshot := "txt/1965.txt", sha256 := "2cdb2c8cf0bd457591dfbf7307c5ea2d19ee148138484d59eb3a93a79d8f428e", trechoExato := "§ 1º O excesso de arrecadação de que trata o Art. 43, § 3° da Lei", inicio := 15558, fim := 15623, linhaInicio := 295, linhaFim := 295, ponteiroJson := "" }, { papel := "paragrafo_numerado", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2016-07-13;4867", sourceId := 1965, snapshot := "txt/1965.txt", sha256 := "2cdb2c8cf0bd457591dfbf7307c5ea2d19ee148138484d59eb3a93a79d8f428e", trechoExato := "§ 2° Na Lei Orçamentária Anual os Orçamentos da Receita e da", inicio := 15861, fim := 15921, linhaInicio := 299, linhaFim := 299, ponteiroJson := "" }]
+theorem par_conf_00325 : BrLaw.Evidencia.RegraSobreDadosExtraidos par_conf_00325_evidencias (BrLaw.Regras.conflitoParagrafoUnico [1, 100, 200] = true) := by decide +kernel
 
--- MCR-00326 | LO 3075/1996 | Remissão à norma revogada LO 2981/1995
-def rem_norma_rev_00326_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00326 : BrLaw.avaliar rem_norma_rev_00326_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00326 | LO 4867/2016 | nao_verificada | Salto na numeração de parágrafos em Art. 43: § 1º seguido de § 3º
+def salto_par_00326_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "paragrafo_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2016-07-13;4867", sourceId := 1965, snapshot := "txt/1965.txt", sha256 := "2cdb2c8cf0bd457591dfbf7307c5ea2d19ee148138484d59eb3a93a79d8f428e", trechoExato := "§ 1° O Poder executivo poderá  adequar, através de decreto, a", inicio := 30168, fim := 30229, linhaInicio := 553, linhaFim := 553, ponteiroJson := "" }, { papel := "paragrafo_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2016-07-13;4867", sourceId := 1965, snapshot := "txt/1965.txt", sha256 := "2cdb2c8cf0bd457591dfbf7307c5ea2d19ee148138484d59eb3a93a79d8f428e", trechoExato := "§ 3° Os valores das ações e das metas contidas no Anexo de Metas e", inicio := 30786, fim := 30852, linhaInicio := 564, linhaFim := 564, ponteiroJson := "" }]
+theorem salto_par_00326 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_par_00326_evidencias ((BrLaw.saltos [100, 300]).contains (100, 300) = true) := by decide +kernel
 
--- MCR-00327 | LO 3056/1996 | Remissão à norma revogada LO 1494/1984
-def rem_norma_rev_00327_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00327 : BrLaw.avaliar rem_norma_rev_00327_alvo ⟨1, 4200, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00327 | LO 4863/2016 | nao_verificada | Cláusula genérica de revogação vedada após LC 107/2001 (20160708)
+def rev_gen_00327_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "clausula_revogacao_generica", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2016-07-08;4863", sourceId := 1961, snapshot := "txt/1961.txt", sha256 := "10db5f5a946d303d7240f2a1336549cee2142a8dcb1b83d8f777f58bd4f7bb8f", trechoExato := "revogadas\nas disposições em contrário", inicio := 1315, fim := 1352, linhaInicio := 22, linhaFim := 23, ponteiroJson := "" }, { papel := "data_norma", tipoFonte := .catalogoSapl, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2016-07-08;4863", sourceId := 1961, snapshot := "catalog.json?source_id=1961", sha256 := "0cb68e52d4aaaa5541089eaee0802e24b6eb849037d2876291be5ca53897916c", trechoExato := "\"data\":\"2016-07-08\"", inicio := 12, fim := 31, linhaInicio := 1, linhaFim := 1, ponteiroJson := "/data" }]
+theorem rev_gen_00327 : BrLaw.Evidencia.RegraSobreDadosExtraidos rev_gen_00327_evidencias (BrLaw.Regras.clausulaRevogacaoGenericaProibida 20160708 = true) := by decide +kernel
 
--- MCR-00328 | LO 3040/1996 | Remissão à norma revogada LO 1494/1984
-def rem_norma_rev_00328_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00328 : BrLaw.avaliar rem_norma_rev_00328_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00328 | LO 4850/2016 | nao_verificada | Valor numérico (R$ 1.432,52) diverge do valor por extenso (R$ 1.432,00)
+def num_extenso_00328_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "numeral_extenso", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2016-04-14;4850", sourceId := 1941, snapshot := "txt/1941.txt", sha256 := "abe87e2f469ee9d7f37a6a2399083b0d7e23697b2bc68ebe2868ed014a8071f2", trechoExato := "R$ 1.432,52 (um mil, quatrocentos e trinta e dois reais)", inicio := 1454, fim := 1510, linhaInicio := 35, linhaFim := 35, ponteiroJson := "" }]
+theorem num_extenso_00328 : BrLaw.Evidencia.RegraSobreDadosExtraidos num_extenso_00328_evidencias ((143252 : Nat) ≠ 143200) := by decide +kernel
 
--- MCR-00329 | LO 2999/1995 | Remissão à norma revogada LO 1494/1984
-def rem_norma_rev_00329_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00329 : BrLaw.avaliar rem_norma_rev_00329_alvo ⟨1, 4200, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00329 | LO 4849/2016 | nao_verificada | Cláusula genérica de revogação vedada após LC 107/2001 (20160330)
+def rev_gen_00329_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "clausula_revogacao_generica", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2016-03-30;4849", sourceId := 1938, snapshot := "txt/1938.txt", sha256 := "03ff76e651a5562652cd6d2cd338997cc0116d6518b3479755a8832a75453798", trechoExato := "revogadas as\ndisposições em contrário", inicio := 2688, fim := 2725, linhaInicio := 57, linhaFim := 58, ponteiroJson := "" }, { papel := "data_norma", tipoFonte := .catalogoSapl, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2016-03-30;4849", sourceId := 1938, snapshot := "catalog.json?source_id=1938", sha256 := "961a689cb695a310e5eaf111289e9b65d93944c5b6baf4f2507003937b82dc2b", trechoExato := "\"data\":\"2016-03-30\"", inicio := 12, fim := 31, linhaInicio := 1, linhaFim := 1, ponteiroJson := "/data" }]
+theorem rev_gen_00329 : BrLaw.Evidencia.RegraSobreDadosExtraidos rev_gen_00329_evidencias (BrLaw.Regras.clausulaRevogacaoGenericaProibida 20160330 = true) := by decide +kernel
 
--- MCR-00330 | LO 2937/1994 | Remissão à norma revogada LO 1494/1984
-def rem_norma_rev_00330_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00330 : BrLaw.avaliar rem_norma_rev_00330_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00330 | LO 4849/2016 | nao_verificada | Salto na numeração de artigos: Art. 4 seguido de Art. 6
+def salto_art_00330_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "artigo_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2016-03-30;4849", sourceId := 1938, snapshot := "txt/1938.txt", sha256 := "03ff76e651a5562652cd6d2cd338997cc0116d6518b3479755a8832a75453798", trechoExato := "Art. 4º — À concessão será efetivada através de Termo apropriado, no qual", inicio := 1969, fim := 2042, linhaInicio := 39, linhaFim := 39, ponteiroJson := "" }, { papel := "artigo_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2016-03-30;4849", sourceId := 1938, snapshot := "txt/1938.txt", sha256 := "03ff76e651a5562652cd6d2cd338997cc0116d6518b3479755a8832a75453798", trechoExato := "Art. 6º - Esta Lei entrará em vigor na data de sua publicação, revogadas as", inicio := 2625, fim := 2700, linhaInicio := 57, linhaFim := 57, ponteiroJson := "" }]
+theorem salto_art_00330 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_art_00330_evidencias ((BrLaw.saltos [100, 200, 300, 400, 600]).contains (400, 600) = true) := by decide +kernel
 
--- MCR-00331 | LO 2931/1994 | Remissão à norma revogada LO 1494/1984
-def rem_norma_rev_00331_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00331 : BrLaw.avaliar rem_norma_rev_00331_alvo ⟨1, 3900, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00331 | LO 4841/2016 | nao_verificada | Cláusula genérica de revogação vedada após LC 107/2001 (20160323)
+def rev_gen_00331_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "clausula_revogacao_generica", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2016-03-23;4841", sourceId := 1932, snapshot := "txt/1932.txt", sha256 := "c7a260c9d8e6014e9b9dbfa87a67ac77370a8a28a91e2fb8e9fd64d8280dec2f", trechoExato := "Revogam-se as disposições em contrário", inicio := 1268, fim := 1306, linhaInicio := 29, linhaFim := 29, ponteiroJson := "" }, { papel := "data_norma", tipoFonte := .catalogoSapl, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2016-03-23;4841", sourceId := 1932, snapshot := "catalog.json?source_id=1932", sha256 := "8170bc83dd3669984534faf06d2e66fc5c6adb9e6dcbddd5c6ca88c62120780b", trechoExato := "\"data\":\"2016-03-23\"", inicio := 12, fim := 31, linhaInicio := 1, linhaFim := 1, ponteiroJson := "/data" }]
+theorem rev_gen_00331 : BrLaw.Evidencia.RegraSobreDadosExtraidos rev_gen_00331_evidencias (BrLaw.Regras.clausulaRevogacaoGenericaProibida 20160323 = true) := by decide +kernel
 
--- MCR-00332 | LO 2922/1994 | Remissão à norma revogada LO 1494/1984
-def rem_norma_rev_00332_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00332 : BrLaw.avaliar rem_norma_rev_00332_alvo ⟨1, 3800, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00332 | LO 4840/2016 | nao_verificada | Cláusula genérica de revogação vedada após LC 107/2001 (20160315)
+def rev_gen_00332_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "clausula_revogacao_generica", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2016-03-15;4840", sourceId := 1931, snapshot := "txt/1931.txt", sha256 := "09d87e944b0be8c3f3aa410a4efba640854ae4f8d2787338fd22b28b48db0b61", trechoExato := "revogadas as\ndisposições em contrário", inicio := 4384, fim := 4421, linhaInicio := 78, linhaFim := 79, ponteiroJson := "" }, { papel := "data_norma", tipoFonte := .catalogoSapl, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2016-03-15;4840", sourceId := 1931, snapshot := "catalog.json?source_id=1931", sha256 := "4dc22ad1eea5df6bf5727a4d7ff3cd12f14069c67f41e3842bd174766fa3098b", trechoExato := "\"data\":\"2016-03-15\"", inicio := 12, fim := 31, linhaInicio := 1, linhaFim := 1, ponteiroJson := "/data" }]
+theorem rev_gen_00332 : BrLaw.Evidencia.RegraSobreDadosExtraidos rev_gen_00332_evidencias (BrLaw.Regras.clausulaRevogacaoGenericaProibida 20160315 = true) := by decide +kernel
 
--- MCR-00333 | LO 2921/1994 | Remissão à norma revogada LO 1494/1984
-def rem_norma_rev_00333_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00333 : BrLaw.avaliar rem_norma_rev_00333_alvo ⟨1, 3900, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00333 | LO 4839/2016 | nao_verificada | Valor numérico (R$ 4.564,48) diverge do valor por extenso (R$ 4.567,48)
+def num_extenso_00333_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "numeral_extenso", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2016-03-14;4839", sourceId := 1929, snapshot := "txt/1929.txt", sha256 := "01db46b2226f1709e0d8a99438e8daed460eec775e47fa929605c435478baa87", trechoExato := "R$ 4.564,48 (quatro mil, quinhentos\ne sessenta e sete reais e quarenta e oito centavos)", inicio := 1450, fim := 1537, linhaInicio := 30, linhaFim := 31, ponteiroJson := "" }]
+theorem num_extenso_00333 : BrLaw.Evidencia.RegraSobreDadosExtraidos num_extenso_00333_evidencias ((456448 : Nat) ≠ 456748) := by decide +kernel
 
--- MCR-00334 | LO 2917/1994 | Remissão à norma revogada LO 1494/1984
-def rem_norma_rev_00334_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00334 : BrLaw.avaliar rem_norma_rev_00334_alvo ⟨1, 3800, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00334 | LO 4837/2016 | nao_verificada | Cláusula genérica de revogação vedada após LC 107/2001 (20160311)
+def rev_gen_00334_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "clausula_revogacao_generica", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2016-03-11;4837", sourceId := 1928, snapshot := "txt/1928.txt", sha256 := "5894abbc4a5393f0206f81a44138fd61f181d2b8b6f56e5420b4d963d567d5ec", trechoExato := "revogadas\nas disposições em contrário", inicio := 1700, fim := 1737, linhaInicio := 32, linhaFim := 33, ponteiroJson := "" }, { papel := "data_norma", tipoFonte := .catalogoSapl, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2016-03-11;4837", sourceId := 1928, snapshot := "catalog.json?source_id=1928", sha256 := "ead19981d6d8938b369813063886a989b9c1b1b9bef2dda81c938b2b0f6e11a2", trechoExato := "\"data\":\"2016-03-11\"", inicio := 12, fim := 31, linhaInicio := 1, linhaFim := 1, ponteiroJson := "/data" }]
+theorem rev_gen_00334 : BrLaw.Evidencia.RegraSobreDadosExtraidos rev_gen_00334_evidencias (BrLaw.Regras.clausulaRevogacaoGenericaProibida 20160311 = true) := by decide +kernel
 
--- MCR-00335 | LO 2907/1994 | Remissão à norma revogada LO 1494/1984
-def rem_norma_rev_00335_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00335 : BrLaw.avaliar rem_norma_rev_00335_alvo ⟨1, 4200, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00335 | LO 4833/2016 | nao_verificada | Artigo duplicado: Art. 1
+def dup_00335_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "artigo_duplicado", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2016-02-23;4833", sourceId := 1924, snapshot := "txt/1924.txt", sha256 := "fff200c54eadccdacf34ffbca07b4b6f51a5179b75d709da4402d73d20139ec2", trechoExato := "Art. 1º - Fica o Poder Executivo autorizado a permutar o Lote Urbano de nº 10,", inicio := 309, fim := 387, linhaInicio := 11, linhaFim := 11, ponteiroJson := "" }, { papel := "artigo_duplicado", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2016-02-23;4833", sourceId := 1924, snapshot := "txt/1924.txt", sha256 := "fff200c54eadccdacf34ffbca07b4b6f51a5179b75d709da4402d73d20139ec2", trechoExato := "Art. 1º - As despesas decorrentes da permuta, incluindo lavratura de escrituras,", inicio := 1579, fim := 1659, linhaInicio := 27, linhaFim := 27, ponteiroJson := "" }]
+theorem dup_00335 : BrLaw.Evidencia.RegraSobreDadosExtraidos dup_00335_evidencias ((BrLaw.duplicados [100, 100, 200]).contains 100 = true) := by decide +kernel
 
--- MCR-00336 | LO 2868/1994 | Remissão à norma revogada LO 1494/1984
-def rem_norma_rev_00336_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00336 : BrLaw.avaliar rem_norma_rev_00336_alvo ⟨1, 4200, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00336 | LO 4830/2016 | nao_verificada | Salto na numeração de artigos: Art. 3 seguido de Art. 5
+def salto_art_00336_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "artigo_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2016-01-13;4830", sourceId := 1921, snapshot := "txt/1921.txt", sha256 := "e6fd7da70638b93d6d6c81c60a95bb35ca608710acd1740a954749dcc770d3c7", trechoExato := "Art. 3° - Casas de espetáculos, boates, restaurantes e shows podem ter seu horário de", inicio := 1222, fim := 1307, linhaInicio := 21, linhaFim := 21, ponteiroJson := "" }, { papel := "artigo_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2016-01-13;4830", sourceId := 1921, snapshot := "txt/1921.txt", sha256 := "e6fd7da70638b93d6d6c81c60a95bb35ca608710acd1740a954749dcc770d3c7", trechoExato := "Art. 5° - Eventos esportivos ou outros promovidos por igrejas, comunidades, clubes,", inicio := 2255, fim := 2338, linhaInicio := 35, linhaFim := 35, ponteiroJson := "" }]
+theorem salto_art_00336 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_art_00336_evidencias ((BrLaw.saltos [100, 200, 300, 500, 600, 800, 900, 1000, 1100, 1200, 1300]).contains (300, 500) = true) := by decide +kernel
 
--- MCR-00337 | LO 2859/1993 | Remissão à norma revogada LO 1494/1984
-def rem_norma_rev_00337_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00337 : BrLaw.avaliar rem_norma_rev_00337_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00337 | LO 4830/2016 | nao_verificada | Salto na numeração de artigos: Art. 6 seguido de Art. 8
+def salto_art_00337_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "artigo_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2016-01-13;4830", sourceId := 1921, snapshot := "txt/1921.txt", sha256 := "e6fd7da70638b93d6d6c81c60a95bb35ca608710acd1740a954749dcc770d3c7", trechoExato := "Art. 6° - Os estabelecimentos descritos na presente Lei que desejam promover eventos", inicio := 2669, fim := 2753, linhaInicio := 40, linhaFim := 40, ponteiroJson := "" }, { papel := "artigo_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2016-01-13;4830", sourceId := 1921, snapshot := "txt/1921.txt", sha256 := "e6fd7da70638b93d6d6c81c60a95bb35ca608710acd1740a954749dcc770d3c7", trechoExato := "Art. 8° - O setor competente da Prefeitura Municipal pode solicitar auxílio policial para", inicio := 4044, fim := 4133, linhaInicio := 58, linhaFim := 58, ponteiroJson := "" }]
+theorem salto_art_00337 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_art_00337_evidencias ((BrLaw.saltos [100, 200, 300, 500, 600, 800, 900, 1000, 1100, 1200, 1300]).contains (600, 800) = true) := by decide +kernel
 
--- MCR-00338 | LO 2851/1993 | Remissão à norma revogada LO 1494/1984
-def rem_norma_rev_00338_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00338 : BrLaw.avaliar rem_norma_rev_00338_alvo ⟨1, 4200, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00338 | LO 4829/2016 | nao_verificada | Cláusula genérica de revogação vedada após LC 107/2001 (20160107)
+def rev_gen_00338_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "clausula_revogacao_generica", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2016-01-07;4829", sourceId := 1914, snapshot := "txt/1914.txt", sha256 := "8022810482497b6c93b4f09b6f95890071d647aefe61658c724f0130683ad557", trechoExato := "revogadas\nas disposições em contrário", inicio := 2784, fim := 2821, linhaInicio := 46, linhaFim := 47, ponteiroJson := "" }, { papel := "data_norma", tipoFonte := .catalogoSapl, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2016-01-07;4829", sourceId := 1914, snapshot := "catalog.json?source_id=1914", sha256 := "e86481f41be4e233f45e78a26345fa905a7e77e09454f6c48cfcd744122c969f", trechoExato := "\"data\":\"2016-01-07\"", inicio := 12, fim := 31, linhaInicio := 1, linhaFim := 1, ponteiroJson := "/data" }]
+theorem rev_gen_00338 : BrLaw.Evidencia.RegraSobreDadosExtraidos rev_gen_00338_evidencias (BrLaw.Regras.clausulaRevogacaoGenericaProibida 20160107 = true) := by decide +kernel
 
--- MCR-00339 | LO 2851/1993 | Remissão à norma revogada LO 1494/1984
-def rem_norma_rev_00339_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00339 : BrLaw.avaliar rem_norma_rev_00339_alvo ⟨1, 4200, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00339 | LO 4828/2016 | nao_verificada | Cláusula genérica de revogação vedada após LC 107/2001 (20160106)
+def rev_gen_00339_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "clausula_revogacao_generica", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2016-01-06;4828", sourceId := 1913, snapshot := "txt/1913.txt", sha256 := "7816869e65712691c3381195889ab72e114b0c613a7b2949c045c5cb4f831aab", trechoExato := "revogadas as\ndisposições em contrário", inicio := 943, fim := 980, linhaInicio := 22, linhaFim := 23, ponteiroJson := "" }, { papel := "data_norma", tipoFonte := .catalogoSapl, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2016-01-06;4828", sourceId := 1913, snapshot := "catalog.json?source_id=1913", sha256 := "b111a220ca738bb596955cddb244eb02cedfad912bb0e983b9e97d5255a368ce", trechoExato := "\"data\":\"2016-01-06\"", inicio := 12, fim := 31, linhaInicio := 1, linhaFim := 1, ponteiroJson := "/data" }]
+theorem rev_gen_00339 : BrLaw.Evidencia.RegraSobreDadosExtraidos rev_gen_00339_evidencias (BrLaw.Regras.clausulaRevogacaoGenericaProibida 20160106 = true) := by decide +kernel
 
--- MCR-00340 | LO 2820/1993 | Norma de 19930622 cita norma posterior LO 3189/1999 (19990622)
-theorem rem_fut_00340 : BrLaw.Regras.remissaoFutura 19930622 19990622 = true := by decide +kernel
+-- MCR-00340 | LO 4827/2015 | nao_verificada | Cláusula genérica de revogação vedada após LC 107/2001 (20151223)
+def rev_gen_00340_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "clausula_revogacao_generica", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-12-23;4827", sourceId := 1916, snapshot := "txt/1916.txt", sha256 := "7df69c70e3594f4fefe224231f750aad764c3e0d135fb65ebc1719b6d4f63713", trechoExato := "revogadas as disposições em contrário", inicio := 15188, fim := 15225, linhaInicio := 332, linhaFim := 332, ponteiroJson := "" }, { papel := "data_norma", tipoFonte := .catalogoSapl, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-12-23;4827", sourceId := 1916, snapshot := "catalog.json?source_id=1916", sha256 := "ebcc63fc66054c501458c308c903ab2a9f6418459e687298732725456b9ee35c", trechoExato := "\"data\":\"2015-12-23\"", inicio := 12, fim := 31, linhaInicio := 1, linhaFim := 1, ponteiroJson := "/data" }]
+theorem rev_gen_00340 : BrLaw.Evidencia.RegraSobreDadosExtraidos rev_gen_00340_evidencias (BrLaw.Regras.clausulaRevogacaoGenericaProibida 20151223 = true) := by decide +kernel
 
--- MCR-00341 | LO 2820/1993 | Norma de 19930622 cita norma posterior LO 3061/1996 (19960917)
-theorem rem_fut_00341 : BrLaw.Regras.remissaoFutura 19930622 19960917 = true := by decide +kernel
+-- MCR-00341 | LO 4825/2015 | nao_verificada | Art. 7: LC 95/1998, art. 10, I prevê numeração ordinal até o 9º
+def fmt_art_00341_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "artigo_formatacao", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-12-23;4825", sourceId := 1920, snapshot := "txt/1920.txt", sha256 := "e61f14631cf667012e1025ec9ac4558bea35bf94ecfb435d4ae8e550d93b901e", trechoExato := "Art. 7 - O orçartiento do Fundo Municipal de Desenvolvimento de", inicio := 9516, fim := 9579, linhaInicio := 220, linhaFim := 220, ponteiroJson := "" }]
+theorem fmt_art_00341 : BrLaw.Evidencia.RegraSobreDadosExtraidos fmt_art_00341_evidencias (BrLaw.Regras.formatacaoArtigoLC95Valida 7 true false = false) := by decide +kernel
 
--- MCR-00342 | LO 2808/1993 | Remissão à norma revogada LO 1494/1984
-def rem_norma_rev_00342_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00342 : BrLaw.avaliar rem_norma_rev_00342_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00342 | LO 4823/2015 | nao_verificada | Salto na numeração de artigos: Art. 2 seguido de Art. 4
+def salto_art_00342_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "artigo_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-12-23;4823", sourceId := 1919, snapshot := "txt/1919.txt", sha256 := "ad7198be225806da99010d67f88baf966aa080e04dd08c91dd4d83caff125920", trechoExato := "Art. 2º Ficam corrigidos monetariamente os valores constantes da Tabela", inicio := 791, fim := 862, linhaInicio := 17, linhaFim := 17, ponteiroJson := "" }, { papel := "artigo_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-12-23;4823", sourceId := 1919, snapshot := "txt/1919.txt", sha256 := "ad7198be225806da99010d67f88baf966aa080e04dd08c91dd4d83caff125920", trechoExato := "Art. 4º Esta Lei entra em vigor na data de sua publicação, produzindo seus", inicio := 1253, fim := 1327, linhaInicio := 23, linhaFim := 23, ponteiroJson := "" }]
+theorem salto_art_00342 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_art_00342_evidencias ((BrLaw.saltos [100, 200, 400]).contains (200, 400) = true) := by decide +kernel
 
--- MCR-00343 | LO 2796/1993 | Remissão à norma revogada LO 1358/1980
-def rem_norma_rev_00343_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00343 : BrLaw.avaliar rem_norma_rev_00343_alvo ⟨1, 8900, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00343 | LO 4822/2015 | nao_verificada | Cláusula genérica de revogação vedada após LC 107/2001 (20151216)
+def rev_gen_00343_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "clausula_revogacao_generica", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-12-16;4822", sourceId := 1909, snapshot := "txt/1909.txt", sha256 := "40b200b51d5b088ce27a53f372840f292a7944748a32dc2be35bc69e95679059", trechoExato := "revogadas as disposições em contrario", inicio := 14111, fim := 14148, linhaInicio := 202, linhaFim := 202, ponteiroJson := "" }, { papel := "data_norma", tipoFonte := .catalogoSapl, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-12-16;4822", sourceId := 1909, snapshot := "catalog.json?source_id=1909", sha256 := "ff1f795eb25eeb231f71d4cc9889ba94694e454d9c9aea238d61d93f8e1a1519", trechoExato := "\"data\":\"2015-12-16\"", inicio := 12, fim := 31, linhaInicio := 1, linhaFim := 1, ponteiroJson := "/data" }]
+theorem rev_gen_00343 : BrLaw.Evidencia.RegraSobreDadosExtraidos rev_gen_00343_evidencias (BrLaw.Regras.clausulaRevogacaoGenericaProibida 20151216 = true) := by decide +kernel
 
--- MCR-00344 | LO 2667/1992 | Remissão à norma revogada LO 1494/1984
-def rem_norma_rev_00344_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00344 : BrLaw.avaliar rem_norma_rev_00344_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00344 | LO 4822/2015 | nao_verificada | Art. 5.: LC 95/1998, art. 10, I prevê numeração ordinal até o 9º
+def fmt_art_00344_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "artigo_formatacao", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-12-16;4822", sourceId := 1909, snapshot := "txt/1909.txt", sha256 := "40b200b51d5b088ce27a53f372840f292a7944748a32dc2be35bc69e95679059", trechoExato := "Art. 5.° Para pagamento das parcelas de que trata o art. 2.° serão emitidos", inicio := 7434, fim := 7509, linhaInicio := 115, linhaFim := 115, ponteiroJson := "" }]
+theorem fmt_art_00344 : BrLaw.Evidencia.RegraSobreDadosExtraidos fmt_art_00344_evidencias (BrLaw.Regras.formatacaoArtigoLC95Valida 5 true false = false) := by decide +kernel
 
--- MCR-00345 | LO 2661/1992 | Remissão à norma revogada LO 1494/1984
-def rem_norma_rev_00345_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00345 : BrLaw.avaliar rem_norma_rev_00345_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00345 | LO 4822/2015 | nao_verificada | Art. 6.: LC 95/1998, art. 10, I prevê numeração ordinal até o 9º
+def fmt_art_00345_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "artigo_formatacao", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-12-16;4822", sourceId := 1909, snapshot := "txt/1909.txt", sha256 := "40b200b51d5b088ce27a53f372840f292a7944748a32dc2be35bc69e95679059", trechoExato := "Art. 6.° Para quitação ou parcelamento de débitos já ajuizados, deverá o in-", inicio := 7584, fim := 7660, linhaInicio := 117, linhaFim := 117, ponteiroJson := "" }]
+theorem fmt_art_00345 : BrLaw.Evidencia.RegraSobreDadosExtraidos fmt_art_00345_evidencias (BrLaw.Regras.formatacaoArtigoLC95Valida 6 true false = false) := by decide +kernel
 
--- MCR-00346 | LO 2655/1992 | Remissão à norma revogada LO 1494/1984
-def rem_norma_rev_00346_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00346 : BrLaw.avaliar rem_norma_rev_00346_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00346 | LO 4822/2015 | nao_verificada | Salto na numeração de artigos: Art. 6 seguido de Art. 10
+def salto_art_00346_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "artigo_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-12-16;4822", sourceId := 1909, snapshot := "txt/1909.txt", sha256 := "40b200b51d5b088ce27a53f372840f292a7944748a32dc2be35bc69e95679059", trechoExato := "Art. 6.° Para quitação ou parcelamento de débitos já ajuizados, deverá o in-", inicio := 7584, fim := 7660, linhaInicio := 117, linhaFim := 117, ponteiroJson := "" }, { papel := "artigo_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-12-16;4822", sourceId := 1909, snapshot := "txt/1909.txt", sha256 := "40b200b51d5b088ce27a53f372840f292a7944748a32dc2be35bc69e95679059", trechoExato := "Art. 10 O não pagamento de 06 (seis) prestações, consecutivas ou não, ou", inicio := 11251, fim := 11323, linhaInicio := 161, linhaFim := 161, ponteiroJson := "" }]
+theorem salto_art_00346 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_art_00346_evidencias ((BrLaw.saltos [100, 200, 300, 400, 500, 600, 1000, 1100, 1200, 1300, 1400, 1500]).contains (600, 1000) = true) := by decide +kernel
 
--- MCR-00347 | LO 2635/1992 | Remissão à norma revogada LO 1494/1984
-def rem_norma_rev_00347_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00347 : BrLaw.avaliar rem_norma_rev_00347_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00347 | LO 4822/2015 | nao_verificada | Art. 4 possui apenas § 1º; LC 95/1998, art. 10, II prevê 'Parágrafo único'
+def par_isolado_00347_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "paragrafo_isolado", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-12-16;4822", sourceId := 1909, snapshot := "txt/1909.txt", sha256 := "40b200b51d5b088ce27a53f372840f292a7944748a32dc2be35bc69e95679059", trechoExato := "§ 1.° Apurado o valor atualizado da dívida, referido saldo será dividido pelo", inicio := 7096, fim := 7173, linhaInicio := 112, linhaFim := 112, ponteiroJson := "" }]
+theorem par_isolado_00347 : BrLaw.Evidencia.RegraSobreDadosExtraidos par_isolado_00347_evidencias (BrLaw.Regras.paragrafoNumeradoIsolado [100] [] = true) := by decide +kernel
 
--- MCR-00348 | LO 2609/1992 | Remissão à norma revogada LO 1494/1984
-def rem_norma_rev_00348_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00348 : BrLaw.avaliar rem_norma_rev_00348_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00348 | LO 4819/2015 | nao_verificada | Art. 38 declara Parágrafo único e parágrafo numerado (LC 95/1998, art. 10, II)
+def par_conf_00348_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "artigo_conflitante", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-11-24;4819", sourceId := 1897, snapshot := "txt/1897.txt", sha256 := "62acbd763d7a6d027027be954021001f7f8c91273a9bf894f9129d66f2807d8d", trechoExato := "Art. 38 - O município poderá fazer a coleta dos resíduos da", inicio := 47101, fim := 47160, linhaInicio := 677, linhaFim := 677, ponteiroJson := "" }, { papel := "paragrafo_unico", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-11-24;4819", sourceId := 1897, snapshot := "txt/1897.txt", sha256 := "62acbd763d7a6d027027be954021001f7f8c91273a9bf894f9129d66f2807d8d", trechoExato := "Parágrafo Único - A coleta dos resíduos mencionados no caput", inicio := 47841, fim := 47901, linhaInicio := 690, linhaFim := 690, ponteiroJson := "" }, { papel := "paragrafo_numerado", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-11-24;4819", sourceId := 1897, snapshot := "txt/1897.txt", sha256 := "62acbd763d7a6d027027be954021001f7f8c91273a9bf894f9129d66f2807d8d", trechoExato := "§ 1° - A coleta dos resíduos mencionados no caput deste artigo será", inicio := 47341, fim := 47408, linhaInicio := 681, linhaFim := 681, ponteiroJson := "" }, { papel := "paragrafo_numerado", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-11-24;4819", sourceId := 1897, snapshot := "txt/1897.txt", sha256 := "62acbd763d7a6d027027be954021001f7f8c91273a9bf894f9129d66f2807d8d", trechoExato := "§ 2° - Os beneficiados deste programa deverão cumprir as seguintes", inicio := 47590, fim := 47656, linhaInicio := 685, linhaFim := 685, ponteiroJson := "" }]
+theorem par_conf_00348 : BrLaw.Evidencia.RegraSobreDadosExtraidos par_conf_00348_evidencias (BrLaw.Regras.conflitoParagrafoUnico [1, 101, 200] = true) := by decide +kernel
 
--- MCR-00349 | LO 2601/1992 | Remissão à norma revogada LO 1494/1984
-def rem_norma_rev_00349_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00349 : BrLaw.avaliar rem_norma_rev_00349_alvo ⟨1, 4200, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00349 | LO 4819/2015 | nao_verificada | Salto na numeração de artigos: Art. 3 seguido de Art. 5
+def salto_art_00349_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "artigo_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-11-24;4819", sourceId := 1897, snapshot := "txt/1897.txt", sha256 := "62acbd763d7a6d027027be954021001f7f8c91273a9bf894f9129d66f2807d8d", trechoExato := "Art. 3° - Para os efeitos desta Lei entende-se por:", inicio := 1564, fim := 1615, linhaInicio := 30, linhaFim := 30, ponteiroJson := "" }, { papel := "artigo_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-11-24;4819", sourceId := 1897, snapshot := "txt/1897.txt", sha256 := "62acbd763d7a6d027027be954021001f7f8c91273a9bf894f9129d66f2807d8d", trechoExato := "Art. 5° - São princípios da Política Municipal de Resíduos Sólidos:", inicio := 8138, fim := 8205, linhaInicio := 122, linhaFim := 122, ponteiroJson := "" }]
+theorem salto_art_00349 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_art_00349_evidencias ((BrLaw.saltos [100, 200, 300, 500, 600, 700, 1000, 1300, 1400, 1500, 1600, 1800, 2300, 2400, 2500, 2600, 2700, 2800, 2900, 3200, 3300, 3700, 3800, 4400, 4500, 4600, 4700, 5000]).contains (300, 500) = true) := by decide +kernel
 
--- MCR-00350 | LO 2599/1992 | Remissão à norma revogada LO 1494/1984
-def rem_norma_rev_00350_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00350 : BrLaw.avaliar rem_norma_rev_00350_alvo ⟨1, 4200, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00350 | LO 4819/2015 | nao_verificada | Salto na numeração de artigos: Art. 7 seguido de Art. 10
+def salto_art_00350_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "artigo_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-11-24;4819", sourceId := 1897, snapshot := "txt/1897.txt", sha256 := "62acbd763d7a6d027027be954021001f7f8c91273a9bf894f9129d66f2807d8d", trechoExato := "Art. 7° - São instrumentos da Política Municipal de Residuos Sólidos:", inicio := 11524, fim := 11593, linhaInicio := 166, linhaFim := 166, ponteiroJson := "" }, { papel := "artigo_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-11-24;4819", sourceId := 1897, snapshot := "txt/1897.txt", sha256 := "62acbd763d7a6d027027be954021001f7f8c91273a9bf894f9129d66f2807d8d", trechoExato := "Art.  10  - Observadas as diretrizes e demais determinações", inicio := 13969, fim := 14028, linhaInicio := 201, linhaFim := 201, ponteiroJson := "" }]
+theorem salto_art_00350 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_art_00350_evidencias ((BrLaw.saltos [100, 200, 300, 500, 600, 700, 1000, 1300, 1400, 1500, 1600, 1800, 2300, 2400, 2500, 2600, 2700, 2800, 2900, 3200, 3300, 3700, 3800, 4400, 4500, 4600, 4700, 5000]).contains (700, 1000) = true) := by decide +kernel
 
--- MCR-00351 | LO 2593/1992 | Remissão à norma revogada LO 1494/1984
-def rem_norma_rev_00351_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00351 : BrLaw.avaliar rem_norma_rev_00351_alvo ⟨1, 4200, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00351 | LO 4819/2015 | nao_verificada | Salto na numeração de artigos: Art. 10 seguido de Art. 13
+def salto_art_00351_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "artigo_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-11-24;4819", sourceId := 1897, snapshot := "txt/1897.txt", sha256 := "62acbd763d7a6d027027be954021001f7f8c91273a9bf894f9129d66f2807d8d", trechoExato := "Art.  10  - Observadas as diretrizes e demais determinações", inicio := 13969, fim := 14028, linhaInicio := 201, linhaFim := 201, ponteiroJson := "" }, { papel := "artigo_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-11-24;4819", sourceId := 1897, snapshot := "txt/1897.txt", sha256 := "62acbd763d7a6d027027be954021001f7f8c91273a9bf894f9129d66f2807d8d", trechoExato := "Art. 13 - São planos de residuos sólidos:", inicio := 17753, fim := 17794, linhaInicio := 259, linhaFim := 259, ponteiroJson := "" }]
+theorem salto_art_00351 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_art_00351_evidencias ((BrLaw.saltos [100, 200, 300, 500, 600, 700, 1000, 1300, 1400, 1500, 1600, 1800, 2300, 2400, 2500, 2600, 2700, 2800, 2900, 3200, 3300, 3700, 3800, 4400, 4500, 4600, 4700, 5000]).contains (1000, 1300) = true) := by decide +kernel
 
--- MCR-00352 | LO 2585/1992 | Remissão à norma revogada LO 1494/1984
-def rem_norma_rev_00352_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00352 : BrLaw.avaliar rem_norma_rev_00352_alvo ⟨1, 4200, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00352 | LO 4819/2015 | nao_verificada | Salto na numeração de artigos: Art. 16 seguido de Art. 18
+def salto_art_00352_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "artigo_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-11-24;4819", sourceId := 1897, snapshot := "txt/1897.txt", sha256 := "62acbd763d7a6d027027be954021001f7f8c91273a9bf894f9129d66f2807d8d", trechoExato := "Art. 16 - O plano municipal de gestão integrada de resíduos sólidos", inicio := 19188, fim := 19255, linhaInicio := 287, linhaFim := 287, ponteiroJson := "" }, { papel := "artigo_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-11-24;4819", sourceId := 1897, snapshot := "txt/1897.txt", sha256 := "62acbd763d7a6d027027be954021001f7f8c91273a9bf894f9129d66f2807d8d", trechoExato := "Art. 18 - A elaboração dos planos de gerenciamento de residuos", inicio := 25226, fim := 25288, linhaInicio := 377, linhaFim := 377, ponteiroJson := "" }]
+theorem salto_art_00352 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_art_00352_evidencias ((BrLaw.saltos [100, 200, 300, 500, 600, 700, 1000, 1300, 1400, 1500, 1600, 1800, 2300, 2400, 2500, 2600, 2700, 2800, 2900, 3200, 3300, 3700, 3800, 4400, 4500, 4600, 4700, 5000]).contains (1600, 1800) = true) := by decide +kernel
 
--- MCR-00353 | LO 2562/1991 | Remissão à norma revogada LO 1494/1984
-def rem_norma_rev_00353_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00353 : BrLaw.avaliar rem_norma_rev_00353_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00353 | LO 4819/2015 | nao_verificada | Salto na numeração de artigos: Art. 18 seguido de Art. 23
+def salto_art_00353_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "artigo_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-11-24;4819", sourceId := 1897, snapshot := "txt/1897.txt", sha256 := "62acbd763d7a6d027027be954021001f7f8c91273a9bf894f9129d66f2807d8d", trechoExato := "Art. 18 - A elaboração dos planos de gerenciamento de residuos", inicio := 25226, fim := 25288, linhaInicio := 377, linhaFim := 377, ponteiroJson := "" }, { papel := "artigo_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-11-24;4819", sourceId := 1897, snapshot := "txt/1897.txt", sha256 := "62acbd763d7a6d027027be954021001f7f8c91273a9bf894f9129d66f2807d8d", trechoExato := "Art. 23 - As pessoas físicas ou jurídicas referidas no art. 17 são", inicio := 29205, fim := 29271, linhaInicio := 432, linhaFim := 432, ponteiroJson := "" }]
+theorem salto_art_00353 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_art_00353_evidencias ((BrLaw.saltos [100, 200, 300, 500, 600, 700, 1000, 1300, 1400, 1500, 1600, 1800, 2300, 2400, 2500, 2600, 2700, 2800, 2900, 3200, 3300, 3700, 3800, 4400, 4500, 4600, 4700, 5000]).contains (1800, 2300) = true) := by decide +kernel
 
--- MCR-00354 | LO 2559/1991 | Remissão à norma revogada LO 1494/1984
-def rem_norma_rev_00354_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00354 : BrLaw.avaliar rem_norma_rev_00354_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00354 | LO 4819/2015 | nao_verificada | Salto na numeração de artigos: Art. 29 seguido de Art. 32
+def salto_art_00354_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "artigo_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-11-24;4819", sourceId := 1897, snapshot := "txt/1897.txt", sha256 := "62acbd763d7a6d027027be954021001f7f8c91273a9bf894f9129d66f2807d8d", trechoExato := "Art. 29. São obrigados sob pena de multa no valor de 1/10 do VR a", inicio := 35410, fim := 35475, linhaInicio := 516, linhaFim := 516, ponteiroJson := "" }, { papel := "artigo_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-11-24;4819", sourceId := 1897, snapshot := "txt/1897.txt", sha256 := "62acbd763d7a6d027027be954021001f7f8c91273a9bf894f9129d66f2807d8d", trechoExato := "Art. 32 - A instalação e o funcionamento de empreendimento ou", inicio := 41586, fim := 41647, linhaInicio := 597, linhaFim := 597, ponteiroJson := "" }]
+theorem salto_art_00354 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_art_00354_evidencias ((BrLaw.saltos [100, 200, 300, 500, 600, 700, 1000, 1300, 1400, 1500, 1600, 1800, 2300, 2400, 2500, 2600, 2700, 2800, 2900, 3200, 3300, 3700, 3800, 4400, 4500, 4600, 4700, 5000]).contains (2900, 3200) = true) := by decide +kernel
 
--- MCR-00355 | LO 2523/1991 | Remissão à norma revogada LO 1494/1984
-def rem_norma_rev_00355_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00355 : BrLaw.avaliar rem_norma_rev_00355_alvo ⟨1, 4200, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00355 | LO 4819/2015 | nao_verificada | Salto na numeração de artigos: Art. 33 seguido de Art. 37
+def salto_art_00355_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "artigo_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-11-24;4819", sourceId := 1897, snapshot := "txt/1897.txt", sha256 := "62acbd763d7a6d027027be954021001f7f8c91273a9bf894f9129d66f2807d8d", trechoExato := "Art. 33 - As pessoas juridicas referidas no art. 32 são obrigadas a", inicio := 42000, fim := 42067, linhaInicio := 602, linhaFim := 602, ponteiroJson := "" }, { papel := "artigo_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-11-24;4819", sourceId := 1897, snapshot := "txt/1897.txt", sha256 := "62acbd763d7a6d027027be954021001f7f8c91273a9bf894f9129d66f2807d8d", trechoExato := "Art. 37 - Os resíduos da construção civil e os resíduos volumosos", inicio := 46179, fim := 46244, linhaInicio := 661, linhaFim := 661, ponteiroJson := "" }]
+theorem salto_art_00355 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_art_00355_evidencias ((BrLaw.saltos [100, 200, 300, 500, 600, 700, 1000, 1300, 1400, 1500, 1600, 1800, 2300, 2400, 2500, 2600, 2700, 2800, 2900, 3200, 3300, 3700, 3800, 4400, 4500, 4600, 4700, 5000]).contains (3300, 3700) = true) := by decide +kernel
 
--- MCR-00356 | LO 2507/1991 | Remissão à norma revogada LO 1494/1984
-def rem_norma_rev_00356_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00356 : BrLaw.avaliar rem_norma_rev_00356_alvo ⟨1, 4200, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00356 | LO 4819/2015 | nao_verificada | Salto na numeração de artigos: Art. 38 seguido de Art. 44
+def salto_art_00356_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "artigo_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-11-24;4819", sourceId := 1897, snapshot := "txt/1897.txt", sha256 := "62acbd763d7a6d027027be954021001f7f8c91273a9bf894f9129d66f2807d8d", trechoExato := "Art. 38 - O município poderá fazer a coleta dos resíduos da", inicio := 47101, fim := 47160, linhaInicio := 677, linhaFim := 677, ponteiroJson := "" }, { papel := "artigo_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-11-24;4819", sourceId := 1897, snapshot := "txt/1897.txt", sha256 := "62acbd763d7a6d027027be954021001f7f8c91273a9bf894f9129d66f2807d8d", trechoExato := "Art. 44 - Constitui infração toda ação ou omissão contrária às", inicio := 52556, fim := 52618, linhaInicio := 757, linhaFim := 757, ponteiroJson := "" }]
+theorem salto_art_00356 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_art_00356_evidencias ((BrLaw.saltos [100, 200, 300, 500, 600, 700, 1000, 1300, 1400, 1500, 1600, 1800, 2300, 2400, 2500, 2600, 2700, 2800, 2900, 3200, 3300, 3700, 3800, 4400, 4500, 4600, 4700, 5000]).contains (3800, 4400) = true) := by decide +kernel
 
--- MCR-00357 | LO 2506/1991 | Remissão à norma revogada LO 1494/1984
-def rem_norma_rev_00357_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00357 : BrLaw.avaliar rem_norma_rev_00357_alvo ⟨1, 4200, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00357 | LO 4819/2015 | nao_verificada | Salto na numeração de artigos: Art. 47 seguido de Art. 50
+def salto_art_00357_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "artigo_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-11-24;4819", sourceId := 1897, snapshot := "txt/1897.txt", sha256 := "62acbd763d7a6d027027be954021001f7f8c91273a9bf894f9129d66f2807d8d", trechoExato := "Art. 47 - A aplicação de sanção de qualquer natureza não exonera", inicio := 53668, fim := 53732, linhaInicio := 780, linhaFim := 780, ponteiroJson := "" }, { papel := "artigo_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-11-24;4819", sourceId := 1897, snapshot := "txt/1897.txt", sha256 := "62acbd763d7a6d027027be954021001f7f8c91273a9bf894f9129d66f2807d8d", trechoExato := "Art. 50 - Esta Lei entra em vigor na data de sua publicação.", inicio := 54746, fim := 54806, linhaInicio := 796, linhaFim := 796, ponteiroJson := "" }]
+theorem salto_art_00357 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_art_00357_evidencias ((BrLaw.saltos [100, 200, 300, 500, 600, 700, 1000, 1300, 1400, 1500, 1600, 1800, 2300, 2400, 2500, 2600, 2700, 2800, 2900, 3200, 3300, 3700, 3800, 4400, 4500, 4600, 4700, 5000]).contains (4700, 5000) = true) := by decide +kernel
 
--- MCR-00358 | LO 2497/1991 | Remissão à norma revogada LO 1494/1984
-def rem_norma_rev_00358_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00358 : BrLaw.avaliar rem_norma_rev_00358_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00358 | LO 4819/2015 | nao_verificada | Art. 18 possui apenas § 1º; LC 95/1998, art. 10, II prevê 'Parágrafo único'
+def par_isolado_00358_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "paragrafo_isolado", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-11-24;4819", sourceId := 1897, snapshot := "txt/1897.txt", sha256 := "62acbd763d7a6d027027be954021001f7f8c91273a9bf894f9129d66f2807d8d", trechoExato := "§ 1° - Serão estabelecidos em regulamento:", inicio := 26912, fim := 26954, linhaInicio := 405, linhaFim := 405, ponteiroJson := "" }]
+theorem par_isolado_00358 : BrLaw.Evidencia.RegraSobreDadosExtraidos par_isolado_00358_evidencias (BrLaw.Regras.paragrafoNumeradoIsolado [100] [] = true) := by decide +kernel
 
--- MCR-00359 | LO 2415/1991 | Remissão à norma revogada LO 1494/1984
-def rem_norma_rev_00359_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00359 : BrLaw.avaliar rem_norma_rev_00359_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00359 | LO 4819/2015 | nao_verificada | Salto na numeração de incisos em Art. 18: I seguido de III
+def salto_inc_00359_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-11-24;4819", sourceId := 1897, snapshot := "txt/1897.txt", sha256 := "62acbd763d7a6d027027be954021001f7f8c91273a9bf894f9129d66f2807d8d", trechoExato := "I - descrição do empreendimento ou atividade:", inicio := 25726, fim := 25771, linhaInicio := 384, linhaFim := 384, ponteiroJson := "" }, { papel := "inciso_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-11-24;4819", sourceId := 1897, snapshot := "txt/1897.txt", sha256 := "62acbd763d7a6d027027be954021001f7f8c91273a9bf894f9129d66f2807d8d", trechoExato := "III - observadas as normas estabelecidas pelos órgãos do Sisnama,", inicio := 25951, fim := 26016, linhaInicio := 388, linhaFim := 388, ponteiroJson := "" }]
+theorem salto_inc_00359 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_inc_00359_evidencias ((BrLaw.saltos [100, 300]).contains (100, 300) = true) := by decide +kernel
 
--- MCR-00360 | LO 2314/1990 | Remissão à norma revogada LO 1494/1984
-def rem_norma_rev_00360_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00360 : BrLaw.avaliar rem_norma_rev_00360_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00360 | LO 4819/2015 | nao_verificada | Inciso duplicado em Art. 33, parágrafo único: II, III
+def inc_dup_00360_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_duplicado_1", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-11-24;4819", sourceId := 1897, snapshot := "txt/1897.txt", sha256 := "62acbd763d7a6d027027be954021001f7f8c91273a9bf894f9129d66f2807d8d", trechoExato := "II - Grandes Volumes de Residuos da Construção Civil e Resíduos", inicio := 44097, fim := 44160, linhaInicio := 631, linhaFim := 631, ponteiroJson := "" }, { papel := "inciso_duplicado_2", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-11-24;4819", sourceId := 1897, snapshot := "txt/1897.txt", sha256 := "62acbd763d7a6d027027be954021001f7f8c91273a9bf894f9129d66f2807d8d", trechoExato := "II - Classe B: são os resíduos recicláveis para outras destinações, tais", inicio := 45435, fim := 45507, linhaInicio := 647, linhaFim := 647, ponteiroJson := "" }]
+theorem inc_dup_00360 : BrLaw.Evidencia.RegraSobreDadosExtraidos inc_dup_00360_evidencias ((BrLaw.duplicados [200, 300, 200, 300, 400]).contains 200 = true) := by decide +kernel
 
--- MCR-00361 | LO 2206/1990 | Remissão à norma revogada LO 1494/1984
-def rem_norma_rev_00361_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00361 : BrLaw.avaliar rem_norma_rev_00361_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00361 | LO 4819/2015 | nao_verificada | Inciso duplicado em Art. 38, parágrafo único: II, V
+def inc_dup_00361_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_duplicado_1", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-11-24;4819", sourceId := 1897, snapshot := "txt/1897.txt", sha256 := "62acbd763d7a6d027027be954021001f7f8c91273a9bf894f9129d66f2807d8d", trechoExato := "II - implantação de infraestrutura física e aquisição de equipamentos", inicio := 49090, fim := 49159, linhaInicio := 709, linhaFim := 709, ponteiroJson := "" }, { papel := "inciso_duplicado_2", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-11-24;4819", sourceId := 1897, snapshot := "txt/1897.txt", sha256 := "62acbd763d7a6d027027be954021001f7f8c91273a9bf894f9129d66f2807d8d", trechoExato := "II - catação de residuos passiveis de reciclagem;", inicio := 52153, fim := 52202, linhaInicio := 745, linhaFim := 745, ponteiroJson := "" }]
+theorem inc_dup_00361 : BrLaw.Evidencia.RegraSobreDadosExtraidos inc_dup_00361_evidencias ((BrLaw.duplicados [200, 500, 700, 600, 200, 300, 400, 500]).contains 200 = true) := by decide +kernel
 
--- MCR-00362 | LO 2204/1990 | Remissão à norma revogada LO 1494/1984
+-- MCR-00362 | LO 4819/2015 | nao_verificada | Remissão à norma revogada LO 3515/2003
+def rem_norma_rev_00362_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "remissao_origem", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-11-24;4819", sourceId := 1897, snapshot := "txt/1897.txt", sha256 := "62acbd763d7a6d027027be954021001f7f8c91273a9bf894f9129d66f2807d8d", trechoExato := "Lei 3.515/2003", inicio := 1426, fim := 1440, linhaInicio := 27, linhaFim := 27, ponteiroJson := "" }, { papel := "revogacao_alvo", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2003-12-05;3515", sourceId := 15491, snapshot := "txt/15491.txt", sha256 := "7d4a9dd1b717d160af92a3bce72f6bc7fdc172e0d7c15ba134bd0f81ff81b207", trechoExato := "(Revogada pela Lei", inicio := 54, fim := 72, linhaInicio := 4, linhaFim := 4, ponteiroJson := "" }]
 def rem_norma_rev_00362_alvo : BrLaw.Norma :=
   { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00362 : BrLaw.avaliar rem_norma_rev_00362_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+theorem rem_norma_rev_00362 : BrLaw.Evidencia.RegraSobreDadosExtraidos rem_norma_rev_00362_evidencias (BrLaw.avaliar rem_norma_rev_00362_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada) := by decide +kernel
 
--- MCR-00363 | LO 2157/1989 | Data inexistente: 31/11/1989
-theorem data_imp_00363 : BrLaw.Texto.dataValida 31 11 1989 = false := by decide +kernel
+-- MCR-00363 | LO 4810/2015 | nao_verificada | Cláusula genérica de revogação vedada após LC 107/2001 (20151111)
+def rev_gen_00363_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "clausula_revogacao_generica", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-11-11;4810", sourceId := 1894, snapshot := "txt/1894.txt", sha256 := "fe735f54946eb53cfb501deebaec1ec404046361f81afbda272692bca83546de", trechoExato := "revogadas as\ndisposições em contrário", inicio := 2868, fim := 2905, linhaInicio := 55, linhaFim := 56, ponteiroJson := "" }, { papel := "data_norma", tipoFonte := .catalogoSapl, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-11-11;4810", sourceId := 1894, snapshot := "catalog.json?source_id=1894", sha256 := "cc1a65c9453bc9103e226b91923e5d3a4e1338b1beb58443e9ca09b9a02a9016", trechoExato := "\"data\":\"2015-11-11\"", inicio := 12, fim := 31, linhaInicio := 1, linhaFim := 1, ponteiroJson := "/data" }]
+theorem rev_gen_00363 : BrLaw.Evidencia.RegraSobreDadosExtraidos rev_gen_00363_evidencias (BrLaw.Regras.clausulaRevogacaoGenericaProibida 20151111 = true) := by decide +kernel
 
--- MCR-00364 | LO 2152/1989 | Artigo duplicado: Art. 3
-theorem dup_00364 : (BrLaw.duplicados [100, 200, 300, 300]).contains 300 = true := by decide +kernel
+-- MCR-00364 | LO 4804/2015 | nao_verificada | Salto na numeração de parágrafos em Art. 6: § 4º seguido de § 6º-A
+def salto_par_00364_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "paragrafo_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-10-22;4804", sourceId := 1889, snapshot := "txt/1889.txt", sha256 := "18d529411730a831fde5b6d5721e8854aef6f33d882325da035ced5672ed7913", trechoExato := "§ 4° - Os representantes a que se refere o inciso II, escolhidos pela", inicio := 6610, fim := 6679, linhaInicio := 100, linhaFim := 100, ponteiroJson := "" }, { papel := "paragrafo_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-10-22;4804", sourceId := 1889, snapshot := "txt/1889.txt", sha256 := "18d529411730a831fde5b6d5721e8854aef6f33d882325da035ced5672ed7913", trechoExato := "§ 6° - A eleição para a escolha das organizações da sociedade civil será", inicio := 6933, fim := 7005, linhaInicio := 104, linhaFim := 104, ponteiroJson := "" }]
+theorem salto_par_00364 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_par_00364_evidencias ((BrLaw.saltos [100, 201, 300, 400, 601, 701, 800, 900]).contains (400, 601) = true) := by decide +kernel
 
--- MCR-00365 | LO 2166/1989 | Remissão à norma revogada LO 1494/1984
-def rem_norma_rev_00365_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00365 : BrLaw.avaliar rem_norma_rev_00365_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00365 | LO 4803/2015 | nao_verificada | Cláusula genérica de revogação vedada após LC 107/2001 (20151016)
+def rev_gen_00365_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "clausula_revogacao_generica", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-10-16;4803", sourceId := 1881, snapshot := "txt/1881.txt", sha256 := "a1841e1fb5610bf81111ba084c5090ce53d77305b7f4158685de22e6a12b4282", trechoExato := "revogadas as\ndisposições em contrário", inicio := 3411, fim := 3448, linhaInicio := 76, linhaFim := 77, ponteiroJson := "" }, { papel := "data_norma", tipoFonte := .catalogoSapl, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-10-16;4803", sourceId := 1881, snapshot := "catalog.json?source_id=1881", sha256 := "214bfd9717c2d1d2b5230734f1db31bb00830f020d0fa1719d674cb38e9812dd", trechoExato := "\"data\":\"2015-10-16\"", inicio := 12, fim := 31, linhaInicio := 1, linhaFim := 1, ponteiroJson := "/data" }]
+theorem rev_gen_00365 : BrLaw.Evidencia.RegraSobreDadosExtraidos rev_gen_00365_evidencias (BrLaw.Regras.clausulaRevogacaoGenericaProibida 20151016 = true) := by decide +kernel
 
--- MCR-00366 | LO 2057/1989 | Remissão à norma revogada LO 1495/1984
-def rem_norma_rev_00366_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00366 : BrLaw.avaliar rem_norma_rev_00366_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00366 | LO 4803/2015 | nao_verificada | Artigo duplicado: Art. 6
+def dup_00366_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "artigo_duplicado", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-10-16;4803", sourceId := 1881, snapshot := "txt/1881.txt", sha256 := "a1841e1fb5610bf81111ba084c5090ce53d77305b7f4158685de22e6a12b4282", trechoExato := "Art. 6º - O prazo e a forma definitiva de pagamento do principal reajustável,", inicio := 2309, fim := 2386, linhaInicio := 53, linhaFim := 53, ponteiroJson := "" }, { papel := "artigo_duplicado", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-10-16;4803", sourceId := 1881, snapshot := "txt/1881.txt", sha256 := "a1841e1fb5610bf81111ba084c5090ce53d77305b7f4158685de22e6a12b4282", trechoExato := "Art. 6º - O prazo e a forma definitiva de pagamento do principal reajustável,", inicio := 2780, fim := 2857, linhaInicio := 67, linhaFim := 67, ponteiroJson := "" }]
+theorem dup_00366 : BrLaw.Evidencia.RegraSobreDadosExtraidos dup_00366_evidencias ((BrLaw.duplicados [100, 200, 300, 400, 500, 600, 600, 700, 800]).contains 600 = true) := by decide +kernel
 
--- MCR-00367 | LO 2002/1989 | Remissão à norma revogada LO 1494/1984
-def rem_norma_rev_00367_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00367 : BrLaw.avaliar rem_norma_rev_00367_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00367 | LO 4797/2015 | nao_verificada | Cláusula genérica de revogação vedada após LC 107/2001 (20150930)
+def rev_gen_00367_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "clausula_revogacao_generica", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-09-30;4797", sourceId := 1876, snapshot := "txt/1876.txt", sha256 := "e0f3cc3756efebfc1102f615a4685c936fee6fa61a78072b3a0d45fe4c69091a", trechoExato := "revogadas as\ndisposições em contrário", inicio := 846, fim := 883, linhaInicio := 17, linhaFim := 18, ponteiroJson := "" }, { papel := "data_norma", tipoFonte := .catalogoSapl, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-09-30;4797", sourceId := 1876, snapshot := "catalog.json?source_id=1876", sha256 := "26f1ae68b89f130aaca3b86e3725d6a5d6eeef8414e6bd86844265d5ec52994c", trechoExato := "\"data\":\"2015-09-30\"", inicio := 12, fim := 31, linhaInicio := 1, linhaFim := 1, ponteiroJson := "/data" }]
+theorem rev_gen_00367 : BrLaw.Evidencia.RegraSobreDadosExtraidos rev_gen_00367_evidencias (BrLaw.Regras.clausulaRevogacaoGenericaProibida 20150930 = true) := by decide +kernel
 
--- MCR-00368 | LO 1799/1988 | Remissão à norma revogada LO 1495/1984
-def rem_norma_rev_00368_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00368 : BrLaw.avaliar rem_norma_rev_00368_alvo ⟨1, 1500, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00368 | LO 4796/2015 | nao_verificada | Cláusula genérica de revogação vedada após LC 107/2001 (20150930)
+def rev_gen_00368_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "clausula_revogacao_generica", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-09-30;4796", sourceId := 1875, snapshot := "txt/1875.txt", sha256 := "4d5d77f514d74df30e79ce1945fcdd2d007d49c6577dbd8fa877cf9e86df54ba", trechoExato := "revogadas\nas disposições em contrário", inicio := 913, fim := 950, linhaInicio := 19, linhaFim := 20, ponteiroJson := "" }, { papel := "data_norma", tipoFonte := .catalogoSapl, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-09-30;4796", sourceId := 1875, snapshot := "catalog.json?source_id=1875", sha256 := "804a9dff857a0567740521b2a22bbc77986015e0bbb0adb06d6a141a3c0dd749", trechoExato := "\"data\":\"2015-09-30\"", inicio := 12, fim := 31, linhaInicio := 1, linhaFim := 1, ponteiroJson := "/data" }]
+theorem rev_gen_00368 : BrLaw.Evidencia.RegraSobreDadosExtraidos rev_gen_00368_evidencias (BrLaw.Regras.clausulaRevogacaoGenericaProibida 20150930 = true) := by decide +kernel
 
--- MCR-00369 | LO 1723/1987 | Remissão à norma revogada LO 1494/1984
-def rem_norma_rev_00369_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00369 : BrLaw.avaliar rem_norma_rev_00369_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00369 | LO 4784/2015 | nao_verificada | Salto na numeração de artigos: Art. 9 seguido de Art. 12
+def salto_art_00369_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "artigo_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-09-03;4784", sourceId := 1860, snapshot := "txt/1860.txt", sha256 := "3d6cbecca9af30ab946743c9c299f7cae3c706692d2355a3a27cf844365b1846", trechoExato := "Art. 9° - Todos os segmentos existentes na comunidade escolar deverão", inicio := 6986, fim := 7055, linhaInicio := 114, linhaFim := 114, ponteiroJson := "" }, { papel := "artigo_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-09-03;4784", sourceId := 1860, snapshot := "txt/1860.txt", sha256 := "3d6cbecca9af30ab946743c9c299f7cae3c706692d2355a3a27cf844365b1846", trechoExato := "Art. 12 - O diretor da instituição é membro nato do Conselho Escolar", inicio := 8382, fim := 8450, linhaInicio := 132, linhaFim := 132, ponteiroJson := "" }]
+theorem salto_art_00369 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_art_00369_evidencias ((BrLaw.saltos [100, 200, 300, 400, 500, 600, 700, 800, 900, 1200, 1400, 1600, 1800, 1900, 2800]).contains (900, 1200) = true) := by decide +kernel
 
--- MCR-00370 | LO 1661/1986 | Remissão à norma revogada LO 1494/1984
-def rem_norma_rev_00370_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00370 : BrLaw.avaliar rem_norma_rev_00370_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00370 | LO 4784/2015 | nao_verificada | Salto na numeração de artigos: Art. 12 seguido de Art. 14
+def salto_art_00370_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "artigo_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-09-03;4784", sourceId := 1860, snapshot := "txt/1860.txt", sha256 := "3d6cbecca9af30ab946743c9c299f7cae3c706692d2355a3a27cf844365b1846", trechoExato := "Art. 12 - O diretor da instituição é membro nato do Conselho Escolar", inicio := 8382, fim := 8450, linhaInicio := 132, linhaFim := 132, ponteiroJson := "" }, { papel := "artigo_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-09-03;4784", sourceId := 1860, snapshot := "txt/1860.txt", sha256 := "3d6cbecca9af30ab946743c9c299f7cae3c706692d2355a3a27cf844365b1846", trechoExato := "Art. 14 - Cada Conselho Escolar deverá elaborar seu Regimento Interno", inicio := 8627, fim := 8696, linhaInicio := 135, linhaFim := 135, ponteiroJson := "" }]
+theorem salto_art_00370 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_art_00370_evidencias ((BrLaw.saltos [100, 200, 300, 400, 500, 600, 700, 800, 900, 1200, 1400, 1600, 1800, 1900, 2800]).contains (1200, 1400) = true) := by decide +kernel
 
--- MCR-00371 | LO 1651/1986 | Remissão à norma revogada LO 1495/1984
-def rem_norma_rev_00371_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00371 : BrLaw.avaliar rem_norma_rev_00371_alvo ⟨1, 1500, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00371 | LO 4784/2015 | nao_verificada | Salto na numeração de artigos: Art. 14 seguido de Art. 16
+def salto_art_00371_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "artigo_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-09-03;4784", sourceId := 1860, snapshot := "txt/1860.txt", sha256 := "3d6cbecca9af30ab946743c9c299f7cae3c706692d2355a3a27cf844365b1846", trechoExato := "Art. 14 - Cada Conselho Escolar deverá elaborar seu Regimento Interno", inicio := 8627, fim := 8696, linhaInicio := 135, linhaFim := 135, ponteiroJson := "" }, { papel := "artigo_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-09-03;4784", sourceId := 1860, snapshot := "txt/1860.txt", sha256 := "3d6cbecca9af30ab946743c9c299f7cae3c706692d2355a3a27cf844365b1846", trechoExato := "Art. 16 - Para o exercício da função de Conselheiro Escolar, não haverá", inicio := 9362, fim := 9433, linhaInicio := 147, linhaFim := 147, ponteiroJson := "" }]
+theorem salto_art_00371 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_art_00371_evidencias ((BrLaw.saltos [100, 200, 300, 400, 500, 600, 700, 800, 900, 1200, 1400, 1600, 1800, 1900, 2800]).contains (1400, 1600) = true) := by decide +kernel
 
--- MCR-00372 | LO 1651/1986 | Remissão à norma revogada LO 1495/1984
-def rem_norma_rev_00372_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00372 : BrLaw.avaliar rem_norma_rev_00372_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00372 | LO 4784/2015 | nao_verificada | Salto na numeração de artigos: Art. 16 seguido de Art. 18
+def salto_art_00372_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "artigo_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-09-03;4784", sourceId := 1860, snapshot := "txt/1860.txt", sha256 := "3d6cbecca9af30ab946743c9c299f7cae3c706692d2355a3a27cf844365b1846", trechoExato := "Art. 16 - Para o exercício da função de Conselheiro Escolar, não haverá", inicio := 9362, fim := 9433, linhaInicio := 147, linhaFim := 147, ponteiroJson := "" }, { papel := "artigo_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-09-03;4784", sourceId := 1860, snapshot := "txt/1860.txt", sha256 := "3d6cbecca9af30ab946743c9c299f7cae3c706692d2355a3a27cf844365b1846", trechoExato := "Art. 18 - Os mandatos cessarão em caso de:", inicio := 10019, fim := 10061, linhaInicio := 154, linhaFim := 154, ponteiroJson := "" }]
+theorem salto_art_00372 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_art_00372_evidencias ((BrLaw.saltos [100, 200, 300, 400, 500, 600, 700, 800, 900, 1200, 1400, 1600, 1800, 1900, 2800]).contains (1600, 1800) = true) := by decide +kernel
 
--- MCR-00373 | LO 1622/1986 | Remissão à norma revogada LO 1495/1984
-def rem_norma_rev_00373_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00373 : BrLaw.avaliar rem_norma_rev_00373_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00373 | LO 4784/2015 | nao_verificada | Salto na numeração de artigos: Art. 19 seguido de Art. 28
+def salto_art_00373_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "artigo_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-09-03;4784", sourceId := 1860, snapshot := "txt/1860.txt", sha256 := "3d6cbecca9af30ab946743c9c299f7cae3c706692d2355a3a27cf844365b1846", trechoExato := "Art. 19 - O funcionamento do Conselho Escolar dar-se-á através de", inicio := 10427, fim := 10492, linhaInicio := 161, linhaFim := 161, ponteiroJson := "" }, { papel := "artigo_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-09-03;4784", sourceId := 1860, snapshot := "txt/1860.txt", sha256 := "3d6cbecca9af30ab946743c9c299f7cae3c706692d2355a3a27cf844365b1846", trechoExato := "Art. 28 - Esta Lei entra em vigor na data de sua publicação.", inicio := 13341, fim := 13401, linhaInicio := 201, linhaFim := 201, ponteiroJson := "" }]
+theorem salto_art_00373 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_art_00373_evidencias ((BrLaw.saltos [100, 200, 300, 400, 500, 600, 700, 800, 900, 1200, 1400, 1600, 1800, 1900, 2800]).contains (1900, 2800) = true) := by decide +kernel
 
--- MCR-00374 | LO 1126/1975 | Remissão à norma revogada LO 1121/1974
-def rem_norma_rev_00374_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00374 : BrLaw.avaliar rem_norma_rev_00374_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00374 | LO 4784/2015 | nao_verificada | Salto na numeração de parágrafos em Art. 8: § 1º seguido de § 3º
+def salto_par_00374_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "paragrafo_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-09-03;4784", sourceId := 1860, snapshot := "txt/1860.txt", sha256 := "3d6cbecca9af30ab946743c9c299f7cae3c706692d2355a3a27cf844365b1846", trechoExato := "§1° - Os alunos matriculados e frequentando o Ensino Fundamental -", inicio := 6385, fim := 6451, linhaInicio := 103, linhaFim := 103, ponteiroJson := "" }, { papel := "paragrafo_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-09-03;4784", sourceId := 1860, snapshot := "txt/1860.txt", sha256 := "3d6cbecca9af30ab946743c9c299f7cae3c706692d2355a3a27cf844365b1846", trechoExato := "§ 3° - Para cada membro efetivo do Conselho Escolar, haverá um", inicio := 6734, fim := 6796, linhaInicio := 107, linhaFim := 107, ponteiroJson := "" }]
+theorem salto_par_00374 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_par_00374_evidencias ((BrLaw.saltos [100, 300]).contains (100, 300) = true) := by decide +kernel
 
--- MCR-00375 | LC 129/2021 | Cláusula genérica de revogação vedada após LC 107/2001 (20210629)
-theorem rev_gen_00375 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20210629 = true := by decide +kernel
+-- MCR-00375 | LO 4784/2015 | nao_verificada | Inciso duplicado em Art. 19, § 2º: II, III
+def inc_dup_00375_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_duplicado_1", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-09-03;4784", sourceId := 1860, snapshot := "txt/1860.txt", sha256 := "3d6cbecca9af30ab946743c9c299f7cae3c706692d2355a3a27cf844365b1846", trechoExato := "II - 01 representante dos profissionais não docentes;", inicio := 12192, fim := 12245, linhaInicio := 184, linhaFim := 184, ponteiroJson := "" }, { papel := "inciso_duplicado_2", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-09-03;4784", sourceId := 1860, snapshot := "txt/1860.txt", sha256 := "3d6cbecca9af30ab946743c9c299f7cae3c706692d2355a3a27cf844365b1846", trechoExato := "II - 01 representante dos profissionais não docentes:", inicio := 12592, fim := 12645, linhaInicio := 189, linhaFim := 189, ponteiroJson := "" }]
+theorem inc_dup_00375 : BrLaw.Evidencia.RegraSobreDadosExtraidos inc_dup_00375_evidencias ((BrLaw.duplicados [100, 200, 300, 200, 300, 400]).contains 200 = true) := by decide +kernel
 
--- MCR-00376 | LC 124/2020 | Cláusula genérica de revogação vedada após LC 107/2001 (20201208)
-theorem rev_gen_00376 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20201208 = true := by decide +kernel
+-- MCR-00376 | LO 4781/2015 | nao_verificada | Inciso duplicado em Art. 6: II
+def inc_dup_00376_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_duplicado_1", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-08-27;4781", sourceId := 1857, snapshot := "txt/1857.txt", sha256 := "e1dd587eafe93ecc899616738baba0e6ab78b91a9d94fcee341d2779f97ec0dc", trechoExato := "II - promover a inserção e a compatibilização das informações", inicio := 3258, fim := 3319, linhaInicio := 64, linhaFim := 64, ponteiroJson := "" }, { papel := "inciso_duplicado_2", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-08-27;4781", sourceId := 1857, snapshot := "txt/1857.txt", sha256 := "e1dd587eafe93ecc899616738baba0e6ab78b91a9d94fcee341d2779f97ec0dc", trechoExato := "II - receber as reclamações de usuários relativas à prestação dos", inicio := 3519, fim := 3584, linhaInicio := 68, linhaFim := 68, ponteiroJson := "" }]
+theorem inc_dup_00376 : BrLaw.Evidencia.RegraSobreDadosExtraidos inc_dup_00376_evidencias ((BrLaw.duplicados [200, 200]).contains 200 = true) := by decide +kernel
 
--- MCR-00377 | LC 118/2019 | Cláusula genérica de revogação vedada após LC 107/2001 (20181219)
-theorem rev_gen_00377 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20181219 = true := by decide +kernel
+-- MCR-00377 | LO 4780/2015 | nao_verificada | Salto na numeração de incisos em Art. 7: I seguido de III
+def salto_inc_00377_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-08-25;4780", sourceId := 1858, snapshot := "txt/1858.txt", sha256 := "777f87ded391e03c5ad74de3c69ae508a9a822713d5a645a3399aa17a751105c", trechoExato := "I - estabelecer diretrizes de sua área;", inicio := 5021, fim := 5060, linhaInicio := 98, linhaFim := 98, ponteiroJson := "" }, { papel := "inciso_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-08-25;4780", sourceId := 1858, snapshot := "txt/1858.txt", sha256 := "777f87ded391e03c5ad74de3c69ae508a9a822713d5a645a3399aa17a751105c", trechoExato := "III - desenvolver estudos e pesquisas visando o aperfeiçoamento das", inicio := 5217, fim := 5284, linhaInicio := 101, linhaFim := 101, ponteiroJson := "" }]
+theorem salto_inc_00377 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_inc_00377_evidencias ((BrLaw.saltos [100, 300, 500]).contains (100, 300) = true) := by decide +kernel
 
--- MCR-00378 | LC 117/2018 | Remissão à norma revogada LC 59/2008
-def rem_norma_rev_00378_alvo : BrLaw.Norma :=
-  { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00378 : BrLaw.avaliar rem_norma_rev_00378_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+-- MCR-00378 | LO 4780/2015 | nao_verificada | Salto na numeração de incisos em Art. 7: III seguido de V
+def salto_inc_00378_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-08-25;4780", sourceId := 1858, snapshot := "txt/1858.txt", sha256 := "777f87ded391e03c5ad74de3c69ae508a9a822713d5a645a3399aa17a751105c", trechoExato := "III - desenvolver estudos e pesquisas visando o aperfeiçoamento das", inicio := 5217, fim := 5284, linhaInicio := 101, linhaFim := 101, ponteiroJson := "" }, { papel := "inciso_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-08-25;4780", sourceId := 1858, snapshot := "txt/1858.txt", sha256 := "777f87ded391e03c5ad74de3c69ae508a9a822713d5a645a3399aa17a751105c", trechoExato := "V - gerenciar e fiscalizar a arrecadação da receita e seu recolhimento.", inicio := 5380, fim := 5451, linhaInicio := 104, linhaFim := 104, ponteiroJson := "" }]
+theorem salto_inc_00378 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_inc_00378_evidencias ((BrLaw.saltos [100, 300, 500]).contains (300, 500) = true) := by decide +kernel
 
--- MCR-00379 | LC 111/2017 | Remissão à norma revogada LC 59/2008
+-- MCR-00379 | LO 4774/2015 | nao_verificada | Remissão à norma revogada LO 4739/2015
+def rem_norma_rev_00379_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "remissao_origem", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-07-15;4774", sourceId := 1850, snapshot := "txt/1850.txt", sha256 := "67647752dacd287111ac4e34953852efba74ce57b49fb95468fde8b2a6252898", trechoExato := "Lei n° 4.739, de 16 de março de 2015", inicio := 305, fim := 341, linhaInicio := 9, linhaFim := 9, ponteiroJson := "" }, { papel := "revogacao_alvo", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2022-04-19;5325", sourceId := 10573, snapshot := "txt/10573.txt", sha256 := "fce00a260b7a938f42aea7a7d57ea23b2a354868560f036c8b9cdc530d3150d3", trechoExato := "revogadas as\ndisposições em contrário, em especial a Lei Municipal n° 4.739 de 16 de março de 2015", inicio := 61694, fim := 61792, linhaInicio := 1097, linhaFim := 1098, ponteiroJson := "" }]
 def rem_norma_rev_00379_alvo : BrLaw.Norma :=
   { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00379 : BrLaw.avaliar rem_norma_rev_00379_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+theorem rem_norma_rev_00379 : BrLaw.Evidencia.RegraSobreDadosExtraidos rem_norma_rev_00379_evidencias (BrLaw.avaliar rem_norma_rev_00379_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada) := by decide +kernel
 
--- MCR-00380 | LC 108/2017 | Cláusula genérica de revogação vedada após LC 107/2001 (20170927)
-theorem rev_gen_00380 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20170927 = true := by decide +kernel
+-- MCR-00380 | LO 4772/2015 | nao_verificada | Salto na numeração de incisos em Art. 3: I seguido de III
+def salto_inc_00380_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-07-02;4772", sourceId := 1847, snapshot := "txt/1847.txt", sha256 := "bfe4743b50eab63301b1bccba161b556a7e0ca01789b7d67dd5c59051b93ebd3", trechoExato := "I - implementar políticas de inclusão social;", inicio := 1369, fim := 1414, linhaInicio := 28, linhaFim := 28, ponteiroJson := "" }, { papel := "inciso_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-07-02;4772", sourceId := 1847, snapshot := "txt/1847.txt", sha256 := "bfe4743b50eab63301b1bccba161b556a7e0ca01789b7d67dd5c59051b93ebd3", trechoExato := "III - modernização na ação governamental;", inicio := 1538, fim := 1579, linhaInicio := 31, linhaFim := 31, ponteiroJson := "" }]
+theorem salto_inc_00380 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_inc_00380_evidencias ((BrLaw.saltos [100, 300, 400, 500, 600, 700, 800]).contains (100, 300) = true) := by decide +kernel
 
--- MCR-00381 | LC 107/2017 | Cláusula genérica de revogação vedada após LC 107/2001 (20170913)
-theorem rev_gen_00381 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20170913 = true := by decide +kernel
+-- MCR-00381 | LO 4772/2015 | nao_verificada | Inciso duplicado em Art. 6: VIII
+def inc_dup_00381_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_duplicado_1", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-07-02;4772", sourceId := 1847, snapshot := "txt/1847.txt", sha256 := "bfe4743b50eab63301b1bccba161b556a7e0ca01789b7d67dd5c59051b93ebd3", trechoExato := "VIII - das Despesas com Pessoal:", inicio := 4426, fim := 4458, linhaInicio := 84, linhaFim := 84, ponteiroJson := "" }, { papel := "inciso_duplicado_2", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-07-02;4772", sourceId := 1847, snapshot := "txt/1847.txt", sha256 := "bfe4743b50eab63301b1bccba161b556a7e0ca01789b7d67dd5c59051b93ebd3", trechoExato := "VIII - da Gestão Patrimonial;", inicio := 4459, fim := 4488, linhaInicio := 85, linhaFim := 85, ponteiroJson := "" }]
+theorem inc_dup_00381 : BrLaw.Evidencia.RegraSobreDadosExtraidos inc_dup_00381_evidencias ((BrLaw.duplicados [100, 200, 300, 400, 500, 800, 800, 900, 1000, 1100, 1200, 1300, 1400, 1500]).contains 800 = true) := by decide +kernel
 
--- MCR-00382 | LC 102/2016 | Cláusula genérica de revogação vedada após LC 107/2001 (20160104)
-theorem rev_gen_00382 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20160104 = true := by decide +kernel
+-- MCR-00382 | LO 4772/2015 | nao_verificada | Salto na numeração de incisos em Art. 6: V seguido de VIII
+def salto_inc_00382_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-07-02;4772", sourceId := 1847, snapshot := "txt/1847.txt", sha256 := "bfe4743b50eab63301b1bccba161b556a7e0ca01789b7d67dd5c59051b93ebd3", trechoExato := "V - das Despesas;", inicio := 4306, fim := 4323, linhaInicio := 79, linhaFim := 79, ponteiroJson := "" }, { papel := "inciso_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-07-02;4772", sourceId := 1847, snapshot := "txt/1847.txt", sha256 := "bfe4743b50eab63301b1bccba161b556a7e0ca01789b7d67dd5c59051b93ebd3", trechoExato := "VIII - das Despesas com Pessoal:", inicio := 4426, fim := 4458, linhaInicio := 84, linhaFim := 84, ponteiroJson := "" }]
+theorem salto_inc_00382 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_inc_00382_evidencias ((BrLaw.saltos [100, 200, 300, 400, 500, 800, 800, 900, 1000, 1100, 1200, 1300, 1400, 1500]).contains (500, 800) = true) := by decide +kernel
 
--- MCR-00383 | LC 102/2016 | Remissão à norma revogada LO 4663/2014
-def rem_norma_rev_00383_alvo : BrLaw.Norma :=
+-- MCR-00383 | LO 4772/2015 | nao_verificada | Inciso duplicado em Art. 10: X
+def inc_dup_00383_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_duplicado_1", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-07-02;4772", sourceId := 1847, snapshot := "txt/1847.txt", sha256 := "bfe4743b50eab63301b1bccba161b556a7e0ca01789b7d67dd5c59051b93ebd3", trechoExato := "X - Quadro Demonstrativo do saldo da dívida fundada (Princípio da", inicio := 6968, fim := 7033, linhaInicio := 131, linhaFim := 131, ponteiroJson := "" }, { papel := "inciso_duplicado_2", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-07-02;4772", sourceId := 1847, snapshot := "txt/1847.txt", sha256 := "bfe4743b50eab63301b1bccba161b556a7e0ca01789b7d67dd5c59051b93ebd3", trechoExato := "X - a demonstração do orçamento de capital de forma demonstrar a", inicio := 7067, fim := 7131, linhaInicio := 133, linhaFim := 133, ponteiroJson := "" }]
+theorem inc_dup_00383 : BrLaw.Evidencia.RegraSobreDadosExtraidos inc_dup_00383_evidencias ((BrLaw.duplicados [200, 300, 400, 500, 600, 700, 1000, 1000, 1100]).contains 1000 = true) := by decide +kernel
+
+-- MCR-00384 | LO 4772/2015 | nao_verificada | Salto na numeração de incisos em Art. 11: VII seguido de IX
+def salto_inc_00384_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-07-02;4772", sourceId := 1847, snapshot := "txt/1847.txt", sha256 := "bfe4743b50eab63301b1bccba161b556a7e0ca01789b7d67dd5c59051b93ebd3", trechoExato := "VII - demonstrativo da renúncia de receita;", inicio := 8228, fim := 8271, linhaInicio := 153, linhaFim := 153, ponteiroJson := "" }, { papel := "inciso_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-07-02;4772", sourceId := 1847, snapshot := "txt/1847.txt", sha256 := "bfe4743b50eab63301b1bccba161b556a7e0ca01789b7d67dd5c59051b93ebd3", trechoExato := "IX - plano de aplicação dos fundos especiais;", inicio := 8420, fim := 8465, linhaInicio := 156, linhaFim := 156, ponteiroJson := "" }]
+theorem salto_inc_00384 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_inc_00384_evidencias ((BrLaw.saltos [100, 200, 300, 400, 500, 600, 700, 900, 1000, 1100, 1200]).contains (700, 900) = true) := by decide +kernel
+
+-- MCR-00385 | LO 4772/2015 | nao_verificada | Alínea duplicada em Art. 32, inciso I: a)
+def ali_dup_00385_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "alinea_duplicada_1", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-07-02;4772", sourceId := 1847, snapshot := "txt/1847.txt", sha256 := "bfe4743b50eab63301b1bccba161b556a7e0ca01789b7d67dd5c59051b93ebd3", trechoExato := "a) conceder qualquer tipo de vantagens que aumente a despesa;", inicio := 19922, fim := 19983, linhaInicio := 349, linhaFim := 349, ponteiroJson := "" }, { papel := "alinea_duplicada_2", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-07-02;4772", sourceId := 1847, snapshot := "txt/1847.txt", sha256 := "bfe4743b50eab63301b1bccba161b556a7e0ca01789b7d67dd5c59051b93ebd3", trechoExato := "a) criar cargo, emprego ou função;", inicio := 20153, fim := 20187, linhaInicio := 353, linhaFim := 353, ponteiroJson := "" }]
+theorem ali_dup_00385 : BrLaw.Evidencia.RegraSobreDadosExtraidos ali_dup_00385_evidencias ((BrLaw.duplicados [100, 200, 300, 100, 500, 600, 700, 800, 900]).contains 100 = true) := by decide +kernel
+
+-- MCR-00386 | LO 4768/2015 | nao_verificada | Cláusula genérica de revogação vedada após LC 107/2001 (20150625)
+def rev_gen_00386_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "clausula_revogacao_generica", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-06-25;4768", sourceId := 1841, snapshot := "txt/1841.txt", sha256 := "df188ce06fa3d4b0d6ccf9e8e95cb60833baa5f7b5e51bfb0a7653eef72b67d5", trechoExato := "revogadas as disposições em contrário", inicio := 1037, fim := 1074, linhaInicio := 30, linhaFim := 30, ponteiroJson := "" }, { papel := "data_norma", tipoFonte := .catalogoSapl, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-06-25;4768", sourceId := 1841, snapshot := "catalog.json?source_id=1841", sha256 := "fbe79dd31605ad962515971068dd883b74b3410d46676ea2bcfd8023169bbf10", trechoExato := "\"data\":\"2015-06-25\"", inicio := 12, fim := 31, linhaInicio := 1, linhaFim := 1, ponteiroJson := "/data" }]
+theorem rev_gen_00386 : BrLaw.Evidencia.RegraSobreDadosExtraidos rev_gen_00386_evidencias (BrLaw.Regras.clausulaRevogacaoGenericaProibida 20150625 = true) := by decide +kernel
+
+-- MCR-00387 | LO 4767/2015 | nao_verificada | Inciso duplicado em Art. 14: V
+def inc_dup_00387_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_duplicado_1", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-06-25;4767", sourceId := 1844, snapshot := "txt/1844.txt", sha256 := "38e4b14cd9635b418f6e4a068eeefad0b8ac8dbaac55647a1b68eb511473edc6", trechoExato := "V - estabelecer diretrizes, apreciar e aprovar os programas anuais e", inicio := 8791, fim := 8859, linhaInicio := 153, linhaFim := 153, ponteiroJson := "" }, { papel := "inciso_duplicado_2", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-06-25;4767", sourceId := 1844, snapshot := "txt/1844.txt", sha256 := "38e4b14cd9635b418f6e4a068eeefad0b8ac8dbaac55647a1b68eb511473edc6", trechoExato := "V - aprovar o plano de aplicação do fundo Municipal de Assistência Social;", inicio := 8920, fim := 8994, linhaInicio := 155, linhaFim := 155, ponteiroJson := "" }]
+theorem inc_dup_00387 : BrLaw.Evidencia.RegraSobreDadosExtraidos inc_dup_00387_evidencias ((BrLaw.duplicados [200, 300, 500, 500, 600, 700, 800, 900, 1000, 1100, 1200, 1400, 1500, 1600, 1700, 1800, 1900, 2000, 2100, 2200, 2300, 2400, 2500, 2600, 2700, 2800, 2900, 3000, 3100, 3200, 3300]).contains 500 = true) := by decide +kernel
+
+-- MCR-00388 | LO 4763/2015 | nao_verificada | Cláusula genérica de revogação vedada após LC 107/2001 (20150624)
+def rev_gen_00388_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "clausula_revogacao_generica", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-06-24;4763", sourceId := 1839, snapshot := "txt/1839.txt", sha256 := "01e6fb22b1ad9df0f4306a4676b2df193a3fee9250cdb9d2f03153075067a215", trechoExato := "revogadas as disposições em contrário", inicio := 1787, fim := 1824, linhaInicio := 37, linhaFim := 37, ponteiroJson := "" }, { papel := "data_norma", tipoFonte := .catalogoSapl, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-06-24;4763", sourceId := 1839, snapshot := "catalog.json?source_id=1839", sha256 := "c3afe9f44ce6fcba89a5764d37901218223063889e4fcdb3b4491d5ec30237fc", trechoExato := "\"data\":\"2015-06-24\"", inicio := 12, fim := 31, linhaInicio := 1, linhaFim := 1, ponteiroJson := "/data" }]
+theorem rev_gen_00388 : BrLaw.Evidencia.RegraSobreDadosExtraidos rev_gen_00388_evidencias (BrLaw.Regras.clausulaRevogacaoGenericaProibida 20150624 = true) := by decide +kernel
+
+-- MCR-00389 | LO 4761/2015 | nao_verificada | Cláusula genérica de revogação vedada após LC 107/2001 (20150608)
+def rev_gen_00389_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "clausula_revogacao_generica", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-06-08;4761", sourceId := 1836, snapshot := "txt/1836.txt", sha256 := "ca94f0cd63358fb3ae7c4369d00f7d73557c31e64666d1b64886b684058aee71", trechoExato := "revogadas as disposições em contrário", inicio := 13031, fim := 13068, linhaInicio := 306, linhaFim := 306, ponteiroJson := "" }, { papel := "data_norma", tipoFonte := .catalogoSapl, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-06-08;4761", sourceId := 1836, snapshot := "catalog.json?source_id=1836", sha256 := "7cc8ed7d4c9b35e1191f906d1b69ce2a26d6867354039b68ecd08c05d3635d64", trechoExato := "\"data\":\"2015-06-08\"", inicio := 12, fim := 31, linhaInicio := 1, linhaFim := 1, ponteiroJson := "/data" }]
+theorem rev_gen_00389 : BrLaw.Evidencia.RegraSobreDadosExtraidos rev_gen_00389_evidencias (BrLaw.Regras.clausulaRevogacaoGenericaProibida 20150608 = true) := by decide +kernel
+
+-- MCR-00390 | LO 4761/2015 | nao_verificada | Inciso duplicado em Art. 3: XVII
+def inc_dup_00390_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_duplicado_1", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-06-08;4761", sourceId := 1836, snapshot := "txt/1836.txt", sha256 := "ca94f0cd63358fb3ae7c4369d00f7d73557c31e64666d1b64886b684058aee71", trechoExato := "XVII — integrar-se a outros órgãos e entidades do sistema nacional de trânsito", inicio := 4441, fim := 4519, linhaInicio := 98, linhaFim := 98, ponteiroJson := "" }, { papel := "inciso_duplicado_2", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-06-08;4761", sourceId := 1836, snapshot := "txt/1836.txt", sha256 := "ca94f0cd63358fb3ae7c4369d00f7d73557c31e64666d1b64886b684058aee71", trechoExato := "XVII — implantar as medidas da Política Nacional de Trânsito e do Programa", inicio := 4784, fim := 4858, linhaInicio := 103, linhaFim := 103, ponteiroJson := "" }]
+theorem inc_dup_00390 : BrLaw.Evidencia.RegraSobreDadosExtraidos inc_dup_00390_evidencias ((BrLaw.duplicados [400, 500, 600, 700, 800, 900, 1000, 1100, 1300, 1400, 1500, 1600, 1700, 1700, 1900, 2000, 2100, 2400, 2500, 2600, 2700, 3000]).contains 1700 = true) := by decide +kernel
+
+-- MCR-00391 | LO 4761/2015 | nao_verificada | Inciso duplicado em Art. 6: VI
+def inc_dup_00391_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_duplicado_1", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-06-08;4761", sourceId := 1836, snapshot := "txt/1836.txt", sha256 := "ca94f0cd63358fb3ae7c4369d00f7d73557c31e64666d1b64886b684058aee71", trechoExato := "VI - Regulamentar sistema de estacionamento público nas principais vias do", inicio := 8577, fim := 8651, linhaInicio := 208, linhaFim := 208, ponteiroJson := "" }, { papel := "inciso_duplicado_2", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-06-08;4761", sourceId := 1836, snapshot := "txt/1836.txt", sha256 := "ca94f0cd63358fb3ae7c4369d00f7d73557c31e64666d1b64886b684058aee71", trechoExato := "VI- Apoiar ações voltadas ao combate ao uso indiscriminado de drogas e", inicio := 8725, fim := 8795, linhaInicio := 211, linhaFim := 211, ponteiroJson := "" }]
+theorem inc_dup_00391 : BrLaw.Evidencia.RegraSobreDadosExtraidos inc_dup_00391_evidencias ((BrLaw.duplicados [400, 500, 600, 600, 700]).contains 600 = true) := by decide +kernel
+
+-- MCR-00392 | LO 4761/2015 | nao_verificada | Inciso duplicado em Art. 7: IV, VI
+def inc_dup_00392_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_duplicado_1", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-06-08;4761", sourceId := 1836, snapshot := "txt/1836.txt", sha256 := "ca94f0cd63358fb3ae7c4369d00f7d73557c31e64666d1b64886b684058aee71", trechoExato := "IV — Integrar-se com os diferentes órgãos públicos para estudos sobre o", inicio := 9430, fim := 9501, linhaInicio := 230, linhaFim := 230, ponteiroJson := "" }, { papel := "inciso_duplicado_2", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-06-08;4761", sourceId := 1836, snapshot := "txt/1836.txt", sha256 := "ca94f0cd63358fb3ae7c4369d00f7d73557c31e64666d1b64886b684058aee71", trechoExato := "IV - Controlar a implantação, manutenção e durabilidade da sinalização;", inicio := 10209, fim := 10280, linhaInicio := 250, linhaFim := 250, ponteiroJson := "" }, { papel := "inciso_duplicado_3", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-06-08;4761", sourceId := 1836, snapshot := "txt/1836.txt", sha256 := "ca94f0cd63358fb3ae7c4369d00f7d73557c31e64666d1b64886b684058aee71", trechoExato := "IV — Elaborar estudos sobre eventos e obras que possam perturbar ou", inicio := 11320, fim := 11387, linhaInicio := 274, linhaFim := 274, ponteiroJson := "" }]
+theorem inc_dup_00392 : BrLaw.Evidencia.RegraSobreDadosExtraidos inc_dup_00392_evidencias ((BrLaw.duplicados [400, 500, 600, 400, 600, 400]).contains 400 = true) := by decide +kernel
+
+-- MCR-00393 | LO 4761/2015 | nao_verificada | Remissão à norma revogada LO 3158/1998
+def rem_norma_rev_00393_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "remissao_origem", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-06-08;4761", sourceId := 1836, snapshot := "txt/1836.txt", sha256 := "ca94f0cd63358fb3ae7c4369d00f7d73557c31e64666d1b64886b684058aee71", trechoExato := "Lei\nMunicipal n.º 3.158, de 16 de junho de 1998", inicio := 9076, fim := 9123, linhaInicio := 217, linhaFim := 218, ponteiroJson := "" }, { papel := "revogacao_alvo", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:1998-06-16;3158", sourceId := 14571, snapshot := "txt/14571.txt", sha256 := "ab219f6772b98e2918005d953f7f2aaab0710710793877fd47149df55d410927", trechoExato := "(Revogada pela Lei", inicio := 52, fim := 70, linhaInicio := 4, linhaFim := 4, ponteiroJson := "" }]
+def rem_norma_rev_00393_alvo : BrLaw.Norma :=
   { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00383 : BrLaw.avaliar rem_norma_rev_00383_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+theorem rem_norma_rev_00393 : BrLaw.Evidencia.RegraSobreDadosExtraidos rem_norma_rev_00393_evidencias (BrLaw.avaliar rem_norma_rev_00393_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada) := by decide +kernel
 
--- MCR-00384 | LC 101/2015 | Cláusula genérica de revogação vedada após LC 107/2001 (20151223)
-theorem rev_gen_00384 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20151223 = true := by decide +kernel
+-- MCR-00394 | LO 4757/2015 | nao_verificada | Cláusula genérica de revogação vedada após LC 107/2001 (20150507)
+def rev_gen_00394_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "clausula_revogacao_generica", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-05-07;4757", sourceId := 1831, snapshot := "txt/1831.txt", sha256 := "be79543f58f35ff44904a50885f00e75c8c7c3fbac58ed7ae28ef04ddcd0612a", trechoExato := "Revogam-se as disposições em contrário", inicio := 960, fim := 998, linhaInicio := 37, linhaFim := 37, ponteiroJson := "" }, { papel := "data_norma", tipoFonte := .catalogoSapl, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-05-07;4757", sourceId := 1831, snapshot := "catalog.json?source_id=1831", sha256 := "92ef8a008ed82ef9870707f97eb06b2ae9b9ad6f81ed6f72d6824a6437c3e3fc", trechoExato := "\"data\":\"2015-05-07\"", inicio := 12, fim := 31, linhaInicio := 1, linhaFim := 1, ponteiroJson := "/data" }]
+theorem rev_gen_00394 : BrLaw.Evidencia.RegraSobreDadosExtraidos rev_gen_00394_evidencias (BrLaw.Regras.clausulaRevogacaoGenericaProibida 20150507 = true) := by decide +kernel
 
--- MCR-00385 | LC 100/2015 | Art. 105-B declara Parágrafo único e parágrafo numerado (LC 95/1998, art. 10, II)
-theorem par_conf_00385 : BrLaw.Regras.conflitoParagrafoUnico [1, 100, 200, 300] = true := by decide +kernel
+-- MCR-00395 | LO 4751/2015 | nao_verificada | Cláusula genérica de revogação vedada após LC 107/2001 (20150424)
+def rev_gen_00395_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "clausula_revogacao_generica", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-04-24;4751", sourceId := 1825, snapshot := "txt/1825.txt", sha256 := "7eb5100da02e6607f1e95aae3b09be1a3ffe599dab4e73cdf64dc1cec24d7daa", trechoExato := "revogadas\nas disposições em contrário", inicio := 2868, fim := 2905, linhaInicio := 66, linhaFim := 67, ponteiroJson := "" }, { papel := "data_norma", tipoFonte := .catalogoSapl, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-04-24;4751", sourceId := 1825, snapshot := "catalog.json?source_id=1825", sha256 := "25ed2001ca6e3b8e2aee9a78e1ab08e21e304070099813b518ed53acdf44669e", trechoExato := "\"data\":\"2015-04-24\"", inicio := 12, fim := 31, linhaInicio := 1, linhaFim := 1, ponteiroJson := "/data" }]
+theorem rev_gen_00395 : BrLaw.Evidencia.RegraSobreDadosExtraidos rev_gen_00395_evidencias (BrLaw.Regras.clausulaRevogacaoGenericaProibida 20150424 = true) := by decide +kernel
 
--- MCR-00386 | LC 97/2015 | Artigo duplicado: Art. 9
-theorem dup_00386 : (BrLaw.duplicados [100, 3200, 1600, 2000, 900, 1801, 1900, 2400, 400, 700, 800, 900, 1000, 1600, 2400, 2500, 2700, 3200, 3300, 4300, 5800, 5900, 6600, 6700, 6900, 7000, 7100, 8600, 9100, 9700, 10100, 10200, 10700, 10900, 12400]).contains 900 = true := by decide +kernel
+-- MCR-00396 | LO 4746/2015 | nao_verificada | Cláusula genérica de revogação vedada após LC 107/2001 (20150325)
+def rev_gen_00396_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "clausula_revogacao_generica", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-03-25;4746", sourceId := 1815, snapshot := "txt/1815.txt", sha256 := "0864dfa499bf25d97eb9696500bf5110d5861ef00bb9a28db9e6234103271b5d", trechoExato := "revogadas as disposições em contrário", inicio := 2473, fim := 2510, linhaInicio := 65, linhaFim := 65, ponteiroJson := "" }, { papel := "data_norma", tipoFonte := .catalogoSapl, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-03-25;4746", sourceId := 1815, snapshot := "catalog.json?source_id=1815", sha256 := "1ef05359a3c18bb63ec2e460bdaa8bcd57b3ee8a84c19a7c7bc3ad37a82418e1", trechoExato := "\"data\":\"2015-03-25\"", inicio := 12, fim := 31, linhaInicio := 1, linhaFim := 1, ponteiroJson := "/data" }]
+theorem rev_gen_00396 : BrLaw.Evidencia.RegraSobreDadosExtraidos rev_gen_00396_evidencias (BrLaw.Regras.clausulaRevogacaoGenericaProibida 20150325 = true) := by decide +kernel
 
--- MCR-00387 | LC 93/2014 | Cláusula genérica de revogação vedada após LC 107/2001 (20141218)
-theorem rev_gen_00387 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20141218 = true := by decide +kernel
-
--- MCR-00388 | LC 91/2013 | Art. 1 declara Parágrafo único e parágrafo numerado (LC 95/1998, art. 10, II)
-theorem par_conf_00388 : BrLaw.Regras.conflitoParagrafoUnico [1, 101, 200, 300] = true := by decide +kernel
-
--- MCR-00389 | LC 87/2013 | Cláusula genérica de revogação vedada após LC 107/2001 (20130627)
-theorem rev_gen_00389 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20130627 = true := by decide +kernel
-
--- MCR-00390 | LC 56/2008 | Cláusula genérica de revogação vedada após LC 107/2001 (20081121)
-theorem rev_gen_00390 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20081121 = true := by decide +kernel
-
--- MCR-00391 | LC 50/2007 | Cláusula genérica de revogação vedada após LC 107/2001 (20071008)
-theorem rev_gen_00391 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20071008 = true := by decide +kernel
-
--- MCR-00392 | LC 42/2005 | Cláusula genérica de revogação vedada após LC 107/2001 (20051208)
-theorem rev_gen_00392 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20051208 = true := by decide +kernel
-
--- MCR-00393 | LC 39/2004 | Cláusula genérica de revogação vedada após LC 107/2001 (20040730)
-theorem rev_gen_00393 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20040730 = true := by decide +kernel
-
--- MCR-00394 | LC 37/2004 | Cláusula genérica de revogação vedada após LC 107/2001 (20040204)
-theorem rev_gen_00394 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20040204 = true := by decide +kernel
-
--- MCR-00395 | LC 36/2003 | Cláusula genérica de revogação vedada após LC 107/2001 (20031222)
-theorem rev_gen_00395 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20031222 = true := by decide +kernel
-
--- MCR-00396 | LC 33/2003 | Cláusula genérica de revogação vedada após LC 107/2001 (20030829)
-theorem rev_gen_00396 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20030829 = true := by decide +kernel
-
--- MCR-00397 | LC 32/2003 | Cláusula genérica de revogação vedada após LC 107/2001 (20030829)
-theorem rev_gen_00397 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20030829 = true := by decide +kernel
-
--- MCR-00398 | LC 31/2003 | Remissão à norma revogada LO 3045/1996
-def rem_norma_rev_00398_alvo : BrLaw.Norma :=
+-- MCR-00397 | LO 4744/2015 | nao_verificada | Remissão à norma revogada LO 2070/1989
+def rem_norma_rev_00397_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "remissao_origem", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-03-25;4744", sourceId := 1817, snapshot := "txt/1817.txt", sha256 := "35e441204ebd5b5035039485170ca1686eaec16ac5a87f113e36aea54d89b22b", trechoExato := "Lei n° 2.070 de 19 de\nsetembro de 1989", inicio := 751, fim := 789, linhaInicio := 14, linhaFim := 15, ponteiroJson := "" }, { papel := "revogacao_alvo", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2022-07-08;5353", sourceId := 10674, snapshot := "txt/10674.txt", sha256 := "cf27a17f61873795d5dc60d1c3d881f45f5988eb90b14f7cd8aef280f48827b5", trechoExato := "revogadas as\ndisposições em contrário, em especial a Lei Municipal n° 2.070, de 19 de setembro de\n1989", inicio := 39036, fim := 39138, linhaInicio := 679, linhaFim := 681, ponteiroJson := "" }]
+def rem_norma_rev_00397_alvo : BrLaw.Norma :=
   { revogada := true, artigos := .leaf, somenteOriginal := .leaf, anexos := .leaf, verificavel := true, anexosOpacos := false }
-theorem rem_norma_rev_00398 : BrLaw.avaliar rem_norma_rev_00398_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada := by decide +kernel
+theorem rem_norma_rev_00397 : BrLaw.Evidencia.RegraSobreDadosExtraidos rem_norma_rev_00397_evidencias (BrLaw.avaliar rem_norma_rev_00397_alvo ⟨1, 0, 0, 0⟩ = .normaRevogada) := by decide +kernel
 
--- MCR-00399 | LC 30/2003 | Cláusula genérica de revogação vedada após LC 107/2001 (20030714)
-theorem rev_gen_00399 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20030714 = true := by decide +kernel
+-- MCR-00398 | LO 4739/2015 | nao_verificada | Salto na numeração de incisos em Art. 10: VIII seguido de X
+def salto_inc_00398_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-03-16;4739", sourceId := 1834, snapshot := "txt/1834.txt", sha256 := "f351d041da8c969a67ba21f8609af7ce01e6f0df3427641a56f919c4544f0f5a", trechoExato := "VIII - Exercer as tarefas e atos administrativos que forem delegados pela", inicio := 6952, fim := 7025, linhaInicio := 123, linhaFim := 123, ponteiroJson := "" }, { papel := "inciso_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-03-16;4739", sourceId := 1834, snapshot := "txt/1834.txt", sha256 := "f351d041da8c969a67ba21f8609af7ce01e6f0df3427641a56f919c4544f0f5a", trechoExato := "X - Respeitar as normas e estrutura organizacional do Poder Legislativo,", inicio := 7239, fim := 7311, linhaInicio := 129, linhaFim := 129, ponteiroJson := "" }]
+theorem salto_inc_00398 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_inc_00398_evidencias ((BrLaw.saltos [100, 200, 300, 400, 500, 600, 700, 800, 1000]).contains (800, 1000) = true) := by decide +kernel
 
--- MCR-00400 | LC 29/2003 | Cláusula genérica de revogação vedada após LC 107/2001 (20030711)
-theorem rev_gen_00400 : BrLaw.Regras.clausulaRevogacaoGenericaProibida 20030711 = true := by decide +kernel
+-- MCR-00399 | LO 4739/2015 | nao_verificada | Salto na numeração de incisos em Art. 13: I seguido de III
+def salto_inc_00399_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-03-16;4739", sourceId := 1834, snapshot := "txt/1834.txt", sha256 := "f351d041da8c969a67ba21f8609af7ce01e6f0df3427641a56f919c4544f0f5a", trechoExato := "I - Promover e acompanhar as atividades de recebimento, pagamento,", inicio := 10104, fim := 10170, linhaInicio := 186, linhaFim := 186, ponteiroJson := "" }, { papel := "inciso_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-03-16;4739", sourceId := 1834, snapshot := "txt/1834.txt", sha256 := "f351d041da8c969a67ba21f8609af7ce01e6f0df3427641a56f919c4544f0f5a", trechoExato := "III - Manifestar-se nos processos administrativos de ordem financeira;", inicio := 10521, fim := 10591, linhaInicio := 192, linhaFim := 192, ponteiroJson := "" }]
+theorem salto_inc_00399 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_inc_00399_evidencias ((BrLaw.saltos [100, 300, 400, 500, 600, 700, 800, 900, 1000, 1100, 1300, 1400, 1500, 1600, 1700, 1800, 1900, 2000, 2100, 2200, 2300]).contains (100, 300) = true) := by decide +kernel
+
+-- MCR-00400 | LO 4739/2015 | nao_verificada | Salto na numeração de incisos em Art. 13: XI seguido de XIII
+def salto_inc_00400_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "inciso_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-03-16;4739", sourceId := 1834, snapshot := "txt/1834.txt", sha256 := "f351d041da8c969a67ba21f8609af7ce01e6f0df3427641a56f919c4544f0f5a", trechoExato := "XI - Realizar perícias, revisão de balanços e de escritas contábeis da", inicio := 11252, fim := 11322, linhaInicio := 206, linhaFim := 206, ponteiroJson := "" }, { papel := "inciso_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-03-16;4739", sourceId := 1834, snapshot := "txt/1834.txt", sha256 := "f351d041da8c969a67ba21f8609af7ce01e6f0df3427641a56f919c4544f0f5a", trechoExato := "XIII - Remeter à Prefeitura, na época própria, para fins orçamentários, a", inicio := 11419, fim := 11492, linhaInicio := 210, linhaFim := 210, ponteiroJson := "" }]
+theorem salto_inc_00400 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_inc_00400_evidencias ((BrLaw.saltos [100, 300, 400, 500, 600, 700, 800, 900, 1000, 1100, 1300, 1400, 1500, 1600, 1700, 1800, 1900, 2000, 2100, 2200, 2300]).contains (1100, 1300) = true) := by decide +kernel
 
 end BrLaw.Achados.Mcr005
