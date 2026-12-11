@@ -2,9 +2,8 @@
 
 ## Generated artifacts (do not edit directly)
 
-- `docs/index.html`: edit `scripts/gen_site.py`, then run `task site`.
 - `BrLaw/Achados/*.lean`, `BrLaw/Achados.lean`, `resultados/*`: edit `scripts/analyze.py` or `scripts/gen_lean.py`, then run `task analyze`.
-- `docs/laws.json`, `docs/search/`, `docs/txt/`, and `data/mcr/` are gitignored generated/cached data.
+- `docs/index.html`, `docs/laws.json`, `docs/search/`, `docs/txt/`, and `data/mcr/` are gitignored generated/cached data (regenerate the site with `task site`).
 
 ## Constraints
 
