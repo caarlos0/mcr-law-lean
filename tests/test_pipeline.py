@@ -4929,6 +4929,19 @@ function runApp(opts = {{}}) {{
   // Achados desc: 9(12), 5(18), 4(4), 3(10,20), 2(11,30), 1(5,25), 0(8,15,22)
   assert.deepEqual(app.allSortedIds(), [12, 18, 4, 10, 20, 11, 30, 5, 25, 8, 15, 22]);
 
+  // Re-clicking active Catálogo tab on page 2 preserves hash, sort controls, page, and rows
+  app.getEl("law-next-btn").dispatchEvent("click");
+  assert.equal(app.evalExpr("catState.page"), 2);
+  assert.deepEqual(app.renderedIds(), [15, 22]);
+  app.getEl("tab-catalog").dispatchEvent("click");
+  assert.equal(app.sandbox.location.hash, "#catalogo?sort=achados&dir=desc");
+  assert.equal(app.evalExpr("catState.page"), 2);
+  assert.equal(app.getEl("law-sort").value, "achados:desc");
+  assert.equal(app.getEl("cat-th-achados").getAttribute("aria-sort"), "descending");
+  assert.deepEqual(app.renderedIds(), [15, 22]);
+  assert.equal(app.getViewEnterCount(), 1);
+  app.getEl("law-prev-btn").dispatchEvent("click");
+
   // Clicking active Achados header toggles to ascending (ties STILL id ascending!)
   app.getEl("cat-sort-achados").dispatchEvent("click");
   assert.equal(app.sandbox.location.hash, "#catalogo?sort=achados&dir=asc");
@@ -5091,6 +5104,37 @@ function runApp(opts = {{}}) {{
   assert.equal(app.evalExpr("catState.ftBusy"), false);
   // Only LO matches rendered, in active achados:desc order: 12 (f=9), 5 (f=1), 15 (f=0)
   assert.deepEqual(app.renderedIds(), [12, 5, 15]);
+}}
+
+// 4. Failed initial laws.json load retries when re-clicking active Catálogo tab and preserves active sort
+{{
+  let attempt = 0;
+  const app = runApp({{
+    hash: "#catalogo?sort=achados&dir=desc",
+    fetch: async url => {{
+      if (url === "laws.json") {{
+        attempt++;
+        if (attempt === 1) throw new Error("network down");
+        return {{ ok: true, json: async () => structuredClone(fixtureLaws) }};
+      }}
+      throw new Error(`unexpected fetch: ${{url}}`);
+    }},
+  }});
+  await new Promise(r => setImmediate(r));
+
+  assert.equal(attempt, 1);
+  assert.equal(app.evalExpr("catState.laws"), null);
+  assert.equal(app.evalExpr("catState.loading"), false);
+  assert.match(app.getEl("law-tbody").innerHTML, /Não foi possível carregar laws\\.json/);
+
+  // Re-click active Catálogo tab -> retries fetch and renders sorted rows
+  app.getEl("tab-catalog").dispatchEvent("click");
+  await new Promise(r => setImmediate(r));
+  assert.equal(attempt, 2);
+  assert.equal(app.sandbox.location.hash, "#catalogo?sort=achados&dir=desc");
+  assert.equal(app.getEl("law-sort").value, "achados:desc");
+  assert.equal(app.getEl("cat-th-achados").getAttribute("aria-sort"), "descending");
+  assert.equal(app.renderedIds()[0], 12);
 }}
 """,
                 encoding="utf-8",

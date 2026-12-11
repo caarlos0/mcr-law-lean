@@ -5126,6 +5126,8 @@ def generate_site(
             closeModalForRoute();
             if (catState.laws) {{
               renderCatalog();
+            }} else if (!catState.loading && !catalogPromise) {{
+              setView("catalog");
             }}
           }} else {{
             setView("catalog");
@@ -5316,7 +5318,9 @@ def generate_site(
       document.getElementById("home-cta-catalog").style.display = "";
     }}
     document.getElementById("tab-home").addEventListener("click", () => navigateHash("#inicio"));
-    document.getElementById("tab-catalog").addEventListener("click", () => navigateHash("#catalogo"));
+    document.getElementById("tab-catalog").addEventListener("click", () => {{
+      navigateHash(activeView === "catalog" && location.hash ? location.hash : "#catalogo");
+    }});
     document.getElementById("tab-audit").addEventListener("click", () => navigateHash("#auditoria"));
     const homeStatsEl = document.getElementById("home-stats");
     const auditStatsEl = document.getElementById("stats");
