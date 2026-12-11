@@ -3164,6 +3164,11 @@ const plain = v => JSON.parse(JSON.stringify(v));
             self.assertNotRegex(css, r"\.home-hero\s+h1\s*\{[^}]*max-width:")
             self.assertNotRegex(css, r"\.home-lead\s*\{[^}]*max-width:")
             self.assertIn('<div class="findings-list" id="tbody"></div>', html)
+            self.assertRegex(
+                css,
+                r"\.evidence-list\s*\{[^}]*grid-template-columns:\s*repeat\(auto-fit,\s*minmax\(min\(100%,\s*260px\),\s*1fr\)\);",
+            )
+            self.assertRegex(css, r"\.evidence-item\s*\{[^}]*min-width:\s*0;")
             self.assertIn('<tr class="law-row" data-open-id=', html)
 
             # Home KPI strip and always-visible explanations panel

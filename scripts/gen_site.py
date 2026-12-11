@@ -1242,10 +1242,11 @@ def generate_site(
     .evidence-list {{
       margin-top: 2px;
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
       gap: 10px 16px;
     }}
     .evidence-item {{
+      min-width: 0;
       border-left: 2px solid var(--border-strong);
       padding-left: 8px;
       font-size: 12px;
