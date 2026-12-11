@@ -1540,6 +1540,13 @@ III - terceiro.
             self.assertRegex(home_html, r"<h1>.+?</h1>")
             self.assertIn("O que este projeto faz", home_html)
             self.assertIn("O que é Lean?", home_html)
+            intro_match = re.search(
+                r"<h2>O que este projeto faz</h2>(.*?)<h2>O que é Lean\?</h2>",
+                home_html,
+                re.S,
+            )
+            self.assertIsNotNone(intro_match)
+            self.assertIn("Lean 4", intro_match.group(1))
             self.assertIn("O que é um achado?", home_html)
             self.assertIn("não decide se uma lei é válida ou inválida", home_html)
             self.assertIn("não substitui decisão judicial", home_html)
