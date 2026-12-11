@@ -1160,7 +1160,9 @@ def _extract_article_fine_ranges(
     return ranges
 
 
-_CLAUSE_ABBREVS = frozenset(("art", "arts", "n", "no", "nos", "inc", "par", "lc", "lo", "fl", "fls", "p"))
+_CLAUSE_ABBREVS = frozenset(
+    ("art", "arts", "n", "no", "nos", "inc", "par", "lc", "lo", "fl", "fls", "p", "etc", "obs", "ex", "cf", "nro", "num")
+)
 _RE_LEADING_PROVISION_HEADING = re.compile(
     r"^[ \t]*(?:"
     r"art(?:igo)?\.?\s*\d{1,4}(?:\s*[º°o])?(?:\s*-\s*[A-Z])?\s*(?:[-–—.]\s*)?|"
@@ -1211,7 +1213,8 @@ def _find_operative_clause_start(text: str, match_start: int, max_scan: int = 40
             start = pos + 1
             while start < match_start and text[start].isspace():
                 start += 1
-            return start, True
+            if start < len(text) and text[start].isupper():
+                return start, True
         if ch == "\n" or pos == floor:
             line_start = pos + 1 if ch == "\n" else pos
             if line_start == 0 or text[line_start - 1] == "\n":

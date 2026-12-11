@@ -14366,6 +14366,30 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
                 None,
             ),
             (
+                "abreviacao_condicional_etc",
+                "Em caso de fraude, omissão etc. fica revogada a Lei nº 10/2010.\n",
+                "Art. 1º Aplica-se a Lei nº 10/2010.\n",
+                "Em caso de fraude",
+            ),
+            (
+                "abreviacao_desconhecida_minuscula",
+                "Salvo decisão adm. fica revogada a Lei nº 10/2010.\n",
+                "Art. 1º Aplica-se a Lei nº 10/2010.\n",
+                "Salvo decisão",
+            ),
+            (
+                "digitos_nao_ascii_revogacao",
+                "Art. 1º Fica revogada a Lei nº 10/٢٠١٠.\n",
+                "Art. 1º Aplica-se a Lei nº 10/2010.\n",
+                None,
+            ),
+            (
+                "digitos_nao_ascii_citacao",
+                "Art. 1º Fica revogada a Lei nº 10/2010.\n",
+                "Art. 1º Aplica-se a Lei nº 10/٢٠١٠.\n",
+                None,
+            ),
+            (
                 "espaco_unicode_nao_suportado",
                 "Art. 1º Fica revogada a Lei\u2003nº 10/2010.\n",
                 "Art. 1º Aplica-se a Lei nº 10/2010.\n",

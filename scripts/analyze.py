@@ -108,19 +108,19 @@ def decode_written_date_strict(quote: str) -> tuple[int, int, int] | None:
 
 SUPPORTED_TIPO_SIGLA = frozenset(("LO", "LC", "LOM", "ELO", "DEC", "RES", "DL"))
 
-# Whitespace class matching `BrLaw.Evidencia.ehEspaco` exactly.
+# Whitespace and digit classes matching `BrLaw.Evidencia` (`ehEspaco` and ASCII `Char.isDigit`).
 _LEAN_WS = r"[ \t\n\r\u00a0]"
 
 
-def _compile_lean_ws_re(pattern: str) -> re.Pattern[str]:
-    return re.compile(pattern.replace(r"\s", _LEAN_WS), re.IGNORECASE)
+def _compile_lean_strict_re(pattern: str) -> re.Pattern[str]:
+    return re.compile(pattern.replace(r"\s", _LEAN_WS).replace(r"\d", "[0-9]"), re.IGNORECASE)
 
 
-_STRICT_ART_HEAD_RE = _compile_lean_ws_re(
+_STRICT_ART_HEAD_RE = _compile_lean_strict_re(
     r"^\s*art(?:igo)?\.?\s*(\d{1,4})(?:\s*[º°o])?(?:\s*-\s*([a-z]))?(?:[\. \t\n\r\u00a0,;\-–—:]|$)"
 )
 
-_STRICT_CITACAO_RE = _compile_lean_ws_re(
+_STRICT_CITACAO_RE = _compile_lean_strict_re(
     r"^\s*"
     r"(?:(?:§\s*(?P<par1>\d{1,3})(?:\s*[º°o])?(?:\s*-\s*(?P<par1_suf>[A-Za-z]))?|"
     r"(?P<par1_u>par[áa]grafo\s+[úu]nico))\s*,?\s*d[oa]\s+)?"
@@ -135,7 +135,7 @@ _STRICT_CITACAO_RE = _compile_lean_ws_re(
     r"\s*$"
 )
 
-_STRICT_REVOGA_ARTIGO_RE = _compile_lean_ws_re(
+_STRICT_REVOGA_ARTIGO_RE = _compile_lean_strict_re(
     r"^\s*(?:ficam?\s+revogad[ao]s?|revogam?-se|revogando-se|revoga)\s+"
     r"(?:(?:o|a)\s+)?art(?:igo)?\.?\s*(?P<art>\d{1,4})(?:\s*[º°o])?(?:\s*-\s*(?P<art_suf>[A-Za-z]))?\s*,?\s+"
     r"d[oa]\s+(?P<tipo>lei\s+complementar|lei\s+municipal|lei\s+ordin[áa]ria|lei)\s+"
@@ -145,7 +145,7 @@ _STRICT_REVOGA_ARTIGO_RE = _compile_lean_ws_re(
     r"\s*\.\s*$"
 )
 
-_STRICT_REVOGA_NORMA_RE = _compile_lean_ws_re(
+_STRICT_REVOGA_NORMA_RE = _compile_lean_strict_re(
     r"^\s*(?:ficam?\s+revogad[ao]s?|revogam?-se|revogando-se|revoga|"
     r"(?:revogadas?|revogando(?:-se)?)\s+as\s+disposi[çc][õo]es\s+em\s+contr[áa]rio\s*,?\s*(?:em\s+especial|especialmente))\s*"
     r"(?:,?\s*(?:na\s+[íi]ntegra|integralmente|em\s+seu\s+inteiro\s+teor|em\s+sua\s+totalidade|totalmente)\s*,?\s*)?"
