@@ -91,6 +91,51 @@ CATEGORY_META = {
         "low",
         "Repete o mesmo número de artigo mais de uma vez dentro da mesma lei.",
     ),
+    "formatacao_artigo_lc95": (
+        "Formatação de artigo (LC 95)",
+        "low",
+        "Formatação de artigo diverge da LC 95/1998, art. 10, I (abreviatura 'Art.', ordinal até 9º e cardinal a partir de 10).",
+    ),
+    "salto_numeracao_artigo": (
+        "Salto de artigo",
+        "low",
+        "Pula número de artigo na sequência da lei (anomalia redacional da LC 95/1998).",
+    ),
+    "paragrafo_unico_numerado": (
+        "§ 1º isolado",
+        "low",
+        "Artigo possui apenas § 1º sem outros parágrafos numerados, quando a LC 95/1998, art. 10, II prevê 'Parágrafo único'.",
+    ),
+    "paragrafo_duplicado": (
+        "Parágrafo duplicado",
+        "low",
+        "Repete o mesmo número de parágrafo dentro do mesmo artigo.",
+    ),
+    "salto_numeracao_paragrafo": (
+        "Salto de parágrafo",
+        "low",
+        "Pula número de parágrafo na sequência do mesmo artigo.",
+    ),
+    "inciso_duplicado": (
+        "Inciso duplicado",
+        "low",
+        "Repete o mesmo algarismo romano de inciso dentro do mesmo dispositivo.",
+    ),
+    "salto_numeracao_inciso": (
+        "Salto de inciso",
+        "low",
+        "Pula algarismo romano de inciso na sequência do mesmo dispositivo.",
+    ),
+    "alinea_duplicada": (
+        "Alínea duplicada",
+        "low",
+        "Repete a mesma letra de alínea dentro do mesmo inciso.",
+    ),
+    "salto_numeracao_alinea": (
+        "Salto de alínea",
+        "low",
+        "Pula letra de alínea na sequência do mesmo inciso.",
+    ),
     "palavra_repetida": (
         "Palavra repetida",
         "low",
