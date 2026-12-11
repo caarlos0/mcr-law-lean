@@ -47,6 +47,7 @@ def _render_module(mod: str, items: list[dict]) -> tuple[str, int]:
         "import BrLaw.Texto",
         "import BrLaw.Historico",
         "import BrLaw.Regras",
+        "import BrLaw.Quorum",
         "",
         "/-!",
         f"# BrLaw.Achados.{mod}",
@@ -194,6 +195,14 @@ def _render_module(mod: str, items: list[dict]) -> tuple[str, int]:
                 f"{payload['por_extenso']} := by decide +kernel"
             )
             count += 1
+        elif cat == "quorum_insuficiente":
+            lines.append(
+                f"theorem {thm} : BrLaw.Quorum.avaliar .{payload['regra']} "
+                f"(some {payload['membros']}) "
+                f"(some ⟨{payload['sim']}, {payload['nao']}, {payload['abstencoes']}⟩) "
+                f"= .insuficiente := by decide +kernel"
+            )
+            count += 1
         elif cat == "multa_faixa_invertida":
             lines.append(
                 f"theorem {thm} : BrLaw.Regras.faixaOrdenada "
@@ -307,6 +316,7 @@ def generate_lean(
         "import BrLaw.Texto",
         "import BrLaw.Historico",
         "import BrLaw.Regras",
+        "import BrLaw.Quorum",
     ]
     for mod in modules:
         root_lines.append(f"import BrLaw.Achados.{mod}")

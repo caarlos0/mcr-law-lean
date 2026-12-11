@@ -9,6 +9,13 @@ from pathlib import Path
 
 from scripts.desig import decode_alinea, decode_artigo, decode_inciso, decode_paragrafo
 from scripts.parse_norma import ParsedArtigo, ParsedNorma
+from scripts.quorum import (
+    RULE_LABELS,
+    QuorumConfig,
+    eligible_approved_shortfall_rounds,
+    evaluate_corpus_quorum,
+    write_quorum_report,
+)
 from scripts.sources.sapl import NormaMeta
 
 LC95_EFFECTIVE_DATE = 19980528
@@ -102,6 +109,9 @@ def _scope_label(art_desig: int, par_desig: int = 0, inc_desig: int = 0) -> str:
 def analyze_corpus(
     catalog: list[NormaMeta],
     parsed_by_urn: dict[str, ParsedNorma],
+    quorum_config: QuorumConfig | dict | None = None,
+    votacoes: list[dict] | dict | None = None,
+    incomplete_materia_ids: list[int] | set[int] | None = None,
 ) -> tuple[list[Achado], dict]:
     """Analyze parsed norms and return (findings, summary)."""
     by_key: dict[tuple[str, str, int], NormaMeta] = {}
@@ -1084,6 +1094,62 @@ def analyze_corpus(
                     )
                 )
 
+    by_urn = {m.urn: m for m in catalog}
+    quorum_summary: dict | None = None
+    if quorum_config is not None or votacoes is not None:
+        quorum_report = evaluate_corpus_quorum(
+            catalog,
+            quorum_config=quorum_config,
+            votacoes=votacoes,
+            incomplete_materia_ids=incomplete_materia_ids,
+        )
+        quorum_summary = quorum_report["resumo"]
+        for entry in quorum_report["registros"]:
+            meta = by_urn.get(entry["urn"])
+            if meta is None:
+                continue
+            regra_label = RULE_LABELS.get(entry["regra"], str(entry["regra"]))
+            for rnd in eligible_approved_shortfall_rounds(entry):
+                aid, thm = next_id("quorum")
+                payload = {
+                    "regra": entry["regra"],
+                    "membros": entry["membros"],
+                    "sim": rnd["sim"],
+                    "nao": rnd["nao"],
+                    "abstencoes": rnd["abstencoes"],
+                    "limiar": entry["limiar"],
+                    "materia_id": entry["materia_id"],
+                    "votacao_id": rnd["votacao_id"],
+                }
+                if rnd.get("turno"):
+                    payload["turno"] = rnd["turno"]
+                achados.append(
+                    Achado(
+                        id=aid,
+                        categoria="quorum_insuficiente",
+                        grau="certo",
+                        urn_origem=meta.urn,
+                        norma_origem=entry["norma"],
+                        url_origem=meta.url_norma,
+                        urn_alvo=meta.urn,
+                        norma_alvo=entry["norma"],
+                        url_alvo=meta.url_norma,
+                        artigo=0,
+                        paragrafo=0,
+                        detalhe=(
+                            f"Votação aprovada com {rnd['sim']} votos sim, abaixo do limiar de "
+                            f"{entry['limiar']} ({regra_label}, {entry['membros']} membros)"
+                        ),
+                        trecho=(
+                            f"SAPL ({rnd['resultado_sapl']}): sim={rnd['sim']}, "
+                            f"nao={rnd['nao']}, abstencoes={rnd['abstencoes']} "
+                            f"(matéria {entry['materia_id']}, votação {rnd['votacao_id']})"
+                        ),
+                        teorema=thm,
+                        payload=payload,
+                    )
+                )
+
     # 6. Fine-range ordering and high-confidence incompatibility checks
     fine_audit_ranges: list[dict] = []
     fine_audit_pairs: list[dict] = []
@@ -1328,7 +1394,6 @@ def analyze_corpus(
     for a in achados:
         by_cat[a.categoria] = by_cat.get(a.categoria, 0) + 1
 
-    by_urn = {m.urn: m for m in catalog}
     revogadas_map: dict[str, str] = {}
     for target_urn, revokers in revogada_norma.items():
         target_meta = by_urn.get(target_urn)
@@ -1363,10 +1428,17 @@ def analyze_corpus(
         "revogadas": revogadas_map,
         "faixas_multa": fine_audit,
     }
+    if quorum_summary is not None:
+        summary["quorum"] = quorum_summary
     return achados, summary
 
 
-def write_results(achados: list[Achado], summary: dict, out_dir: Path) -> None:
+def write_results(
+    achados: list[Achado],
+    summary: dict,
+    out_dir: Path,
+    quorum_report: dict | None = None,
+) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "achados.json").write_text(
         json.dumps([asdict(a) for a in achados], ensure_ascii=False, indent=2),
@@ -1386,6 +1458,8 @@ def write_results(achados: list[Achado], summary: dict, out_dir: Path) -> None:
         json.dumps(summary_compact, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
+    if quorum_report is not None:
+        write_quorum_report(quorum_report, out_dir)
     csv_fields = [
         "id",
         "categoria",

@@ -461,6 +461,132 @@ Art. 2º Esta Lei entra em vigor na data de sua publicação.
                 "orcamento",
             )
 
+    def test_quorum_integration_findings_lean_and_site(self) -> None:
+        lc_fail_approved = NormaMeta(
+            urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:2024-04-12;151",
+            source_id=1501,
+            tipo_id=2,
+            tipo_sigla="LC",
+            tipo_descricao="Lei Complementar",
+            numero="151",
+            ano=2024,
+            data="2024-04-12",
+            data_publicacao="2024-04-13",
+            ementa="LC aprovada abaixo do quórum.",
+            url_norma="https://sapl.example.invalid/norma/1501",
+            url_pdf=None,
+            materia_id=9002,
+        )
+        lc_fail_rejected = NormaMeta(
+            urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:2024-04-15;152",
+            source_id=1502,
+            tipo_id=2,
+            tipo_sigla="LC",
+            tipo_descricao="Lei Complementar",
+            numero="152",
+            ano=2024,
+            data="2024-04-15",
+            data_publicacao="2024-04-16",
+            ementa="LC rejeitada abaixo do quórum (não deve gerar achado).",
+            url_norma="https://sapl.example.invalid/norma/1502",
+            url_pdf=None,
+            materia_id=9006,
+        )
+        lc_invalid = NormaMeta(
+            urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:2024-06-01;153",
+            source_id=1503,
+            tipo_id=2,
+            tipo_sigla="LC",
+            tipo_descricao="Lei Complementar",
+            numero="153",
+            ano=2024,
+            data="2024-06-01",
+            data_publicacao="2024-06-02",
+            ementa="LC com contagem inválida (não deve gerar achado).",
+            url_norma="https://sapl.example.invalid/norma/1503",
+            url_pdf=None,
+            materia_id=9004,
+        )
+        lc_missing = NormaMeta(
+            urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:2024-07-01;154",
+            source_id=1504,
+            tipo_id=2,
+            tipo_sigla="LC",
+            tipo_descricao="Lei Complementar",
+            numero="154",
+            ano=2024,
+            data="2024-07-01",
+            data_publicacao="2024-07-02",
+            ementa="LC sem registro de votação (desconhecido, não gera achado).",
+            url_norma="https://sapl.example.invalid/norma/1504",
+            url_pdf=None,
+            materia_id=9005,
+        )
+
+        quorum_config = {"membros": 13, "regras_por_tipo": {"LC": "maioriaAbsoluta"}}
+        votacoes = [
+            {
+                "id": 7002,
+                "materia": 9002,
+                "numero_votos_sim": 6,
+                "numero_votos_nao": 5,
+                "numero_votos_abstencoes": 1,
+                "resultado_nome": "Aprovado",
+                "resultado_natureza": "A",
+            },
+            {
+                "id": 7006,
+                "materia": 9006,
+                "numero_votos_sim": 4,
+                "numero_votos_nao": 8,
+                "numero_votos_abstencoes": 0,
+                "resultado_nome": "Rejeitado",
+                "resultado_natureza": "R",
+            },
+            {
+                "id": 7005,
+                "materia": 9004,
+                "numero_votos_sim": 8,
+                "numero_votos_nao": 4,
+                "numero_votos_abstencoes": 2,
+                "resultado_nome": "Aprovado",
+                "resultado_natureza": "A",
+            },
+        ]
+
+        achados, summary = analyze_corpus(
+            [lc_fail_approved, lc_fail_rejected, lc_invalid, lc_missing],
+            {},
+            quorum_config=quorum_config,
+            votacoes=votacoes,
+        )
+        quorum_achados = [a for a in achados if a.categoria == "quorum_insuficiente"]
+        self.assertEqual(len(quorum_achados), 1)
+        self.assertEqual(quorum_achados[0].norma_origem, "LC 151/2024")
+        self.assertEqual(summary["quorum"]["insuficiente"], 2)
+        self.assertEqual(summary["quorum"]["insuficiente_aprovado"], 1)
+        self.assertEqual(summary["quorum"]["dadosInvalidos"], 1)
+        self.assertEqual(summary["quorum"]["desconhecido"], 1)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out_dir = root / "resultados"
+            write_results(achados, summary, out_dir)
+            n = generate_lean(out_dir / "achados.json", root, module_name="Mcr")
+            self.assertEqual(n, 1)
+            lean_code = (root / "BrLaw" / "Achados" / "Mcr.lean").read_text(encoding="utf-8")
+            self.assertIn("import BrLaw.Quorum", lean_code)
+            self.assertIn(
+                "BrLaw.Quorum.avaliar .maioriaAbsoluta (some 13) (some ⟨6, 5, 1⟩) = .insuficiente := by decide +kernel",
+                lean_code,
+            )
+
+            site_rows = generate_site(out_dir, root / "docs" / "index.html")
+            self.assertEqual(site_rows, 1)
+            html = (root / "docs" / "index.html").read_text(encoding="utf-8")
+            self.assertIn("quorum_insuficiente", html)
+            self.assertIn("Quórum insuficiente", html)
+
     def _mk_meta(self, sid: int, data: str = "2024-06-15", ano: int = 2024) -> NormaMeta:
         return NormaMeta(
             urn=f"urn:lex:br;parana;marechal.candido.rondon:municipal:lei:{data};{sid}",
