@@ -2033,7 +2033,8 @@ III - terceiro.
             self.assertGreater(html.index('<footer class="site-foot">'), html.rindex("</main>"))
 
             # Home headings, plain-language disclaimer, and CTA hash anchors
-            self.assertRegex(home_html, r"<h1>.+?</h1>")
+            self.assertIn("<h1>Auditoria da legislação municipal</h1>", home_html)
+            self.assertNotIn("em linguagem clara", html.lower())
             self.assertNotIn("home-eyebrow", home_html)
             self.assertNotIn("home-section-kicker", home_html)
             self.assertNotIn("Metodologia", home_html)
@@ -2045,16 +2046,34 @@ III - terceiro.
                 re.S,
             )
             self.assertIsNotNone(intro_match)
-            self.assertIn("Lean 4", intro_match.group(1))
+            intro_html = intro_match.group(1)
+            intro_text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", intro_html)).strip()
+            self.assertEqual(
+                intro_text,
+                "Coleta as leis públicas do SAPL da Câmara, extrai o texto para consulta aberta e confere "
+                "regras objetivas (datas impossíveis, artigos duplicados, somas orçamentárias erradas e "
+                "citações a leis revogadas) usando Lean 4.",
+            )
+            self.assertIn(
+                '<a href="https://sapl.marechalcandidorondon.pr.leg.br/" target="_blank" rel="noopener noreferrer">'
+                '<abbr title="Sistema de Apoio ao Processo Legislativo">SAPL</abbr></a>',
+                intro_html,
+            )
+            self.assertIn(
+                '<a href="https://lean-lang.org/" target="_blank" rel="noopener noreferrer"><i>Lean 4</i></a>',
+                intro_html,
+            )
             self.assertIn("O que é um achado?", home_html)
             self.assertIn("não decide se uma lei é válida ou inválida", home_html)
             self.assertIn("não substitui decisão judicial", home_html)
             self.assertNotIn("Uma mesma norma pode ter múltiplos achados.", home_html)
             self.assertIn("Uma mesma norma pode ter múltiplos achados.", audit_html)
             self.assertIn(
-                "A auditoria aplica regras aos dados extraídos. Os selos indicam extração, verificação de uma proposição pelo Lean ou falta de registro. Nenhum selo garante a fidelidade do PDF, OCR ou dos metadados do SAPL.",
+                'A auditoria aplica regras aos dados extraídos. Os selos indicam extração, verificação de uma proposição pelo Lean ou falta de registro. Nenhum selo garante a fidelidade do <abbr title="Portable Document Format">PDF</abbr>, <abbr title="Reconhecimento Óptico de Caracteres">OCR</abbr> ou dos metadados do <abbr title="Sistema de Apoio ao Processo Legislativo">SAPL</abbr>.',
                 audit_html,
             )
+            self.assertIn('<option value="ELO">Emenda à Lei Orgânica (ELO)</option>', html)
+            self.assertIn('ELO: "Emenda à Lei Orgânica"', html)
             self.assertIn('class="btn-primary" id="home-cta-audit" href="#auditoria"', home_html)
             self.assertIn('class="btn-secondary" id="home-cta-catalog" href="#catalogo"', home_html)
             self.assertNotIn("BrLaw", home_html)
@@ -2084,8 +2103,11 @@ III - terceiro.
             for main_html in mains:
                 self.assertNotIn('id="glossary"', main_html)
                 self.assertNotIn('id="glossary-count"', main_html)
-            self.assertIn("LC 95/1998", home_html)
+            self.assertIn('<abbr title="Lei Complementar">LC</abbr> 95/1998', home_html)
             self.assertIn("LC 107/2001", home_html)
+            self.assertIn("<cite>Lei Complementar nº 95/1998</cite>", home_html)
+            self.assertIn("<cite>Lei Complementar nº 107/2001</cite>", home_html)
+            self.assertIn('<abbr title="Uniform Resource Name">URN</abbr>', home_html)
             self.assertIn("LexML URN", home_html)
             self.assertIn("decide +kernel", home_html)
             self.assertNotIn("<footer", audit_html)
@@ -2099,9 +2121,14 @@ III - terceiro.
             self.assertIn("O que significa cada categoria", details_body)
             self.assertIn('id="glossary"', details_body)
             self.assertIn('id="glossary-count"', details_body)
-            self.assertIn("LC 95/1998", details_body)
-            self.assertIn("LC 107/2001", details_body)
-            self.assertIn("SAPL Câmara Municipal", foot_html)
+            self.assertIn(
+                '<span id="glossary-count"></span><cite><abbr title="Lei Complementar">LC</abbr> 95/1998</cite> · <cite>LC 107/2001</cite>',
+                details_body,
+            )
+            self.assertIn(
+                '<abbr title="Sistema de Apoio ao Processo Legislativo">SAPL</abbr> da Câmara Municipal',
+                foot_html,
+            )
             self.assertIn("GitHub", foot_html)
             self.assertNotIn("Padrão:", foot_html)
             self.assertNotIn("Prova:", foot_html)
@@ -3106,7 +3133,7 @@ assert.match(
 // Truly unresolved external target keeps external href + target=_blank
 assert.match(
   cardsHtml,
-  /<span class="finding-laws"><a href="#auditoria\\?norma=101&amp;achado=MCR-00063" data-open-id="101" data-finding-id="MCR-00063" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101">LO 101\\/2020<\\/a> para <a href="https:\\/\\/external\\.example\\.org\\/norma\\/999" target="_blank" rel="noopener">LO 999\\/1999<\\/a><\\/span>/
+  /<span class="finding-laws"><a href="#auditoria\\?norma=101&amp;achado=MCR-00063" data-open-id="101" data-finding-id="MCR-00063" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101">LO 101\\/2020<\\/a> para <a href="https:\\/\\/external\\.example\\.org\\/norma\\/999" target="_blank" rel="noopener noreferrer">LO 999\\/1999<\\/a><\\/span>/
 );
 // Unresolved target with no URL renders plain text
 assert.match(
@@ -3121,7 +3148,7 @@ assert.match(
 // Ambiguous URN and shared catalog URL fall back to external links (never guessed)
 assert.match(
   cardsHtml,
-  /<span class="finding-laws"><a href="https:\\/\\/example\\.org\\/norma\\/11401" target="_blank" rel="noopener">LO 9000\\/2025<\\/a> para <a href="https:\\/\\/example\\.org\\/norma\\/shared" target="_blank" rel="noopener">LO 9001\\/2025<\\/a><\\/span>/
+  /<span class="finding-laws"><a href="https:\\/\\/example\\.org\\/norma\\/11401" target="_blank" rel="noopener noreferrer">LO 9000\\/2025<\\/a> para <a href="https:\\/\\/example\\.org\\/norma\\/shared" target="_blank" rel="noopener noreferrer">LO 9001\\/2025<\\/a><\\/span>/
 );
 
 // 10. Plain click, in-place open preserving filters/page & #tbody, user close stripping norma/achado, Back, same-hash reopen, modified clicks, cold load, invalid IDs
@@ -4643,30 +4670,44 @@ function runApp(opts = {{}}) {{
             generate_site(res_dir, out_html, data_dir=data_dir)
             html = out_html.read_text(encoding="utf-8")
 
-            # Exact anchor labels without ↗
+            # Exact anchor labels without ↗ and consistent rel="noopener noreferrer"
+            self.assertIn(
+                '<a href="https://sapl.marechalcandidorondon.pr.leg.br/" target="_blank" rel="noopener noreferrer">'
+                '<abbr title="Sistema de Apoio ao Processo Legislativo">SAPL</abbr></a>',
+                html,
+            )
+            self.assertIn(
+                '<a href="https://lean-lang.org/" target="_blank" rel="noopener noreferrer"><i>Lean 4</i></a>',
+                html,
+            )
             self.assertRegex(
                 html,
-                r'<a href="[^"]+" target="_blank" rel="noopener">Ver provas em Lean 4\.36</a>',
+                r'<a href="[^"]+" target="_blank" rel="noopener noreferrer">Ver provas em Lean 4\.36</a>',
             )
             foot_match = re.search(r'<footer class="site-foot">(.*?)</footer>', html, re.S)
             self.assertIsNotNone(foot_match)
             foot_html = foot_match.group(1)
             self.assertRegex(
                 foot_html,
-                r'<a href="https://sapl\.marechalcandidorondon\.pr\.leg\.br/" target="_blank" rel="noopener">SAPL Câmara Municipal</a>',
+                r'<a href="https://sapl\.marechalcandidorondon\.pr\.leg\.br/" target="_blank" rel="noopener noreferrer">'
+                r'<abbr title="Sistema de Apoio ao Processo Legislativo">SAPL</abbr> da Câmara Municipal</a>',
             )
             self.assertRegex(
                 foot_html,
-                r'<a href="[^"]+" target="_blank" rel="noopener">GitHub</a>',
+                r'<a href="[^"]+" target="_blank" rel="noopener noreferrer">GitHub</a>',
             )
             self.assertIn(
-                '<a class="badge-btn" id="modal-sapl" href="#" target="_blank" rel="noopener">SAPL</a>',
+                '<a class="badge-btn" id="modal-sapl" href="#" target="_blank" rel="noopener noreferrer" '
+                'aria-label="Abrir norma no SAPL (Sistema de Apoio ao Processo Legislativo)" '
+                'title="Sistema de Apoio ao Processo Legislativo">SAPL</a>',
                 html,
             )
             self.assertIn(
-                '<a class="badge-btn" id="modal-pdf" href="#" target="_blank" rel="noopener">PDF</a>',
+                '<a class="badge-btn" id="modal-pdf" href="#" target="_blank" rel="noopener noreferrer" '
+                'aria-label="Abrir documento oficial em PDF" title="Documento oficial em PDF">PDF</a>',
                 html,
             )
+            self.assertNotIn('rel="noopener"', html)
             self.assertNotIn("↗", html)
             self.assertNotIn("→", html)
 
@@ -4797,7 +4838,7 @@ const auditHtml = getEl("tbody").innerHTML;
 assert.doesNotMatch(auditHtml, /→/);
 assert.match(
   auditHtml,
-  /<a href="#auditoria\\?norma=101&amp;achado=MCR-00001" data-open-id="101" data-finding-id="MCR-00001" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101">LO 100\\/2020<\\/a> para <a href="https:\\/\\/example\\.org\\/norma\\/10" target="_blank" rel="noopener">LO 10\\/2010<\\/a>/
+  /<a href="#auditoria\\?norma=101&amp;achado=MCR-00001" data-open-id="101" data-finding-id="MCR-00001" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101">LO 100\\/2020<\\/a> para <a href="https:\\/\\/example\\.org\\/norma\\/10" target="_blank" rel="noopener noreferrer">LO 10\\/2010<\\/a>/
 );
 
 // 2. Catálogo renders NORMA anchor with catalog-law-link class
@@ -8283,8 +8324,8 @@ class TestLegislatureRankings(unittest.TestCase):
             self.assertIn(".legislature-chart", html)
             self.assertRegex(html, r"#legislature-panel\[hidden\],\s*#home-legislature-panel\[hidden\]\s*\{\s*display:\s*none;\s*\}")
             self.assertNotIn("box-shadow", html)
-            self.assertIn("SAPL (legislaturas oficiais)</a>", html)
-            self.assertIn("Prefeitura (galeria de prefeitos)</a>", html)
+            self.assertIn('target="_blank" rel="noopener noreferrer">SAPL (legislaturas oficiais)</a>', html)
+            self.assertIn('target="_blank" rel="noopener noreferrer">Prefeitura (galeria de prefeitos)</a>', html)
             self.assertNotIn("SAPL (legislaturas oficiais) ↗", html)
             self.assertNotIn("Prefeitura (galeria de prefeitos) ↗", html)
             self.assertIn('id="home-legislature-audit-link" href="#auditoria">Ver detalhes na auditoria</a>', html)
@@ -8584,8 +8625,8 @@ assert.equal(full.getEl("legislature-meta").textContent, "Top 3 de 16 legislatur
 assert.ok(!full.getEl("legislature-meta").textContent.includes("Dados até"));
 assert.ok(homeSource.innerHTML.includes("Dados até"));
 assert.ok(source.innerHTML.includes("Dados até"));
-assert.ok(homeSource.innerHTML.includes("SAPL (legislaturas oficiais)"));
-assert.ok(homeSource.innerHTML.includes("Prefeitura (galeria de prefeitos)"));
+assert.ok(homeSource.innerHTML.includes('target="_blank" rel="noopener noreferrer">SAPL (legislaturas oficiais)</a>'));
+assert.ok(homeSource.innerHTML.includes('target="_blank" rel="noopener noreferrer">Prefeitura (galeria de prefeitos)</a>'));
 assert.ok(!homeSource.innerHTML.includes("↗"));
 assert.ok(!homeSource.innerHTML.includes("→"));
 assert.ok(!full.html.includes('id="home-legislature-metric-total"'));
