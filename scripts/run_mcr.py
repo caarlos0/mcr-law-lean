@@ -17,7 +17,6 @@ import json
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 import threading
 
 try:
@@ -115,14 +114,16 @@ _PUBLISH_LOCKS: dict[str, threading.Lock] = {}
 @contextmanager
 def _repo_publish_lock(repo_root: Path) -> Iterator[None]:
     """Serialize output generation, Lean verification, and promotion per checkout."""
-    key = hashlib.sha256(str(repo_root.resolve()).encode("utf-8")).hexdigest()[:16]
+    resolved_root = repo_root.resolve()
+    key = str(resolved_root)
     with _PUBLISH_LOCKS_GUARD:
         thread_lock = _PUBLISH_LOCKS.setdefault(key, threading.Lock())
     with thread_lock:
         if fcntl is None:
             yield
             return
-        lock_path = Path(tempfile.gettempdir()) / f"mcr-law-lean-{key}.lock"
+        lock_path = resolved_root / ".lake" / "run_mcr.lock"
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
         with lock_path.open("a+", encoding="utf-8") as fh:
             fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
             try:

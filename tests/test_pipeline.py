@@ -9,8 +9,10 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -2715,6 +2717,102 @@ class TestNegativeControlsAndEvidence(unittest.TestCase):
                 json.loads((out_dir / "achados.json").read_text(encoding="utf-8"))[0]["evidencia"],
                 "structurally_checked",
             )
+
+    def test_verify_lean_serializes_separate_processes_with_different_tmpdir(self) -> None:
+        if sys.platform == "win32":
+            self.skipTest("fcntl.flock cross-process lock is POSIX-only")
+        meta_a = _make_meta(603, "LO", "603", "2024-03-01", data_publicacao="2024-03-02")
+        text_a = "Art. 1º O relatório será entregue até 31 de abril de 2024.\n"
+        repo_cwd = Path(__file__).resolve().parent.parent
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root = base / "checkout"
+            out_dir = root / "resultados"
+            tmp_a = base / "tmp_a"
+            tmp_b = base / "tmp_b"
+            tmp_a.mkdir()
+            tmp_b.mkdir()
+            started_flag = base / "b_started"
+            gen_flag = base / "b_generated"
+
+            achados_a, summary_a = _run_fixture([(meta_a, text_a)])
+            seen_by_a_build: list[str] = []
+            proc_b_holder: list[subprocess.Popen[str]] = []
+
+            child_code = (
+                "from pathlib import Path\n"
+                "from scripts.analyze import analyze_corpus\n"
+                "from scripts.gen_lean import generate_lean\n"
+                "from scripts.parse_norma import parse_norma_text\n"
+                "from scripts.run_mcr import emit_and_verify_outputs\n"
+                "from scripts.sources.sapl import NormaMeta\n"
+                "from scripts.urn import build_urn\n"
+                f"root = Path({str(root)!r})\n"
+                f"out_dir = Path({str(out_dir)!r})\n"
+                f"Path({str(started_flag)!r}).write_text('1', encoding='utf-8')\n"
+                "meta_b = NormaMeta(\n"
+                "    urn=build_urn('M', 'LO', '2024-03-01', '604', estado='Paraná', municipio='Marechal Cândido Rondon'),\n"
+                "    source_id=604, tipo_id=1, tipo_sigla='LO', tipo_descricao='Lei Ordinária',\n"
+                "    numero='604', ano=2024, data='2024-03-01', data_publicacao='2024-03-02',\n"
+                "    ementa='LO 604/2024', url_norma='https://example.invalid/604', url_pdf=None,\n"
+                ")\n"
+                "txt_b = 'Art. 1º O relatório será entregue até 30 de fevereiro de 2024.\\n'\n"
+                "achados_b, summary_b = analyze_corpus([meta_b], {meta_b.urn: parse_norma_text(txt_b)})\n"
+                "def _gen_b(p, r, m):\n"
+                f"    Path({str(gen_flag)!r}).write_text('1', encoding='utf-8')\n"
+                "    return generate_lean(p, r, module_name=m)\n"
+                "rc = emit_and_verify_outputs(achados_b, summary_b, out_dir, root, verify_lean=False, generate_lean_fn=_gen_b)\n"
+                "raise SystemExit(rc)\n"
+            )
+
+            env_b = {**os.environ, "TMPDIR": str(tmp_b), "TEMP": str(tmp_b), "TMP": str(tmp_b)}
+            old_tmpdir = os.environ.get("TMPDIR")
+            os.environ["TMPDIR"] = str(tmp_a)
+            try:
+                def _builder_a(r: Path) -> int:
+                    proc = subprocess.Popen(
+                        [sys.executable, "-B", "-c", child_code],
+                        cwd=str(repo_cwd),
+                        env=env_b,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                        text=True,
+                    )
+                    proc_b_holder.append(proc)
+                    deadline = time.monotonic() + 5.0
+                    while not started_flag.exists() and time.monotonic() < deadline:
+                        time.sleep(0.02)
+                    self.assertTrue(started_flag.exists(), "Child process B did not start in time")
+                    time.sleep(0.2)
+                    self.assertFalse(gen_flag.exists(), "Child process B bypassed checkout lock during A's build")
+                    seen_by_a_build.append((r / "BrLaw" / "Achados" / "Mcr.lean").read_text(encoding="utf-8"))
+                    return 0
+
+                rc_a = emit_and_verify_outputs(
+                    achados_a,
+                    summary_a,
+                    out_dir,
+                    root,
+                    verify_lean=True,
+                    lean_builder=_builder_a,
+                )
+            finally:
+                if old_tmpdir is None:
+                    os.environ.pop("TMPDIR", None)
+                else:
+                    os.environ["TMPDIR"] = old_tmpdir
+
+            self.assertEqual(rc_a, 0)
+            self.assertEqual(len(proc_b_holder), 1)
+            out_b, err_b = proc_b_holder[0].communicate(timeout=10)
+            self.assertEqual(proc_b_holder[0].returncode, 0, f"Child B failed: {out_b}\n{err_b}")
+            self.assertTrue(gen_flag.exists(), "Child B should run after A releases checkout lock")
+            self.assertEqual(len(seen_by_a_build), 1)
+            self.assertIn("dataValida 31 4 2024 = false", seen_by_a_build[0])
+            self.assertNotIn("dataValida 30 2 2024 = false", seen_by_a_build[0])
+            self.assertEqual(achados_a[0].evidencia, "kernel_verified")
+            self.assertTrue((root / ".lake" / "run_mcr.lock").exists())
 
     def test_verify_lean_promotion_success_and_failure_paths(self) -> None:
         meta = _make_meta(600, "LO", "600", "2024-03-01", data_publicacao="2024-03-02")
