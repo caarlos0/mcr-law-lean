@@ -1198,23 +1198,40 @@ def _is_sentence_dot(text: str, pos: int) -> bool:
     return True
 
 
-def _find_operative_clause_start(text: str, match_start: int, max_scan: int = 400) -> tuple[int, bool]:
-    """Scan backward from a repeal verb to a proven clause start (period, heading, or start of text).
+_CLOSING_QUOTES = frozenset(('"', "”", "»", "’", "'"))
 
-    Returns ``(start_offset, boundary_proven)``. If ``max_scan`` is exhausted without reaching a
-    sentence period, a leading provision heading, or offset 0, ``boundary_proven`` is False so
-    downstream verification fails closed instead of clipping preceding negations or conditions.
+
+def _inside_unclosed_quote(text: str, pos: int) -> bool:
+    """Return True if offset ``pos`` falls inside an unclosed quotation in ``text[:pos]``."""
+    curly_depth = 0
+    guillemet_depth = 0
+    straight_open = False
+    for ch in text[:pos]:
+        if ch == "“":
+            curly_depth += 1
+        elif ch == "”":
+            curly_depth = max(0, curly_depth - 1)
+        elif ch == "«":
+            guillemet_depth += 1
+        elif ch == "»":
+            guillemet_depth = max(0, guillemet_depth - 1)
+        elif ch == '"':
+            straight_open = not straight_open
+    return curly_depth > 0 or guillemet_depth > 0 or straight_open
+
+
+def _find_operative_clause_start(text: str, match_start: int, max_scan: int = 400) -> tuple[int, bool]:
+    """Scan backward from a repeal verb to an unquoted operative provision heading at line start.
+
+    Returns ``(start_offset, boundary_proven)``. Only an explicit provision heading (``Art.``,
+    ``§``, ``Parágrafo único``, inciso, alínea) outside any open quotation proves an operative
+    start; bare sentence periods or unheaded prose fail closed (``boundary_proven=False``) so
+    quoted text, rejected proposals, and preceding conditions are never clipped.
     """
     floor = max(0, match_start - max_scan)
     pos = match_start - 1
     while pos >= floor:
         ch = text[pos]
-        if ch == "." and _is_sentence_dot(text, pos):
-            start = pos + 1
-            while start < match_start and text[start].isspace():
-                start += 1
-            if start < len(text) and text[start].isupper():
-                return start, True
         if ch == "\n" or pos == floor:
             line_start = pos + 1 if ch == "\n" else pos
             if line_start == 0 or text[line_start - 1] == "\n":
@@ -1223,12 +1240,12 @@ def _find_operative_clause_start(text: str, match_start: int, max_scan: int = 40
                     start = line_start + m_head.end()
                     while start < match_start and text[start].isspace():
                         start += 1
-                    return start, True
+                    return start, not _inside_unclosed_quote(text, line_start)
         pos -= 1
     start = floor
     while start < match_start and text[start].isspace():
         start += 1
-    return start, floor == 0
+    return start, False
 
 
 def _extend_operative_clause_end(text: str, match_end: int, max_scan: int = 400) -> int:
@@ -1593,6 +1610,8 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
             continue
         clause_start, clause_start_proven = _find_operative_clause_start(body_text, m.start())
         clause_end = _extend_operative_clause_end(body_text, m.end())
+        if clause_end < len(body_text) and body_text[clause_end] in _CLOSING_QUOTES:
+            clause_start_proven = False
         repeal_spans.append((m.start(), m.end()))
         parsed.revogacoes.append(
             ParsedRevogacao(
@@ -1614,6 +1633,8 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
             continue
         clause_start, clause_start_proven = _find_operative_clause_start(body_text, m.start())
         clause_end = _extend_operative_clause_end(body_text, m.end())
+        if clause_end < len(body_text) and body_text[clause_end] in _CLOSING_QUOTES:
+            clause_start_proven = False
         repeal_spans.append((m.start(), m.end()))
         parsed.revogacoes.append(
             ParsedRevogacao(

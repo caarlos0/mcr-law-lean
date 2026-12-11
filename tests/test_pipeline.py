@@ -14366,6 +14366,18 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
                 None,
             ),
             (
+                "proposta_rejeitada_citacao_aspas",
+                "Art. 1º Fica rejeitada a seguinte proposta: “A medida produz efeitos imediatos. Fica revogada a Lei nº 10/2010.”\n",
+                "Art. 1º Aplica-se a Lei nº 10/2010.\n",
+                "Fica rejeitada",
+            ),
+            (
+                "proposta_rejeitada_multilinha_aspas",
+                "Art. 1º Fica rejeitada a seguinte proposta:\n“A medida produz efeitos imediatos.\nArt. 2º Fica revogada a Lei nº 10/2010.”\n",
+                "Art. 1º Aplica-se a Lei nº 10/2010.\n",
+                None,
+            ),
+            (
                 "abreviacao_condicional_etc",
                 "Em caso de fraude, omissão etc. fica revogada a Lei nº 10/2010.\n",
                 "Art. 1º Aplica-se a Lei nº 10/2010.\n",
