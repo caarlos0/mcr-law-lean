@@ -1879,11 +1879,16 @@ def generate_site(
       outline-offset: 1px;
     }}
     #view-home {{
-      gap: 48px;
+      gap: 40px;
       padding: 24px 0 40px;
     }}
+    .home-intro {{
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }}
     .home-hero {{
-      padding: 36px 0 20px;
+      padding: 24px 0 0;
     }}
     .home-hero h1 {{
       margin: 0;
@@ -1893,17 +1898,14 @@ def generate_site(
       line-height: 1.08;
       color: var(--text);
     }}
-    .home-hero-lead-wrap {{
-      margin-top: 18px;
-    }}
     .home-lead {{
-      margin: 0;
+      margin: 16px 0 0;
       font-size: clamp(15px, 1.4vw, 18px);
       line-height: 1.6;
       color: var(--text-secondary);
     }}
     .home-actions {{
-      margin-top: 28px;
+      margin-top: 24px;
       display: flex;
       flex-wrap: wrap;
       align-items: center;
@@ -1943,64 +1945,89 @@ def generate_site(
       color: var(--accent);
     }}
     #home-stats {{
-      padding: 8px 0;
-      gap: 20px 28px;
-    }}
-    #home-stats .stat {{
-      background: transparent;
-      border: none;
-      border-radius: 0;
       padding: 0;
+      gap: 16px;
+    }}
+    #home-stats .stat-head {{
+      flex-wrap: wrap;
+      gap: 4px 8px;
     }}
     #home-stats .stat-val {{
       margin-top: 10px;
       font-size: clamp(26px, 2.8vw, 34px);
       letter-spacing: -0.025em;
     }}
+    #home-stats a.delta-link:hover,
+    #home-stats a.delta-link:focus-visible {{
+      border-color: transparent;
+    }}
+    #home-legislature-panel,
+    .home-editorial,
+    .home-method-item {{
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-panel);
+    }}
     #home-legislature-panel {{
       display: flex;
       flex-direction: column;
+      gap: 12px;
+      padding: 24px;
       min-width: 0;
     }}
     #home-legislature-panel .panel-head {{
-      padding: 0 0 8px;
+      padding: 0;
       border-bottom: none;
     }}
     #home-legislature-panel .panel-title {{
+      margin: 0;
       font-size: 20px;
       font-weight: 600;
       letter-spacing: -0.02em;
     }}
     #home-legislature-panel .evidence-note {{
-      padding: 12px 0 16px;
+      padding: 0;
       border-bottom: none;
       background: transparent;
       font-size: 12.5px;
       color: var(--text-muted);
     }}
-    #home-legislature-panel .legislature-table th:first-child,
-    #home-legislature-panel .legislature-table td:first-child {{
-      padding-left: 0;
-    }}
-    #home-legislature-panel .legislature-table th:last-child,
-    #home-legislature-panel .legislature-table td:last-child {{
-      padding-right: 0;
+    #home-legislature-panel .panel-body {{
+      padding: 0;
     }}
     #home-legislature-panel .legislature-foot {{
-      padding: 14px 0 0;
+      padding: 0;
       border-top: none;
     }}
+    #home-legislature-audit-link {{
+      min-height: 44px;
+      padding: 0;
+      border: none;
+      background: transparent;
+      color: var(--accent);
+      font-size: 13px;
+      font-weight: 500;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }}
+    #home-legislature-audit-link:hover,
+    #home-legislature-audit-link:active {{
+      background: transparent;
+      color: var(--accent);
+      opacity: 0.85;
+    }}
     .home-editorial {{
-      display: flex;
-      flex-direction: column;
-      gap: 28px;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 24px;
+      padding: 24px;
     }}
     .home-story {{
-      display: grid;
-      grid-template-columns: minmax(0, 1fr);
-      gap: 12px 40px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
       padding: 0;
-      align-items: start;
+      min-width: 0;
     }}
     .home-story h2 {{
       margin: 0;
@@ -2020,10 +2047,9 @@ def generate_site(
       color: var(--text-secondary);
     }}
     .home-story-body p + p {{ margin-top: 12px; }}
-    .home-disclaimer {{
+    .home-story-body .home-disclaimer {{
       font-size: 13.5px;
       color: var(--text-muted);
-      padding-top: 8px;
     }}
     .home-explanations {{
       padding-top: 0;
@@ -2036,22 +2062,29 @@ def generate_site(
       color: var(--text);
     }}
     .home-method {{
-      margin-top: 20px;
+      margin-top: 16px;
       display: grid;
-      grid-template-columns: minmax(0, 1fr);
-      gap: 24px 40px;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
       font-size: 14px;
       color: var(--text-secondary);
       line-height: 1.65;
     }}
     .home-method-item {{
+      padding: 20px;
       min-width: 0;
     }}
-    .home-method strong {{
-      display: block;
-      margin-bottom: 6px;
-      color: var(--text);
+    .home-method h3 {{
+      margin: 0 0 8px;
+      font-size: 15px;
       font-weight: 600;
+      line-height: 1.35;
+      color: var(--text);
+      overflow-wrap: break-word;
+    }}
+    .home-method p {{
+      margin: 0;
+      overflow-wrap: break-word;
     }}
     .home-method a {{
       color: var(--accent);
@@ -2065,6 +2098,7 @@ def generate_site(
       background: var(--surface-subtle);
       padding: 1px 5px;
       border-radius: 4px;
+      overflow-wrap: anywhere;
     }}
     .site-foot {{
       margin-top: auto;
@@ -2080,16 +2114,25 @@ def generate_site(
     }}
     @media (max-width: 960px) {{
       .stats {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
-      #home-stats {{ gap: 20px 24px; }}
       .charts-grid {{ grid-template-columns: minmax(0, 1fr); }}
-      .home-story {{ gap: 10px; }}
       .charts-stack {{ height: auto; }}
       .year-panel {{ flex: none; }}
       .year-svg {{ height: 200px; }}
     }}
+    @media (max-width: 760px) {{
+      .home-editorial,
+      .home-method {{
+        grid-template-columns: minmax(0, 1fr);
+      }}
+    }}
     @media (max-width: 640px) {{
-      #view-home {{ gap: 36px; padding-top: 12px; }}
-      .home-hero {{ padding: 24px 0 12px; }}
+      #view-home {{ gap: 32px; padding-top: 12px; }}
+      .home-hero {{ padding: 16px 0 0; }}
+      #home-legislature-panel,
+      .home-editorial,
+      .home-method-item {{
+        padding: 16px;
+      }}
       .nav-wrap {{
         top: 8px;
         padding: 8px 0 6px;
@@ -2127,7 +2170,6 @@ def generate_site(
     @media (max-width: 480px) {{
       .page-shell {{ padding: 0 10px 32px; }}
       .stats {{ grid-template-columns: minmax(0, 1fr); }}
-      #home-stats {{ gap: 16px; }}
       .cat-row {{
         grid-template-columns: minmax(0, 1fr) 52px 44px;
         gap: 4px 10px;
@@ -2183,28 +2225,26 @@ def generate_site(
     </header>
 
     <main class="content" id="view-home">
-      <section class="home-hero">
-        <div class="home-hero-inner">
-          <h1>Auditoria da legislação municipal</h1>
-          <div class="home-hero-lead-wrap">
-            <p class="home-lead">
-              Pesquise as leis públicas da Câmara Municipal e consulte inconsistências objetivas
-              verificadas automaticamente nos textos oficiais.
-            </p>
-          </div>
+      <div class="home-intro">
+        <section class="home-hero">
+          <h1>Auditoria da legislação de Marechal Cândido Rondon</h1>
+          <p class="home-lead">
+            Pesquise as leis públicas da Câmara Municipal e consulte inconsistências objetivas
+            verificadas automaticamente nos textos oficiais.
+          </p>
           <div class="home-actions">
             <a class="btn-primary" id="home-cta-audit" href="#auditoria">Ver auditoria</a>
             <a class="btn-secondary" id="home-cta-catalog" href="#catalogo" style="display:none">Explorar catálogo de leis</a>
           </div>
-        </div>
-      </section>
+        </section>
 
-      <section class="stats" id="home-stats" aria-label="Resumo do acervo"></section>
+        <section class="stats" id="home-stats" aria-label="Resumo do acervo"></section>
+      </div>
 
       <section class="home-legislature" id="home-legislature-panel" aria-labelledby="home-legislature-title" hidden>
         <div class="panel-head">
           <div class="legislature-head-title">
-            <span class="panel-title" id="home-legislature-title">Achados por legislatura</span>
+            <h2 class="panel-title" id="home-legislature-title">Achados por legislatura</h2>
             <span class="panel-meta" id="home-legislature-meta"></span>
           </div>
         </div>
@@ -2261,19 +2301,23 @@ def generate_site(
         <h2 class="home-section-title" id="home-method-title">Padrão legislativo e verificação formal</h2>
         <div class="home-method">
           <div class="home-method-item">
-            <strong>Padrão (<abbr title="Lei Complementar">LC</abbr> 95/1998, LC 107/2001 e LexML <abbr title="Uniform Resource Name">URN</abbr>)</strong>
-            As normas federais <cite>Lei Complementar nº 95/1998</cite> e
-            <cite>Lei Complementar nº 107/2001</cite> definem como leis brasileiras devem
-            ser escritas, numeradas e revogadas. Cada norma recebe um código padronizado
-            (LexML URN) para organizar as referências.
+            <h3>Padrão (<abbr title="Lei Complementar">LC</abbr> 95/1998, LC 107/2001 e LexML <abbr title="Uniform Resource Name">URN</abbr>)</h3>
+            <p>
+              As normas federais <cite>Lei Complementar nº 95/1998</cite> e
+              <cite>Lei Complementar nº 107/2001</cite> definem como leis brasileiras devem
+              ser escritas, numeradas e revogadas. Cada norma recebe um código padronizado
+              (LexML URN) para organizar as referências.
+            </p>
           </div>
           <div class="home-method-item">
-            <strong>Proposição em Lean (<code>decide +kernel</code>)</strong>
-            As proposições codificadas em Lean 4 usam <code>decide +kernel</code> sem etapas
-            puladas (<code>0 sorry</code>): parte decodifica o trecho exato no kernel e as demais
-            checam a regra sobre os valores extraídos do SAPL. Quando disponíveis no artefato, o
-            painel exibe o trecho estruturado e o hash SHA-256 da fonte na tabela de auditoria.
-            <a href="{REPO_URL}" target="_blank" rel="noopener noreferrer">Ver provas em Lean 4.36</a>
+            <h3>Proposição em Lean (<code>decide +kernel</code>)</h3>
+            <p>
+              As proposições codificadas em Lean 4 usam <code>decide +kernel</code> sem etapas
+              puladas (<code>0 sorry</code>): parte decodifica o trecho exato no kernel e as demais
+              checam a regra sobre os valores extraídos do SAPL. Quando disponíveis no artefato, o
+              painel exibe o trecho estruturado e o hash SHA-256 da fonte na tabela de auditoria.
+              <a href="{REPO_URL}" target="_blank" rel="noopener noreferrer">Ver provas em Lean 4.36</a>
+            </p>
           </div>
         </div>
       </section>

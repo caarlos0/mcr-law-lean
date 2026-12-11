@@ -2033,7 +2033,8 @@ III - terceiro.
             self.assertGreater(html.index('<footer class="site-foot">'), html.rindex("</main>"))
 
             # Home headings, plain-language disclaimer, and CTA hash anchors
-            self.assertIn("<h1>Auditoria da legislação municipal</h1>", home_html)
+            self.assertIn("<h1>Auditoria da legislação de Marechal Cândido Rondon</h1>", home_html)
+            self.assertIn("Marechal Cândido Rondon", home_html)
             self.assertNotIn("em linguagem clara", html.lower())
             self.assertNotIn("home-eyebrow", home_html)
             self.assertNotIn("home-section-kicker", home_html)
@@ -2078,13 +2079,13 @@ III - terceiro.
             self.assertIn('class="btn-secondary" id="home-cta-catalog" href="#catalogo"', home_html)
             self.assertNotIn("BrLaw", home_html)
 
-            # Unboxed legislature ranking slot sits after #home-stats and before explanatory sections
+            # Framed legislature ranking panel sits after #home-stats and before explanatory sections
             idx_home_stats = home_html.index('id="home-stats"')
             idx_home_leg = home_html.index('id="home-legislature-panel"')
             idx_home_about = home_html.index('id="home-about"')
             self.assertLess(idx_home_stats, idx_home_leg)
             self.assertLess(idx_home_leg, idx_home_about)
-            self.assertIn("Achados por legislatura", home_html)
+            self.assertIn('<h2 class="panel-title" id="home-legislature-title">Achados por legislatura</h2>', home_html)
             self.assertIn('id="home-legislature-chart"', home_html)
             self.assertNotIn('id="home-legislature-metric-total"', home_html)
             self.assertNotIn('id="home-legislature-metric-rate"', home_html)
@@ -3849,7 +3850,7 @@ const plain = v => JSON.parse(JSON.stringify(v));
             self.assertRegex(css, r"\.evidence-item\s*\{[^}]*min-width:\s*0;")
             self.assertIn('<tr class="law-row" data-open-id=', html)
 
-            # Editorial landing hero: unboxed, fluid headline, 44px CTAs, flattened Home stats
+            # Editorial landing hero: unboxed, fluid headline, 44px CTAs, card-backed Home stats
             home_hero_css = re.search(r"\.home-hero\s*\{([^}]*)\}", css)
             self.assertIsNotNone(home_hero_css)
             self.assertNotIn("background:", home_hero_css.group(1))
@@ -3863,14 +3864,26 @@ const plain = v => JSON.parse(JSON.stringify(v));
             self.assertNotIn("border-top:", home_stats_css.group(1))
             self.assertNotIn("border-bottom:", home_stats_css.group(1))
             self.assertNotIn("#home-stats .stat + .stat", css)
-            home_stat_css = re.search(r"#home-stats\s+\.stat\s*\{([^}]*)\}", css)
-            self.assertIsNotNone(home_stat_css)
-            self.assertIn("background: transparent;", home_stat_css.group(1))
-            self.assertIn("border: none;", home_stat_css.group(1))
-            self.assertIn("border-radius: 0;", home_stat_css.group(1))
+            stat_css = re.search(r"\.stat\s*\{([^}]*)\}", css)
+            self.assertIsNotNone(stat_css)
+            self.assertIn("background: var(--surface);", stat_css.group(1))
+            self.assertIn("border: 1px solid var(--border);", stat_css.group(1))
+            self.assertIn("border-radius: var(--radius-panel);", stat_css.group(1))
+            self.assertIsNone(re.search(r"#home-stats\s+\.stat\s*\{", css))
+            home_surfaces_css = re.search(
+                r"#home-legislature-panel,\s*\.home-editorial,\s*\.home-method-item\s*\{([^}]*)\}",
+                css,
+            )
+            self.assertIsNotNone(home_surfaces_css)
+            self.assertIn("background: var(--surface);", home_surfaces_css.group(1))
+            self.assertIn("border: 1px solid var(--border);", home_surfaces_css.group(1))
+            self.assertIn("border-radius: var(--radius-panel);", home_surfaces_css.group(1))
             home_leg_head_css = re.search(r"#home-legislature-panel\s+\.panel-head\s*\{([^}]*)\}", css)
             self.assertIsNotNone(home_leg_head_css)
             self.assertIn("border-bottom: none;", home_leg_head_css.group(1))
+            home_leg_body_css = re.search(r"#home-legislature-panel\s+\.panel-body\s*\{([^}]*)\}", css)
+            self.assertIsNotNone(home_leg_body_css)
+            self.assertIn("padding: 0;", home_leg_body_css.group(1))
             home_leg_foot_css = re.search(r"#home-legislature-panel\s+\.legislature-foot\s*\{([^}]*)\}", css)
             self.assertIsNotNone(home_leg_foot_css)
             self.assertIn("border-top: none;", home_leg_foot_css.group(1))
@@ -3880,7 +3893,7 @@ const plain = v => JSON.parse(JSON.stringify(v));
                 self.assertNotIn("border-top:", block.group(1))
             self.assertRegex(css, r"#stats\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);")
 
-            # Unboxed Home legislature slot and explanations; closed-by-default 1-column glossary in footer
+            # Framed Home legislature panel, story panel, and method cards; closed-by-default 1-column glossary in footer
             self.assertIn('<section class="home-legislature" id="home-legislature-panel"', html)
             self.assertIn('<section class="home-explanations" id="home-explanations"', html)
             self.assertNotIn('<section class="home-grid">', html)
@@ -3904,17 +3917,23 @@ const plain = v => JSON.parse(JSON.stringify(v));
 
             # Home sections use full .page-shell width without internal width caps
             self.assertRegex(css, r"\.page-shell\s*\{[^}]*max-width:\s*1240px;")
-            home_story_css = re.search(r"\.home-story\s*\{([^}]*)\}", css)
+            home_editorial_css = re.search(r"\.home-editorial\s*\{([^}]*)\}", css)
             home_method_css = re.search(r"\.home-method\s*\{([^}]*)\}", css)
-            self.assertIsNotNone(home_story_css)
+            self.assertIsNotNone(home_editorial_css)
             self.assertIsNotNone(home_method_css)
             self.assertRegex(
-                home_story_css.group(1),
-                r"grid-template-columns:\s*minmax\(0,\s*1fr\);",
+                home_editorial_css.group(1),
+                r"grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\);",
             )
             self.assertRegex(
                 home_method_css.group(1),
-                r"grid-template-columns:\s*minmax\(0,\s*1fr\);",
+                r"grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);",
+            )
+            stack_760_match = re.search(r"@media\s*\(max-width:\s*760px\)\s*\{(.*?)\n\s*\}", css, re.S)
+            self.assertIsNotNone(stack_760_match)
+            self.assertRegex(
+                stack_760_match.group(1),
+                r"\.home-editorial,\s*\.home-method\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);",
             )
 
             def _iter_css_rules(sheet: str) -> list[tuple[str, str]]:
