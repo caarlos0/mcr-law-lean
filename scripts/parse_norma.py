@@ -91,6 +91,7 @@ RE_INCISO_HEAD_MIXED_CASE = re.compile(
 )
 _INCISO_DASH_DELIMS = ("-", "–", "—")
 _INCISO_RECOVERY_DELIMS = ("-", "–", "—", ".")
+_INCISO_AMBIGUOUS_PROSE = frozenset(("Vi", "Li", "Ci", "Di", "Mi", "vi", "li", "ci", "di", "mi"))
 
 # Alínea heading at line start: lowercase letter a..z followed by ")" ("a) ", "b-A) ")
 RE_ALINEA_HEAD = re.compile(
@@ -1038,7 +1039,7 @@ def _recover_mixed_case_incisos(
                 candidates: list[re.Match[str]] = []
                 for rm in RE_INCISO_HEAD_MIXED_CASE.finditer(own_body, prev_inciso.end(), ev_start):
                     roman_raw = rm.group(1)
-                    if roman_raw == roman_raw.upper():
+                    if roman_raw == roman_raw.upper() or roman_raw in _INCISO_AMBIGUOUS_PROSE:
                         continue
                     delim = rm.group(0)[-1]
                     if delim not in _INCISO_RECOVERY_DELIMS:
@@ -1299,6 +1300,7 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
 
             if ev_kind == "bad_paragrafo":
                 art_occ.has_unparsed_paragrafo = True
+                par_spans.append((ev_start, 0, False))
                 current_par = None
                 current_inc = None
                 continue

@@ -1242,6 +1242,22 @@ III - terceiro.
             "IIII - malformado maiusculo;\n"
             "ViI - sete nao pode cruzar malformado;\n"
             "VIII - oito.\n"
+            "Art. 5º Prosa ambigua exatamente na lacuna romana:\n"
+            "V - inciso anterior;\n"
+            "Vi - em consulta ao processo - que a medida era necessaria.\n"
+            "VII - inciso posterior;\n"
+            "L - cinquenta;\n"
+            "Li - o relatorio anexo.\n"
+            "LII - cinquenta e dois;\n"
+            "C - cem;\n"
+            "Ci - ciencia do fato.\n"
+            "CII - cento e dois;\n"
+            "D - quinhentos;\n"
+            "Di - diante do exposto.\n"
+            "DII - quinhentos e dois;\n"
+            "M - mil;\n"
+            "Mi - ministerio publico.\n"
+            "MII - mil e dois.\n"
         )
         parsed = parse_norma_text(text)
 
@@ -1270,6 +1286,13 @@ III - terceiro.
         self.assertEqual([i.desig for i in art4.incisos], [100, 201, 300, 400, 500, 800])
         self.assertTrue(art4.has_unparsed_inciso)
 
+        art5 = parsed.artigo_ocorrencias[4]
+        self.assertEqual(
+            [i.desig for i in art5.incisos],
+            [500, 700, 5000, 5200, 10000, 10200, 50000, 50200, 100000, 100200],
+        )
+        self.assertFalse(art5.has_unparsed_inciso)
+
     def test_lc95_mixed_case_roman_inciso_fine_range_ownership(self) -> None:
         text = (
             "Art. 1º Penalidades:\n"
@@ -1280,16 +1303,32 @@ III - terceiro.
             "VIII - advertencia;\n"
             "Ix - multa de 10 a 20 UFM;\n"
             "X - suspensao.\n"
+            "Art. 2º Paragrafo malformado redefine dono da faixa:\n"
+            "§ 1º Primeiro paragrafo:\n"
+            "I - advertencia.\n"
+            "§ a Paragrafo malformado:\n"
+            "VIII - advertencia;\n"
+            "Ix - multa de R$ 100,00 a R$ 500,00;\n"
+            "X - suspensao.\n"
         )
         parsed = parse_norma_text(text)
-        self.assertEqual(len(parsed.faixas_multa), 3)
-        r0, r1, r2 = parsed.faixas_multa
+        self.assertEqual(len(parsed.faixas_multa), 4)
+        r0, r1, r2, r3 = parsed.faixas_multa
         self.assertEqual((r0.artigo, r0.paragrafo, r0.inciso), (100, 0, 900))
         self.assertEqual((r0.min_value, r0.max_value, r0.unit), (10000, 50000, "BRL"))
         self.assertEqual((r1.artigo, r1.paragrafo, r1.inciso), (100, 0, 1000))
         self.assertEqual((r1.min_value, r1.max_value, r1.unit), (60000, 90000, "BRL"))
         self.assertEqual((r2.artigo, r2.paragrafo, r2.inciso), (100, 100, 900))
         self.assertEqual((r2.min_value, r2.max_value, r2.unit), (1000, 2000, "UFM"))
+
+        art2 = parsed.artigo_ocorrencias[1]
+        self.assertEqual([i.desig for i in art2.paragrafos[0].incisos], [100])
+        recovered_ix = next(i for i in art2.incisos if i.desig == 900)
+        self.assertEqual(
+            (r3.artigo, r3.paragrafo, r3.inciso),
+            (recovered_ix.parent_artigo, recovered_ix.parent_paragrafo, recovered_ix.desig),
+        )
+        self.assertEqual((r3.artigo, r3.paragrafo, r3.inciso), (200, 0, 900))
 
     def test_generate_site_origin_law_id_and_deeplinks(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
