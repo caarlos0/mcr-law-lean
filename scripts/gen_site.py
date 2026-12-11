@@ -655,12 +655,14 @@ def generate_site(
     }}
     .kernel-dot {{ width: 6px; height: 6px; border-radius: 50%; background: var(--pos); }}
     .content {{ padding: 16px 20px 40px; display: flex; flex-direction: column; gap: 14px; }}
-    .stats {{ display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }}
+    .stats {{ display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: stretch; gap: 10px; }}
     .stat {{
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 8px;
       padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
     }}
     .stat-head {{ display: flex; align-items: center; justify-content: space-between; gap: 8px; }}
     .stat-label {{ font-size: 11.5px; font-weight: 500; color: var(--text-muted); }}
@@ -688,19 +690,24 @@ def generate_site(
     .charts-grid {{
       display: grid;
       grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
-      align-items: start;
+      align-items: stretch;
       gap: 10px;
     }}
     .charts-stack {{
-      display: grid;
-      grid-template-columns: minmax(0, 1fr);
+      display: flex;
+      flex-direction: column;
       gap: 10px;
+      height: 100%;
+      min-width: 0;
     }}
     .panel {{
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 8px;
       overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
     }}
     .panel-head {{
       padding: 10px 14px;
@@ -752,7 +759,140 @@ def generate_site(
     }}
     .glossary-item {{ font-size: 12px; color: var(--text-secondary); line-height: 1.4; }}
     .glossary-item strong {{ color: var(--text); font-weight: 600; }}
-    .year-svg {{ width: 100%; height: 176px; display: block; }}
+    .year-panel {{ flex: 1; }}
+    .year-panel-body {{
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-height: 0;
+    }}
+    .chart-legend {{
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 14px;
+      font-size: 11.5px;
+      color: var(--text-secondary);
+    }}
+    .chart-legend-item {{
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+    }}
+    .chart-legend-item.is-unavailable {{ color: var(--text-muted); }}
+    .chart-legend-swatch {{
+      width: 10px;
+      height: 10px;
+      border-radius: 2px;
+      flex-shrink: 0;
+    }}
+    .year-chart-wrap {{
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-height: 184px;
+    }}
+    .year-svg {{
+      width: 100%;
+      height: 100%;
+      min-height: 184px;
+      flex: 1;
+      display: block;
+    }}
+    .year-group {{ outline: none; }}
+    .year-group.is-filterable {{ cursor: pointer; }}
+    .year-group.is-catalog-only {{ cursor: default; }}
+    .year-hit {{
+      fill: transparent;
+      transition: fill 120ms ease, fill-opacity 120ms ease;
+    }}
+    .year-bar {{ transition: fill-opacity 120ms ease; }}
+    .year-group:hover .year-hit,
+    .year-group:focus-visible .year-hit,
+    .year-group.is-hovered .year-hit {{
+      fill: var(--text);
+      fill-opacity: 0.06;
+    }}
+    .year-group:focus-visible .year-hit {{
+      stroke: var(--accent);
+      stroke-width: 1.5;
+      stroke-opacity: 0.85;
+    }}
+    .year-group.is-selected .year-hit,
+    .year-group.is-selected:hover .year-hit,
+    .year-group.is-selected:focus-visible .year-hit {{
+      fill: var(--accent-soft);
+      fill-opacity: 1;
+    }}
+    .year-group.is-dimmed .year-bar {{ fill-opacity: 0.28; }}
+    .year-group:hover .year-bar,
+    .year-group:focus-visible .year-bar,
+    .year-group.is-hovered .year-bar,
+    .year-group.is-selected .year-bar {{
+      fill-opacity: 1;
+    }}
+    .chart-tooltip {{
+      position: fixed;
+      z-index: 60;
+      pointer-events: none;
+      min-width: 196px;
+      max-width: 264px;
+      padding: 8px 10px;
+      border-radius: 7px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+      font-size: 11.5px;
+      line-height: 1.4;
+    }}
+    .chart-tooltip[hidden] {{ display: none; }}
+    .chart-tooltip-head {{
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 5px;
+      padding-bottom: 4px;
+      border-bottom: 1px solid var(--border);
+      font-weight: 600;
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+    }}
+    .chart-tooltip-tag {{
+      font-family: var(--sans);
+      font-size: 10.5px;
+      font-weight: 500;
+      color: var(--accent);
+    }}
+    .chart-tooltip-row {{
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 2px;
+    }}
+    .chart-tooltip-label {{
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--text-secondary);
+    }}
+    .chart-tooltip-val {{
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+      font-weight: 600;
+      color: var(--text);
+    }}
+    .chart-tooltip-note {{
+      margin-top: 5px;
+      padding-top: 4px;
+      border-top: 1px solid var(--border);
+      font-size: 10.5px;
+      color: var(--text-muted);
+    }}
     .toolbar {{
       padding: 8px 14px;
       border-bottom: 1px solid var(--border);
@@ -1013,6 +1153,7 @@ def generate_site(
     .home-grid {{
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
+      align-items: stretch;
       gap: 10px;
     }}
     .home-card {{
@@ -1020,6 +1161,8 @@ def generate_site(
       border: 1px solid var(--border);
       border-radius: 8px;
       padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
     }}
     .home-card h2 {{
       margin: 0 0 6px;
@@ -1088,6 +1231,9 @@ def generate_site(
       aside {{ position: static; height: auto; border-right: none; border-bottom: 1px solid var(--border); }}
       .stats {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
       .charts-grid, .home-grid {{ grid-template-columns: minmax(0, 1fr); }}
+      .charts-stack {{ height: auto; }}
+      .year-panel {{ flex: none; }}
+      .year-svg {{ height: 200px; }}
       .topbar-sub, .topbar-sep, .kernel-pill {{ display: none; }}
     }}
     @media (max-width: 480px) {{
@@ -1233,13 +1379,16 @@ def generate_site(
           </div>
 
           <div class="charts-stack">
-            <div class="panel">
+            <div class="panel year-panel">
               <div class="panel-head">
-                <span class="panel-title">Achados por ano da norma</span>
+                <span class="panel-title">Leis publicadas e achados por ano</span>
                 <span class="panel-meta" id="year-meta"></span>
               </div>
-              <div class="panel-body">
-                <svg class="year-svg" id="year-chart" role="img" aria-label="Achados por ano"></svg>
+              <div class="panel-body year-panel-body">
+                <div class="chart-legend" id="year-legend" aria-label="Legenda do gráfico"></div>
+                <div class="year-chart-wrap">
+                  <svg class="year-svg" id="year-chart" role="img" aria-label="Leis publicadas e achados por ano"></svg>
+                </div>
               </div>
             </div>
 
@@ -1249,16 +1398,6 @@ def generate_site(
                 <span class="panel-meta" id="extraction-meta"></span>
               </div>
               <div class="panel-body" id="extraction-chart"></div>
-            </div>
-
-            <div class="panel">
-              <div class="panel-head">
-                <span class="panel-title">Leis publicadas por ano</span>
-                <span class="panel-meta" id="laws-year-meta"></span>
-              </div>
-              <div class="panel-body">
-                <svg class="year-svg" id="laws-year-chart" role="img" aria-label="Leis publicadas por ano"></svg>
-              </div>
             </div>
           </div>
         </section>
@@ -1360,6 +1499,8 @@ def generate_site(
       </main>
     </div>
   </div>
+
+  <div class="chart-tooltip" id="year-tooltip" role="tooltip" hidden></div>
 
   <dialog class="law-modal" id="law-modal">
     <div class="modal-head">
@@ -1573,77 +1714,363 @@ def generate_site(
       }});
     }}
 
-    function renderBarChart(svgId, metaId, counts, opts = {{}}) {{
-      const years = Object.keys(counts).map(Number).filter(y => y > 0).sort((a, b) => a - b);
-      const svg = document.getElementById(svgId);
+    let yearChartBound = false;
+    let activeTooltipGroup = null;
+
+    function buildYearTimelineData() {{
+      const achadosByYear = {{}};
+      for (const r of rows) {{
+        const y = Number(r.ano);
+        if (Number.isInteger(y) && y > 0) {{
+          achadosByYear[y] = (achadosByYear[y] || 0) + 1;
+        }}
+      }}
+
+      const rawLaws = resumo.normas_por_ano;
+      const lawsByYear = {{}};
+      let hasLawsSeries = false;
+      if (rawLaws && typeof rawLaws === "object" && !Array.isArray(rawLaws)) {{
+        for (const [k, v] of Object.entries(rawLaws)) {{
+          const y = Number(k);
+          const n = Number(v);
+          if (Number.isInteger(y) && y > 0 && Number.isFinite(n) && n >= 0) {{
+            lawsByYear[y] = n;
+            hasLawsSeries = true;
+          }}
+        }}
+      }}
+
+      const yearSet = new Set([
+        ...Object.keys(achadosByYear).map(Number),
+        ...(hasLawsSeries ? Object.keys(lawsByYear).map(Number) : []),
+      ]);
+      const years = [...yearSet].filter(y => Number.isInteger(y) && y > 0).sort((a, b) => a - b);
+      const points = years.map(y => ({{
+        year: y,
+        leis: hasLawsSeries ? (lawsByYear[y] || 0) : null,
+        achados: achadosByYear[y] || 0,
+      }}));
+      return {{ years, hasLawsSeries, points }};
+    }}
+
+    function integerAxisTicks(maxVal) {{
+      const hi = Math.max(1, Math.ceil(maxVal));
+      if (hi <= 4) {{
+        return {{ axisMax: hi, ticks: Array.from({{ length: hi + 1 }}, (_, i) => i) }};
+      }}
+      const rawStep = hi / 4;
+      const pow = Math.pow(10, Math.floor(Math.log10(rawStep)));
+      const norm = rawStep / pow;
+      const nice = norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 5 ? 5 : 10;
+      const step = Math.max(1, Math.ceil(nice * pow));
+      const axisMax = Math.ceil(hi / step) * step;
+      const ticks = [];
+      for (let v = 0; v <= axisMax; v += step) ticks.push(v);
+      return {{ axisMax, ticks }};
+    }}
+
+    function formatYearTooltip(point, hasLawsSeries) {{
+      const selected = state.ano === point.year;
+      const filterable = point.achados > 0;
+      const leisText = hasLawsSeries ? point.leis.toLocaleString("pt-BR") : "Indisponível";
+      const achadosText = point.achados.toLocaleString("pt-BR");
+      const ratioText = hasLawsSeries && point.leis > 0
+        ? (point.achados / point.leis).toLocaleString("pt-BR", {{ minimumFractionDigits: 2, maximumFractionDigits: 2 }})
+        : null;
+      const note = filterable
+        ? (selected ? "Clique ou pressione Enter para remover filtro" : "Clique ou pressione Enter para filtrar")
+        : "Sem achados neste ano";
+      const ratioHtml = ratioText !== null
+        ? `<div class="chart-tooltip-row"><span class="chart-tooltip-label">Achados por lei publicada</span><span class="chart-tooltip-val">${{esc(ratioText)}}</span></div>`
+        : "";
+      const html = `
+        <div class="chart-tooltip-head">
+          <span>${{point.year}}</span>
+          ${{selected ? `<span class="chart-tooltip-tag">Filtro ativo</span>` : ""}}
+        </div>
+        <div class="chart-tooltip-row">
+          <span class="chart-tooltip-label"><span class="chart-legend-swatch" style="background:${{hasLawsSeries ? "var(--pos)" : "var(--text-muted)"}}"></span>Leis publicadas</span>
+          <span class="chart-tooltip-val">${{esc(leisText)}}</span>
+        </div>
+        <div class="chart-tooltip-row">
+          <span class="chart-tooltip-label"><span class="chart-legend-swatch" style="background:var(--accent)"></span>Achados</span>
+          <span class="chart-tooltip-val">${{esc(achadosText)}}</span>
+        </div>
+        ${{ratioHtml}}
+        <div class="chart-tooltip-note">${{esc(note)}}</div>
+      `;
+      const ariaParts = [
+        `${{point.year}}`,
+        `Leis publicadas: ${{leisText}}`,
+        `Achados: ${{achadosText}}`,
+      ];
+      if (ratioText !== null) ariaParts.push(`Achados por lei publicada: ${{ratioText}}`);
+      if (!filterable) ariaParts.push("Sem achados para filtrar");
+      return {{
+        year: point.year,
+        leisText,
+        achadosText,
+        ratioText,
+        selected,
+        filterable,
+        html,
+        ariaLabel: ariaParts.join(". "),
+      }};
+    }}
+
+    function hideYearTooltip() {{
+      const tip = document.getElementById("year-tooltip");
+      if (tip) tip.hidden = true;
+      if (activeTooltipGroup && activeTooltipGroup.classList) {{
+        activeTooltipGroup.classList.remove("is-hovered");
+      }}
+      activeTooltipGroup = null;
+    }}
+
+    function positionYearTooltip(groupEl, clientX, clientY) {{
+      const tip = document.getElementById("year-tooltip");
+      if (!tip) return;
+      const pad = 10;
+      const vw = typeof window.innerWidth === "number" && window.innerWidth > 0 ? window.innerWidth : 1024;
+      const vh = typeof window.innerHeight === "number" && window.innerHeight > 0 ? window.innerHeight : 768;
+      const tipRect = typeof tip.getBoundingClientRect === "function" ? tip.getBoundingClientRect() : {{}};
+      const tipW = tipRect.width || 220;
+      const tipH = tipRect.height || 104;
+      const anchorRect = groupEl && typeof groupEl.getBoundingClientRect === "function"
+        ? groupEl.getBoundingClientRect()
+        : {{ left: 0, top: 0, width: 0, height: 0 }};
+      const hasPointer = typeof clientX === "number" && Number.isFinite(clientX)
+        && typeof clientY === "number" && Number.isFinite(clientY);
+      const ax = hasPointer ? clientX : (anchorRect.left || 0) + (anchorRect.width || 0) / 2;
+      const ay = hasPointer ? clientY : (anchorRect.top || 0);
+
+      let left = hasPointer ? ax + 14 : ax - tipW / 2;
+      if (left + tipW + pad > vw) left = hasPointer ? ax - tipW - 14 : vw - tipW - pad;
+      left = Math.max(pad, Math.min(vw - tipW - pad, left));
+
+      let top = ay - tipH - 12;
+      if (top < pad) top = (hasPointer ? ay + 16 : (anchorRect.top || 0) + (anchorRect.height || 0) + 10);
+      top = Math.max(pad, Math.min(vh - tipH - pad, top));
+
+      tip.style.left = `${{Math.round(left)}}px`;
+      tip.style.top = `${{Math.round(top)}}px`;
+    }}
+
+    function showYearTooltip(point, hasLawsSeries, groupEl, clientX, clientY) {{
+      const tip = document.getElementById("year-tooltip");
+      if (!tip) return;
+      if (activeTooltipGroup && activeTooltipGroup !== groupEl && activeTooltipGroup.classList) {{
+        activeTooltipGroup.classList.remove("is-hovered");
+      }}
+      activeTooltipGroup = groupEl || null;
+      if (activeTooltipGroup && activeTooltipGroup.classList) {{
+        activeTooltipGroup.classList.add("is-hovered");
+      }}
+      const info = formatYearTooltip(point, hasLawsSeries);
+      tip.innerHTML = info.html;
+      tip.hidden = false;
+      positionYearTooltip(groupEl, clientX, clientY);
+    }}
+
+    function toggleYearFilter(year, achados, restoreFocus) {{
+      if (achados <= 0) return false;
+      state.ano = state.ano === year ? 0 : year;
+      state.page = 1;
+      render();
+      if (restoreFocus) {{
+        const svg = document.getElementById("year-chart");
+        const nextGroup = svg && typeof svg.querySelector === "function"
+          ? svg.querySelector(`.year-group[data-ano="${{year}}"]`)
+          : null;
+        if (nextGroup && typeof nextGroup.focus === "function") nextGroup.focus();
+      }}
+      return true;
+    }}
+
+    function renderYearChart() {{
+      const svg = document.getElementById("year-chart");
+      const metaEl = document.getElementById("year-meta");
+      const legendEl = document.getElementById("year-legend");
+      if (!svg) return;
+
+      const {{ years, hasLawsSeries, points }} = buildYearTimelineData();
+      if (legendEl) {{
+        const lawsLegend = hasLawsSeries
+          ? `<span class="chart-legend-item"><span class="chart-legend-swatch" style="background:var(--pos)"></span>Leis publicadas</span>`
+          : `<span class="chart-legend-item is-unavailable"><span class="chart-legend-swatch" style="background:var(--text-muted)"></span>Leis publicadas (indisponível)</span>`;
+        legendEl.innerHTML = `${{lawsLegend}}<span class="chart-legend-item"><span class="chart-legend-swatch" style="background:var(--accent)"></span>Achados</span>`;
+      }}
+
+      hideYearTooltip();
       if (!years.length) {{
-        svg.innerHTML = "";
+        if (metaEl) metaEl.textContent = "";
+        svg.setAttribute("viewBox", "0 0 480 184");
+        svg.innerHTML = `<text x="240" y="92" text-anchor="middle" dominant-baseline="middle" font-size="12.5" fill="currentColor" fill-opacity="0.55">Sem dados por ano</text>`;
         return;
       }}
-      const unit = opts.unit || "achados";
-      const clickable = !!opts.clickable;
-      const fill = opts.fill || "var(--accent)";
-      document.getElementById(metaId).textContent = `${{years[0]}}–${{years[years.length - 1]}}`;
 
-      const W = Math.max(480, Math.round(svg.getBoundingClientRect().width || svg.parentElement.clientWidth || 560));
-      const H = 176, padL = 36, padR = 8, padT = 10, padB = 24;
+      if (metaEl) {{
+        metaEl.textContent = years.length === 1
+          ? String(years[0])
+          : `${{years[0]}}–${{years[years.length - 1]}}`;
+      }}
+
+      const svgRect = typeof svg.getBoundingClientRect === "function" ? svg.getBoundingClientRect() : {{}};
+      const parent = svg.parentElement || {{}};
+      const W = Math.max(360, Math.round(svgRect.width || parent.clientWidth || 560));
+      const H = Math.max(184, Math.round(svgRect.height || parent.clientHeight || 184));
+
+      const maxVal = Math.max(
+        ...points.map(p => Math.max(p.achados, hasLawsSeries ? p.leis : 0)),
+        1,
+      );
+      const {{ axisMax, ticks }} = integerAxisTicks(maxVal);
+      const padL = Math.max(36, axisMax.toLocaleString("pt-BR").length * 7 + 12);
+      const padR = 10;
+      const padT = 12;
+      const padB = 24;
       const innerW = W - padL - padR;
       const innerH = H - padT - padB;
-      const max = Math.max(...years.map(y => counts[y]), 1);
-      const step = innerW / years.length;
-      const barW = Math.max(3, Math.min(28, step - 3));
-      const labelEvery = Math.max(1, Math.ceil(years.length / Math.max(8, Math.floor(innerW / 70))));
+      const step = innerW / points.length;
+      const labelEvery = Math.max(1, Math.ceil(points.length / Math.max(6, Math.floor(innerW / 54))));
 
-      let parts = [];
-      for (let g = 0; g <= 2; g++) {{
-        const y = padT + (innerH * g) / 2;
-        const val = Math.round(max * (1 - g / 2));
-        parts.push(`<line x1="${{padL}}" y1="${{y.toFixed(1)}}" x2="${{W - padR}}" y2="${{y.toFixed(1)}}" stroke="currentColor" stroke-opacity="0.1" />`);
-        parts.push(`<text x="${{padL - 6}}" y="${{(y + 3).toFixed(1)}}" text-anchor="end" font-family="ui-monospace,monospace" font-size="10" fill="currentColor" fill-opacity="0.5">${{val}}</text>`);
+      const parts = [];
+      for (const val of ticks) {{
+        const y = padT + innerH - (val / axisMax) * innerH;
+        parts.push(`<line x1="${{padL}}" y1="${{y.toFixed(1)}}" x2="${{W - padR}}" y2="${{y.toFixed(1)}}" stroke="currentColor" stroke-opacity="${{val === 0 ? "0.18" : "0.1"}}" />`);
+        parts.push(`<text x="${{padL - 6}}" y="${{(y + 3).toFixed(1)}}" text-anchor="end" font-family="ui-monospace,monospace" font-size="10" fill="currentColor" fill-opacity="0.5">${{val.toLocaleString("pt-BR")}}</text>`);
       }}
-      years.forEach((y, i) => {{
-        const n = counts[y];
-        const h = (n / max) * innerH;
-        const x = padL + i * step + (step - barW) / 2;
-        const top = padT + innerH - h;
-        const active = clickable && state.ano === y;
-        const opacity = clickable && state.ano && !active ? "0.28" : "0.9";
-        const cursor = clickable ? "cursor:pointer" : "cursor:default";
-        parts.push(`<rect x="${{x.toFixed(1)}}" y="${{top.toFixed(1)}}" width="${{barW.toFixed(1)}}" height="${{Math.max(1, h).toFixed(1)}}" rx="1.5" fill="${{fill}}" fill-opacity="${{opacity}}" data-ano="${{y}}" style="${{cursor}}"><title>${{y}}: ${{n.toLocaleString("pt-BR")}} ${{unit}}</title></rect>`);
-        if (i % labelEvery === 0 || i === years.length - 1) {{
-          parts.push(`<text x="${{(x + barW / 2).toFixed(1)}}" y="${{H - 6}}" text-anchor="middle" font-family="ui-monospace,monospace" font-size="10" fill="currentColor" fill-opacity="0.55">${{y}}</text>`);
+
+      const pairGap = step >= 10 ? 1.5 : 0.5;
+      const groupPad = Math.max(1, Math.min(6, step * 0.14));
+      const availW = Math.max(2, step - groupPad * 2);
+      const groupedBarW = Math.max(1.5, Math.min(18, (availW - pairGap) / 2));
+      const singleBarW = Math.max(3, Math.min(24, step - 3));
+      const focusIdx = Math.max(0, points.findIndex(p => p.year === state.ano));
+
+      points.forEach((p, i) => {{
+        const slotX = padL + i * step;
+        const selected = state.ano === p.year;
+        const dimmed = state.ano > 0 && !selected;
+        const filterable = p.achados > 0;
+        const info = formatYearTooltip(p, hasLawsSeries);
+        const cls = [
+          "year-group",
+          filterable ? "is-filterable" : "is-catalog-only",
+          selected ? "is-selected" : "",
+          dimmed ? "is-dimmed" : "",
+        ].filter(Boolean).join(" ");
+        const tabIdx = i === focusIdx ? "0" : "-1";
+        const roleAttr = filterable ? ` role="button" aria-pressed="${{selected ? "true" : "false"}}"` : ` aria-disabled="true"`;
+
+        const groupParts = [];
+        groupParts.push(`<rect class="year-hit" x="${{slotX.toFixed(1)}}" y="${{padT}}" width="${{step.toFixed(1)}}" height="${{innerH.toFixed(1)}}" rx="3" />`);
+        if (selected) {{
+          groupParts.push(`<line class="year-sel-bar" x1="${{(slotX + 2).toFixed(1)}}" y1="${{(padT + 1.5).toFixed(1)}}" x2="${{(slotX + step - 2).toFixed(1)}}" y2="${{(padT + 1.5).toFixed(1)}}" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round" />`);
+        }}
+
+        if (hasLawsSeries) {{
+          const pairW = groupedBarW * 2 + pairGap;
+          const pairX = slotX + (step - pairW) / 2;
+          if (p.leis > 0) {{
+            const hL = Math.max(2, (p.leis / axisMax) * innerH);
+            const topL = padT + innerH - hL;
+            groupParts.push(`<rect class="year-bar year-bar-laws" x="${{pairX.toFixed(1)}}" y="${{topL.toFixed(1)}}" width="${{groupedBarW.toFixed(1)}}" height="${{hL.toFixed(1)}}" rx="1.5" fill="var(--pos)" fill-opacity="0.88" />`);
+          }}
+          if (p.achados > 0) {{
+            const hA = Math.max(2, (p.achados / axisMax) * innerH);
+            const topA = padT + innerH - hA;
+            groupParts.push(`<rect class="year-bar year-bar-achados" x="${{(pairX + groupedBarW + pairGap).toFixed(1)}}" y="${{topA.toFixed(1)}}" width="${{groupedBarW.toFixed(1)}}" height="${{hA.toFixed(1)}}" rx="1.5" fill="var(--accent)" fill-opacity="0.92" />`);
+          }}
+        }} else if (p.achados > 0) {{
+          const hA = Math.max(2, (p.achados / axisMax) * innerH);
+          const topA = padT + innerH - hA;
+          const barX = slotX + (step - singleBarW) / 2;
+          groupParts.push(`<rect class="year-bar year-bar-achados" x="${{barX.toFixed(1)}}" y="${{topA.toFixed(1)}}" width="${{singleBarW.toFixed(1)}}" height="${{hA.toFixed(1)}}" rx="1.5" fill="var(--accent)" fill-opacity="0.92" />`);
+        }}
+
+        parts.push(`<g class="${{cls}}" data-ano="${{p.year}}" data-index="${{i}}" tabindex="${{tabIdx}}"${{roleAttr}} aria-label="${{esc(info.ariaLabel)}}">${{groupParts.join("")}}</g>`);
+
+        const showLabel = i === points.length - 1
+          || (i % labelEvery === 0 && (points.length - 1 - i) >= Math.ceil(labelEvery * 0.6));
+        if (showLabel) {{
+          parts.push(`<text x="${{(slotX + step / 2).toFixed(1)}}" y="${{H - 6}}" text-anchor="middle" font-family="ui-monospace,monospace" font-size="10" fill="currentColor" fill-opacity="0.55">${{p.year}}</text>`);
         }}
       }});
 
       svg.setAttribute("viewBox", `0 0 ${{W}} ${{H}}`);
       svg.innerHTML = parts.join("");
-      if (clickable) {{
-        svg.querySelectorAll("rect[data-ano]").forEach(rect => {{
-          rect.addEventListener("click", () => {{
-            const y = Number(rect.dataset.ano);
-            state.ano = state.ano === y ? 0 : y;
-            state.page = 1;
-            render();
-          }});
+
+      const groups = Array.from(svg.querySelectorAll(".year-group"));
+      function setRovingFocus(nextIdx) {{
+        if (!groups.length) return;
+        const clamped = Math.max(0, Math.min(groups.length - 1, nextIdx));
+        groups.forEach((g, idx) => g.setAttribute("tabindex", idx === clamped ? "0" : "-1"));
+        const target = groups[clamped];
+        if (target && typeof target.focus === "function") target.focus();
+        showYearTooltip(points[clamped], hasLawsSeries, target);
+      }}
+
+      groups.forEach((group, i) => {{
+        const point = points[i];
+        group.addEventListener("mouseenter", e => showYearTooltip(point, hasLawsSeries, group, e.clientX, e.clientY));
+        group.addEventListener("mousemove", e => showYearTooltip(point, hasLawsSeries, group, e.clientX, e.clientY));
+        group.addEventListener("focus", () => {{
+          groups.forEach((g, idx) => g.setAttribute("tabindex", idx === i ? "0" : "-1"));
+          showYearTooltip(point, hasLawsSeries, group);
+        }});
+        group.addEventListener("blur", e => {{
+          const next = e && e.relatedTarget;
+          if (!next || (typeof svg.contains === "function" && !svg.contains(next))) {{
+            hideYearTooltip();
+          }}
+        }});
+        group.addEventListener("touchstart", () => showYearTooltip(point, hasLawsSeries, group), {{ passive: true }});
+        group.addEventListener("click", () => {{
+          if (point.achados > 0) {{
+            toggleYearFilter(point.year, point.achados, false);
+          }} else {{
+            showYearTooltip(point, hasLawsSeries, group);
+          }}
+        }});
+        group.addEventListener("keydown", e => {{
+          if (e.key === "Enter" || e.key === " ") {{
+            if (typeof e.preventDefault === "function") e.preventDefault();
+            if (point.achados > 0) {{
+              toggleYearFilter(point.year, point.achados, true);
+            }} else {{
+              showYearTooltip(point, hasLawsSeries, group);
+            }}
+          }} else if (e.key === "ArrowLeft") {{
+            if (typeof e.preventDefault === "function") e.preventDefault();
+            setRovingFocus(i - 1);
+          }} else if (e.key === "ArrowRight") {{
+            if (typeof e.preventDefault === "function") e.preventDefault();
+            setRovingFocus(i + 1);
+          }} else if (e.key === "Home") {{
+            if (typeof e.preventDefault === "function") e.preventDefault();
+            setRovingFocus(0);
+          }} else if (e.key === "End") {{
+            if (typeof e.preventDefault === "function") e.preventDefault();
+            setRovingFocus(groups.length - 1);
+          }} else if (e.key === "Escape") {{
+            if (typeof e.preventDefault === "function") e.preventDefault();
+            hideYearTooltip();
+          }}
+        }});
+      }});
+
+      if (!yearChartBound) {{
+        yearChartBound = true;
+        svg.addEventListener("mouseleave", () => hideYearTooltip());
+        window.addEventListener("scroll", () => hideYearTooltip(), {{ passive: true }});
+        document.addEventListener("pointerdown", e => {{
+          const target = e && e.target;
+          if (!target || (typeof svg.contains === "function" && !svg.contains(target))) {{
+            hideYearTooltip();
+          }}
         }});
       }}
-    }}
-
-    function renderYearChart() {{
-      const counts = {{}};
-      for (const r of rows) {{
-        if (r.ano > 0) counts[r.ano] = (counts[r.ano] || 0) + 1;
-      }}
-      renderBarChart("year-chart", "year-meta", counts, {{ clickable: true, unit: "achados" }});
-    }}
-
-    function renderLawsByYearChart() {{
-      const counts = resumo.normas_por_ano || {{}};
-      renderBarChart("laws-year-chart", "laws-year-meta", counts, {{
-        clickable: false,
-        unit: "leis",
-        fill: "var(--pos)",
-      }});
     }}
 
     function renderExtractionChart() {{
@@ -1817,14 +2244,12 @@ def generate_site(
     }}
 
     renderStats();
-    renderLawsByYearChart();
     renderExtractionChart();
     renderGlossary();
     render();
     window.addEventListener("resize", () => {{
       if (activeView === "audit") {{
         renderYearChart();
-        renderLawsByYearChart();
       }}
     }});
 
@@ -2176,9 +2601,9 @@ def generate_site(
       document.getElementById("tab-home").classList.toggle("active", isHome);
       document.getElementById("tab-audit").classList.toggle("active", isAudit);
       document.getElementById("tab-catalog").classList.toggle("active", isCatalog);
+      if (!isAudit) hideYearTooltip();
       if (isAudit) {{
         renderYearChart();
-        renderLawsByYearChart();
       }} else if (isCatalog) {{
         if (catState.laws) {{
           renderCatalog();
@@ -2305,6 +2730,10 @@ def generate_site(
       }}
     }});
     document.addEventListener("keydown", e => {{
+      if (e.key === "Escape") {{
+        hideYearTooltip();
+        return;
+      }}
       if (activeView === "home") return;
       if (e.key === "/" && document.activeElement !== searchInput) {{
         e.preventDefault();
