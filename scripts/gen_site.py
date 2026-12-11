@@ -142,7 +142,7 @@ CATEGORY_META = {
     "paragrafo_unico_numerado": (
         "§ 1º isolado",
         "low",
-        "Artigo possui apenas § 1º sem outros parágrafos numerados, quando a LC 95/1998, art. 10, II prevê 'Parágrafo único'.",
+        "Artigo possui apenas § 1º sem outros parágrafos numerados, embora a LC 95/1998 (art. 10, II) preveja 'Parágrafo único'.",
     ),
     "paragrafo_duplicado": (
         "Parágrafo duplicado",
@@ -386,6 +386,8 @@ def generate_catalog_assets(
 
 
 REPO_URL = "https://github.com/caarlos0/mcr-law-lean"
+SAPL_URL = "https://sapl.marechalcandidorondon.pr.leg.br/"
+LEAN_URL = "https://lean-lang.org/"
 SITE_URL = "https://mcr.lean.caarlos0.dev/"
 SITE_TITLE = "Legislação Municipal: Marechal Cândido Rondon (PR)"
 SITE_NAME = SITE_TITLE
@@ -1606,6 +1608,15 @@ def generate_site(
       color: var(--accent);
       text-decoration-color: var(--accent);
     }}
+    abbr[title] {{
+      text-decoration: underline dotted;
+      text-underline-offset: 2px;
+      cursor: help;
+    }}
+    a abbr[title] {{
+      text-decoration: none;
+      cursor: inherit;
+    }}
     a.catalog-law-link,
     a.catalog-law-link:hover {{
       color: inherit;
@@ -2174,7 +2185,7 @@ def generate_site(
     <main class="content" id="view-home">
       <section class="home-hero">
         <div class="home-hero-inner">
-          <h1>Legislação de Marechal Cândido Rondon em linguagem clara</h1>
+          <h1>Auditoria da legislação municipal</h1>
           <div class="home-hero-lead-wrap">
             <p class="home-lead">
               Pesquise as leis públicas da Câmara Municipal e consulte inconsistências objetivas
@@ -2214,9 +2225,9 @@ def generate_site(
           <h2>O que este projeto faz</h2>
           <div class="home-story-body">
             <p>
-              Coleta as leis públicas do SAPL da Câmara, extrai o texto para consulta aberta e confere
-              regras objetivas (datas impossíveis, artigos duplicados, somas orçamentárias e
-              citações a leis revogadas) com proposições em Lean 4.
+              Coleta as leis públicas do <a href="{SAPL_URL}" target="_blank" rel="noopener noreferrer"><abbr title="Sistema de Apoio ao Processo Legislativo">SAPL</abbr></a> da Câmara, extrai o texto para consulta aberta e confere
+              regras objetivas (datas impossíveis, artigos duplicados, somas orçamentárias erradas e
+              citações a leis revogadas) usando <a href="{LEAN_URL}" target="_blank" rel="noopener noreferrer"><i>Lean 4</i></a>.
             </p>
           </div>
         </article>
@@ -2250,8 +2261,9 @@ def generate_site(
         <h2 class="home-section-title" id="home-method-title">Padrão legislativo e verificação formal</h2>
         <div class="home-method">
           <div class="home-method-item">
-            <strong>Padrão (LC 95/1998, LC 107/2001 e LexML URN)</strong>
-            As Leis Complementares federais 95/1998 e 107/2001 definem como leis brasileiras devem
+            <strong>Padrão (<abbr title="Lei Complementar">LC</abbr> 95/1998, LC 107/2001 e LexML <abbr title="Uniform Resource Name">URN</abbr>)</strong>
+            As normas federais <cite>Lei Complementar nº 95/1998</cite> e
+            <cite>Lei Complementar nº 107/2001</cite> definem como leis brasileiras devem
             ser escritas, numeradas e revogadas. Cada norma recebe um código padronizado
             (LexML URN) para organizar as referências.
           </div>
@@ -2261,7 +2273,7 @@ def generate_site(
             puladas (<code>0 sorry</code>): parte decodifica o trecho exato no kernel e as demais
             checam a regra sobre os valores extraídos do SAPL. Quando disponíveis no artefato, o
             painel exibe o trecho estruturado e o hash SHA-256 da fonte na tabela de auditoria.
-            <a href="{REPO_URL}" target="_blank" rel="noopener">Ver provas em Lean 4.36</a>
+            <a href="{REPO_URL}" target="_blank" rel="noopener noreferrer">Ver provas em Lean 4.36</a>
           </div>
         </div>
       </section>
@@ -2339,7 +2351,7 @@ def generate_site(
           <span class="panel-meta" id="match-count" aria-live="polite"></span>
         </div>
         <div class="evidence-note">
-          A auditoria aplica regras aos dados extraídos. Os selos indicam extração, verificação de uma proposição pelo Lean ou falta de registro. Nenhum selo garante a fidelidade do PDF, OCR ou dos metadados do SAPL.
+          A auditoria aplica regras aos dados extraídos. Os selos indicam extração, verificação de uma proposição pelo Lean ou falta de registro. Nenhum selo garante a fidelidade do <abbr title="Portable Document Format">PDF</abbr>, <abbr title="Reconhecimento Óptico de Caracteres">OCR</abbr> ou dos metadados do <abbr title="Sistema de Apoio ao Processo Legislativo">SAPL</abbr>.
         </div>
         <div class="cat-controls" id="audit-controls">
           <div class="control-field">
@@ -2407,7 +2419,7 @@ def generate_site(
               <option value="LO">Lei Ordinária (LO)</option>
               <option value="LC">Lei Complementar (LC)</option>
               <option value="LOM">Lei Orgânica (LOM)</option>
-              <option value="ELO">Emenda à LOM (ELO)</option>
+              <option value="ELO">Emenda à Lei Orgânica (ELO)</option>
             </select>
           </div>
           <div class="control-field">
@@ -2470,13 +2482,13 @@ def generate_site(
         <summary class="glossary-summary">
           <span class="glossary-summary-main">
             <span class="glossary-summary-title">O que significa cada categoria</span>
-            <span class="glossary-summary-meta" id="glossary-count">LC 95/1998 · LC 107/2001</span>
+            <span class="glossary-summary-meta"><span id="glossary-count"></span><cite><abbr title="Lei Complementar">LC</abbr> 95/1998</cite> · <cite>LC 107/2001</cite></span>
           </span>
         </summary>
         <div class="glossary" id="glossary"></div>
       </details>
-      <span>Fonte: <a href="https://sapl.marechalcandidorondon.pr.leg.br/" target="_blank" rel="noopener">SAPL Câmara Municipal</a></span>
-      <span>Código: <a href="{REPO_URL}" target="_blank" rel="noopener">GitHub</a></span>
+      <span>Fonte: <a href="{SAPL_URL}" target="_blank" rel="noopener noreferrer"><abbr title="Sistema de Apoio ao Processo Legislativo">SAPL</abbr> da Câmara Municipal</a></span>
+      <span>Código: <a href="{REPO_URL}" target="_blank" rel="noopener noreferrer">GitHub</a></span>
     </footer>
   </div>
 
@@ -2490,8 +2502,8 @@ def generate_site(
       </div>
       <div class="modal-actions">
         <a class="badge-btn" id="modal-achados" style="display:none"></a>
-        <a class="badge-btn" id="modal-sapl" href="#" target="_blank" rel="noopener">SAPL</a>
-        <a class="badge-btn" id="modal-pdf" href="#" target="_blank" rel="noopener">PDF</a>
+        <a class="badge-btn" id="modal-sapl" href="#" target="_blank" rel="noopener noreferrer" aria-label="Abrir norma no SAPL (Sistema de Apoio ao Processo Legislativo)" title="Sistema de Apoio ao Processo Legislativo">SAPL</a>
+        <a class="badge-btn" id="modal-pdf" href="#" target="_blank" rel="noopener noreferrer" aria-label="Abrir documento oficial em PDF" title="Documento oficial em PDF">PDF</a>
         <button class="btn-ghost" id="modal-close" type="button">Fechar</button>
       </div>
     </div>
@@ -2530,7 +2542,7 @@ def generate_site(
       LO: "Lei Ordinária",
       LC: "Lei Complementar",
       LOM: "Lei Orgânica",
-      ELO: "Emenda à LOM",
+      ELO: "Emenda à Lei Orgânica",
     }};
     const SEVERITIES = DATA.severities || {{
       high: "Crítico",
@@ -3533,13 +3545,13 @@ def generate_site(
       const fonte = legData.fonte || {{}};
       if (fonte.url) {{
         sourceLinks.push(
-          `<a href="${{esc(fonte.url)}}" target="_blank" rel="noopener">SAPL (legislaturas oficiais)</a>`
+          `<a href="${{esc(fonte.url)}}" target="_blank" rel="noopener noreferrer">SAPL (legislaturas oficiais)</a>`
         );
       }}
       const fontePrefeitos = legData.fonte_prefeitos || {{}};
       if (fontePrefeitos.url) {{
         sourceLinks.push(
-          `<a href="${{esc(fontePrefeitos.url)}}" target="_blank" rel="noopener">Prefeitura (galeria de prefeitos)</a>`
+          `<a href="${{esc(fontePrefeitos.url)}}" target="_blank" rel="noopener noreferrer">Prefeitura (galeria de prefeitos)</a>`
         );
       }}
       if (sourceLinks.length) {{
@@ -3691,8 +3703,8 @@ def generate_site(
       const metaEl = document.getElementById("glossary-count");
       if (metaEl) {{
         metaEl.textContent = entries.length
-          ? `${{fmt(entries.length)}} ${{entries.length === 1 ? "categoria" : "categorias"}} · LC 95/1998 · LC 107/2001`
-          : "LC 95/1998 · LC 107/2001";
+          ? `${{fmt(entries.length)}} ${{entries.length === 1 ? "categoria" : "categorias"}} · `
+          : "";
       }}
       if (!entries.length) {{
         el.innerHTML = `<p class="glossary-empty">Nenhuma categoria registrada na auditoria atual.</p>`;
@@ -3777,7 +3789,7 @@ def generate_site(
         return `<a href="${{esc(href)}}" data-open-id="${{lawId}}" data-finding-id="${{esc(findingId)}}"${{saplAttr}}>${{text}}</a>`;
       }}
       if (url) {{
-        return `<a href="${{esc(url)}}" target="_blank" rel="noopener">${{text}}</a>`;
+        return `<a href="${{esc(url)}}" target="_blank" rel="noopener noreferrer">${{text}}</a>`;
       }}
       return text;
     }}
