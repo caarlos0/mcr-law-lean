@@ -17,6 +17,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import warnings
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest import mock
@@ -8520,6 +8521,14 @@ class TestSiteSocialMetaTags(unittest.TestCase):
         self.assertNotIn("→", svg_text)
         root_el = ET.fromstring(svg_text)
         self.assertTrue(root_el.tag.endswith("}svg") or root_el.tag == "svg")
+
+    def test_gen_site_compiles_without_invalid_escape_warnings(self) -> None:
+        gen_site_path = Path(__file__).resolve().parent.parent / "scripts" / "gen_site.py"
+        source_bytes = gen_site_path.read_bytes()
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", SyntaxWarning)
+            warnings.simplefilter("error", DeprecationWarning)
+            compile(source_bytes, str(gen_site_path), "exec")
 
 
 if __name__ == "__main__":
