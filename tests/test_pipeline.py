@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import csv
+from dataclasses import asdict
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -10,7 +13,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.analyze import analyze_corpus, write_results
+from scripts.analyze import EVIDENCIA_VALUES, analyze_corpus, write_results
 from scripts.categorize import categorize_law
 from scripts.desig import (
     decode_alinea,
@@ -25,9 +28,10 @@ from scripts.desig import (
     roman_to_int,
 )
 from scripts.extract_text import has_ocr_noise, is_placeholder_text, looks_like_bad_ocr
-from scripts.gen_lean import generate_lean
-from scripts.gen_site import CATEGORY_META, _fnv1a32, generate_catalog_assets, generate_site
+from scripts.gen_lean import _render_module, generate_lean
+from scripts.gen_site import CATEGORY_META, EVIDENCE_META, _fnv1a32, generate_catalog_assets, generate_site
 from scripts.parse_norma import parse_norma_text
+from scripts.run_mcr import emit_and_verify_outputs
 from scripts.sources.sapl import NormaMeta
 from scripts.urn import build_urn
 
@@ -954,6 +958,1220 @@ III - terceiro.
                 js_file.write_text(m.group(1), encoding="utf-8")
                 res = subprocess.run([node, "--check", str(js_file)], capture_output=True, text=True)
                 self.assertEqual(res.returncode, 0, res.stderr)
+
+
+EXPECTED_CATEGORIES = {
+    "revogacao_duplicada",
+    "publicacao_anterior_sancao",
+    "clausula_revogacao_generica",
+    "hierarquia_normativa",
+    "paragrafo_unico_com_numerado",
+    "credito_adicional_soma_incorreta",
+    "numeral_extenso_divergente",
+    "numeracao_duplicada",
+    "formatacao_artigo_lc95",
+    "salto_numeracao_artigo",
+    "paragrafo_unico_numerado",
+    "paragrafo_duplicado",
+    "salto_numeracao_paragrafo",
+    "inciso_duplicado",
+    "salto_numeracao_inciso",
+    "alinea_duplicada",
+    "salto_numeracao_alinea",
+    "data_impossivel",
+    "prazo_vencido_na_publicacao",
+    "palavra_repetida",
+    "remissao_futura",
+    "remissao_norma_revogada",
+    "remissao_artigo_inexistente",
+    "remissao_artigo_revogado",
+}
+
+_TIPO_INFO = {
+    "LO": (1, "Lei Ordinária"),
+    "LC": (2, "Lei Complementar"),
+    "LOM": (3, "Lei Orgânica"),
+    "ELO": (11, "Emenda à Lei Orgânica"),
+}
+
+
+def _make_meta(
+    source_id: int,
+    tipo_sigla: str,
+    numero: str,
+    data: str,
+    *,
+    data_publicacao: str | None = None,
+    ementa: str | None = None,
+) -> NormaMeta:
+    tipo_id, tipo_desc = _TIPO_INFO[tipo_sigla]
+    ano = int(data[:4])
+    return NormaMeta(
+        urn=build_urn(
+            "M",
+            tipo_sigla,
+            data,
+            numero,
+            estado="Paraná",
+            municipio="Marechal Cândido Rondon",
+        ),
+        source_id=source_id,
+        tipo_id=tipo_id,
+        tipo_sigla=tipo_sigla,
+        tipo_descricao=tipo_desc,
+        numero=numero,
+        ano=ano,
+        data=data,
+        data_publicacao=data_publicacao,
+        ementa=ementa or f"Ementa {tipo_sigla} {numero}/{ano}",
+        url_norma=f"https://sapl.marechalcandidorondon.pr.leg.br/norma/{source_id}",
+        url_pdf=None,
+    )
+
+
+def _run_fixture(entries: list[tuple[NormaMeta, str]]):
+    catalog = [m for m, _ in entries]
+    parsed = {m.urn: parse_norma_text(txt) for m, txt in entries}
+    return analyze_corpus(catalog, parsed)
+
+
+def _build_negative_control_cases() -> list[dict]:
+    lc_target = _make_meta(10, "LC", "10", "2010-05-10", data_publicacao="2010-05-11")
+    lc_rep1 = _make_meta(20, "LC", "20", "2015-03-01", data_publicacao="2015-03-02")
+    lc_rep2 = _make_meta(30, "LC", "30", "2018-06-15", data_publicacao="2018-06-16")
+    lc_rep_same_day = _make_meta(31, "LC", "31", "2015-03-01", data_publicacao="2015-03-02")
+
+    lc_well_parsed = _make_meta(40, "LC", "40", "2020-03-01", data_publicacao="2020-03-02")
+    text_well_parsed = (
+        "Art. 1º Primeira regra.\n"
+        "Art. 2º Segunda regra.\n"
+        "Art. 3º Esta lei entra em vigor na data de sua publicação.\n"
+    )
+
+    lo_future_target = _make_meta(50, "LO", "5400", "2022-01-20", data_publicacao="2022-01-21")
+    lo_past_target = _make_meta(51, "LO", "4900", "2017-01-20", data_publicacao="2017-01-21")
+
+    return [
+        {
+            "name": "revogacao_duplicada",
+            "categoria": "revogacao_duplicada",
+            "lean_token": "BrLaw.Regras.revogacaoDuplicada",
+            "bad": [
+                (lc_target, "Art. 1º Norma base.\n"),
+                (lc_rep1, "Art. 1º Fica revogada a Lei Complementar nº 10/2010.\n"),
+                (lc_rep2, "Art. 1º Fica revogada a Lei Complementar nº 10/2010.\n"),
+            ],
+            "clean": [
+                [
+                    (lc_target, "Art. 1º Norma base.\n"),
+                    (lc_rep1, "Art. 1º Fica revogada a Lei Complementar nº 10/2010.\n"),
+                    (lc_rep2, "Art. 1º Disposição sem nova revogação.\n"),
+                ],
+                [
+                    (lc_target, "Art. 1º Norma base.\n"),
+                    (lc_rep1, "Art. 1º Fica revogada a Lei Complementar nº 10/2010.\n"),
+                    (lc_rep_same_day, "Art. 1º Fica revogada a Lei Complementar nº 10/2010.\n"),
+                ],
+                [
+                    (lc_target, "Art. 1º Norma base.\n"),
+                    (
+                        lc_rep1,
+                        "Art. 1º Fica revogada a Lei Complementar nº 10/2010.\n"
+                        "Art. 2º Fica revogada a Lei Complementar nº 10/2010.\n",
+                    ),
+                ],
+            ],
+            "expect": {
+                "norma_origem": "LC 30/2018",
+                "norma_alvo": "LC 10/2010",
+                "payload": {"primeira": 20150301, "segunda": 20180615},
+            },
+        },
+        {
+            "name": "publicacao_anterior_sancao",
+            "categoria": "publicacao_anterior_sancao",
+            "lean_token": "BrLaw.Regras.publicacaoAnteriorSancao",
+            "bad": [
+                (
+                    _make_meta(100, "LO", "100", "2018-06-15", data_publicacao="2018-06-10"),
+                    "Art. 1º Regra.\n",
+                )
+            ],
+            "clean": [
+                [
+                    (
+                        _make_meta(100, "LO", "100", "2018-06-15", data_publicacao="2018-06-15"),
+                        "Art. 1º Regra.\n",
+                    )
+                ],
+                [
+                    (
+                        _make_meta(100, "LO", "100", "2018-06-15", data_publicacao=None),
+                        "Art. 1º Regra.\n",
+                    )
+                ],
+            ],
+            "expect": {
+                "norma_origem": "LO 100/2018",
+                "payload": {"data_sancao": 20180615, "data_publicacao": 20180610},
+            },
+        },
+        {
+            "name": "clausula_revogacao_generica",
+            "categoria": "clausula_revogacao_generica",
+            "lean_token": "BrLaw.Regras.clausulaRevogacaoGenericaProibida",
+            "bad": [
+                (
+                    _make_meta(101, "LO", "101", "2001-04-27", data_publicacao="2001-04-28"),
+                    "Art. 1º Disposição.\nArt. 2º Revogam-se as disposições em contrário.\n",
+                )
+            ],
+            "clean": [
+                [
+                    (
+                        _make_meta(101, "LO", "101", "2001-04-26", data_publicacao="2001-04-27"),
+                        "Art. 1º Disposição.\nArt. 2º Revogam-se as disposições em contrário.\n",
+                    )
+                ],
+                [
+                    (
+                        _make_meta(101, "LO", "101", "2001-04-27", data_publicacao="2001-04-28"),
+                        "Art. 1º Disposição.\nArt. 2º Esta lei entra em vigor na data de sua publicação.\n",
+                    )
+                ],
+            ],
+            "expect": {
+                "norma_origem": "LO 101/2001",
+                "payload": {"data_norma": 20010427},
+            },
+        },
+        {
+            "name": "hierarquia_normativa_revogacao",
+            "categoria": "hierarquia_normativa",
+            "lean_token": "BrLaw.Regras.podeAlterar",
+            "bad": [
+                (lc_target, "Art. 1º Norma complementar.\n"),
+                (
+                    _make_meta(200, "LO", "200", "2018-06-15", data_publicacao="2018-06-16"),
+                    "Art. 1º Fica revogada a Lei Complementar nº 10/2010.\n",
+                ),
+            ],
+            "clean": [
+                [
+                    (lc_target, "Art. 1º Norma complementar.\n"),
+                    (
+                        _make_meta(200, "LC", "200", "2018-06-15", data_publicacao="2018-06-16"),
+                        "Art. 1º Fica revogada a Lei Complementar nº 10/2010.\n",
+                    ),
+                ]
+            ],
+            "expect": {
+                "norma_origem": "LO 200/2018",
+                "norma_alvo": "LC 10/2010",
+                "detalhe_contains": "revogar",
+                "payload": {"origem": "leiOrdinaria", "alvo": "leiComplementar"},
+            },
+        },
+        {
+            "name": "hierarquia_normativa_alteracao",
+            "categoria": "hierarquia_normativa",
+            "lean_token": "BrLaw.Regras.podeAlterar",
+            "bad": [
+                (lc_target, "Art. 1º Norma complementar.\n"),
+                (
+                    _make_meta(201, "LO", "201", "2018-06-15", data_publicacao="2018-06-16"),
+                    "Art. 1º Altera a Lei Complementar nº 10/2010.\n",
+                ),
+            ],
+            "clean": [
+                [
+                    (lc_target, "Art. 1º Norma complementar.\n"),
+                    (
+                        _make_meta(201, "LC", "201", "2018-06-15", data_publicacao="2018-06-16"),
+                        "Art. 1º Altera a Lei Complementar nº 10/2010.\n",
+                    ),
+                ]
+            ],
+            "expect": {
+                "norma_origem": "LO 201/2018",
+                "norma_alvo": "LC 10/2010",
+                "detalhe_contains": "alterar",
+                "payload": {"origem": "leiOrdinaria", "alvo": "leiComplementar"},
+            },
+        },
+        {
+            "name": "paragrafo_unico_com_numerado",
+            "categoria": "paragrafo_unico_com_numerado",
+            "lean_token": "BrLaw.Regras.conflitoParagrafoUnico",
+            "bad": [
+                (
+                    _make_meta(300, "LO", "300", "2020-04-10", data_publicacao="2020-04-11"),
+                    "Art. 1º Regra geral.\nParágrafo único. Detalhe único.\n§ 1º Primeiro parágrafo.\n",
+                )
+            ],
+            "clean": [
+                [
+                    (
+                        _make_meta(300, "LO", "300", "2020-04-10", data_publicacao="2020-04-11"),
+                        "Art. 1º Regra geral.\nParágrafo único. Detalhe único.\n",
+                    )
+                ]
+            ],
+            "expect": {
+                "norma_origem": "LO 300/2020",
+                "artigo": 100,
+                "payload": {"paragrafos": [1, 100]},
+            },
+        },
+        {
+            "name": "credito_adicional_soma_incorreta",
+            "categoria": "credito_adicional_soma_incorreta",
+            "lean_token": "BrLaw.Regras.somaConfere",
+            "bad": [
+                (
+                    _make_meta(400, "LO", "400", "2020-05-10", data_publicacao="2020-05-11"),
+                    "Art. 1º Fica aberto crédito adicional suplementar no valor de R$ 100.000,00:\n"
+                    "3.3.90.30.0000 - Material de Consumo R$ 40.000,00\n"
+                    "3.3.90.39.0000 - Serviços R$ 50.000,00\n"
+                    "TOTAL R$ 100.000,00\n"
+                    "Art. 2º Vigência.\n",
+                )
+            ],
+            "clean": [
+                [
+                    (
+                        _make_meta(400, "LO", "400", "2020-05-10", data_publicacao="2020-05-11"),
+                        "Art. 1º Fica aberto crédito adicional suplementar no valor de R$ 100.000,00:\n"
+                        "3.3.90.30.0000 - Material de Consumo R$ 40.000,00\n"
+                        "3.3.90.39.0000 - Serviços R$ 60.000,00\n"
+                        "TOTAL R$ 100.000,00\n"
+                        "Art. 2º Vigência.\n",
+                    )
+                ]
+            ],
+            "expect": {
+                "norma_origem": "LO 400/2020",
+                "payload": {"declarado": 10000000, "parcelas": [4000000, 5000000]},
+            },
+        },
+        {
+            "name": "numeral_extenso_divergente",
+            "categoria": "numeral_extenso_divergente",
+            "lean_token": "≠",
+            "bad": [
+                (
+                    _make_meta(450, "LO", "450", "2023-08-10", data_publicacao="2023-08-11"),
+                    "Art. 1º Fica autorizado o repasse de R$ 1.500,00 (dois mil reais).\n",
+                )
+            ],
+            "clean": [
+                [
+                    (
+                        _make_meta(450, "LO", "450", "2023-08-10", data_publicacao="2023-08-11"),
+                        "Art. 1º Fica autorizado o repasse de R$ 1.500,00 (um mil e quinhentos reais).\n",
+                    )
+                ]
+            ],
+            "expect": {
+                "norma_origem": "LO 450/2023",
+                "payload_subset": {
+                    "unidade": "centavos",
+                    "numerico": 150000,
+                    "por_extenso": 200000,
+                },
+            },
+        },
+        {
+            "name": "numeracao_duplicada",
+            "categoria": "numeracao_duplicada",
+            "lean_token": "BrLaw.duplicados",
+            "bad": [
+                (
+                    _make_meta(500, "LO", "500", "2021-07-01", data_publicacao="2021-07-02"),
+                    "Art. 1º Primeira disposição.\n"
+                    "Art. 2º Segunda disposição inicial.\n"
+                    "Art. 2º Segunda disposição repetida com outro texto.\n"
+                    "Art. 3º Terceira disposição.\n",
+                )
+            ],
+            "clean": [
+                [
+                    (
+                        _make_meta(500, "LO", "500", "2021-07-01", data_publicacao="2021-07-02"),
+                        "Art. 1º Primeira disposição.\n"
+                        "Art. 2º Segunda disposição inicial.\n"
+                        "Art. 3º Terceira disposição.\n",
+                    )
+                ]
+            ],
+            "expect": {
+                "norma_origem": "LO 500/2021",
+                "artigo": 200,
+                "payload_subset": {"duplicados": [200]},
+            },
+        },
+        {
+            "name": "data_impossivel",
+            "categoria": "data_impossivel",
+            "lean_token": "BrLaw.Texto.dataValida",
+            "bad": [
+                (
+                    _make_meta(600, "LO", "600", "2024-03-01", data_publicacao="2024-03-02"),
+                    "Art. 1º O relatório será entregue até 31 de abril de 2024.\n",
+                )
+            ],
+            "clean": [
+                [
+                    (
+                        _make_meta(600, "LO", "600", "2024-03-01", data_publicacao="2024-03-02"),
+                        "Art. 1º O relatório será entregue até 30 de abril de 2024.\n",
+                    )
+                ]
+            ],
+            "expect": {
+                "norma_origem": "LO 600/2024",
+                "payload": {"dia": 31, "mes": 4, "ano": 2024},
+            },
+        },
+        {
+            "name": "prazo_vencido_na_publicacao",
+            "categoria": "prazo_vencido_na_publicacao",
+            "lean_token": "BrLaw.Texto.prazoVencidoNaPublicacao",
+            "bad": [
+                (
+                    _make_meta(700, "LO", "700", "2024-05-10", data_publicacao="2024-05-11"),
+                    "Art. 1º O conselho deverá apresentar até 10 de maio de 2024.\n",
+                )
+            ],
+            "clean": [
+                [
+                    (
+                        _make_meta(700, "LO", "700", "2024-05-10", data_publicacao="2024-05-10"),
+                        "Art. 1º O conselho deverá apresentar até 10 de maio de 2024.\n",
+                    )
+                ]
+            ],
+            "expect": {
+                "norma_origem": "LO 700/2024",
+                "payload": {"prazo": 20240510, "publicacao": 20240511},
+            },
+        },
+        {
+            "name": "palavra_repetida",
+            "categoria": "palavra_repetida",
+            "lean_token": "BrLaw.Texto.palavrasRepetidas",
+            "bad": [
+                (
+                    _make_meta(800, "LO", "800", "2024-06-01", data_publicacao="2024-06-02"),
+                    "Art. 1º O conselho conselho deliberará mensalmente.\n",
+                )
+            ],
+            "clean": [
+                [
+                    (
+                        _make_meta(800, "LO", "800", "2024-06-01", data_publicacao="2024-06-02"),
+                        "Art. 1º O conselho deliberará mensalmente.\n",
+                    )
+                ]
+            ],
+            "expect": {
+                "norma_origem": "LO 800/2024",
+                "payload": {"palavras": ["conselho", "conselho"]},
+            },
+        },
+        {
+            "name": "remissao_futura",
+            "categoria": "remissao_futura",
+            "lean_token": "BrLaw.Regras.remissaoFutura",
+            "bad": [
+                (
+                    _make_meta(900, "LO", "900", "2018-06-15", data_publicacao="2018-06-16"),
+                    "Art. 1º Aplica-se a Lei nº 5400/2022.\n",
+                ),
+                (lo_future_target, "Art. 1º Norma posterior.\n"),
+            ],
+            "clean": [
+                [
+                    (
+                        _make_meta(900, "LO", "900", "2018-06-15", data_publicacao="2018-06-16"),
+                        "Art. 1º Aplica-se a Lei nº 4900/2017.\n",
+                    ),
+                    (lo_past_target, "Art. 1º Norma anterior.\n"),
+                ]
+            ],
+            "expect": {
+                "norma_origem": "LO 900/2018",
+                "norma_alvo": "LO 5400/2022",
+                "payload": {"data_origem": 20180615, "data_alvo": 20220120},
+            },
+        },
+        {
+            "name": "remissao_norma_revogada",
+            "categoria": "remissao_norma_revogada",
+            "lean_token": ".normaRevogada",
+            "bad": [
+                (lc_target, "Art. 1º Norma antiga.\n"),
+                (lc_rep1, "Art. 1º Fica revogada, na íntegra, a Lei Complementar nº 10/2010.\n"),
+                (
+                    _make_meta(910, "LC", "910", "2020-08-10", data_publicacao="2020-08-11"),
+                    "Art. 1º Aplica-se o art. 1º da Lei Complementar nº 10/2010.\n",
+                ),
+            ],
+            "clean": [
+                [
+                    (lc_target, "Art. 1º Norma vigente.\n"),
+                    (lc_rep1, "Art. 1º Sem revogação.\n"),
+                    (
+                        _make_meta(910, "LC", "910", "2020-08-10", data_publicacao="2020-08-11"),
+                        "Art. 1º Aplica-se o art. 1º da Lei Complementar nº 10/2010.\n",
+                    ),
+                ]
+            ],
+            "expect": {
+                "norma_origem": "LC 910/2020",
+                "norma_alvo": "LC 10/2010",
+                "payload_subset": {"revogada": True, "esperado": "normaRevogada"},
+            },
+        },
+        {
+            "name": "remissao_artigo_inexistente_out_of_bounds",
+            "categoria": "remissao_artigo_inexistente",
+            "lean_token": ".artigoInexistente",
+            "bad": [
+                (lc_well_parsed, text_well_parsed),
+                (
+                    _make_meta(920, "LC", "920", "2024-06-15", data_publicacao="2024-06-16"),
+                    "Art. 1º Aplica-se o art. 99 da Lei Complementar nº 40/2020.\n",
+                ),
+            ],
+            "clean": [
+                [
+                    (lc_well_parsed, text_well_parsed),
+                    (
+                        _make_meta(920, "LC", "920", "2024-06-15", data_publicacao="2024-06-16"),
+                        "Art. 1º Aplica-se o art. 3º da Lei Complementar nº 40/2020.\n",
+                    ),
+                ]
+            ],
+            "expect": {
+                "norma_origem": "LC 920/2024",
+                "norma_alvo": "LC 40/2020",
+                "artigo": 9900,
+                "payload_subset": {"esperado": "artigoInexistente"},
+            },
+        },
+        {
+            "name": "remissao_artigo_inexistente_missing_suffix",
+            "categoria": "remissao_artigo_inexistente",
+            "lean_token": ".artigoInexistente",
+            "bad": [
+                (lc_well_parsed, text_well_parsed),
+                (
+                    _make_meta(921, "LC", "921", "2024-06-15", data_publicacao="2024-06-16"),
+                    "Art. 1º Aplica-se o art. 2º-A da Lei Complementar nº 40/2020.\n",
+                ),
+            ],
+            "clean": [
+                [
+                    (lc_well_parsed, text_well_parsed),
+                    (
+                        _make_meta(921, "LC", "921", "2024-06-15", data_publicacao="2024-06-16"),
+                        "Art. 1º Aplica-se o art. 2º da Lei Complementar nº 40/2020.\n",
+                    ),
+                ]
+            ],
+            "expect": {
+                "norma_origem": "LC 921/2024",
+                "norma_alvo": "LC 40/2020",
+                "artigo": 201,
+                "payload_subset": {"esperado": "artigoInexistente"},
+            },
+        },
+        {
+            "name": "remissao_artigo_revogado_inline_marker",
+            "categoria": "remissao_artigo_revogado",
+            "lean_token": ".artigoRevogado",
+            "bad": [
+                (
+                    lc_target,
+                    "Art. 1º Primeira regra.\n"
+                    "Art. 2º (Revogado)\n"
+                    "Art. 3º Esta lei entra em vigor na data de sua publicação.\n",
+                ),
+                (
+                    _make_meta(930, "LC", "930", "2024-06-15", data_publicacao="2024-06-16"),
+                    "Art. 1º Aplica-se o art. 2º da Lei Complementar nº 10/2010.\n",
+                ),
+            ],
+            "clean": [
+                [
+                    (
+                        lc_target,
+                        "Art. 1º Primeira regra.\n"
+                        "Art. 2º Segunda regra vigente.\n"
+                        "Art. 3º Esta lei entra em vigor na data de sua publicação.\n",
+                    ),
+                    (
+                        _make_meta(930, "LC", "930", "2024-06-15", data_publicacao="2024-06-16"),
+                        "Art. 1º Aplica-se o art. 2º da Lei Complementar nº 10/2010.\n",
+                    ),
+                ]
+            ],
+            "expect": {
+                "norma_origem": "LC 930/2024",
+                "norma_alvo": "LC 10/2010",
+                "artigo": 200,
+                "payload_subset": {"esperado": "artigoRevogado"},
+            },
+        },
+        {
+            "name": "remissao_artigo_revogado_external_repeal",
+            "categoria": "remissao_artigo_revogado",
+            "lean_token": ".artigoRevogado",
+            "bad": [
+                (
+                    lc_target,
+                    "Art. 1º Primeira regra.\n"
+                    "Art. 2º Segunda regra.\n"
+                    "Art. 3º Esta lei entra em vigor na data de sua publicação.\n",
+                ),
+                (lc_rep1, "Art. 1º Fica revogado o art. 2º da Lei Complementar nº 10/2010.\n"),
+                (
+                    _make_meta(931, "LC", "931", "2024-06-15", data_publicacao="2024-06-16"),
+                    "Art. 1º Aplica-se o art. 2º da Lei Complementar nº 10/2010.\n",
+                ),
+            ],
+            "clean": [
+                [
+                    (
+                        lc_target,
+                        "Art. 1º Primeira regra.\n"
+                        "Art. 2º Segunda regra.\n"
+                        "Art. 3º Esta lei entra em vigor na data de sua publicação.\n",
+                    ),
+                    (lc_rep1, "Art. 1º Disposição sem revogação de artigo.\n"),
+                    (
+                        _make_meta(931, "LC", "931", "2024-06-15", data_publicacao="2024-06-16"),
+                        "Art. 1º Aplica-se o art. 2º da Lei Complementar nº 10/2010.\n",
+                    ),
+                ]
+            ],
+            "expect": {
+                "norma_origem": "LC 931/2024",
+                "norma_alvo": "LC 10/2010",
+                "artigo": 200,
+                "payload_subset": {"esperado": "artigoRevogado"},
+            },
+        },
+        {
+            "name": "formatacao_artigo_lc95",
+            "categoria": "formatacao_artigo_lc95",
+            "lean_token": "BrLaw.Regras.formatacaoArtigoLC95Valida",
+            "bad": [
+                (
+                    _make_meta(940, "LO", "940", "2020-06-01", data_publicacao="2020-06-02"),
+                    "Art. 1º Um.\nArt. 10º Dez com ordinal indevido.\n",
+                )
+            ],
+            "clean": [
+                [
+                    (
+                        _make_meta(940, "LO", "940", "2020-06-01", data_publicacao="2020-06-02"),
+                        "Art. 1º Um.\nArt. 10. Dez com cardinal correto.\n",
+                    )
+                ]
+            ],
+            "expect": {
+                "norma_origem": "LO 940/2020",
+                "payload": {"numero": 10, "usa_prefixo_art": True, "usa_ordinal": True},
+            },
+        },
+        {
+            "name": "salto_numeracao_artigo",
+            "categoria": "salto_numeracao_artigo",
+            "lean_token": "BrLaw.saltos",
+            "bad": [
+                (
+                    _make_meta(941, "LO", "941", "2020-06-01", data_publicacao="2020-06-02"),
+                    "Art. 1º Primeiro.\nArt. 2º Segundo.\nArt. 4º Quarto.\nArt. 5º Esta lei entra em vigor na data de sua publicação.\n",
+                )
+            ],
+            "clean": [
+                [
+                    (
+                        _make_meta(941, "LO", "941", "2020-06-01", data_publicacao="2020-06-02"),
+                        "Art. 1º Primeiro.\nArt. 2º Segundo.\nArt. 3º Terceiro.\nArt. 4º Esta lei entra em vigor na data de sua publicação.\n",
+                    )
+                ]
+            ],
+            "expect": {
+                "norma_origem": "LO 941/2020",
+                "payload_subset": {"anterior": 200, "posterior": 400},
+            },
+        },
+        {
+            "name": "paragrafo_unico_numerado",
+            "categoria": "paragrafo_unico_numerado",
+            "lean_token": "BrLaw.Regras.paragrafoNumeradoIsolado",
+            "bad": [
+                (
+                    _make_meta(942, "LO", "942", "2020-06-01", data_publicacao="2020-06-02"),
+                    "Art. 1º Regra.\n§ 1º Único parágrafo numerado.\nArt. 2º Vigência.\n",
+                )
+            ],
+            "clean": [
+                [
+                    (
+                        _make_meta(942, "LO", "942", "2020-06-01", data_publicacao="2020-06-02"),
+                        "Art. 1º Regra.\nParágrafo único. Único parágrafo correto.\nArt. 2º Vigência.\n",
+                    )
+                ]
+            ],
+            "expect": {
+                "norma_origem": "LO 942/2020",
+                "artigo": 100,
+                "payload": {"ativos": [100], "revogados": []},
+            },
+        },
+        {
+            "name": "paragrafo_duplicado",
+            "categoria": "paragrafo_duplicado",
+            "lean_token": "BrLaw.duplicados",
+            "bad": [
+                (
+                    _make_meta(943, "LO", "943", "2020-06-01", data_publicacao="2020-06-02"),
+                    "Art. 1º Regra.\n§ 1º Primeiro.\n§ 2º Segundo A.\n§ 2º Segundo B.\n",
+                )
+            ],
+            "clean": [
+                [
+                    (
+                        _make_meta(943, "LO", "943", "2020-06-01", data_publicacao="2020-06-02"),
+                        "Art. 1º Regra.\n§ 1º Primeiro.\n§ 2º Segundo.\n§ 3º Terceiro.\n",
+                    )
+                ]
+            ],
+            "expect": {
+                "norma_origem": "LO 943/2020",
+                "artigo": 100,
+                "payload_subset": {"duplicados": [200]},
+            },
+        },
+        {
+            "name": "salto_numeracao_paragrafo",
+            "categoria": "salto_numeracao_paragrafo",
+            "lean_token": "BrLaw.saltos",
+            "bad": [
+                (
+                    _make_meta(944, "LO", "944", "2020-06-01", data_publicacao="2020-06-02"),
+                    "Art. 1º Regra.\n§ 1º Primeiro.\n§ 3º Terceiro.\n",
+                )
+            ],
+            "clean": [
+                [
+                    (
+                        _make_meta(944, "LO", "944", "2020-06-01", data_publicacao="2020-06-02"),
+                        "Art. 1º Regra.\n§ 1º Primeiro.\n§ 2º Segundo.\n",
+                    )
+                ]
+            ],
+            "expect": {
+                "norma_origem": "LO 944/2020",
+                "artigo": 100,
+                "payload_subset": {"anterior": 100, "posterior": 300},
+            },
+        },
+        {
+            "name": "inciso_duplicado",
+            "categoria": "inciso_duplicado",
+            "lean_token": "BrLaw.duplicados",
+            "bad": [
+                (
+                    _make_meta(945, "LO", "945", "2020-06-01", data_publicacao="2020-06-02"),
+                    "Art. 1º Regra:\nI - primeiro;\nII - segundo A;\nII - segundo B.\n",
+                )
+            ],
+            "clean": [
+                [
+                    (
+                        _make_meta(945, "LO", "945", "2020-06-01", data_publicacao="2020-06-02"),
+                        "Art. 1º Regra:\nI - primeiro;\nII - segundo;\nIII - terceiro.\n",
+                    )
+                ]
+            ],
+            "expect": {
+                "norma_origem": "LO 945/2020",
+                "artigo": 100,
+                "payload_subset": {"duplicados": [200]},
+            },
+        },
+        {
+            "name": "salto_numeracao_inciso",
+            "categoria": "salto_numeracao_inciso",
+            "lean_token": "BrLaw.saltos",
+            "bad": [
+                (
+                    _make_meta(946, "LO", "946", "2020-06-01", data_publicacao="2020-06-02"),
+                    "Art. 1º Regra:\nI - primeiro;\nIII - terceiro.\n",
+                )
+            ],
+            "clean": [
+                [
+                    (
+                        _make_meta(946, "LO", "946", "2020-06-01", data_publicacao="2020-06-02"),
+                        "Art. 1º Regra:\nI - primeiro;\nII - segundo.\n",
+                    )
+                ]
+            ],
+            "expect": {
+                "norma_origem": "LO 946/2020",
+                "artigo": 100,
+                "payload_subset": {"anterior": 100, "posterior": 300},
+            },
+        },
+        {
+            "name": "alinea_duplicada",
+            "categoria": "alinea_duplicada",
+            "lean_token": "BrLaw.duplicados",
+            "bad": [
+                (
+                    _make_meta(947, "LO", "947", "2020-06-01", data_publicacao="2020-06-02"),
+                    "Art. 1º Regra:\nI - primeiro:\na) item A;\nb) item B1;\nb) item B2.\n",
+                )
+            ],
+            "clean": [
+                [
+                    (
+                        _make_meta(947, "LO", "947", "2020-06-01", data_publicacao="2020-06-02"),
+                        "Art. 1º Regra:\nI - primeiro:\na) item A;\nb) item B;\nc) item C.\n",
+                    )
+                ]
+            ],
+            "expect": {
+                "norma_origem": "LO 947/2020",
+                "artigo": 100,
+                "payload_subset": {"duplicados": [200]},
+            },
+        },
+        {
+            "name": "salto_numeracao_alinea",
+            "categoria": "salto_numeracao_alinea",
+            "lean_token": "BrLaw.saltos",
+            "bad": [
+                (
+                    _make_meta(948, "LO", "948", "2020-06-01", data_publicacao="2020-06-02"),
+                    "Art. 1º Regra:\nI - primeiro:\na) item A;\nc) item C.\n",
+                )
+            ],
+            "clean": [
+                [
+                    (
+                        _make_meta(948, "LO", "948", "2020-06-01", data_publicacao="2020-06-02"),
+                        "Art. 1º Regra:\nI - primeiro:\na) item A;\nb) item B.\n",
+                    )
+                ]
+            ],
+            "expect": {
+                "norma_origem": "LO 948/2020",
+                "artigo": 100,
+                "payload_subset": {"anterior": 100, "posterior": 300},
+            },
+        },
+    ]
+
+
+class TestNegativeControlsAndEvidence(unittest.TestCase):
+    def test_negative_controls_all_categories(self) -> None:
+        self.assertEqual(EXPECTED_CATEGORIES, set(CATEGORY_META.keys()))
+        cases = _build_negative_control_cases()
+        emitted_categories: set[str] = set()
+        union_findings = []
+        seq = 0
+
+        for case in cases:
+            with self.subTest(case=case["name"]):
+                achados, _ = _run_fixture(case["bad"])
+                matched = [a for a in achados if a.categoria == case["categoria"]]
+                self.assertEqual(
+                    len(matched),
+                    1,
+                    f"{case['name']} expected 1 {case['categoria']} finding, got {achados}",
+                )
+                finding = matched[0]
+                emitted_categories.add(finding.categoria)
+                self.assertEqual(finding.evidencia, "structurally_checked")
+
+                exp = case["expect"]
+                if "norma_origem" in exp:
+                    self.assertEqual(finding.norma_origem, exp["norma_origem"])
+                if "norma_alvo" in exp:
+                    self.assertEqual(finding.norma_alvo, exp["norma_alvo"])
+                if "artigo" in exp:
+                    self.assertEqual(finding.artigo, exp["artigo"])
+                if "detalhe_contains" in exp:
+                    self.assertIn(exp["detalhe_contains"], finding.detalhe)
+                if "payload" in exp:
+                    self.assertEqual(finding.payload, exp["payload"])
+                for k, v in exp.get("payload_subset", {}).items():
+                    self.assertEqual(finding.payload.get(k), v)
+
+                for clean_idx, clean_entries in enumerate(case["clean"]):
+                    clean_achados, _ = _run_fixture(clean_entries)
+                    clean_cats = [a.categoria for a in clean_achados]
+                    self.assertNotIn(
+                        case["categoria"],
+                        clean_cats,
+                        f"{case['name']} clean[{clean_idx}] unexpectedly emitted {case['categoria']}",
+                    )
+
+                seq += 1
+                finding.id = f"NC-{seq:05d}"
+                finding.teorema = f"nc_{case['name']}_{seq:03d}"
+                union_findings.append((case, finding))
+
+        self.assertEqual(emitted_categories, EXPECTED_CATEGORIES)
+
+        all_achados = [f for _, f in union_findings]
+        summary = {
+            "normas_no_catalogo": len(all_achados),
+            "normas_com_texto": len(all_achados),
+            "normas_revogadas_detectadas": 0,
+            "total_achados": len(all_achados),
+            "por_categoria": {},
+            "revogadas": {},
+        }
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out_dir = root / "resultados"
+            write_results(all_achados, summary, out_dir)
+
+            # JSON preserves evidencia per ID
+            raw_json = json.loads((out_dir / "achados.json").read_text(encoding="utf-8"))
+            json_by_id = {row["id"]: row for row in raw_json}
+            for _, f in union_findings:
+                self.assertEqual(json_by_id[f.id]["evidencia"], "structurally_checked")
+
+            # CSV appends evidencia column per ID
+            with (out_dir / "achados.csv").open("r", encoding="utf-8", newline="") as fp:
+                reader = csv.DictReader(fp)
+                self.assertEqual(reader.fieldnames[-1], "evidencia")
+                csv_by_id = {row["id"]: row for row in reader}
+            for _, f in union_findings:
+                self.assertEqual(csv_by_id[f.id]["evidencia"], "structurally_checked")
+
+            # Lean generation produces 1 theorem per finding with expected predicate/constructor
+            n_lean = generate_lean(out_dir / "achados.json", root, module_name="Mcr")
+            self.assertEqual(n_lean, len(all_achados))
+            lean_code = (root / "BrLaw" / "Achados" / "Mcr.lean").read_text(encoding="utf-8")
+            self.assertNotIn("cada achado possui um teorema verificado", lean_code.lower())
+            self.assertIsNone(re.search(r"\bsorry\b", lean_code))
+            for case, f in union_findings:
+                self.assertIn(f"theorem {f.teorema} :", lean_code)
+                self.assertIn(case["lean_token"], lean_code)
+
+            # Site embeds evidencia per ID, honest headings, badge rendering, and valid JS
+            out_html = root / "docs" / "index.html"
+            n_site = generate_site(out_dir, out_html)
+            self.assertEqual(n_site, len(all_achados))
+            html = out_html.read_text(encoding="utf-8")
+            self.assertNotIn("Achados verificados", html)
+            self.assertNotIn("Teoremas verificados", html)
+            self.assertIn("Ver proposição em Lean", html)
+            self.assertIn("Evidência não registrada", html)
+            self.assertIn("ev-badge", html)
+
+            data_match = re.search(
+                r'<script id="law-data" type="application/json">(.*?)</script>',
+                html,
+                re.S,
+            )
+            self.assertIsNotNone(data_match)
+            payload = json.loads(data_match.group(1))
+            self.assertEqual(set(payload["evidence"].keys()), set(EVIDENCIA_VALUES))
+            rows_by_id = {r["id"]: r for r in payload["rows"]}
+            for _, f in union_findings:
+                self.assertEqual(rows_by_id[f.id]["evidencia"], "structurally_checked")
+                self.assertIn("BrLaw/Achados/Mcr.lean#L", rows_by_id[f.id]["url_prova"])
+
+            node = shutil.which("node")
+            if node:
+                m = re.search(r"<script>\n(.*?)\n  </script>", html, re.S)
+                self.assertIsNotNone(m)
+                js_file = root / "dashboard.js"
+                js_file.write_text(m.group(1), encoding="utf-8")
+                res = subprocess.run([node, "--check", str(js_file)], capture_output=True, text=True)
+                self.assertEqual(res.returncode, 0, res.stderr)
+
+    def test_gen_lean_rejects_unknown_category_and_duplicate_theorem(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            achados_path = root / "achados.json"
+
+            achados_path.write_text(
+                json.dumps(
+                    [
+                        {
+                            "id": "MCR-00001",
+                            "categoria": "categoria_inexistente",
+                            "norma_origem": "LO 1/2024",
+                            "detalhe": "teste",
+                            "teorema": "thm_unknown",
+                            "payload": {},
+                        }
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            with self.assertRaises(ValueError):
+                generate_lean(achados_path, root, module_name="Mcr")
+
+            achados_path.write_text(
+                json.dumps(
+                    [
+                        {
+                            "id": "MCR-00001",
+                            "categoria": "data_impossivel",
+                            "norma_origem": "LO 1/2024",
+                            "detalhe": "d1",
+                            "teorema": "thm_dup",
+                            "payload": {"dia": 31, "mes": 4, "ano": 2024},
+                        },
+                        {
+                            "id": "MCR-00002",
+                            "categoria": "data_impossivel",
+                            "norma_origem": "LO 2/2024",
+                            "detalhe": "d2",
+                            "teorema": "thm_dup",
+                            "payload": {"dia": 31, "mes": 4, "ano": 2024},
+                        },
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            with self.assertRaises(ValueError):
+                generate_lean(achados_path, root, module_name="Mcr")
+
+    def test_generate_site_preserves_persisted_and_legacy_evidencia(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            res_dir = root / "resultados"
+            res_dir.mkdir(parents=True)
+            achados = [
+                {
+                    "id": "MCR-00001",
+                    "categoria": "palavra_repetida",
+                    "grau": "certo",
+                    "norma_origem": "LO 1/2024",
+                    "url_origem": "https://example.org/1",
+                    "norma_alvo": "LO 1/2024",
+                    "url_alvo": "https://example.org/1",
+                    "detalhe": "d1",
+                    "trecho": "t1",
+                    "teorema": "thm_1",
+                    "evidencia": "source_extracted",
+                },
+                {
+                    "id": "MCR-00002",
+                    "categoria": "palavra_repetida",
+                    "grau": "certo",
+                    "norma_origem": "LO 2/2024",
+                    "url_origem": "https://example.org/2",
+                    "norma_alvo": "LO 2/2024",
+                    "url_alvo": "https://example.org/2",
+                    "detalhe": "d2",
+                    "trecho": "t2",
+                    "teorema": "thm_2",
+                    "evidencia": "kernel_verified",
+                },
+                {
+                    "id": "MCR-00003",
+                    "categoria": "palavra_repetida",
+                    "grau": "certo",
+                    "norma_origem": "LO 3/2024",
+                    "url_origem": "https://example.org/3",
+                    "norma_alvo": "LO 3/2024",
+                    "url_alvo": "https://example.org/3",
+                    "detalhe": "legacy missing key",
+                    "trecho": "t3",
+                    "teorema": "thm_3",
+                },
+                {
+                    "id": "MCR-00004",
+                    "categoria": "palavra_repetida",
+                    "grau": "certo",
+                    "norma_origem": "LO 4/2024",
+                    "url_origem": "https://example.org/4",
+                    "norma_alvo": "LO 4/2024",
+                    "url_alvo": "https://example.org/4",
+                    "detalhe": "unknown value",
+                    "trecho": "t4",
+                    "teorema": "thm_4",
+                    "evidencia": "unexpected_value",
+                },
+            ]
+            resumo = {
+                "normas_no_catalogo": 4,
+                "normas_com_texto": 4,
+                "normas_revogadas_detectadas": 0,
+                "total_achados": 4,
+                "revogadas": {},
+            }
+            (res_dir / "achados.json").write_text(json.dumps(achados), encoding="utf-8")
+            (res_dir / "resumo.json").write_text(json.dumps(resumo), encoding="utf-8")
+
+            out_html = root / "docs" / "index.html"
+            generate_site(res_dir, out_html)
+            html = out_html.read_text(encoding="utf-8")
+            payload = json.loads(
+                re.search(r'<script id="law-data" type="application/json">(.*?)</script>', html, re.S).group(1)
+            )
+            by_id = {r["id"]: r["evidencia"] for r in payload["rows"]}
+            self.assertEqual(
+                by_id,
+                {
+                    "MCR-00001": "source_extracted",
+                    "MCR-00002": "kernel_verified",
+                    "MCR-00003": "",
+                    "MCR-00004": "unexpected_value",
+                },
+            )
+            self.assertEqual(payload["evidence"]["source_extracted"][0], EVIDENCE_META["source_extracted"][0])
+            self.assertEqual(payload["evidence_unknown"][0], "Evidência não registrada")
+
+    def test_verify_lean_promotion_success_and_failure_paths(self) -> None:
+        meta = _make_meta(600, "LO", "600", "2024-03-01", data_publicacao="2024-03-02")
+        text = "Art. 1º O relatório será entregue até 31 de abril de 2024.\n"
+
+        def _extract_embedded_rows(html_path: Path) -> list[dict]:
+            html = html_path.read_text(encoding="utf-8")
+            m = re.search(r'<script id="law-data" type="application/json">(.*?)</script>', html, re.S)
+            self.assertIsNotNone(m)
+            return json.loads(m.group(1))["rows"]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out_dir = root / "resultados"
+            html_path = root / "docs" / "index.html"
+
+            # 1. Default unverified run: stays structurally_checked even with url_prova populated
+            achados, summary = _run_fixture([(meta, text)])
+            rc = emit_and_verify_outputs(achados, summary, out_dir, root, verify_lean=False)
+            self.assertEqual(rc, 0)
+            rows = _extract_embedded_rows(html_path)
+            self.assertEqual(rows[0]["evidencia"], "structurally_checked")
+            self.assertIn("BrLaw/Achados/Mcr.lean#L", rows[0]["url_prova"])
+
+            # 2. --verify-lean success: promotes JSON, CSV, and dashboard to kernel_verified
+            achados, summary = _run_fixture([(meta, text)])
+            rc = emit_and_verify_outputs(
+                achados,
+                summary,
+                out_dir,
+                root,
+                verify_lean=True,
+                lean_builder=lambda _root: 0,
+            )
+            self.assertEqual(rc, 0)
+            self.assertEqual(
+                json.loads((out_dir / "achados.json").read_text(encoding="utf-8"))[0]["evidencia"],
+                "kernel_verified",
+            )
+            with (out_dir / "achados.csv").open("r", encoding="utf-8", newline="") as fp:
+                self.assertEqual(next(csv.DictReader(fp))["evidencia"], "kernel_verified")
+            self.assertEqual(_extract_embedded_rows(html_path)[0]["evidencia"], "kernel_verified")
+
+            # 3. --verify-lean build failure: returns nonzero, no promotion, refreshes stale verified dashboard
+            achados, summary = _run_fixture([(meta, text)])
+            rc = emit_and_verify_outputs(
+                achados,
+                summary,
+                out_dir,
+                root,
+                verify_lean=True,
+                lean_builder=lambda _root: 1,
+            )
+            self.assertEqual(rc, 1)
+            self.assertEqual(
+                json.loads((out_dir / "achados.json").read_text(encoding="utf-8"))[0]["evidencia"],
+                "structurally_checked",
+            )
+            self.assertEqual(_extract_embedded_rows(html_path)[0]["evidencia"], "structurally_checked")
+
+            # 4. --verify-lean declaration count mismatch: fails nonzero without invoking lake build or promoting
+            achados, summary = _run_fixture([(meta, text)])
+            build_called = False
+
+            def _should_not_build(_root: Path) -> int:
+                nonlocal build_called
+                build_called = True
+                return 0
+
+            rc = emit_and_verify_outputs(
+                achados,
+                summary,
+                out_dir,
+                root,
+                verify_lean=True,
+                generate_lean_fn=lambda _p, _r, _m: 0,
+                lean_builder=_should_not_build,
+            )
+            self.assertEqual(rc, 1)
+            self.assertFalse(build_called)
+            self.assertEqual(
+                json.loads((out_dir / "achados.json").read_text(encoding="utf-8"))[0]["evidencia"],
+                "structurally_checked",
+            )
+
+    def test_negative_control_theorems_under_lean(self) -> None:
+        if os.environ.get("RUN_LEAN_FIXTURES") != "1":
+            self.skipTest("Set RUN_LEAN_FIXTURES=1 to verify negative-control theorems under Lean")
+
+        lake = shutil.which("lake")
+        self.assertIsNotNone(lake, "RUN_LEAN_FIXTURES=1 requires `lake` in PATH")
+
+        cases = _build_negative_control_cases()
+        items = []
+        for idx, case in enumerate(cases, start=1):
+            achados, _ = _run_fixture(case["bad"])
+            matched = [a for a in achados if a.categoria == case["categoria"]]
+            self.assertEqual(len(matched), 1)
+            finding = matched[0]
+            finding.id = f"NC-{idx:05d}"
+            finding.teorema = f"nc_{case['name']}_{idx:03d}"
+            items.append(asdict(finding))
+
+        content, count = _render_module("NegativeControls", items)
+        self.assertEqual(count, len(items))
+
+        repo_root = Path(__file__).resolve().parent.parent
+        with tempfile.TemporaryDirectory() as tmp:
+            shard = Path(tmp) / "NegativeControls.lean"
+            shard.write_text(content, encoding="utf-8")
+            res = subprocess.run(
+                [lake, "env", "lean", str(shard)],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(res.returncode, 0, res.stdout + "\n" + res.stderr)
+
+            # Flip one proposition assertion in a scratch copy and require Lean to reject it
+            flipped = content.replace(
+                "BrLaw.Texto.dataValida 31 4 2024 = false",
+                "BrLaw.Texto.dataValida 31 4 2024 = true",
+                1,
+            )
+            self.assertNotEqual(flipped, content)
+            bad_shard = Path(tmp) / "NegativeControlsBad.lean"
+            bad_shard.write_text(flipped, encoding="utf-8")
+            bad_res = subprocess.run(
+                [lake, "env", "lean", str(bad_shard)],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(bad_res.returncode, 0, "Expected Lean to reject flipped proposition")
 
 
 if __name__ == "__main__":

@@ -41,20 +41,43 @@ Without `pdftotext`, run via `uv`:
 uv run python -m scripts.run_mcr --tipos 2
 ```
 
-3. Check the generated theorems with the Lean 4 kernel:
+3. Check the generated propositions with the Lean 4 kernel:
 
 ```bash
 lake build
 ```
 
+Or run analysis, Lean generation, kernel verification, and dashboard generation together so verified findings are promoted to `kernel_verified`:
+
+```bash
+task analyze -- --verify-lean
+```
+
+Standalone `task site` regenerates `docs/index.html` from `resultados/achados.json` and preserves each finding's persisted `evidencia` status without upgrading it.
+
 ## Results
 
 The pipeline writes:
 
-- `resultados/achados.json` and `resultados/achados.csv`: findings with SAPL links and source snippets
+- `resultados/achados.json` and `resultados/achados.csv`: findings with SAPL links, source snippets, and `evidencia` status
 - `resultados/resumo.json`: coverage and counts by category
-- `BrLaw/Achados/Mcr001.lean`..`Mcr005.lean`: one `decide +kernel` theorem per finding (357 total)
+- `BrLaw/Achados/Mcr*.lean`: sharded `decide +kernel` proposition files (one theorem per finding)
 - `docs/index.html`: static data dashboard
+
+## Evidence states and trust boundary
+
+Each finding records an `evidencia` status describing the stage of the encoded claim, not trust in the official source:
+
+| Status | Dashboard label | Meaning |
+| --- | --- | --- |
+| `source_extracted` | Dado extraído | The pipeline extracted text or metadata; no rule was checked for this item. |
+| `structurally_checked` | Regra checada pelo analisador | The Python analyzer applied a rule to extracted values; it does not confirm extraction fidelity or a Lean kernel build. |
+| `kernel_verified` | Proposição codificada verificada pelo Lean | `lake build` accepted the encoded `decide +kernel` proposition in Lean 4; it does not confirm that those encoded values match the official PDF or SAPL metadata. |
+
+Legacy or unrecognized values render as **Evidência não registrada** and are never upgraded automatically.
+
+**Trust boundary:** `PDF / OCR / SAPL -> Python parser & analyzer -> encoded Lean 4 propositions`.
+The Lean kernel verifies only the mathematical/logical proposition over the values emitted by Python. Source URLs and short snippets (`trecho`, sometimes the `ementa`) provide review context, not formal source binding. Default `task analyze` emits `structurally_checked`; only `task analyze -- --verify-lean` promotes rows to `kernel_verified` after `lake build` succeeds on the exact generated modules.
 
 ## Written-out numerals check
 

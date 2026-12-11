@@ -6,12 +6,20 @@ import csv
 import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Literal
 
 from scripts.desig import decode_alinea, decode_artigo, decode_inciso, decode_paragrafo
 from scripts.parse_norma import ParsedArtigo, ParsedNorma
 from scripts.sources.sapl import NormaMeta
 
 LC95_EFFECTIVE_DATE = 19980528
+
+Evidencia = Literal["source_extracted", "structurally_checked", "kernel_verified"]
+EVIDENCIA_VALUES: tuple[Evidencia, ...] = (
+    "source_extracted",
+    "structurally_checked",
+    "kernel_verified",
+)
 
 
 @dataclass
@@ -32,6 +40,7 @@ class Achado:
     teorema: str
     # Extra structured fields for Lean code generation
     payload: dict
+    evidencia: Evidencia = "structurally_checked"
 
 
 def _is_leap(year: int) -> bool:
@@ -1115,6 +1124,7 @@ def write_results(achados: list[Achado], summary: dict, out_dir: Path) -> None:
         "detalhe",
         "trecho",
         "teorema",
+        "evidencia",
     ]
     with (out_dir / "achados.csv").open("w", encoding="utf-8", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=csv_fields)

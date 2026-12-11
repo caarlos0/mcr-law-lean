@@ -1,4 +1,4 @@
-"""Generate Lean 4 theorems (checked with `decide +kernel`) from resultados/achados.json."""
+"""Generate Lean 4 theorem candidates (for checking with `decide +kernel`) from resultados/achados.json."""
 
 from __future__ import annotations
 
@@ -41,7 +41,11 @@ def _escape_lean_str(s: str) -> str:
     return s.replace("\\", "\\\\").replace('"', '\\"')
 
 
-def _render_module(mod: str, items: list[dict]) -> tuple[str, int]:
+def _render_module(
+    mod: str,
+    items: list[dict],
+    seen_theorems: set[str] | None = None,
+) -> tuple[str, int]:
     lines = [
         "import BrLaw.Model",
         "import BrLaw.Texto",
@@ -52,16 +56,20 @@ def _render_module(mod: str, items: list[dict]) -> tuple[str, int]:
         f"# BrLaw.Achados.{mod}",
         "",
         "Arquivo gerado automaticamente por `scripts/gen_lean.py`.",
-        "Cada achado possui um teorema verificado pelo kernel (`decide +kernel`).",
+        "Cada achado gera uma proposição sobre os valores codificados para checagem com `decide +kernel`.",
         "-/",
         f"namespace BrLaw.Achados.{mod}",
         "",
     ]
 
+    seen = seen_theorems if seen_theorems is not None else set()
     count = 0
     for item in items:
         cat = item["categoria"]
-        thm = item["teorema"]
+        thm = item.get("teorema") or ""
+        if not thm or thm in seen:
+            raise ValueError(f"Teorema duplicado ou vazio: {thm!r} (achado {item.get('id', '?')})")
+        seen.add(thm)
         payload = item["payload"]
         comment = " ".join(
             f"{item['id']} | {item['norma_origem']} | {item['detalhe']}".split()
@@ -194,6 +202,8 @@ def _render_module(mod: str, items: list[dict]) -> tuple[str, int]:
                 f"{payload['por_extenso']} := by decide +kernel"
             )
             count += 1
+        else:
+            raise ValueError(f"Categoria desconhecida para geração Lean: {cat!r} (achado {item.get('id', '?')})")
 
         lines.append("")
 
@@ -217,20 +227,28 @@ def generate_lean(
         old.unlink()
 
     modules: list[str] = []
+    seen_theorems: set[str] = set()
     total = 0
 
     if len(achados) <= shard_size:
-        content, n = _render_module(module_name, achados)
+        content, n = _render_module(module_name, achados, seen_theorems=seen_theorems)
         (out_dir / f"{module_name}.lean").write_text(content, encoding="utf-8")
         modules.append(module_name)
         total += n
     else:
         for idx in range(0, len(achados), shard_size):
             shard_mod = f"{module_name}{(idx // shard_size) + 1:03d}"
-            content, n = _render_module(shard_mod, achados[idx : idx + shard_size])
+            content, n = _render_module(
+                shard_mod,
+                achados[idx : idx + shard_size],
+                seen_theorems=seen_theorems,
+            )
             (out_dir / f"{shard_mod}.lean").write_text(content, encoding="utf-8")
             modules.append(shard_mod)
             total += n
+
+    if total != len(achados):
+        raise ValueError(f"Contagem de teoremas gerados ({total}) difere dos achados ({len(achados)})")
 
     root_lines = [
         "import BrLaw.Model",
