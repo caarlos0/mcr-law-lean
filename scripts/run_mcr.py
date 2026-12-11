@@ -106,79 +106,77 @@ def _process_one(
         if is_placeholder_text(cached_text):
             return meta.urn, None, "placeholder"
         retry_pending = ocr and pdf_path.exists() and has_pending_ocr_retry(txt_path)
-        if not (retry_pending and not reocr_bad):
-            should_try_reocr = (
-                reocr_bad
-                and ocr
-                and pdf_path.exists()
-                and (force_reocr or retry_pending or looks_like_bad_ocr(cached_text))
-            )
-            if not should_try_reocr:
-                if dry_run:
-                    _record_report(
-                        {
-                            "source_id": meta.source_id,
-                            "urn": meta.urn,
-                            "action": "skip",
-                            "reason": "no_cached_pdf" if (reocr_bad and ocr and not pdf_path.exists()) else "not_flagged",
-                        }
-                    )
-                return meta.urn, cached_text, "cached"
-
-            result = extract_pdf_text_with_provenance(
-                pdf_path,
-                ocr=True,
-                ocr_max_pages=ocr_max_pages,
-                ocr_dpi=ocr_dpi,
-                ocr_psm=ocr_psm,
-                ocr_engine=ocr_engine,
-                ocr_grayscale=ocr_grayscale,
-                allow_eng_fallback=allow_eng_fallback,
-                force_ocr=True,
-            )
-            if result.method == "placeholder":
-                return meta.urn, None, "placeholder"
-
-            engine_errors = ocr_engine_errors(result.provenance)
-            if engine_errors:
+        should_try_reocr = (
+            ocr
+            and pdf_path.exists()
+            and (retry_pending or (reocr_bad and (force_reocr or looks_like_bad_ocr(cached_text))))
+        )
+        if not should_try_reocr:
+            if dry_run:
                 _record_report(
                     {
                         "source_id": meta.source_id,
                         "urn": meta.urn,
-                        "action": "engine_error",
-                        "reason": "ocr_engine_failed",
-                        "errors": engine_errors,
-                        "dry_run": dry_run,
-                        "provenance": result.provenance.to_dict(),
+                        "action": "skip",
+                        "reason": "no_cached_pdf" if (reocr_bad and ocr and not pdf_path.exists()) else "not_flagged",
                     }
                 )
-                return meta.urn, cached_text, "ocr_error"
+            return meta.urn, cached_text, "cached"
 
-            accepted, reason, existing_metrics, candidate_metrics = should_replace_cached_text(
-                cached_text,
-                result.text,
-                result.provenance,
-                verified_legal_values=verified_legal_values,
-            )
+        result = extract_pdf_text_with_provenance(
+            pdf_path,
+            ocr=True,
+            ocr_max_pages=ocr_max_pages,
+            ocr_dpi=ocr_dpi,
+            ocr_psm=ocr_psm,
+            ocr_engine=ocr_engine,
+            ocr_grayscale=ocr_grayscale,
+            allow_eng_fallback=allow_eng_fallback,
+            force_ocr=True,
+        )
+        if result.method == "placeholder":
+            return meta.urn, None, "placeholder"
+
+        engine_errors = ocr_engine_errors(result.provenance)
+        if engine_errors:
             _record_report(
                 {
                     "source_id": meta.source_id,
                     "urn": meta.urn,
-                    "action": "accept" if accepted else "reject",
-                    "reason": reason,
+                    "action": "engine_error",
+                    "reason": "ocr_engine_failed",
+                    "errors": engine_errors,
                     "dry_run": dry_run,
-                    "existing": existing_metrics.to_dict(),
-                    "candidate": candidate_metrics.to_dict() if candidate_metrics else None,
                     "provenance": result.provenance.to_dict(),
                 }
             )
-            if dry_run:
-                return meta.urn, cached_text, "dry_run_accept" if accepted else "dry_run_reject"
-            if accepted and result.text:
-                write_text_atomic(txt_path, result.text)
-                write_provenance(txt_path, result.provenance)
-                return meta.urn, result.text, "reocr"
-            return meta.urn, cached_text, "reocr_rejected"
+            return meta.urn, cached_text, "ocr_error"
+
+        accepted, reason, existing_metrics, candidate_metrics = should_replace_cached_text(
+            cached_text,
+            result.text,
+            result.provenance,
+            verified_legal_values=verified_legal_values,
+        )
+        _record_report(
+            {
+                "source_id": meta.source_id,
+                "urn": meta.urn,
+                "action": "accept" if accepted else "reject",
+                "reason": reason,
+                "dry_run": dry_run,
+                "existing": existing_metrics.to_dict(),
+                "candidate": candidate_metrics.to_dict() if candidate_metrics else None,
+                "provenance": result.provenance.to_dict(),
+            }
+        )
+        if dry_run:
+            return meta.urn, cached_text, "dry_run_accept" if accepted else "dry_run_reject"
+        if accepted and result.text:
+            write_text_atomic(txt_path, result.text)
+            write_provenance(txt_path, result.provenance)
+            return meta.urn, result.text, "reocr"
+        return meta.urn, cached_text, "reocr_rejected"
 
     if not pdf_path.exists() and not skip_download and meta.url_pdf and not dry_run:
         download_pdf(meta.url_pdf, pdf_path, delay_seconds=0.1)

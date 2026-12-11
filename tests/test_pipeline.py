@@ -11353,6 +11353,49 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
                 )
             )
 
+            # 5) Automatic retry must apply the replacement gate: reject unverified amount mutation
+            #    (R$ 100,00 -> R$ 900,00) and preserve the published snapshot.
+            embedded_meta = NormaMeta(**catalog_rows[1])
+            unverified_retry_result = ExtractionResult(
+                text=(
+                    "GABINETE PREFEITO MUNICIPAL DE MARECHAL CÂNDIDO RONDON.\n"
+                    "Art. 1º Fica autorizado o pagamento de R$ 900,00 (duzentos reais) para suplemento de vitamina B12.\n"
+                ),
+                method="ocr",
+                provenance=ExtractionProvenance(
+                    source_pdf_sha256="ghi789",
+                    method="ocr",
+                    engine="tesseract",
+                    engine_version="tesseract 5.5.5",
+                    settings={"lang": "por", "dpi": 220, "psm": 6},
+                    pages_total=1,
+                    pages_expected=1,
+                    pages_processed=1,
+                    pages_with_text=1,
+                    warnings=[],
+                ),
+            )
+            rejected_retry_report: list[dict[str, object]] = []
+            with mock.patch.object(
+                run_mcr, "extract_pdf_text_with_provenance", return_value=unverified_retry_result
+            ) as rejected_retry_mock:
+                _urn, text, method = run_mcr._process_one(
+                    embedded_meta,
+                    pdf_dir,
+                    txt_dir,
+                    skip_download=True,
+                    ocr=True,
+                    ocr_max_pages=30,
+                    reocr_bad=False,
+                    report_out=rejected_retry_report,
+                )
+            rejected_retry_mock.assert_called_once()
+            self.assertEqual(method, "reocr_rejected")
+            self.assertEqual(text, embedded_text)
+            self.assertEqual((txt_dir / "13664.txt").read_text(encoding="utf-8"), embedded_text)
+            self.assertEqual(rejected_retry_report[0]["reason"], "unverified_legal_value_change")
+
+            # 6) Automatic retry promotes a clean improvement that preserves legal values (or uses verified fields)
             restored_ocr_text = (
                 "GABINETE PREFEITO MUNICIPAL DE MARECHAL CÂNDIDO RONDON.\n"
                 "Art. 1º Fica autorizado o pagamento de R$ 100,00 (cem reais) para suplemento de vitamina B12.\n"
@@ -11373,7 +11416,6 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
                     warnings=[],
                 ),
             )
-            embedded_meta = NormaMeta(**catalog_rows[1])
             with mock.patch.object(
                 run_mcr, "extract_pdf_text_with_provenance", return_value=restored_ocr_result
             ) as retry_extract_mock:
@@ -11387,11 +11429,11 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
                     reocr_bad=False,
                 )
             retry_extract_mock.assert_called_once()
-            self.assertEqual(method, "ocr")
+            self.assertEqual(method, "reocr")
             self.assertEqual(text, restored_ocr_text)
             self.assertEqual((txt_dir / "13664.txt").read_text(encoding="utf-8"), restored_ocr_text)
 
-            # 5) Once OCR succeeds and clears retry-pending provenance, a subsequent normal run uses cache
+            # 7) Once OCR succeeds and clears retry-pending provenance, a subsequent normal run uses cache
             with mock.patch.object(
                 run_mcr, "extract_pdf_text_with_provenance", side_effect=AssertionError("should use cache")
             ):
