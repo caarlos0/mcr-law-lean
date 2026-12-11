@@ -736,6 +736,9 @@ def generate_site(
     #audit-findings-panel {{
       scroll-margin-top: 88px;
     }}
+    #legislature-panel[hidden] {{
+      display: none;
+    }}
     .legislature-table-wrap {{
       overflow-x: auto;
       -webkit-overflow-scrolling: touch;

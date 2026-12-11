@@ -257,6 +257,10 @@ def compute_legislature_aggregates(
     affected_sids_by_bucket[None] = set()
     findings_by_bucket: dict[int | None, int] = {leg.numero: 0 for leg in legislaturas}
     findings_by_bucket[None] = 0
+    cat_by_bucket: dict[int | None, dict[str, int]] = {leg.numero: {} for leg in legislaturas}
+    cat_by_bucket[None] = {}
+    grau_by_bucket: dict[int | None, dict[str, int]] = {leg.numero: {} for leg in legislaturas}
+    grau_by_bucket[None] = {}
 
     bucket_by_sid: dict[int, int | None] = {}
     applied_overrides: list[dict] = []
@@ -302,13 +306,17 @@ def compute_legislature_aggregates(
 
     origin_ids = resolve_origin_law_ids(achados, catalog)
     unlinked_findings = 0
-    for sid in origin_ids:
+    for item, sid in zip(achados, origin_ids):
         if sid is None or sid not in bucket_by_sid:
             unlinked_findings += 1
             continue
         bucket = bucket_by_sid[sid]
         affected_sids_by_bucket[bucket].add(sid)
         findings_by_bucket[bucket] += 1
+        cat = str(_field(item, "categoria") or "").strip() or "desconhecida"
+        cat_by_bucket[bucket][cat] = cat_by_bucket[bucket].get(cat, 0) + 1
+        grau = str(_field(item, "grau") or "").strip() or "desconhecido"
+        grau_by_bucket[bucket][grau] = grau_by_bucket[bucket].get(grau, 0) + 1
 
     legislaturas_rows: list[dict] = []
     for leg, start, end in sorted(leg_bounds, key=lambda item: item[0].numero, reverse=True):
@@ -331,6 +339,8 @@ def compute_legislature_aggregates(
                 "normas_afetadas": aff_n,
                 "achados": f_n,
                 "achados_por_100_normas": _rate_per_100(f_n, cat_n),
+                "por_categoria": dict(sorted(cat_by_bucket[leg.numero].items())),
+                "por_grau": dict(sorted(grau_by_bucket[leg.numero].items())),
             }
         )
 
@@ -345,6 +355,8 @@ def compute_legislature_aggregates(
         "normas_afetadas": unid_aff,
         "achados": unid_f,
         "achados_por_100_normas": _rate_per_100(unid_f, unid_cat),
+        "por_categoria": dict(sorted(cat_by_bucket[None].items())),
+        "por_grau": dict(sorted(grau_by_bucket[None].items())),
     }
 
     reconciliacao = {

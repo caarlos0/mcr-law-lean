@@ -6432,14 +6432,18 @@ class TestLegislatureRankings(unittest.TestCase):
             url_norma="https://sapl.marechalcandidorondon.pr.leg.br/norma/2000",
         )
         n_term16 = self._meta(2005, "500", 2026, "2026-03-10")
-        catalog = [n_dup_a, n_dup_b, n_amb_a, n_amb_b, n_term16]
+        n_unid = self._meta(2006, "501", 2022, "")
+        catalog = [n_dup_a, n_dup_b, n_amb_a, n_amb_b, n_term16, n_unid]
 
-        # Two findings on n_dup_b (resolved via exact url_origem tiebreak),
+        # Two mixed findings on n_dup_b (resolved via exact url_origem tiebreak),
+        # one finding on unidentified-date norm n_unid,
         # one finding on ambiguous URN (unlinked, never double-counted),
         # and target urn_alvo/url_alvo pointing to n_term16 must NOT be joined.
         achados = [
             {
                 "id": "MCR-00001",
+                "categoria": "publicacao_anterior_sancao",
+                "grau": "certo",
                 "urn_origem": dup_urn,
                 "url_origem": n_dup_b.url_norma,
                 "urn_alvo": n_term16.urn,
@@ -6447,6 +6451,8 @@ class TestLegislatureRankings(unittest.TestCase):
             },
             {
                 "id": "MCR-00002",
+                "categoria": "clausula_revogacao_generica",
+                "grau": "provavel",
                 "urn_origem": dup_urn,
                 "url_origem": n_dup_b.url_norma,
                 "urn_alvo": n_term16.urn,
@@ -6454,6 +6460,17 @@ class TestLegislatureRankings(unittest.TestCase):
             },
             {
                 "id": "MCR-00003",
+                "categoria": "numeracao_duplicada",
+                "grau": "certo",
+                "urn_origem": n_unid.urn,
+                "url_origem": n_unid.url_norma,
+                "urn_alvo": n_term16.urn,
+                "url_alvo": n_term16.url_norma,
+            },
+            {
+                "id": "MCR-00004",
+                "categoria": "remissao_norma_revogada",
+                "grau": "certo",
                 "urn_origem": amb_urn,
                 "url_origem": n_amb_a.url_norma,
                 "urn_alvo": n_term16.urn,
@@ -6463,8 +6480,8 @@ class TestLegislatureRankings(unittest.TestCase):
 
         # Shared resolver matches gen_site wrapper on dict inputs
         catalog_dicts = [asdict(m) for m in catalog]
-        self.assertEqual(resolve_origin_law_ids(achados, catalog), [2002, 2002, None])
-        self.assertEqual(_resolve_origin_law_ids(achados, catalog_dicts), [2002, 2002, None])
+        self.assertEqual(resolve_origin_law_ids(achados, catalog), [2002, 2002, 2006, None])
+        self.assertEqual(_resolve_origin_law_ids(achados, catalog_dicts), [2002, 2002, 2006, None])
 
         # Only source_id 2002 and 2005 have usable analysis text (not 2001 despite same URN)
         agg = compute_legislature_aggregates(
@@ -6478,6 +6495,26 @@ class TestLegislatureRankings(unittest.TestCase):
         self.assertEqual(by_num[15]["normas_afetadas"], 1)
         self.assertEqual(by_num[15]["achados"], 2)
         self.assertEqual(by_num[15]["achados_por_100_normas"], 50.0)
+        self.assertEqual(
+            by_num[15]["por_categoria"],
+            {
+                "clausula_revogacao_generica": 1,
+                "publicacao_anterior_sancao": 1,
+            },
+        )
+        self.assertEqual(by_num[15]["por_grau"], {"certo": 1, "provavel": 1})
+
+        # Unidentified period carries its own category and certainty breakdowns
+        unid_bucket = agg["periodo_nao_identificado"]
+        self.assertEqual(unid_bucket["normas_catalogo"], 1)
+        self.assertEqual(unid_bucket["achados"], 1)
+        self.assertEqual(unid_bucket["por_categoria"], {"numeracao_duplicada": 1})
+        self.assertEqual(unid_bucket["por_grau"], {"certo": 1})
+
+        # Every bucket's category and certainty maps sum to its achados count
+        for bucket_row in [*agg["legislaturas"], unid_bucket]:
+            self.assertEqual(sum(bucket_row["por_categoria"].values()), bucket_row["achados"])
+            self.assertEqual(sum(bucket_row["por_grau"].values()), bucket_row["achados"])
 
         # Target norm n_term16 was never credited with origin findings
         self.assertEqual(by_num[16]["normas_catalogo"], 1)
@@ -6485,6 +6522,8 @@ class TestLegislatureRankings(unittest.TestCase):
         self.assertEqual(by_num[16]["normas_afetadas"], 0)
         self.assertEqual(by_num[16]["achados"], 0)
         self.assertEqual(by_num[16]["achados_por_100_normas"], 0.0)
+        self.assertEqual(by_num[16]["por_categoria"], {})
+        self.assertEqual(by_num[16]["por_grau"], {})
         self.assertTrue(by_num[16]["em_andamento"])
 
         # Zero denominator legislature has rate=None
@@ -6493,10 +6532,10 @@ class TestLegislatureRankings(unittest.TestCase):
 
         # Exact reconciliation totals
         rec = agg["reconciliacao"]
-        self.assertEqual(rec["normas_catalogo_total"], 5)
+        self.assertEqual(rec["normas_catalogo_total"], 6)
         self.assertEqual(rec["normas_com_texto_total"], 2)
-        self.assertEqual(rec["normas_afetadas_total"], 1)
-        self.assertEqual(rec["achados_total"], 3)
+        self.assertEqual(rec["normas_afetadas_total"], 2)
+        self.assertEqual(rec["achados_total"], 4)
         self.assertEqual(rec["achados_nao_vinculados"], 1)
         self.assertEqual(
             sum(r["normas_catalogo"] for r in agg["legislaturas"])
@@ -6569,6 +6608,7 @@ class TestLegislatureRankings(unittest.TestCase):
             self.assertIn('aria-controls="legislature-table-wrap"', html)
             self.assertIn('<th scope="col">Legislatura / Período</th>', html)
             self.assertIn(".legislature-table-wrap", html)
+            self.assertRegex(html, r"#legislature-panel\[hidden\]\s*\{\s*display:\s*none;\s*\}")
             self.assertNotIn("box-shadow", html)
             self.assertIn("SAPL (legislaturas oficiais)</a>", html)
             self.assertNotIn("SAPL (legislaturas oficiais) ↗", html)
