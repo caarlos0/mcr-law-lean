@@ -23,7 +23,7 @@ EVIDENCE_META = {
         "O pipeline extraiu texto ou metadados. Nenhuma regra foi checada para este dado.",
     ),
     "structurally_checked": (
-        "Regra checada pelo analisador",
+        "",
         "O analisador aplicou uma regra aos valores extraídos. Este resultado não confirma a extração nem registra uma checagem do kernel.",
     ),
     "kernel_verified": (
@@ -811,18 +811,14 @@ def generate_site(
     .content.view-enter {{
       animation: viewEnter 160ms ease-out;
     }}
-    .hand-rule {{
-      display: block;
-      width: 100%;
-      height: 8px;
-      color: var(--border-strong);
-      margin: 16px 0 0;
-    }}
     .stats {{
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
       align-items: stretch;
       gap: 16px;
+    }}
+    #stats {{
+      grid-template-columns: minmax(0, 1fr);
     }}
     .stat {{
       background: var(--surface);
@@ -1692,7 +1688,6 @@ def generate_site(
     .badge.ok {{ color: var(--pos); background: var(--pos-bg); }}
     .badge.rev {{ color: var(--neg); background: var(--neg-bg); }}
     .badge.muted {{ color: var(--text-secondary); background: var(--surface-subtle); }}
-    .badge.ev-checked {{ color: var(--accent); background: var(--accent-soft); }}
     .ev-wrap {{ margin-top: 5px; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }}
     .ev-badge {{ white-space: normal; line-height: 1.3; }}
     .ev-desc {{ font-size: 11px; color: var(--text-muted); line-height: 1.35; }}
@@ -1879,14 +1874,6 @@ def generate_site(
     .home-hero {{
       padding: 36px 0 20px;
     }}
-    .home-eyebrow {{
-      margin: 0 0 12px;
-      font-size: 12px;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-      color: var(--accent);
-    }}
     .home-hero h1 {{
       margin: 0;
       font-size: clamp(32px, 5vw, 60px);
@@ -1910,10 +1897,6 @@ def generate_site(
       flex-wrap: wrap;
       align-items: center;
       gap: 12px;
-    }}
-    .home-hero .hand-rule {{
-      margin-top: 32px;
-      opacity: 0.7;
     }}
     .btn-primary, .btn-secondary {{
       display: inline-flex;
@@ -1949,25 +1932,14 @@ def generate_site(
       color: var(--accent);
     }}
     #home-stats {{
-      border-top: 1px solid var(--border);
-      border-bottom: 1px solid var(--border);
-      padding: 22px 0;
-      gap: 0;
+      padding: 8px 0;
+      gap: 20px 28px;
     }}
     #home-stats .stat {{
       background: transparent;
       border: none;
       border-radius: 0;
-      padding: 4px 22px;
-    }}
-    #home-stats .stat:first-child {{
-      padding-left: 0;
-    }}
-    #home-stats .stat:last-child {{
-      padding-right: 0;
-    }}
-    #home-stats .stat + .stat {{
-      border-left: 1px solid var(--border);
+      padding: 0;
     }}
     #home-stats .stat-val {{
       margin-top: 10px;
@@ -1980,8 +1952,8 @@ def generate_site(
       min-width: 0;
     }}
     #home-legislature-panel .panel-head {{
-      padding: 0 0 14px;
-      border-bottom: 1px solid var(--border);
+      padding: 0 0 8px;
+      border-bottom: none;
     }}
     #home-legislature-panel .panel-title {{
       font-size: 20px;
@@ -2005,18 +1977,18 @@ def generate_site(
     }}
     #home-legislature-panel .legislature-foot {{
       padding: 14px 0 0;
-      border-top: 1px solid var(--border);
+      border-top: none;
     }}
     .home-editorial {{
       display: flex;
       flex-direction: column;
+      gap: 28px;
     }}
     .home-story {{
       display: grid;
       grid-template-columns: minmax(0, 1fr);
       gap: 12px 40px;
-      padding: 28px 0;
-      border-top: 1px solid var(--border);
+      padding: 0;
       align-items: start;
     }}
     .home-story h2 {{
@@ -2040,20 +2012,10 @@ def generate_site(
     .home-disclaimer {{
       font-size: 13.5px;
       color: var(--text-muted);
-      padding-top: 12px;
-      border-top: 1px solid var(--border);
+      padding-top: 8px;
     }}
     .home-explanations {{
-      padding-top: 28px;
-      border-top: 1px solid var(--border);
-    }}
-    .home-section-kicker {{
-      margin: 0 0 6px;
-      font-size: 11.5px;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: var(--text-muted);
+      padding-top: 0;
     }}
     .home-section-title {{
       margin: 0;
@@ -2108,7 +2070,6 @@ def generate_site(
     @media (max-width: 960px) {{
       .stats {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
       #home-stats {{ gap: 20px 24px; }}
-      #home-stats .stat {{ padding: 0; border-left: none; }}
       .charts-grid {{ grid-template-columns: minmax(0, 1fr); }}
       .home-story {{ gap: 10px; }}
       .charts-stack {{ height: auto; }}
@@ -2156,10 +2117,6 @@ def generate_site(
       .page-shell {{ padding: 0 10px 32px; }}
       .stats {{ grid-template-columns: minmax(0, 1fr); }}
       #home-stats {{ gap: 16px; }}
-      #home-stats .stat + .stat {{
-        border-top: 1px solid var(--border);
-        padding-top: 16px;
-      }}
       .cat-row {{
         grid-template-columns: minmax(0, 1fr) 52px 44px;
         gap: 4px 10px;
@@ -2217,7 +2174,6 @@ def generate_site(
     <main class="content" id="view-home">
       <section class="home-hero">
         <div class="home-hero-inner">
-          <p class="home-eyebrow">Marechal Cândido Rondon, PR</p>
           <h1>Legislação de Marechal Cândido Rondon em linguagem clara</h1>
           <div class="home-hero-lead-wrap">
             <p class="home-lead">
@@ -2230,9 +2186,6 @@ def generate_site(
             <a class="btn-secondary" id="home-cta-catalog" href="#catalogo" style="display:none">Explorar catálogo de leis</a>
           </div>
         </div>
-        <svg class="hand-rule" aria-hidden="true" focusable="false" viewBox="0 0 240 8" preserveAspectRatio="none">
-          <path d="M2 5 C48 2, 92 7, 138 4 C178 2, 208 6, 238 4" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" vector-effect="non-scaling-stroke" />
-        </svg>
       </section>
 
       <section class="stats" id="home-stats" aria-label="Resumo do acervo"></section>
@@ -2245,7 +2198,7 @@ def generate_site(
           </div>
         </div>
         <div class="evidence-note">
-          Achados da auditoria agrupados pela data da norma. Os números não indicam autoria nem responsabilidade. Uma mesma norma pode ter múltiplos achados.
+          Achados da auditoria agrupados pela data da norma. Os números não indicam autoria nem responsabilidade.
         </div>
         <div class="panel-body">
           <ol class="legislature-chart" id="home-legislature-chart" aria-label="Top 3 legislaturas por total de achados"></ol>
@@ -2262,8 +2215,8 @@ def generate_site(
           <div class="home-story-body">
             <p>
               Coleta as leis públicas do SAPL da Câmara, extrai o texto para consulta aberta e confere
-              regras objetivas (datas impossíveis, artigos duplicados, somas orçamentárias erradas e
-              citações a leis revogadas). Usa o Lean 4 para verificar cada achado.
+              regras objetivas (datas impossíveis, artigos duplicados, somas orçamentárias e
+              citações a leis revogadas) com proposições em Lean 4.
             </p>
           </div>
         </article>
@@ -2272,9 +2225,8 @@ def generate_site(
           <h2>O que é Lean?</h2>
           <div class="home-story-body">
             <p>
-              Lean é um programa que confere demonstrações lógicas e matemáticas passo a passo, sem
-              aceitar atalhos. Aqui, cada inconsistência vira uma checagem automática que o Lean
-              valida sozinho a partir dos dados extraídos.
+              Lean é um assistente de provas que confere demonstrações lógicas passo a passo, sem
+              aceitar atalhos.
             </p>
           </div>
         </article>
@@ -2295,7 +2247,6 @@ def generate_site(
       </section>
 
       <section class="home-explanations" id="home-explanations" aria-labelledby="home-method-title">
-        <p class="home-section-kicker">Metodologia</p>
         <h2 class="home-section-title" id="home-method-title">Padrão legislativo e verificação formal</h2>
         <div class="home-method">
           <div class="home-method-item">
@@ -2388,7 +2339,7 @@ def generate_site(
           <span class="panel-meta" id="match-count" aria-live="polite"></span>
         </div>
         <div class="evidence-note">
-          O selo de evidência indica o estágio da proposição codificada (extração, regra do analisador ou verificação pelo kernel do Lean). Nenhum selo confirma automaticamente a fidelidade da extração de PDF, OCR ou metadados do SAPL.
+          A auditoria aplica regras aos dados extraídos. Os selos indicam extração, verificação de uma proposição pelo Lean ou falta de registro. Nenhum selo garante a fidelidade do PDF, OCR ou dos metadados do SAPL.
         </div>
         <div class="cat-controls" id="audit-controls">
           <div class="control-field">
@@ -2439,7 +2390,7 @@ def generate_site(
     <main class="content" id="view-catalog" style="display:none">
       <section class="panel">
         <div class="panel-head">
-          <span class="panel-title">Catálogo completo de leis</span>
+          <span class="panel-title">Catálogo de leis</span>
           <span class="panel-meta" id="cat-law-meta" aria-live="polite"></span>
         </div>
         <div class="cat-controls" id="catalog-controls">
@@ -2806,7 +2757,6 @@ def generate_site(
     function evDesc(ev) {{ return evMeta(ev)[1]; }}
     function evClass(ev) {{
       if (ev === "kernel_verified") return "ok";
-      if (ev === "structurally_checked") return "ev-checked";
       return "muted";
     }}
     const TOPICS = DATA.topics || {{}};
@@ -2880,10 +2830,9 @@ def generate_site(
       ];
     }}
 
-    function renderStatsInto(containerId) {{
+    function renderStatsInto(containerId, tiles) {{
       const el = document.getElementById(containerId);
       if (!el) return;
-      const tiles = buildStatTiles();
       el.innerHTML = tiles.map(([label, rawVal, delta, cls, deltaHref]) => {{
         const deltaHtml = deltaHref
           ? `<a class="delta ${{cls}} delta-link" href="${{esc(deltaHref)}}" title="Filtrar achados críticos">${{esc(delta)}}</a>`
@@ -2901,8 +2850,9 @@ def generate_site(
     }}
 
     function renderStats() {{
-      renderStatsInto("home-stats");
-      renderStatsInto("stats");
+      const tiles = buildStatTiles();
+      renderStatsInto("home-stats", tiles);
+      renderStatsInto("stats", tiles.slice(-1));
     }}
 
     const activeCountUps = new Set();
@@ -3622,13 +3572,8 @@ def generate_site(
       const topRows = ranked.slice(0, 3);
       const maxCount = topRows.reduce((m, item) => Math.max(m, Number(item.achados || 0)), 0);
 
-      const metaParts = [];
-      if (legData.dados_ate) {{
-        metaParts.push(`Dados até ${{formatIsoDatePtBr(legData.dados_ate)}}`);
-      }}
-      metaParts.push(`Top ${{topRows.length}} de ${{ranked.length}} legislaturas`);
       const metaEl = document.getElementById("home-legislature-meta");
-      if (metaEl) metaEl.textContent = metaParts.join(" · ");
+      if (metaEl) metaEl.textContent = `Top ${{topRows.length}} de ${{ranked.length}} legislaturas`;
 
       const chartEl = document.getElementById("home-legislature-chart");
       if (chartEl) {{
@@ -3682,17 +3627,12 @@ def generate_site(
       const allRows = includeUnid ? [...ranked, {{ ...unid, _unidentified: true }}] : ranked;
       const visibleRows = legislatureExpanded ? allRows : ranked.slice(0, 3);
 
-      const metaParts = [];
-      if (legData.dados_ate) {{
-        metaParts.push(`Dados até ${{formatIsoDatePtBr(legData.dados_ate)}}`);
-      }}
-      metaParts.push(
-        legislatureExpanded
-          ? `${{allRows.length}} ${{includeUnid ? "períodos" : "legislaturas"}}`
-          : `Top ${{visibleRows.length}} de ${{ranked.length}} legislaturas`
-      );
       const metaEl = document.getElementById("legislature-meta");
-      if (metaEl) metaEl.textContent = metaParts.join(" · ");
+      if (metaEl) {{
+        metaEl.textContent = legislatureExpanded
+          ? `${{allRows.length}} ${{includeUnid ? "períodos" : "legislaturas"}}`
+          : `Top ${{visibleRows.length}} de ${{ranked.length}} legislaturas`;
+      }}
 
       const tbody = document.getElementById("legislature-tbody");
       if (tbody) {{
@@ -3884,6 +3824,20 @@ def generate_site(
               }}).join("")}}</div>`
             : (r.trecho ? `<div class="snippet">${{esc(r.trecho)}}</div>` : "");
           const sev = catSev(r.categoria);
+          const label = evLabel(r.evidencia);
+          const evBadgeHtml = label
+            ? `<span class="badge ev-badge ${{evClass(r.evidencia)}}">${{esc(label)}}</span>`
+            : "";
+          const evDescHtml = label
+            ? `<span class="ev-desc">${{esc(evDesc(r.evidencia))}}</span>`
+            : "";
+          const footHtml = (evBadgeHtml || scopeHtml)
+            ? `<footer class="finding-foot">
+              ${{evBadgeHtml}}
+              ${{scopeHtml}}
+              ${{evDescHtml}}
+            </footer>`
+            : "";
           return `
           <article class="finding-card">
             <header class="finding-head">
@@ -3900,11 +3854,7 @@ def generate_site(
             </header>
             <p class="finding-detail">${{esc(r.detalhe)}}</p>
             ${{evidenceHtml}}
-            <footer class="finding-foot">
-              <span class="badge ev-badge ${{evClass(r.evidencia)}}">${{esc(evLabel(r.evidencia))}}</span>
-              ${{scopeHtml}}
-              <span class="ev-desc">${{esc(evDesc(r.evidencia))}}</span>
-            </footer>
+            ${{footHtml}}
           </article>
         `;
         }}).join("");
@@ -4199,7 +4149,10 @@ def generate_site(
         ? " · buscando no texto integral..."
         : (catState.ftError ? " · busca no texto indisponível" : "");
       setCatalogBusy(catState.loading || catState.ftBusy);
-      document.getElementById("cat-law-meta").textContent = `${{fmt(total)}} / ${{fmt(catState.laws.length)}} leis${{statusSuffix}}`;
+      const countText = total === catState.laws.length
+        ? `${{fmt(total)}} leis`
+        : `${{fmt(total)}} / ${{fmt(catState.laws.length)}} leis`;
+      document.getElementById("cat-law-meta").textContent = `${{countText}}${{statusSuffix}}`;
       const tbody = document.getElementById("law-tbody");
       if (!slice.length) {{
         if (catState.ftBusy) {{
