@@ -57,7 +57,7 @@ uv run python -m scripts.run_mcr --tipos 2
 task analyze
 ```
 
-Direct `python3 -m scripts.run_mcr` calls without `--verify-lean` emit structural findings (`structurally_checked`). Standalone `lake build` checks the generated Lean modules without publishing statuses to `resultados/` or `docs/index.html`. Standalone `task site` regenerates `docs/index.html` from `resultados/achados.json` and preserves each finding's persisted `evidencia` status without upgrading it.
+Direct `python3 -m scripts.run_mcr` calls without `--verify-lean` emit structural findings (`structurally_checked`). Standalone `lake build` checks the generated Lean modules without publishing statuses to `resultados/` or `docs/`. Standalone `task site` regenerates the static dashboard bundle (`docs/index.html` and `docs/assets/`) from `resultados/achados.json` and preserves each finding's persisted `evidencia` status without upgrading it.
 
 ## Source evidence and proof scope
 
@@ -78,7 +78,7 @@ The pipeline writes:
 - `resultados/resumo.json`: coverage and counts by category and extraction mode
 - `resultados/quorum.json`: separate quorum verification report when `--quorum-config` is supplied (keeps unavailable records as `desconhecido` and malformed counts as `dadosInvalidos`)
 - `BrLaw/Achados/Mcr*.lean`: sharded `decide +kernel` proposition files (one theorem per finding)
-- `docs/index.html`: static data dashboard
+- `docs/index.html` and `docs/assets/`: static data dashboard bundle (`styles.css`, `data.js`, `app.js`, plus versioned `laws.json`, `search/`, and `txt/` shards)
 
 ## Evidence states and trust boundary
 

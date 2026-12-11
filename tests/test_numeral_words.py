@@ -549,9 +549,9 @@ Art. 1º A alíquota será de 0,89% (vinte centésimos por cento) e a multa de 0
 
             rows = generate_site(out_dir, root / "docs" / "index.html")
             self.assertEqual(rows, len(achados))
-            html = (root / "docs" / "index.html").read_text(encoding="utf-8")
-            self.assertIn("numeral_extenso_divergente", html)
-            self.assertIn("Numeral por extenso", html)
+            data_js = (root / "docs" / "assets" / "data.js").read_text(encoding="utf-8")
+            self.assertIn("numeral_extenso_divergente", data_js)
+            self.assertIn("Numeral por extenso", data_js)
 
 
 if __name__ == "__main__":

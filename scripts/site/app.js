@@ -1,4 +1,65 @@
-    const DATA = JSON.parse(document.getElementById("law-data").textContent);
+    function isPlainObject(v) {
+      return Boolean(v) && typeof v === "object" && !Array.isArray(v);
+    }
+
+    function readSiteData() {
+      const data = globalThis.MCR_SITE_DATA;
+      if (
+        !isPlainObject(data) ||
+        !isPlainObject(data.resumo) ||
+        !Array.isArray(data.rows) ||
+        !isPlainObject(data.categories)
+      ) {
+        return null;
+      }
+      return data;
+    }
+
+    function showStartupError(message) {
+      const banner = document.getElementById("startup-error");
+      if (banner) {
+        banner.textContent = message;
+        banner.hidden = false;
+        if (banner.style) banner.style.display = "";
+        return;
+      }
+      const fallback = document.getElementById("view-home") || document.body;
+      if (fallback) {
+        fallback.textContent = message;
+        fallback.hidden = false;
+        if (fallback.style) fallback.style.display = "";
+      }
+    }
+
+    const DATA = readSiteData();
+    if (!DATA) {
+      const msg = "Não foi possível carregar os dados do painel (assets/data.js). Recarregue a página ou tente novamente mais tarde.";
+      showStartupError(msg);
+      throw new Error(msg);
+    }
+
+    function readSiteAssets() {
+      const empty = { laws: "", search: {}, txt: {} };
+      const el = document.getElementById("site-assets");
+      if (!el || typeof el.textContent !== "string" || !el.textContent.trim()) {
+        return empty;
+      }
+      try {
+        const parsed = JSON.parse(el.textContent);
+        if (!isPlainObject(parsed)) {
+          return empty;
+        }
+        return {
+          laws: typeof parsed.laws === "string" ? parsed.laws : "",
+          search: isPlainObject(parsed.search) ? parsed.search : {},
+          txt: isPlainObject(parsed.txt) ? parsed.txt : {},
+        };
+      } catch (_err) {
+        return empty;
+      }
+    }
+    const SITE_ASSETS = readSiteAssets();
+
     const { resumo, rows, categories } = DATA;
     const EVIDENCE = DATA.evidence || {};
     const EVIDENCE_FALLBACK = DATA.evidence_unknown || [
@@ -2268,7 +2329,11 @@
     async function fetchShard(idx) {
       if (shardCache.has(idx)) return shardCache.get(idx);
       const hex = idx.toString(16).padStart(2, "0");
-      const p = fetch(`search/${hex}.json`)
+      const url = typeof SITE_ASSETS.search[hex] === "string" ? SITE_ASSETS.search[hex] : "";
+      if (!url) {
+        throw new Error(`Índice de busca indisponível (${hex})`);
+      }
+      const p = fetch(url)
         .then(r => {
           if (!r.ok) throw new Error(`HTTP ${r.status}`);
           return r.json();
@@ -2291,7 +2356,9 @@
       }
       catalogPromise = (async () => {
         try {
-          const res = await fetch("laws.json");
+          const url = SITE_ASSETS.laws;
+          if (!url) throw new Error("Catálogo indisponível");
+          const res = await fetch(url);
           if (!res.ok) throw new Error(res.statusText || `HTTP ${res.status}`);
           const laws = await res.json();
           catState.laws = laws;
@@ -3001,7 +3068,16 @@
       body.innerHTML = renderModalSkeleton("Carregando texto integral...");
       let yearMapPromise = txtCache.get(law.y);
       if (!yearMapPromise) {
-        yearMapPromise = fetch(`txt/${law.y}.json`)
+        const txtUrl = typeof SITE_ASSETS.txt[String(law.y)] === "string" ? SITE_ASSETS.txt[String(law.y)] : "";
+        if (!txtUrl) {
+          body.setAttribute("aria-busy", "false");
+          body.textContent = "Não foi possível carregar o texto desta norma.";
+          if (requestedEvidenceKey) {
+            setModalStatus("Não foi possível carregar o texto para localizar o trecho solicitado.");
+          }
+          return;
+        }
+        yearMapPromise = fetch(txtUrl)
           .then(r => {
             if (!r.ok) throw new Error(`HTTP ${r.status}`);
             return r.json();

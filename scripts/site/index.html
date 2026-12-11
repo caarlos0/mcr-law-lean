@@ -25,9 +25,7 @@
   <meta name="twitter:description" content="${site_description}" />
   <meta name="twitter:image" content="${social_image_url}" />
   <meta name="twitter:image:alt" content="${social_image_alt}" />
-  <style>
-${styles_css}
-  </style>
+  <link rel="stylesheet" href="${styles_css_url}" />
 </head>
 <body>
   <div class="page-shell">
@@ -49,6 +47,8 @@ ${styles_css}
         </div>
       </nav>
     </header>
+
+    <div class="evidence-note route-status" id="startup-error" role="alert" hidden></div>
 
     <main class="content" id="view-home">
       <div class="home-intro">
@@ -458,9 +458,8 @@ ${styles_css}
     <div class="modal-body" id="modal-body" aria-busy="false">Carregando...</div>
   </dialog>
 
-  <script id="law-data" type="application/json">${payload_json}</script>
-  <script>
-${app_js}
-  </script>
+  <script id="site-assets" type="application/json">${asset_urls_json}</script>
+  <script src="${data_js_url}"></script>
+  <script src="${app_js_url}"></script>
 </body>
 </html>
