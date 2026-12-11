@@ -2079,12 +2079,13 @@ III - terceiro.
             self.assertIn("não substitui decisão judicial", home_html)
             self.assertNotIn("Uma mesma norma pode ter múltiplos achados.", home_html)
             self.assertNotIn(
-                "A auditoria aplica regras aos dados extraídos.",
+                "Por padrão, a regra se aplica a valores extraídos pelo parser Python",
                 audit_html,
             )
             self.assertIn("Uma mesma norma pode ter múltiplos achados.", audit_html)
+            self.assertNotIn("Por padrão, o Lean prova", findings_html)
             self.assertIn(
-                'A auditoria aplica regras aos dados extraídos. Os selos indicam extração, verificação de uma proposição pelo Lean ou falta de registro. Nenhum selo garante a fidelidade do <abbr title="Portable Document Format">PDF</abbr>, <abbr title="Reconhecimento Óptico de Caracteres">OCR</abbr> ou dos metadados do <abbr title="Sistema de Apoio ao Processo Legislativo">SAPL</abbr>.',
+                'Por padrão, a regra se aplica a valores extraídos pelo parser Python, com trecho e hash da fonte exibidos quando registrados para auditoria; a verificação pelo kernel do Lean só é confirmada nas execuções que passam pela etapa de verificação e exibem esse selo. Achados com decodificação do trecho no kernel trazem selo próprio (pendente ou verificada). Nenhum selo garante a fidelidade do <abbr title="Portable Document Format">PDF</abbr>, <abbr title="Reconhecimento Óptico de Caracteres">OCR</abbr> ou dos metadados do <abbr title="Sistema de Apoio ao Processo Legislativo">SAPL</abbr>.',
                 findings_html,
             )
             self.assertIn('<option value="ELO">Emenda à Lei Orgânica (ELO)</option>', html)
@@ -7141,12 +7142,54 @@ class TestNegativeControlsAndEvidence(unittest.TestCase):
                     "evidencia": "structurally_checked",
                     "extracao": "verificada_no_kernel",
                 },
+                {
+                    "id": "MCR-00007",
+                    "categoria": "palavra_repetida",
+                    "grau": "certo",
+                    "norma_origem": "LO 7/2024",
+                    "url_origem": "https://example.org/7",
+                    "norma_alvo": "LO 7/2024",
+                    "url_alvo": "https://example.org/7",
+                    "detalhe": "default checked with nao_verificada scope",
+                    "trecho": "t7",
+                    "teorema": "thm_7",
+                    "evidencia": "structurally_checked",
+                    "extracao": "nao_verificada",
+                },
+                {
+                    "id": "MCR-00008",
+                    "categoria": "palavra_repetida",
+                    "grau": "certo",
+                    "norma_origem": "LO 8/2024",
+                    "url_origem": "https://example.org/8",
+                    "norma_alvo": "LO 8/2024",
+                    "url_alvo": "https://example.org/8",
+                    "detalhe": "kernel verified with nao_verificada scope",
+                    "trecho": "t8",
+                    "teorema": "thm_8",
+                    "evidencia": "kernel_verified",
+                    "extracao": "nao_verificada",
+                },
+                {
+                    "id": "MCR-00009",
+                    "categoria": "data_impossivel",
+                    "grau": "certo",
+                    "norma_origem": "LO 9/2024",
+                    "url_origem": "https://example.org/9",
+                    "norma_alvo": "LO 9/2024",
+                    "url_alvo": "https://example.org/9",
+                    "detalhe": "kernel verified with verificada_no_kernel scope",
+                    "trecho": "t9",
+                    "teorema": "thm_9",
+                    "evidencia": "kernel_verified",
+                    "extracao": "verificada_no_kernel",
+                },
             ]
             resumo = {
-                "normas_no_catalogo": 6,
-                "normas_com_texto": 6,
+                "normas_no_catalogo": 9,
+                "normas_com_texto": 9,
                 "normas_revogadas_detectadas": 0,
-                "total_achados": 6,
+                "total_achados": 9,
                 "revogadas": {},
             }
             (res_dir / "achados.json").write_text(json.dumps(achados), encoding="utf-8")
@@ -7168,12 +7211,21 @@ class TestNegativeControlsAndEvidence(unittest.TestCase):
                     "MCR-00004": "unexpected_value",
                     "MCR-00005": "structurally_checked",
                     "MCR-00006": "structurally_checked",
+                    "MCR-00007": "structurally_checked",
+                    "MCR-00008": "kernel_verified",
+                    "MCR-00009": "kernel_verified",
                 },
             )
+            by_extracao = {r["id"]: r["extracao"] for r in payload["rows"]}
+            self.assertEqual(by_extracao["MCR-00007"], "nao_verificada")
+            self.assertEqual(by_extracao["MCR-00008"], "nao_verificada")
+            self.assertEqual(by_extracao["MCR-00009"], "verificada_no_kernel")
             self.assertEqual(payload["evidence"]["source_extracted"][0], EVIDENCE_META["source_extracted"][0])
             self.assertEqual(payload["evidence"]["structurally_checked"][0], "")
             self.assertEqual(payload["evidence_unknown"][0], "Evidência não registrada")
             self.assertNotIn("Regra checada pelo analisador", html)
+            self.assertNotIn("Escopo: regra sobre dados extraídos", html)
+            self.assertNotIn("Regra sobre dados extraídos", html)
             self.assertNotIn("ev-checked", html)
             legacy_row = next(r for r in payload["rows"] if r["id"] == "MCR-00003")
             self.assertEqual(legacy_row["extracao"], "")
@@ -7246,10 +7298,21 @@ for (const id of ["MCR-00001", "MCR-00002", "MCR-00003", "MCR-00004"]) {{
 // structurally_checked without scope omits footer, ev-badge, and ev-desc completely
 assert.doesNotMatch(byCardId["MCR-00005"], /<footer class="finding-foot">/);
 assert.doesNotMatch(byCardId["MCR-00005"], /ev-badge|ev-desc/);
-// structurally_checked with scope keeps footer and scope badge, omits ev-badge and ev-desc
+// structurally_checked with verificada_no_kernel keeps footer and pending scope badge, omits ev-badge and ev-desc
 assert.match(byCardId["MCR-00006"], /<footer class="finding-foot">/);
 assert.match(byCardId["MCR-00006"], /Decodificação no kernel pendente/);
 assert.doesNotMatch(byCardId["MCR-00006"], /ev-badge|ev-desc/);
+// structurally_checked with default nao_verificada omits footer and redundant scope badge
+assert.doesNotMatch(byCardId["MCR-00007"], /<footer class="finding-foot">/);
+assert.doesNotMatch(byCardId["MCR-00007"], /Escopo: regra sobre dados extraídos|Regra sobre dados extraídos/);
+// kernel_verified with default nao_verificada keeps ev-badge, omits redundant scope badge
+assert.match(byCardId["MCR-00008"], /<footer class="finding-foot">/);
+assert.match(byCardId["MCR-00008"], /class="badge ev-badge ok"/);
+assert.doesNotMatch(byCardId["MCR-00008"], /Regra sobre dados extraídos|Escopo: regra sobre dados extraídos/);
+// kernel_verified with verificada_no_kernel keeps both ev-badge and verified kernel decoding badge
+assert.match(byCardId["MCR-00009"], /<footer class="finding-foot">/);
+assert.match(byCardId["MCR-00009"], /class="badge ev-badge ok"/);
+assert.match(byCardId["MCR-00009"], /Extração verificada no kernel/);
 """,
                     encoding="utf-8",
                 )
@@ -7284,12 +7347,16 @@ assert.doesNotMatch(byCardId["MCR-00006"], /ev-badge|ev-desc/);
                     + "\n"
                     + f"const legacyRow = {json.dumps(legacy_row)};\n"
                     + "const scopedNoEv = {evidencia: 'structurally_checked', extracao: 'nao_verificada', evidencias: []};\n"
-                    + "const scopedWithEv = {evidencia: 'structurally_checked', extracao: 'nao_verificada', evidencias: [{trecho_exato: 'x', sha256: 'abc'}]};\n"
+                    + "const scopedWithEv = {evidencia: 'kernel_verified', extracao: 'nao_verificada', evidencias: [{trecho_exato: 'x', sha256: 'abc'}]};\n"
+                    + "const kernelPending = {evidencia: 'structurally_checked', extracao: 'verificada_no_kernel', evidencias: [{trecho_exato: 'x', sha256: 'abc'}]};\n"
+                    + "const kernelVerified = {evidencia: 'kernel_verified', extracao: 'verificada_no_kernel', evidencias: [{trecho_exato: 'x', sha256: 'abc'}]};\n"
                     + "console.log(JSON.stringify({\n"
                     + "  legacyEvLabel: evLabel(legacyRow.evidencia),\n"
                     + "  legacyScopeHtml: renderScopeBadge(legacyRow),\n"
                     + "  scopedNoEvHtml: renderScopeBadge(scopedNoEv),\n"
                     + "  scopedWithEvHtml: renderScopeBadge(scopedWithEv),\n"
+                    + "  kernelPendingHtml: renderScopeBadge(kernelPending),\n"
+                    + "  kernelVerifiedHtml: renderScopeBadge(kernelVerified),\n"
                     + "}));\n"
                 )
                 probe_file = root / "probe_legacy_row.js"
@@ -7299,9 +7366,12 @@ assert.doesNotMatch(byCardId["MCR-00006"], /ev-badge|ev-desc/);
                 got = json.loads(res.stdout)
                 self.assertEqual(got["legacyEvLabel"], "Evidência não registrada")
                 self.assertEqual(got["legacyScopeHtml"], "")
-                self.assertNotIn("hash da fonte", got["scopedNoEvHtml"])
-                self.assertIn("sem metadados estruturados", got["scopedNoEvHtml"])
-                self.assertIn("acompanhados do trecho e do hash da fonte", got["scopedWithEvHtml"])
+                self.assertEqual(got["scopedNoEvHtml"], "")
+                self.assertEqual(got["scopedWithEvHtml"], "")
+                self.assertIn("Decodificação no kernel pendente", got["kernelPendingHtml"])
+                self.assertIn("badge muted", got["kernelPendingHtml"])
+                self.assertIn("Extração verificada no kernel", got["kernelVerifiedHtml"])
+                self.assertIn("badge ok", got["kernelVerifiedHtml"])
 
     def test_verify_lean_serializes_concurrent_runs_and_rejects_mid_build_swap(self) -> None:
         meta_a = _make_meta(601, "LO", "601", "2024-03-01", data_publicacao="2024-03-02")
