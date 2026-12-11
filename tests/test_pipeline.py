@@ -1222,7 +1222,14 @@ III - terceiro.
             self.assertIn("BrLaw.Evidencia.DuplicadoExtraidoConfere", lean_code)
             self.assertIn("BrLaw.Evidencia.SaltoExtraidoConfere", lean_code)
             self.assertIn("Artigo 7º", lean_code)
-            self.assertEqual(lean_code.count(":= by decide +kernel"), len(achados_full))
+            self.assertEqual(
+                len(re.findall(r"^theorem ", lean_code, re.MULTILINE)),
+                len(achados_full),
+            )
+            self.assertIn("decide +kernel", lean_code)
+            self.assertNotIn("native_decide", lean_code)
+            self.assertNotIn("sorry", lean_code)
+            self.assertNotIn("axiom ", lean_code)
             for line in lean_code.splitlines():
                 stripped = line.strip()
                 if not stripped:
@@ -2224,8 +2231,42 @@ III - terceiro.
                 f"Expected U+00A0 SaltoExtraidoConfere theorem to compile:\n{ok_nbsp.stdout}\n{ok_nbsp.stderr}",
             )
 
+            # Compact Roman hyphen (e.g. "V- ações;", "VII-", "XI-") must compile in Lean identically to Python.
+            meta_compact = self._mk_meta(91291, data="2024-06-15", ano=2024)
+            txt_compact = (
+                "Art. 1º Compete ao órgão:\n"
+                "V- ações iniciais;\n"
+                "VI - ações intermediárias;\n"
+                "V- ações repetidas;\n"
+                "VII- ações finais;\n"
+                "XI- ações complementares;\n"
+            )
+            ach_compact, _ = analyze_corpus(
+                [meta_compact], {meta_compact.urn: parse_norma_text(txt_compact)}
+            )
+            dup_compact = [a for a in ach_compact if a.categoria == "inciso_duplicado"]
+            self.assertEqual(len(dup_compact), 1)
+            self.assertEqual(dup_compact[0].extracao, "verificada_no_kernel")
+            code_compact, count_compact = _render_module("CompactHyphen", [asdict(dup_compact[0])])
+            self.assertEqual(count_compact, 1)
+            self.assertIn("BrLaw.Evidencia.DuplicadoExtraidoConfere", code_compact)
+            self.assertIn(".inciso [500]", code_compact)
+            lean_compact = root / "BrLaw" / "Achados" / "CompactHyphen.lean"
+            lean_compact.write_text(code_compact, encoding="utf-8")
+            ok_compact = subprocess.run(
+                [lake, "env", "lean", "-M", "2048", str(lean_compact)],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(
+                ok_compact.returncode,
+                0,
+                f"Expected compact Roman hyphen DuplicadoExtraidoConfere theorem to compile:\n{ok_compact.stdout}\n{ok_compact.stderr}",
+            )
+
             # Long structural span (~6,900 codepoints, reproducing the MCR-01036 / 6,939-char worst-case
-            # failure shape) must emit chunked `trechoPartes` and compile under default Lean maxRecDepth.
+            # failure shape) must emit chunked `trechoPartes` and compile under -M 2048 via decide +kernel.
             meta_long = self._mk_meta(91290, data="2024-06-15", ano=2024)
             filler_line = (
                 "Disposição regulamentar contínua com acentuação portuguesa: "
@@ -2247,10 +2288,15 @@ III - terceiro.
             self.assertEqual(count_long, 1)
             self.assertIn("trechoPartes := [", code_long)
             self.assertIn('trechoExato := "", ', code_long)
+            self.assertIn("BrLaw.Evidencia.duplicadoExtraidoConfere_of_partes", code_long)
+            self.assertIn("decide +kernel", code_long)
+            self.assertNotIn("native_decide", code_long)
+            self.assertNotIn("sorry", code_long)
+            self.assertNotIn("axiom ", code_long)
             lean_long = root / "BrLaw" / "Achados" / "LongRecorte.lean"
             lean_long.write_text(code_long, encoding="utf-8")
             ok_long = subprocess.run(
-                [lake, "env", "lean", str(lean_long)],
+                [lake, "env", "lean", "-M", "2048", str(lean_long)],
                 cwd=repo_root,
                 capture_output=True,
                 text=True,
@@ -2258,7 +2304,68 @@ III - terceiro.
             self.assertEqual(
                 ok_long.returncode,
                 0,
-                f"Expected ~6.9k-char chunked DuplicadoExtraidoConfere theorem to compile:\n{ok_long.stdout}\n{ok_long.stderr}",
+                f"Expected ~6.9k-char chunked DuplicadoExtraidoConfere theorem to compile under -M 2048:\n{ok_long.stdout}\n{ok_long.stderr}",
+            )
+
+    def test_compact_roman_hyphen_and_coupled_suffix_forms(self) -> None:
+        # Compact Roman hyphens ("I-", "V-", "VII-", "XI-") parse as plain incisos.
+        meta_ok = self._mk_meta(91292, data="2024-06-15", ano=2024)
+        txt_ok = (
+            "Art. 1º Regras:\n"
+            "I- primeiro;\n"
+            "V- quinto;\n"
+            "V- quinto repetido;\n"
+            "VII- sétimo;\n"
+            "XI- décimo primeiro;\n"
+        )
+        ach_ok, _ = analyze_corpus([meta_ok], {meta_ok.urn: parse_norma_text(txt_ok)})
+        dups_ok = [a for a in ach_ok if a.categoria == "inciso_duplicado"]
+        self.assertEqual(len(dups_ok), 1)
+        self.assertEqual(dups_ok[0].extracao, "verificada_no_kernel")
+        self.assertEqual(dups_ok[0].payload["duplicados"], [500])
+
+        # Coupled suffix forms ("V-A - ...", "Art. 1º-A", "§ 1º-A") stay distinct from base numbers.
+        meta_sfx = self._mk_meta(91293, data="2024-06-15", ano=2024)
+        txt_sfx = (
+            "Art. 1º Caput.\n"
+            "§ 1º Primeiro.\n"
+            "§ 1º-A Acrescido.\n"
+            "V - quinto;\n"
+            "V-A - quinto A;\n"
+            "Art. 1º-A Artigo acrescido.\n"
+        )
+        ach_sfx, _ = analyze_corpus([meta_sfx], {meta_sfx.urn: parse_norma_text(txt_sfx)})
+        dup_cats = {a.categoria for a in ach_sfx}
+        self.assertNotIn("inciso_duplicado", dup_cats)
+        self.assertNotIn("paragrafo_duplicado", dup_cats)
+        self.assertNotIn("numeracao_duplicada", dup_cats)
+
+        # Malformed coupled suffixes ("V-AB", "V-a", "V-1", "V-A-", "V-A-B") are rejected as headings.
+        from scripts.analyze import _decode_inciso_heading_strict
+
+        self.assertEqual(_decode_inciso_heading_strict("V- ações;"), 500)
+        self.assertEqual(_decode_inciso_heading_strict("VII- ações;"), 700)
+        self.assertEqual(_decode_inciso_heading_strict("XI- ações;"), 1100)
+        self.assertEqual(_decode_inciso_heading_strict("V-A - ações;"), 501)
+        self.assertEqual(_decode_inciso_heading_strict("V-A- ações;"), 501)
+        for bad_line in (
+            "V-AB - inválido;",
+            "V-a - inválido;",
+            "V-1 - inválido;",
+            "V-A-B - inválido;",
+        ):
+            self.assertIsNone(
+                _decode_inciso_heading_strict(bad_line),
+                f"Expected malformed coupled suffix {bad_line!r} to be rejected",
+            )
+            meta_bad = self._mk_meta(91294, data="2024-06-15", ano=2024)
+            txt_bad = f"Art. 1º Regras:\nV - quinto;\n{bad_line}\n"
+            ach_bad, _ = analyze_corpus([meta_bad], {meta_bad.urn: parse_norma_text(txt_bad)})
+            dups_bad = [a for a in ach_bad if a.categoria == "inciso_duplicado"]
+            self.assertEqual(
+                dups_bad,
+                [],
+                f"Malformed coupled suffix {bad_line!r} must not parse as duplicate inciso V",
             )
 
     def test_sequence_duplicate_and_repeated_word_verified_and_tampered(self) -> None:

@@ -19,6 +19,7 @@ from scripts.analyze import (
     is_supported_credit_block_strict,
     is_supported_fine_range_strict,
     is_supported_numeral_quote_strict,
+    trace_recorte_partes_strict,
     verify_coexistencia_paragrafo_unico_strict,
     verify_duplicado_recorte_strict,
     verify_paragrafo_unico_numerado_strict,
@@ -178,7 +179,7 @@ def _chunk_lean_text(text: str, max_bytes: int = _MAX_LEAN_STR_CHUNK_BYTES) -> l
     return chunks
 
 
-def _fonte_trecho_lit(ev: dict) -> str:
+def _fonte_trecho_lit(ev: dict, *, partes_refs: list[str] | None = None) -> str:
     inicio = int(ev["inicio"])
     fim = int(ev["fim"])
     linha_inicio = int(ev["linha_inicio"])
@@ -190,10 +191,14 @@ def _fonte_trecho_lit(ev: dict) -> str:
     papel = str(ev["papel"])
     trecho = str(ev["trecho_exato"])
     ponteiro = _escape_lean_str(str(ev.get("ponteiro_json") or ""))
-    if papel in _CHUNKABLE_EVIDENCE_ROLES and len(trecho.encode("utf-8")) > _MAX_LEAN_STR_CHUNK_BYTES:
+    if partes_refs is not None:
+        partes_lit = ", ".join(partes_refs)
+        trecho_fields = 'trechoExato := "", '
+        partes_suffix = f", trechoPartes := [{partes_lit}]"
+    elif papel in _CHUNKABLE_EVIDENCE_ROLES and len(trecho.encode("utf-8")) > _MAX_LEAN_STR_CHUNK_BYTES:
         partes = _chunk_lean_text(trecho)
         partes_lit = ", ".join(f'"{_escape_lean_str(p)}"' for p in partes)
-        trecho_fields = f'trechoExato := "", '
+        trecho_fields = 'trechoExato := "", '
         partes_suffix = f", trechoPartes := [{partes_lit}]"
     else:
         trecho_fields = f'trechoExato := "{_escape_lean_str(trecho)}", '
@@ -209,6 +214,102 @@ def _fonte_trecho_lit(ev: dict) -> str:
         f"inicio := {inicio}, fim := {fim}, "
         f"linhaInicio := {linha_inicio}, linhaFim := {linha_fim}, "
         f"ponteiroJson := \"{ponteiro}\"{partes_suffix} }}"
+    )
+
+
+def _lean_bool(v: bool) -> str:
+    return "true" if v else "false"
+
+
+def _lean_cursor_scan_lit(cursor: tuple[list[str], int, int, bool, bool]) -> str:
+    cur_rev, char_count, line_count, prev_ref_art, prev_ref_sub = cursor
+    cur_lit = ", ".join(f"Char.ofNat {ord(ch)}" for ch in cur_rev)
+    return (
+        f"{{ curRev := [{cur_lit}], charCount := {char_count}, lineCount := {line_count}, "
+        f"prevRefArt := {_lean_bool(prev_ref_art)}, prevRefSub := {_lean_bool(prev_ref_sub)} }}"
+    )
+
+
+def _lean_linha_escaneada_lit(item: tuple[str, str | None, int, bool]) -> str:
+    kind, ltipo, desig, rev = item
+    if kind == "cabecalho":
+        return f".cabecalho .{ltipo} {desig} {_lean_bool(rev)}"
+    if kind == "fim_norma":
+        return ".fimNorma"
+    if kind == "texto":
+        return ".texto"
+    return ".invalida"
+
+
+def _lean_linha_rev_pair_lit(pair: tuple[tuple[str, str | None, int, bool], bool]) -> str:
+    item, rev_marker = pair
+    return f"({_lean_linha_escaneada_lit(item)}, {_lean_bool(rev_marker)})"
+
+
+def _emit_recorte_theorem(
+    lines: list[str],
+    thm: str,
+    recorte: dict,
+    prop_expr: str,
+    of_partes_lemma: str,
+) -> None:
+    trecho = str(recorte["trecho_exato"])
+    if len(trecho.encode("utf-8")) <= _MAX_LEAN_STR_CHUNK_BYTES:
+        ev_lit = _fonte_trecho_lit(recorte)
+        lines.append(f"def {thm}_evidencia : BrLaw.Evidencia.FonteTrecho := {ev_lit}")
+        lines.append(f"theorem {thm} : {prop_expr} := by decide +kernel")
+        return
+
+    partes = _chunk_lean_text(trecho)
+    traced = trace_recorte_partes_strict(partes)
+    if traced is None:
+        raise ValueError(f"Failed to trace chunked structural excerpt for {thm}")
+    steps, ultima = traced
+    chunk_refs: list[str] = []
+    for idx, chunk in enumerate(partes):
+        ref = f"{thm}_c{idx}"
+        chunk_refs.append(ref)
+        lines.append(f'private def {ref} : String := "{_escape_lean_str(chunk)}"')
+
+    ev_lit = _fonte_trecho_lit(recorte, partes_refs=chunk_refs)
+    lines.append(f"def {thm}_evidencia : BrLaw.Evidencia.FonteTrecho := {ev_lit}")
+
+    prev_cursor_expr = "BrLaw.Evidencia.cursorScanInicial"
+    for idx, (cursor, emitidas) in enumerate(steps):
+        if cursor[0]:
+            state_ref = f"{thm}_s{idx}"
+            lines.append(
+                f"private def {state_ref} : BrLaw.Evidencia.CursorScan := {_lean_cursor_scan_lit(cursor)}"
+            )
+            next_cursor_expr = state_ref
+        else:
+            next_cursor_expr = _lean_cursor_scan_lit(cursor)
+        emit_lit = ", ".join(_lean_linha_rev_pair_lit(pair) for pair in emitidas)
+        lines.append(
+            f"private theorem {thm}_p{idx} : "
+            f"BrLaw.Evidencia.escanearParte {prev_cursor_expr} {chunk_refs[idx]} = "
+            f"some ({next_cursor_expr}, [{emit_lit}]) := by decide +kernel"
+        )
+        prev_cursor_expr = next_cursor_expr
+
+    lines.append(
+        f"private theorem {thm}_fim : "
+        f"BrLaw.Evidencia.finalizarScan {prev_cursor_expr} = "
+        f"some {_lean_linha_rev_pair_lit(ultima)} := by decide +kernel"
+    )
+
+    scan_chain = f"(BrLaw.Evidencia.escanearPartes_nil_nonempty {prev_cursor_expr})"
+    for idx in range(len(steps) - 1, -1, -1):
+        scan_chain = (
+            f"(BrLaw.Evidencia.escanearPartes_cons_nonempty {thm}_p{idx} (by decide) {scan_chain})"
+        )
+
+    lines.append(
+        f"theorem {thm} : {prop_expr} := by\n"
+        f"  have hScan := {scan_chain}\n"
+        f"  exact BrLaw.Evidencia.{of_partes_lemma}\n"
+        f"    (BrLaw.Evidencia.FonteTrecho.partesTexto_of_nonempty rfl rfl hScan.2)\n"
+        f"    hScan.1 {thm}_fim (by decide +kernel)"
     )
 
 
@@ -842,39 +943,44 @@ def _render_module(
                 )
             elif cat in _DUP_CATEGORY_TIPO:
                 recorte = _find_recorte_evidence(evidencias, item, item["id"])
-                ev_lit = _fonte_trecho_lit(recorte)
                 tipo = _DUP_CATEGORY_TIPO[cat]
                 dups = ", ".join(str(int(d)) for d in payload["duplicados"])
-                lines.append(f"def {thm}_evidencia : BrLaw.Evidencia.FonteTrecho := {ev_lit}")
-                lines.append(
-                    f"theorem {thm} : BrLaw.Evidencia.DuplicadoExtraidoConfere {thm}_evidencia "
-                    f".{tipo} [{dups}] := by decide +kernel"
+                _emit_recorte_theorem(
+                    lines,
+                    thm,
+                    recorte,
+                    f"BrLaw.Evidencia.DuplicadoExtraidoConfere {thm}_evidencia .{tipo} [{dups}]",
+                    "duplicadoExtraidoConfere_of_partes",
                 )
             elif cat in _SALTO_CATEGORY_TIPO:
                 recorte = _find_recorte_evidence(evidencias, item, item["id"])
-                ev_lit = _fonte_trecho_lit(recorte)
                 tipo = _SALTO_CATEGORY_TIPO[cat]
-                lines.append(f"def {thm}_evidencia : BrLaw.Evidencia.FonteTrecho := {ev_lit}")
-                lines.append(
-                    f"theorem {thm} : BrLaw.Evidencia.SaltoExtraidoConfere {thm}_evidencia "
-                    f".{tipo} {int(payload['anterior'])} {int(payload['posterior'])} := by decide +kernel"
+                _emit_recorte_theorem(
+                    lines,
+                    thm,
+                    recorte,
+                    f"BrLaw.Evidencia.SaltoExtraidoConfere {thm}_evidencia .{tipo} "
+                    f"{int(payload['anterior'])} {int(payload['posterior'])}",
+                    "saltoExtraidoConfere_of_partes",
                 )
             elif cat == "paragrafo_unico_com_numerado":
                 recorte = _find_recorte_evidence(evidencias, item, item["id"])
-                ev_lit = _fonte_trecho_lit(recorte)
                 ps = ", ".join(str(int(p)) for p in payload["paragrafos"])
-                lines.append(f"def {thm}_evidencia : BrLaw.Evidencia.FonteTrecho := {ev_lit}")
-                lines.append(
-                    f"theorem {thm} : BrLaw.Evidencia.CoexistenciaParagrafoUnicoConfere {thm}_evidencia "
-                    f"[{ps}] := by decide +kernel"
+                _emit_recorte_theorem(
+                    lines,
+                    thm,
+                    recorte,
+                    f"BrLaw.Evidencia.CoexistenciaParagrafoUnicoConfere {thm}_evidencia [{ps}]",
+                    "coexistenciaParagrafoUnicoConfere_of_partes",
                 )
             elif cat == "paragrafo_unico_numerado":
                 recorte = _find_recorte_evidence(evidencias, item, item["id"])
-                ev_lit = _fonte_trecho_lit(recorte)
-                lines.append(f"def {thm}_evidencia : BrLaw.Evidencia.FonteTrecho := {ev_lit}")
-                lines.append(
-                    f"theorem {thm} : BrLaw.Evidencia.ParagrafoUnicoNumeradoConfere {thm}_evidencia "
-                    f"{int(item['artigo'])} := by decide +kernel"
+                _emit_recorte_theorem(
+                    lines,
+                    thm,
+                    recorte,
+                    f"BrLaw.Evidencia.ParagrafoUnicoNumeradoConfere {thm}_evidencia {int(item['artigo'])}",
+                    "paragrafoUnicoNumeradoConfere_of_partes",
                 )
             elif cat == "remissao_norma_revogada":
                 rem = payload["remissao"]

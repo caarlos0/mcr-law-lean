@@ -304,16 +304,20 @@ private def contemSublistaSemAcento (alvo : List Char) (texto : List Char) : Boo
 
 private def lerSufixoAcoplado (cs : List Char) : Option (Nat × List Char) :=
   match cs with
-  | '-' :: c :: rest =>
-    if ehLetraMaiusculaAscii c then
-      match rest with
-      | nxt :: _ =>
-        if ehAlfanumLatina nxt then none
-        else some (c.toNat - 'A'.toNat + 1, rest)
-      | [] => some (c.toNat - 'A'.toNat + 1, [])
+  | d :: c :: rest =>
+    if d == '-' || d == '–' || d == '—' then
+      if ehLetraMaiusculaAscii c then
+        match rest with
+        | nxt :: _ =>
+          if ehAlfanumLatina nxt then none
+          else some (c.toNat - 'A'.toNat + 1, rest)
+        | [] => some (c.toNat - 'A'.toNat + 1, [])
+      else if ehAlfanumLatina c then
+        none
+      else
+        some (0, cs)
     else
-      none
-  | '-' :: [] => none
+      some (0, cs)
   | _ => some (0, cs)
 
 private def ehDelimitadorPosCabecalho : List Char → Bool
@@ -787,7 +791,20 @@ private def classificarLinha (prevRefArt prevRefSub : Bool) (cs : List Char) : L
             if ehCabecalhoSuspeito cs then .invalida
             else .texto
 
-private def propagarRevogacaoClausula (linhas : List (LinhaEscaneada × Bool)) : List LinhaEscaneada :=
+/-- Estado compacto propagado entre partes contíguas de `FonteTrecho` durante o scanner estrutural. -/
+structure CursorScan where
+  curRev : List Char
+  charCount : Nat
+  lineCount : Nat
+  prevRefArt : Bool
+  prevRefSub : Bool
+deriving Repr, DecidableEq
+
+/-- Estado inicial do scanner contíguo de `FonteTrecho`. -/
+def cursorScanInicial : CursorScan :=
+  { curRev := [], charCount := 0, lineCount := 0, prevRefArt := false, prevRefSub := false }
+
+def propagarRevogacaoClausula (linhas : List (LinhaEscaneada × Bool)) : List LinhaEscaneada :=
   let rec go (rest : List (LinhaEscaneada × Bool)) (acc : List LinhaEscaneada) : List LinhaEscaneada :=
     match rest with
     | [] => acc.reverse
@@ -818,6 +835,55 @@ private def finalizarLinhaScan
               linhaAnteriorIndicaReferenciaQuebrada ln false)
       some (nextRefArt, nextRefSub, nextLineCount, (item, contemMarcadorRevogado ln) :: acc)
 
+private def avancarCharScan
+    (acc : Option (CursorScan × List (LinhaEscaneada × Bool)))
+    (c : Char) :
+    Option (CursorScan × List (LinhaEscaneada × Bool)) :=
+  match acc with
+  | none => none
+  | some (st, emitRev) =>
+    let nextCharCount := st.charCount + 1
+    if nextCharCount > maxCodepointsRecorte then none
+    else if c == '\n' then
+      match finalizarLinhaScan st.curRev st.prevRefArt st.prevRefSub st.lineCount emitRev with
+      | none => none
+      | some (nRefArt, nRefSub, nLines, nEmitRev) =>
+        some ({ curRev := [], charCount := nextCharCount, lineCount := nLines,
+                prevRefArt := nRefArt, prevRefSub := nRefSub }, nEmitRev)
+    else
+      some ({ st with curRev := c :: st.curRev, charCount := nextCharCount }, emitRev)
+
+/-- Processa uma única parte UTF-8 contígua do recorte a partir de `st`, retornando o próximo
+    `CursorScan` e as linhas finalizadas dentro dessa parte em ordem direta. -/
+def escanearParte
+    (st : CursorScan) (p : String) :
+    Option (CursorScan × List (LinhaEscaneada × Bool)) :=
+  match (BrLaw.Texto.stringToChars p).foldl avancarCharScan (some (st, [])) with
+  | none => none
+  | some (st', emitRev) => some (st', emitRev.reverse)
+
+/-- Compõe `escanearParte` sobre uma lista ordenada de partes UTF-8 contíguas. -/
+def escanearPartes
+    (st : CursorScan) :
+    List String → Option (CursorScan × List (LinhaEscaneada × Bool))
+  | [] => some (st, [])
+  | p :: ps =>
+    match escanearParte st p with
+    | none => none
+    | some (st', emitidas) =>
+      match escanearPartes st' ps with
+      | none => none
+      | some (stFinal, resto) => some (stFinal, emitidas ++ resto)
+
+/-- Finaliza a última linha pendente no `CursorScan` ao término de todas as partes. -/
+def finalizarScan (st : CursorScan) : Option (LinhaEscaneada × Bool) :=
+  if st.charCount == 0 then none
+  else
+    match finalizarLinhaScan st.curRev st.prevRefArt st.prevRefSub st.lineCount [] with
+    | none => none
+    | some (_, _, _, [ultima]) => some ultima
+    | some _ => none
+
 /-- Escaneia um `FonteTrecho` contíguo (em `trechoExato` ou `trechoPartes`) respeitando
     os limites de codepoints e linhas, processando uma linha por vez sem materializar o
     recorte inteiro em `List Char`.
@@ -826,47 +892,49 @@ def escanearRecorte (ev : FonteTrecho) : Option (List LinhaEscaneada) :=
   match ev.partesTexto with
   | none => none
   | some partes =>
-    let rec feedChars
-        (rest : List Char)
-        (curRev : List Char)
-        (charCount lineCount : Nat)
-        (prevRefArt prevRefSub : Bool)
-        (acc : List (LinhaEscaneada × Bool)) :
-        Option (List Char × Nat × Nat × Bool × Bool × List (LinhaEscaneada × Bool)) :=
-      match rest with
-      | [] => some (curRev, charCount, lineCount, prevRefArt, prevRefSub, acc)
-      | c :: tail =>
-        let nextCharCount := charCount + 1
-        if nextCharCount > maxCodepointsRecorte then none
-        else if c == '\n' then
-          match finalizarLinhaScan curRev prevRefArt prevRefSub lineCount acc with
-          | none => none
-          | some (nRefArt, nRefSub, nLines, nAcc) =>
-            feedChars tail [] nextCharCount nLines nRefArt nRefSub nAcc
-        else
-          feedChars tail (c :: curRev) nextCharCount lineCount prevRefArt prevRefSub acc
-    let rec goPartes
-        (ps : List String)
-        (curRev : List Char)
-        (charCount lineCount : Nat)
-        (prevRefArt prevRefSub : Bool)
-        (acc : List (LinhaEscaneada × Bool)) :
-        Option (List (LinhaEscaneada × Bool)) :=
-      match ps with
-      | [] =>
-        if charCount == 0 then none
-        else
-          match finalizarLinhaScan curRev prevRefArt prevRefSub lineCount acc with
-          | none => none
-          | some (_, _, _, nAcc) => some nAcc.reverse
-      | p :: tail =>
-        match feedChars (BrLaw.Texto.stringToChars p) curRev charCount lineCount prevRefArt prevRefSub acc with
-        | none => none
-        | some (curRev', charCount', lineCount', prevRefArt', prevRefSub', acc') =>
-          goPartes tail curRev' charCount' lineCount' prevRefArt' prevRefSub' acc'
-    match goPartes partes [] 0 0 false false [] with
+    match escanearPartes cursorScanInicial partes with
     | none => none
-    | some raw => some (propagarRevogacaoClausula raw)
+    | some (stFinal, emitidas) =>
+      match finalizarScan stFinal with
+      | none => none
+      | some ultima => some (propagarRevogacaoClausula (emitidas ++ [ultima]))
+
+theorem FonteTrecho.partesTexto_of_nonempty
+    {ev : FonteTrecho}
+    (hExato : ev.trechoExato = "")
+    (hNonEmpty : ev.trechoPartes.isEmpty = false)
+    (hAll : ev.trechoPartes.all (fun p => !p.isEmpty) = true) :
+    ev.partesTexto = some ev.trechoPartes := by
+  simp [FonteTrecho.partesTexto, hExato, hNonEmpty, hAll]
+
+theorem escanearParte_nonempty
+    {st st' : CursorScan} {p : String} {emitidas : List (LinhaEscaneada × Bool)}
+    (hScan : escanearParte st p = some (st', emitidas))
+    (hChar : st.charCount ≠ st'.charCount) :
+    (!p.isEmpty) = true := by
+  cases hp : p.isEmpty with
+  | false => rfl
+  | true =>
+    have hEmpty : p = "" := String.isEmpty_iff.mp hp
+    subst hEmpty
+    simp [escanearParte, BrLaw.Texto.stringToChars, BrLaw.Texto.stringToChars.go] at hScan
+    exact absurd (congrArg CursorScan.charCount hScan.1) hChar
+
+theorem escanearPartes_nil_nonempty (st : CursorScan) :
+    escanearPartes st [] = some (st, []) ∧ ([] : List String).all (fun p => !p.isEmpty) = true :=
+  ⟨rfl, rfl⟩
+
+theorem escanearPartes_cons_nonempty
+    {st st' stFinal : CursorScan}
+    {p : String} {ps : List String}
+    {emitidas resto : List (LinhaEscaneada × Bool)}
+    (hHead : escanearParte st p = some (st', emitidas))
+    (hChar : st.charCount ≠ st'.charCount)
+    (hTail : escanearPartes st' ps = some (stFinal, resto) ∧ ps.all (fun p => !p.isEmpty) = true) :
+    escanearPartes st (p :: ps) = some (stFinal, emitidas ++ resto) ∧
+      (p :: ps).all (fun p => !p.isEmpty) = true :=
+  ⟨by simp [escanearPartes, hHead, hTail.1],
+   by simp [escanearParte_nonempty hHead hChar, hTail.2]⟩
 
 /-- Extrai a sequência de designações de `tipo` dentro de uma única ocorrência do pai,
     falhando se houver fronteira de pai (`nivel < tipo.nivel`) após a linha 0 ou `fimNorma`. -/
@@ -892,13 +960,15 @@ private def extrairSequenciaMesmoPai
         go (idx + 1) tail acc
   go 0 linhas []
 
+def verificarDuplicadoLinhas (linhas : List LinhaEscaneada) (tipo : TipoCabecalho) (dups : List Desig) : Bool :=
+  match extrairSequenciaMesmoPai linhas tipo (tipo == .paragrafo) with
+  | none => false
+  | some seq => BrLaw.todosDuplicados seq dups
+
 def verificarDuplicadoExtraido (ev : FonteTrecho) (tipo : TipoCabecalho) (dups : List Desig) : Bool :=
   match escanearRecorte ev with
   | none => false
-  | some linhas =>
-    match extrairSequenciaMesmoPai linhas tipo (tipo == .paragrafo) with
-    | none => false
-    | some seq => BrLaw.todosDuplicados seq dups
+  | some linhas => verificarDuplicadoLinhas linhas tipo dups
 
 /-- Evidência verificada pelo kernel para duplicidade de artigos, parágrafos, incisos ou alíneas:
     toda designação em `dups` aparece em pelo menos duas linhas distintas dentro de uma mesma
@@ -910,14 +980,31 @@ instance (ev : FonteTrecho) (tipo : TipoCabecalho) (dups : List Desig) :
     Decidable (DuplicadoExtraidoConfere ev tipo dups) :=
   inferInstanceAs (Decidable (verificarDuplicadoExtraido ev tipo dups = true))
 
+theorem duplicadoExtraidoConfere_of_partes
+    {ev : FonteTrecho} {partes : List String}
+    {stFinal : CursorScan}
+    {emitidas : List (LinhaEscaneada × Bool)}
+    {ultima : LinhaEscaneada × Bool}
+    {tipo : TipoCabecalho} {dups : List Desig}
+    (hPartes : ev.partesTexto = some partes)
+    (hScan : escanearPartes cursorScanInicial partes = some (stFinal, emitidas))
+    (hFim : finalizarScan stFinal = some ultima)
+    (hCheck : verificarDuplicadoLinhas (propagarRevogacaoClausula (emitidas ++ [ultima])) tipo dups = true) :
+    DuplicadoExtraidoConfere ev tipo dups := by
+  simp [DuplicadoExtraidoConfere, verificarDuplicadoExtraido, escanearRecorte,
+        hPartes, hScan, hFim, hCheck]
+
+def verificarSaltoLinhas
+    (linhas : List LinhaEscaneada) (tipo : TipoCabecalho) (anterior posterior : Desig) : Bool :=
+  match extrairSequenciaMesmoPai linhas tipo (tipo == .paragrafo) with
+  | none => false
+  | some seq => BrLaw.temSalto seq anterior posterior
+
 def verificarSaltoExtraido
     (ev : FonteTrecho) (tipo : TipoCabecalho) (anterior posterior : Desig) : Bool :=
   match escanearRecorte ev with
   | none => false
-  | some linhas =>
-    match extrairSequenciaMesmoPai linhas tipo (tipo == .paragrafo) with
-    | none => false
-    | some seq => BrLaw.temSalto seq anterior posterior
+  | some linhas => verificarSaltoLinhas linhas tipo anterior posterior
 
 /-- Evidência verificada pelo kernel para salto de numeração de artigos, parágrafos, incisos ou
     alíneas: `(anterior, posterior)` são irmãos consecutivos no recorte contíguo `ev` dentro de uma
@@ -928,6 +1015,20 @@ def SaltoExtraidoConfere (ev : FonteTrecho) (tipo : TipoCabecalho) (anterior pos
 instance (ev : FonteTrecho) (tipo : TipoCabecalho) (anterior posterior : Desig) :
     Decidable (SaltoExtraidoConfere ev tipo anterior posterior) :=
   inferInstanceAs (Decidable (verificarSaltoExtraido ev tipo anterior posterior = true))
+
+theorem saltoExtraidoConfere_of_partes
+    {ev : FonteTrecho} {partes : List String}
+    {stFinal : CursorScan}
+    {emitidas : List (LinhaEscaneada × Bool)}
+    {ultima : LinhaEscaneada × Bool}
+    {tipo : TipoCabecalho} {anterior posterior : Desig}
+    (hPartes : ev.partesTexto = some partes)
+    (hScan : escanearPartes cursorScanInicial partes = some (stFinal, emitidas))
+    (hFim : finalizarScan stFinal = some ultima)
+    (hCheck : verificarSaltoLinhas (propagarRevogacaoClausula (emitidas ++ [ultima])) tipo anterior posterior = true) :
+    SaltoExtraidoConfere ev tipo anterior posterior := by
+  simp [SaltoExtraidoConfere, verificarSaltoExtraido, escanearRecorte,
+        hPartes, hScan, hFim, hCheck]
 
 private def extrairParagrafosAtivosMesmoArtigo (linhas : List LinhaEscaneada) : Option (List Desig) :=
   let rec go (idx : Nat) (rest : List LinhaEscaneada) (acc : List Desig) : Option (List Desig) :=
@@ -944,17 +1045,20 @@ private def extrairParagrafosAtivosMesmoArtigo (linhas : List LinhaEscaneada) : 
     | .cabecalho _ _ _ :: tail => go (idx + 1) tail acc
   go 0 linhas []
 
+def verificarCoexistenciaParagrafoUnicoLinhas
+    (linhas : List LinhaEscaneada) (paragrafosAtivos : List Desig) : Bool :=
+  match extrairParagrafosAtivosMesmoArtigo linhas with
+  | none => false
+  | some ativos =>
+    BrLaw.Regras.conflitoParagrafoUnico ativos &&
+    BrLaw.Regras.conflitoParagrafoUnico paragrafosAtivos &&
+    paragrafosAtivos.all (fun p => ativos.contains p)
+
 def verificarCoexistenciaParagrafoUnico
     (ev : FonteTrecho) (paragrafosAtivos : List Desig) : Bool :=
   match escanearRecorte ev with
   | none => false
-  | some linhas =>
-    match extrairParagrafosAtivosMesmoArtigo linhas with
-    | none => false
-    | some ativos =>
-      BrLaw.Regras.conflitoParagrafoUnico ativos &&
-      BrLaw.Regras.conflitoParagrafoUnico paragrafosAtivos &&
-      paragrafosAtivos.all (fun p => ativos.contains p)
+  | some linhas => verificarCoexistenciaParagrafoUnicoLinhas linhas paragrafosAtivos
 
 /-- Evidência verificada pelo kernel para coexistência de `Parágrafo único` e `§ nº` ativos
     na mesma ocorrência de artigo (LC 95/1998, art. 10, II). -/
@@ -964,6 +1068,20 @@ def CoexistenciaParagrafoUnicoConfere (ev : FonteTrecho) (paragrafosAtivos : Lis
 instance (ev : FonteTrecho) (paragrafosAtivos : List Desig) :
     Decidable (CoexistenciaParagrafoUnicoConfere ev paragrafosAtivos) :=
   inferInstanceAs (Decidable (verificarCoexistenciaParagrafoUnico ev paragrafosAtivos = true))
+
+theorem coexistenciaParagrafoUnicoConfere_of_partes
+    {ev : FonteTrecho} {partes : List String}
+    {stFinal : CursorScan}
+    {emitidas : List (LinhaEscaneada × Bool)}
+    {ultima : LinhaEscaneada × Bool}
+    {paragrafosAtivos : List Desig}
+    (hPartes : ev.partesTexto = some partes)
+    (hScan : escanearPartes cursorScanInicial partes = some (stFinal, emitidas))
+    (hFim : finalizarScan stFinal = some ultima)
+    (hCheck : verificarCoexistenciaParagrafoUnicoLinhas (propagarRevogacaoClausula (emitidas ++ [ultima])) paragrafosAtivos = true) :
+    CoexistenciaParagrafoUnicoConfere ev paragrafosAtivos := by
+  simp [CoexistenciaParagrafoUnicoConfere, verificarCoexistenciaParagrafoUnico, escanearRecorte,
+        hPartes, hScan, hFim, hCheck]
 
 private def extrairParagrafosArtigoCompleto
     (linhas : List LinhaEscaneada) (artigo : Desig) : Option (List Desig × List Desig) :=
@@ -987,14 +1105,16 @@ private def extrairParagrafosArtigoCompleto
       go rest [] []
   | _ => none
 
+def verificarParagrafoUnicoNumeradoLinhas (linhas : List LinhaEscaneada) (artigo : Desig) : Bool :=
+  match extrairParagrafosArtigoCompleto linhas artigo with
+  | none => false
+  | some (ativos, revogados) =>
+    BrLaw.Regras.paragrafoNumeradoIsolado ativos revogados
+
 def verificarParagrafoUnicoNumerado (ev : FonteTrecho) (artigo : Desig) : Bool :=
   match escanearRecorte ev with
   | none => false
-  | some linhas =>
-    match extrairParagrafosArtigoCompleto linhas artigo with
-    | none => false
-    | some (ativos, revogados) =>
-      BrLaw.Regras.paragrafoNumeradoIsolado ativos revogados
+  | some linhas => verificarParagrafoUnicoNumeradoLinhas linhas artigo
 
 /-- Evidência verificada pelo kernel para `§ 1º` isolado (LC 95/1998, art. 10, II):
     o recorte cobre integralmente `artigo` desde seu cabeçalho até a fronteira terminal
@@ -1006,6 +1126,20 @@ def ParagrafoUnicoNumeradoConfere (ev : FonteTrecho) (artigo : Desig) : Prop :=
 instance (ev : FonteTrecho) (artigo : Desig) :
     Decidable (ParagrafoUnicoNumeradoConfere ev artigo) :=
   inferInstanceAs (Decidable (verificarParagrafoUnicoNumerado ev artigo = true))
+
+theorem paragrafoUnicoNumeradoConfere_of_partes
+    {ev : FonteTrecho} {partes : List String}
+    {stFinal : CursorScan}
+    {emitidas : List (LinhaEscaneada × Bool)}
+    {ultima : LinhaEscaneada × Bool}
+    {artigo : Desig}
+    (hPartes : ev.partesTexto = some partes)
+    (hScan : escanearPartes cursorScanInicial partes = some (stFinal, emitidas))
+    (hFim : finalizarScan stFinal = some ultima)
+    (hCheck : verificarParagrafoUnicoNumeradoLinhas (propagarRevogacaoClausula (emitidas ++ [ultima])) artigo = true) :
+    ParagrafoUnicoNumeradoConfere ev artigo := by
+  simp [ParagrafoUnicoNumeradoConfere, verificarParagrafoUnicoNumerado, escanearRecorte,
+        hPartes, hScan, hFim, hCheck]
 
 private def ehMaiusculaAscii (c : Char) : Bool :=
   'A' ≤ c && c ≤ 'Z'
@@ -2277,10 +2411,23 @@ example : decodificarRomanoCanonico "CCLXXXVIII" = some 288 := by decide
 example : decodificarRomanoCanonico "MMMDCCCLXXXVIII" = some 3888 := by decide
 example : decodificarRomanoCanonico "IIV" = none := by decide
 example : decodificarCabecalhoInciso "IV - quarto;" = some 400 := by decide
+example : decodificarCabecalhoInciso "V- ações;" = some 500 := by decide
+example : decodificarCabecalhoInciso "VII-" = some 700 := by decide
+example : decodificarCabecalhoInciso "XI- 25 cargos;" = some 1100 := by decide
+example : decodificarCabecalhoInciso "V– ações;" = some 500 := by decide
+example : decodificarCabecalhoInciso "II-A - acrescido;" = some 201 := by decide
+example : decodificarCabecalhoInciso "II-A- acrescido;" = some 201 := by decide
+example : decodificarCabecalhoInciso "V-a malformado;" = none := by decide
+example : decodificarCabecalhoInciso "V-1 malformado;" = none := by decide
+example : decodificarCabecalhoInciso "V-Ab malformado;" = none := by decide
+example : decodificarCabecalhoInciso "V-- malformado;" = none := by decide
+example : decodificarCabecalhoInciso "IIV- inválido;" = none := by decide
 example : decodificarCabecalhoInciso "IIV - inválido;" = none := by decide
 example : decodificarCabecalhoInciso "D) ambíguo;" = none := by decide
 example : decodificarCabecalhoAlinea "a) primeira;" = some 100 := by decide
 example : decodificarCabecalhoAlinea "b-A) segunda;" = some 201 := by decide
+example : decodificarCabecalhoAlinea "b- texto;" = none := by decide
+example : decodificarCabecalhoAlinea "b-a) malformado;" = none := by decide
 example : ¬ SaltoExtraidoConfere
     { papel := "recorte_estrutural", tipoFonte := .textoExtraido, urn := "", sourceId := 1,
       snapshot := "", sha256 := "", inicio := 0, fim := 33, linhaInicio := 1, linhaFim := 4,

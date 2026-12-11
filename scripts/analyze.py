@@ -755,6 +755,101 @@ def _is_suspicious_heading_strict(line: str) -> bool:
     return False
 
 
+def _classify_recorte_line_strict(
+    ln: str,
+    prev_ref_art: bool,
+    prev_ref_sub: bool,
+) -> tuple[str, str | None, int, bool] | None:
+    if _has_truncation_or_amendment_strict(ln):
+        return None
+    if _is_norm_end_line_strict(ln):
+        return ("fim_norma", None, 0, False)
+    rev = _has_revoked_marker_strict(ln)
+    art_d = _decode_article_heading_strict(ln)
+    if art_d is not None:
+        if prev_ref_art:
+            return None
+        return ("cabecalho", "artigo", art_d, rev)
+    par_d = _decode_paragraph_heading_strict(ln)
+    if par_d is not None:
+        if prev_ref_art:
+            return None
+        return ("cabecalho", "paragrafo", par_d, rev)
+    inc_d = _decode_inciso_heading_strict(ln)
+    if inc_d is not None:
+        if prev_ref_sub:
+            return None
+        return ("cabecalho", "inciso", inc_d, rev)
+    ali_d = _decode_alinea_heading_strict(ln)
+    if ali_d is not None:
+        if prev_ref_sub:
+            return None
+        return ("cabecalho", "alinea", ali_d, rev)
+    if _is_suspicious_heading_strict(ln):
+        return None
+    return ("texto", None, 0, False)
+
+
+def trace_recorte_partes_strict(
+    partes: list[str],
+) -> tuple[
+    list[
+        tuple[
+            tuple[list[str], int, int, bool, bool],
+            list[tuple[tuple[str, str | None, int, bool], bool]],
+        ]
+    ],
+    tuple[tuple[str, str | None, int, bool], bool],
+] | None:
+    """Mirror BrLaw.Evidencia.escanearPartes + finalizarScan across contiguous UTF-8 chunks."""
+    if not partes or any(not p for p in partes):
+        return None
+    cur_chars: list[str] = []
+    char_count = 0
+    line_count = 0
+    prev_ref_art = False
+    prev_ref_sub = False
+    steps: list[
+        tuple[
+            tuple[list[str], int, int, bool, bool],
+            list[tuple[tuple[str, str | None, int, bool], bool]],
+        ]
+    ] = []
+    for p in partes:
+        emitidas: list[tuple[tuple[str, str | None, int, bool], bool]] = []
+        for c in p:
+            char_count += 1
+            if char_count > MAX_RECORTE_CODEPOINTS:
+                return None
+            if c == "\n":
+                line_count += 1
+                if line_count > MAX_RECORTE_LINES:
+                    return None
+                ln = "".join(cur_chars[:-1] if cur_chars and cur_chars[-1] == "\r" else cur_chars)
+                item = _classify_recorte_line_strict(ln, prev_ref_art, prev_ref_sub)
+                if item is None:
+                    return None
+                if _skip_hspace(ln, 0) < len(ln):
+                    prev_ref_art = _prev_line_indicates_wrapped_ref_strict(ln, True)
+                    prev_ref_sub = _prev_line_indicates_wrapped_ref_strict(ln, False)
+                emitidas.append((item, _has_revoked_marker_strict(ln)))
+                cur_chars = []
+            else:
+                cur_chars.append(c)
+        cursor = (list(reversed(cur_chars)), char_count, line_count, prev_ref_art, prev_ref_sub)
+        steps.append((cursor, emitidas))
+    if char_count == 0:
+        return None
+    line_count += 1
+    if line_count > MAX_RECORTE_LINES:
+        return None
+    ln = "".join(cur_chars[:-1] if cur_chars and cur_chars[-1] == "\r" else cur_chars)
+    ultima_item = _classify_recorte_line_strict(ln, prev_ref_art, prev_ref_sub)
+    if ultima_item is None:
+        return None
+    return steps, (ultima_item, _has_revoked_marker_strict(ln))
+
+
 def _scan_recorte_strict(quote: str) -> list[tuple[str, str | None, int, bool]] | None:
     """Mirror BrLaw.Evidencia.escanearRecorte on a contiguous source slice."""
     if not quote or len(quote) > MAX_RECORTE_CODEPOINTS:
@@ -763,44 +858,16 @@ def _scan_recorte_strict(quote: str) -> list[tuple[str, str | None, int, bool]] 
     if not raw_lines or len(raw_lines) > MAX_RECORTE_LINES:
         return None
     classified: list[tuple[tuple[str, str | None, int, bool], bool]] = []
-    prev = ""
+    prev_ref_art = False
+    prev_ref_sub = False
     for ln in raw_lines:
-        if _has_truncation_or_amendment_strict(ln):
+        item = _classify_recorte_line_strict(ln, prev_ref_art, prev_ref_sub)
+        if item is None:
             return None
-        if _is_norm_end_line_strict(ln):
-            item: tuple[str, str | None, int, bool] = ("fim_norma", None, 0, False)
-        else:
-            rev = _has_revoked_marker_strict(ln)
-            art_d = _decode_article_heading_strict(ln)
-            if art_d is not None:
-                if _prev_line_indicates_wrapped_ref_strict(prev, True):
-                    return None
-                item = ("cabecalho", "artigo", art_d, rev)
-            else:
-                par_d = _decode_paragraph_heading_strict(ln)
-                if par_d is not None:
-                    if _prev_line_indicates_wrapped_ref_strict(prev, True):
-                        return None
-                    item = ("cabecalho", "paragrafo", par_d, rev)
-                else:
-                    inc_d = _decode_inciso_heading_strict(ln)
-                    if inc_d is not None:
-                        if _prev_line_indicates_wrapped_ref_strict(prev, False):
-                            return None
-                        item = ("cabecalho", "inciso", inc_d, rev)
-                    else:
-                        ali_d = _decode_alinea_heading_strict(ln)
-                        if ali_d is not None:
-                            if _prev_line_indicates_wrapped_ref_strict(prev, False):
-                                return None
-                            item = ("cabecalho", "alinea", ali_d, rev)
-                        elif _is_suspicious_heading_strict(ln):
-                            return None
-                        else:
-                            item = ("texto", None, 0, False)
         classified.append((item, _has_revoked_marker_strict(ln)))
         if _skip_hspace(ln, 0) < len(ln):
-            prev = ln
+            prev_ref_art = _prev_line_indicates_wrapped_ref_strict(ln, True)
+            prev_ref_sub = _prev_line_indicates_wrapped_ref_strict(ln, False)
     out: list[tuple[str, str | None, int, bool]] = []
     n = len(classified)
     for idx, (item, _) in enumerate(classified):
