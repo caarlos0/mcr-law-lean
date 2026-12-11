@@ -1996,6 +1996,32 @@ III - terceiro.
         self.assertGreater(fixtures_pos, test_pos)
         self.assertGreater(analyze_pos, fixtures_pos)
         self.assertNotIn("scripts.run_mcr", check_block.group(1))
+        self.assertRegex(check_block.group(1)[analyze_pos:], r'(?m)^\s+CLI_ARGS:\s*""\s*$')
+
+        task_bin = shutil.which("task")
+        if task_bin:
+            repo_root = Path(__file__).resolve().parent.parent
+            dry_analyze = subprocess.run(
+                [task_bin, "--dry", "analyze", "--", "--workers", "1"],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(dry_analyze.returncode, 0, dry_analyze.stderr + dry_analyze.stdout)
+            self.assertIn("--verify-lean --workers 1", dry_analyze.stdout + dry_analyze.stderr)
+
+            dry_check = subprocess.run(
+                [task_bin, "--dry", "check", "--", "--dry-run"],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(dry_check.returncode, 0, dry_check.stderr + dry_check.stdout)
+            combined = dry_check.stdout + dry_check.stderr
+            self.assertIn("--verify-lean", combined)
+            self.assertNotIn("--dry-run", combined)
 
     def test_generate_site_home_view_and_shared_footer(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

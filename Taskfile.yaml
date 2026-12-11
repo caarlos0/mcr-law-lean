@@ -71,3 +71,5 @@ tasks:
       - task: test
       - task: test-lean-fixtures
       - task: analyze
+        vars:
+          CLI_ARGS: ""
