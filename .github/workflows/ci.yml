@@ -47,4 +47,5 @@ jobs:
           lake build BrLaw
           uv run --locked python -m unittest -v \
             tests.test_pipeline.TestParseAnalyzeAndGenLean.test_verified_evidence_theorems_under_lean \
-            tests.test_pipeline.TestNegativeControlsAndEvidence.test_negative_control_theorems_under_lean
+            tests.test_pipeline.TestNegativeControlsAndEvidence.test_negative_control_theorems_under_lean \
+            tests.test_pipeline.TestNegativeControlsAndEvidence.test_verify_lean_cli_publishes_kernel_verified

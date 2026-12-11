@@ -447,7 +447,8 @@ def emit_and_verify_outputs(
 
         if not verify_lean:
             print(
-                "      Next: run `lake build` (or `task analyze -- --verify-lean`) to check encoded propositions with the Lean 4 kernel.",
+                "      Next: run `lake build` to check encoded propositions without publishing status, "
+                "or run `task analyze` (or pass `--verify-lean` directly) to verify and publish kernel_verified status.",
                 flush=True,
             )
             return 0

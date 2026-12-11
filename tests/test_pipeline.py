@@ -950,12 +950,85 @@ Art. 2º Esta Lei entra em vigor na data de sua publicação.
             with self.subTest(name=name):
                 meta = self._mk_meta(700, data=data, ano=int(data[:4]))
                 achados, _ = analyze_corpus([meta], {meta.urn: parse_norma_text(text)})
+                fmt_findings = [a for a in achados if a.categoria == "formatacao_artigo_lc95"]
                 fmts = [
                     (a.payload["numero"], a.payload["usa_prefixo_art"], a.payload["usa_ordinal"])
-                    for a in achados
-                    if a.categoria == "formatacao_artigo_lc95"
+                    for a in fmt_findings
                 ]
                 self.assertEqual(fmts, expected)
+                for a in fmt_findings:
+                    self.assertEqual(a.extracao, "verificada_no_kernel")
+                    self.assertEqual(a.payload["data_sancao"], int(data.replace("-", "")))
+                    self.assertEqual([ev.papel for ev in a.evidencias], ["artigo_formatacao", "metadado_sancao"])
+                    self.assertEqual(a.evidencias[0].tipo_fonte, "texto_extraido")
+                    self.assertEqual(a.evidencias[1].tipo_fonte, "catalogo_sapl")
+                    self.assertEqual(a.evidencias[1].ponteiro_json, "/data")
+                    self.assertEqual(a.evidencias[1].trecho_exato, f'"data":"{data}"')
+
+        # Bare "Art " without dot is unsupported by the strict Lean grammar -> stays nao_verificada.
+        meta_bare = self._mk_meta(701, data="2024-06-15", ano=2024)
+        bare_text = "Art 9. Nove sem ponto no prefixo.\n"
+        achados_bare, summary_bare = analyze_corpus([meta_bare], {meta_bare.urn: parse_norma_text(bare_text)})
+        bare_fmts = [a for a in achados_bare if a.categoria == "formatacao_artigo_lc95"]
+        self.assertEqual(len(bare_fmts), 1)
+        self.assertEqual(bare_fmts[0].extracao, "nao_verificada")
+        self.assertEqual([ev.papel for ev in bare_fmts[0].evidencias], ["artigo_formatacao", "metadado_sancao"])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out_dir = root / "resultados"
+            write_results(bare_fmts, summary_bare, out_dir)
+            self.assertEqual(generate_lean(out_dir / "achados.json", root, module_name="BareFallback"), 1)
+            lean_code = (root / "BrLaw" / "Achados" / "BareFallback.lean").read_text(encoding="utf-8")
+            self.assertIn("BrLaw.Evidencia.RegraSobreDadosExtraidos", lean_code)
+            self.assertIn("BrLaw.Regras.formatacaoArtigoLC95Valida 9 true false = false", lean_code)
+            self.assertNotIn("BrLaw.Evidencia.ArtigoFormatacaoLC95Confere", lean_code)
+
+        # Duplicate URN across distinct source_ids cannot prove text/metadata come from the same record.
+        shared_urn = "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2024-06-15;940"
+        meta_940 = NormaMeta(
+            urn=shared_urn,
+            source_id=940,
+            tipo_id=1,
+            tipo_sigla="LO",
+            tipo_descricao="Lei Ordinária",
+            numero="940",
+            ano=2024,
+            data="2024-06-15",
+            data_publicacao="2024-06-20",
+            ementa="Registro 940",
+            url_norma="https://sapl.marechalcandidorondon.pr.leg.br/norma/940",
+            url_pdf=None,
+        )
+        meta_941 = NormaMeta(
+            urn=shared_urn,
+            source_id=941,
+            tipo_id=1,
+            tipo_sigla="LO",
+            tipo_descricao="Lei Ordinária",
+            numero="940",
+            ano=2024,
+            data="2024-06-15",
+            data_publicacao="2024-06-20",
+            ementa="Registro 941",
+            url_norma="https://sapl.marechalcandidorondon.pr.leg.br/norma/941",
+            url_pdf=None,
+        )
+        # Simulates extract_corpus_texts overwriting URN-keyed text from source 940 with source 941.
+        parsed_by_urn_dup = {shared_urn: parse_norma_text("Art. 1º Um.\nArt. 10. Dez.\n")}
+        parsed_by_urn_dup[shared_urn] = parse_norma_text("Art. 1º Um.\nArt. 10º Dez.\n")
+        dup_achados, dup_summary = analyze_corpus([meta_940, meta_941], parsed_by_urn_dup)
+        dup_fmts = [a for a in dup_achados if a.categoria == "formatacao_artigo_lc95"]
+        self.assertEqual(len(dup_fmts), 2)
+        for a in dup_fmts:
+            self.assertEqual(a.extracao, "nao_verificada")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out_dir = root / "resultados"
+            write_results(dup_fmts, dup_summary, out_dir)
+            self.assertEqual(generate_lean(out_dir / "achados.json", root, module_name="DupUrnFallback"), 2)
+            lean_code = (root / "BrLaw" / "Achados" / "DupUrnFallback.lean").read_text(encoding="utf-8")
+            self.assertIn("BrLaw.Evidencia.RegraSobreDadosExtraidos", lean_code)
+            self.assertNotIn("BrLaw.Evidencia.ArtigoFormatacaoLC95Confere", lean_code)
 
     def test_lc95_article_gaps_vetoed_suffixes_and_duplicates(self) -> None:
         cases = [
@@ -1123,6 +1196,13 @@ III - terceiro.
             self.assertIn(cat, CATEGORY_META)
         for a in achados_full:
             self.assertNotIn("\n", a.detalhe)
+        wrapped_fmts = [a for a in achados_full if a.categoria == "formatacao_artigo_lc95"]
+        self.assertEqual(len(wrapped_fmts), 2)
+        for a in wrapped_fmts:
+            self.assertEqual(a.extracao, "verificada_no_kernel")
+            self.assertEqual([ev.papel for ev in a.evidencias], ["artigo_formatacao", "metadado_sancao"])
+            self.assertEqual(a.evidencias[1].trecho_exato, '"data":"2024-06-15"')
+        self.assertTrue(any(a.evidencias[0].trecho_exato.startswith("Artigo\n7º") for a in wrapped_fmts))
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -1131,7 +1211,7 @@ III - terceiro.
             n = generate_lean(out_dir / "achados.json", root, module_name="Mcr")
             self.assertEqual(n, len(achados_full))
             lean_code = (root / "BrLaw" / "Achados" / "Mcr.lean").read_text(encoding="utf-8")
-            self.assertIn("BrLaw.Regras.formatacaoArtigoLC95Valida", lean_code)
+            self.assertIn("BrLaw.Evidencia.ArtigoFormatacaoLC95Confere", lean_code)
             self.assertIn("BrLaw.Regras.paragrafoNumeradoIsolado", lean_code)
             self.assertIn("BrLaw.duplicados", lean_code)
             self.assertIn("BrLaw.saltos", lean_code)
@@ -1908,6 +1988,49 @@ III - terceiro.
             self.assertEqual(shard2.read_text(encoding="utf-8"), prior_shard2)
             self.assertEqual(valid_root.read_text(encoding="utf-8"), prior_root)
 
+            # LC 95 article formatting verified evidence tampering checks.
+            lc95_text = "Art. 1º Um.\nArt. 10º Dez com ordinal indevido.\n"
+            lc95_achados, lc95_summary = analyze_corpus([meta], {meta.urn: parse_norma_text(lc95_text)})
+            lc95_findings = [a for a in lc95_achados if a.categoria == "formatacao_artigo_lc95"]
+            self.assertEqual(len(lc95_findings), 1)
+            self.assertEqual(lc95_findings[0].extracao, "verificada_no_kernel")
+            lc95_out = root / "lc95_res"
+            write_results(lc95_findings, lc95_summary, lc95_out)
+            lc95_raw = json.loads((lc95_out / "achados.json").read_text(encoding="utf-8"))
+
+            lc95_mutations = [
+                ("tampered_numero", lambda it: it["payload"].__setitem__("numero", 11)),
+                ("tampered_heading_quote", lambda it: it["evidencias"][0].__setitem__("trecho_exato", "Art. 10. Dez correto.")),
+                ("missing_sanction_ev", lambda it: it.__setitem__("evidencias", [it["evidencias"][0]])),
+                ("wrong_pointer", lambda it: it["evidencias"][1].__setitem__("ponteiro_json", "/data_publicacao")),
+                ("pre_cutoff_date", lambda it: (
+                    it["payload"].__setitem__("data_sancao", 19980527),
+                    it["evidencias"][1].__setitem__("trecho_exato", '"data":"1998-05-27"'),
+                )),
+                ("malformed_date", lambda it: (
+                    it["payload"].__setitem__("data_sancao", 20240230),
+                    it["evidencias"][1].__setitem__("trecho_exato", '"data":"2024-02-30"'),
+                )),
+                ("mismatched_source_id", lambda it: it["evidencias"][1].__setitem__("source_id", 7002)),
+                ("mismatched_urn", lambda it: it["evidencias"][1].__setitem__("urn", meta.urn + "9")),
+                (
+                    "zero_width_heading_span",
+                    lambda it: it["evidencias"][0].__setitem__("fim", it["evidencias"][0]["inicio"]),
+                ),
+                (
+                    "zero_width_sanction_span",
+                    lambda it: it["evidencias"][1].__setitem__("fim", it["evidencias"][1]["inicio"]),
+                ),
+            ]
+            for mut_name, mut_fn in lc95_mutations:
+                with self.subTest(lc95_mutation=mut_name):
+                    mutated = json.loads(json.dumps(lc95_raw))
+                    mut_fn(mutated[0])
+                    mut_path = lc95_out / f"{mut_name}.json"
+                    mut_path.write_text(json.dumps(mutated), encoding="utf-8")
+                    with self.assertRaises(ValueError):
+                        generate_lean(mut_path, root, module_name=f"Bad_{mut_name}")
+
     def test_verified_evidence_theorems_under_lean(self) -> None:
         lake = _require_lean_fixture_lake(self, "verify extracted-evidence theorems under Lean")
         meta = NormaMeta(
@@ -1924,19 +2047,23 @@ III - terceiro.
             url_norma="https://sapl.marechalcandidorondon.pr.leg.br/norma/7001",
             url_pdf=None,
         )
-        text = "Art. 1º O prazo encerra em 31 de abril de 2024.\n"
+        text = "Art. 1º O prazo encerra em 31 de abril de 2024.\nArt. 10º Dez com ordinal indevido.\n"
         achados, summary = analyze_corpus([meta], {meta.urn: parse_norma_text(text)})
-        date_findings = [a for a in achados if a.categoria == "data_impossivel"]
-        self.assertEqual(len(date_findings), 1)
+        verified_findings = [
+            a for a in achados if a.categoria in ("data_impossivel", "formatacao_artigo_lc95")
+        ]
+        self.assertEqual(len(verified_findings), 2)
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             out_dir = root / "resultados"
-            write_results(date_findings, summary, out_dir)
+            write_results(verified_findings, summary, out_dir)
             achados_path = out_dir / "achados.json"
-            self.assertEqual(generate_lean(achados_path, root, module_name="Valid"), 1)
+            self.assertEqual(generate_lean(achados_path, root, module_name="Valid"), 2)
             valid_lean = root / "BrLaw" / "Achados" / "Valid.lean"
             valid_code = valid_lean.read_text(encoding="utf-8")
+            self.assertIn("BrLaw.Evidencia.DataExtraidaConfere", valid_code)
+            self.assertIn("BrLaw.Evidencia.ArtigoFormatacaoLC95Confere", valid_code)
 
             repo_root = Path(__file__).resolve().parent.parent
             ok = subprocess.run(
@@ -1959,6 +2086,30 @@ III - terceiro.
             )
             self.assertNotEqual(bad.returncode, 0, "Tampered DataExtraidaConfere theorem unexpectedly compiled")
 
+            # Bypass Python validation by mutating generated Lean literals for ArtigoFormatacaoLC95Confere.
+            lc95_lean_mutations = [
+                ("lc95_tampered_numero", " 10 true true 20240615 :=", " 11 true true 20240615 :="),
+                ("lc95_tampered_cutoff", '\\"data\\":\\"2024-06-15\\"', '\\"data\\":\\"1998-05-27\\"'),
+                ("lc95_tampered_origin", 'ponteiroJson := "/data"', 'ponteiroJson := "/data_publicacao"'),
+            ]
+            for mut_name, old_lit, new_lit in lc95_lean_mutations:
+                with self.subTest(lean_mutation=mut_name):
+                    mut_code = valid_code.replace(old_lit, new_lit, 1)
+                    self.assertNotEqual(mut_code, valid_code)
+                    mut_lean = root / "BrLaw" / "Achados" / f"{mut_name}.lean"
+                    mut_lean.write_text(mut_code, encoding="utf-8")
+                    res = subprocess.run(
+                        [lake, "env", "lean", str(mut_lean)],
+                        cwd=repo_root,
+                        capture_output=True,
+                        text=True,
+                    )
+                    self.assertNotEqual(
+                        res.returncode,
+                        0,
+                        f"Tampered ArtigoFormatacaoLC95Confere ({mut_name}) unexpectedly compiled",
+                    )
+
     def test_lean_fixture_opt_in_fails_when_lake_missing(self) -> None:
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("RUN_LEAN_FIXTURES", None)
@@ -1976,22 +2127,67 @@ III - terceiro.
         taskfile = (Path(__file__).resolve().parent.parent / "Taskfile.yaml").read_text(encoding="utf-8")
         test_block = re.search(r"(?ms)^  test:\n(.*?)(?=^  \S|\Z)", taskfile)
         fixtures_block = re.search(r"(?ms)^  test-lean-fixtures:\n(.*?)(?=^  \S|\Z)", taskfile)
+        analyze_block = re.search(r"(?ms)^  analyze:\n(.*?)(?=^  \S|\Z)", taskfile)
         check_block = re.search(r"(?ms)^  check:\n(.*?)(?=^  \S|\Z)", taskfile)
         self.assertIsNotNone(test_block)
         self.assertIsNotNone(fixtures_block)
+        self.assertIsNotNone(analyze_block)
         self.assertIsNotNone(check_block)
 
-        assert test_block is not None and fixtures_block is not None and check_block is not None
+        assert (
+            test_block is not None
+            and fixtures_block is not None
+            and analyze_block is not None
+            and check_block is not None
+        )
         self.assertIn("RUN_LEAN_FIXTURES=0 uv run python -m unittest discover -s tests -v", test_block.group(1))
         build_pos = fixtures_block.group(1).find("lake build BrLaw")
         opt_in_pos = fixtures_block.group(1).find("RUN_LEAN_FIXTURES=1")
         self.assertGreaterEqual(build_pos, 0)
         self.assertGreater(opt_in_pos, build_pos)
+        self.assertIn(
+            "tests.test_pipeline.TestNegativeControlsAndEvidence.test_verify_lean_cli_publishes_kernel_verified",
+            fixtures_block.group(1),
+        )
+
+        self.assertIn(
+            "uv run python -m scripts.run_mcr --tipos {{.TIPOS}} --skip-fetch --skip-download --no-ocr --verify-lean {{.CLI_ARGS}}",
+            analyze_block.group(1),
+        )
 
         test_pos = check_block.group(1).find("task: test\n")
         fixtures_pos = check_block.group(1).find("task: test-lean-fixtures")
+        analyze_pos = check_block.group(1).find("task: analyze")
         self.assertGreaterEqual(test_pos, 0)
         self.assertGreater(fixtures_pos, test_pos)
+        self.assertGreater(analyze_pos, fixtures_pos)
+        self.assertNotIn("scripts.run_mcr", check_block.group(1))
+        self.assertRegex(check_block.group(1)[analyze_pos:], r'(?m)^\s+CLI_ARGS:\s*""\s*$')
+
+        task_bin = shutil.which("task")
+        if task_bin:
+            repo_root = Path(__file__).resolve().parent.parent
+            dry_analyze = subprocess.run(
+                [task_bin, "--dry", "analyze", "--", "--workers", "1"],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(dry_analyze.returncode, 0, dry_analyze.stderr + dry_analyze.stdout)
+            self.assertIn("--verify-lean --workers 1", dry_analyze.stdout + dry_analyze.stderr)
+
+            dry_check = subprocess.run(
+                [task_bin, "--dry", "check", "--", "--dry-run"],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(dry_check.returncode, 0, dry_check.stderr + dry_check.stdout)
+            combined = dry_check.stdout + dry_check.stderr
+            self.assertIn("--verify-lean", combined)
+            self.assertNotIn("--dry-run", combined)
 
     def test_generate_site_home_view_and_shared_footer(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -2131,7 +2327,12 @@ III - terceiro.
             self.assertIsNotNone(pipeline_match)
             pipeline_html = pipeline_match.group(1)
             self.assertIn("Como o pipeline funciona", pipeline_html)
-            self.assertIn("As linhas tracejadas mostram caminhos sem extração de PDF ou sem verificação no Lean.", pipeline_html)
+            self.assertIn(
+                "As linhas tracejadas mostram caminhos sem extração de PDF ou sem verificação no Lean. Estamos trabalhando para provar todos os achados no Lean.",
+                pipeline_html,
+            )
+            self.assertIn("Em andamento: provar todos os achados no Lean", pipeline_html)
+            self.assertNotIn("Sem verificação no Lean", pipeline_html)
             self.assertIn("O Lean verifica a proposição codificada.", pipeline_html)
             self.assertIn("LO 2157/1989", pipeline_html)
             self.assertIn("linha 145 do texto extraído", pipeline_html)
@@ -2196,6 +2397,12 @@ III - terceiro.
                     for el in root_el.findall(".//svg:text[@class='pl-title']", svg_ns)
                 ]
                 self.assertEqual(titles, expected_titles)
+                desc_el = root_el.find("svg:desc", svg_ns)
+                self.assertIsNotNone(desc_el)
+                self.assertIn(
+                    "Estamos trabalhando para provar todos os achados no Lean.",
+                    desc_el.text or "",
+                )
             self.assertIn('<h2 class="panel-title" id="home-legislature-title">Achados por legislatura</h2>', home_html)
             self.assertIn('id="home-legislature-chart"', home_html)
             self.assertNotIn('id="home-legislature-metric-total"', home_html)
@@ -3457,8 +3664,44 @@ for (const badHash of [
 
             grid_css = re.search(r"\.charts-grid\s*\{([^}]*)\}", html)
             self.assertIsNotNone(grid_css)
-            self.assertIn("align-items: stretch;", grid_css.group(1))
-            self.assertNotIn("align-items: start;", grid_css.group(1))
+            self.assertIn("align-items: start;", grid_css.group(1))
+            self.assertNotIn("align-items: stretch;", grid_css.group(1))
+
+            # All 27 category tokens exist in light and dark themes with >= 3:1 contrast
+            def hex_lum(h: str) -> float:
+                h = h.lstrip("#")
+                rgb = [int(h[i : i + 2], 16) / 255.0 for i in (0, 2, 4)]
+                lin = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb]
+                return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+            def contrast_ratio(a: str, b: str) -> float:
+                la, lb = hex_lum(a), hex_lum(b)
+                hi, lo = max(la, lb), min(la, lb)
+                return (hi + 0.05) / (lo + 0.05)
+
+            dark_block_m = re.search(
+                r"@media\s*\(prefers-color-scheme:\s*dark\)\s*\{\s*:root\s*\{([^}]*)\}",
+                html,
+                re.S,
+            )
+            self.assertIsNotNone(dark_block_m)
+            light_block_m = re.search(r":root\s*\{([^}]*)\}", html, re.S)
+            self.assertIsNotNone(light_block_m)
+            light_css = light_block_m.group(1)
+            dark_css = dark_block_m.group(1)
+            light_bg = re.search(r"--surface-subtle:\s*(#[0-9A-Fa-f]{6})", light_css).group(1)
+            light_panel = re.search(r"--surface:\s*(#[0-9A-Fa-f]{6})", light_css).group(1)
+            dark_bg = re.search(r"--surface-subtle:\s*(#[0-9A-Fa-f]{6})", dark_css).group(1)
+            dark_panel = re.search(r"--surface:\s*(#[0-9A-Fa-f]{6})", dark_css).group(1)
+            for idx in range(1, 28):
+                lm = re.search(rf"--cat-{idx}:\s*(#[0-9A-Fa-f]{{6}})", light_css)
+                dm = re.search(rf"--cat-{idx}:\s*(#[0-9A-Fa-f]{{6}})", dark_css)
+                self.assertIsNotNone(lm, f"missing light --cat-{idx}")
+                self.assertIsNotNone(dm, f"missing dark --cat-{idx}")
+                self.assertGreaterEqual(contrast_ratio(lm.group(1), light_bg), 3.0, f"light track --cat-{idx}")
+                self.assertGreaterEqual(contrast_ratio(lm.group(1), light_panel), 3.0, f"light panel --cat-{idx}")
+                self.assertGreaterEqual(contrast_ratio(dm.group(1), dark_bg), 3.0, f"dark track --cat-{idx}")
+                self.assertGreaterEqual(contrast_ratio(dm.group(1), dark_panel), 3.0, f"dark panel --cat-{idx}")
 
             stats_css = re.search(r"\.stats\s*\{([^}]*)\}", html)
             self.assertIsNotNone(stats_css)
@@ -3476,6 +3719,27 @@ for (const badHash of [
             self.assertIn("overflow-wrap: anywhere;", donut_label_css.group(1))
             self.assertNotIn("white-space: nowrap", donut_label_css.group(1))
             self.assertNotIn("text-overflow: ellipsis", donut_label_css.group(1))
+
+            # Extraction donut places legend beside ring (row 1, col 2) and detail below both (row 2)
+            donut_wrap_css = re.search(r"\.donut-wrap\s*\{([^}]*)\}", html)
+            self.assertIsNotNone(donut_wrap_css)
+            self.assertIn("grid-column: 1;", donut_wrap_css.group(1))
+            self.assertIn("grid-row: 1;", donut_wrap_css.group(1))
+
+            donut_legend_css = re.search(r"\n    \.donut-legend\s*\{([^}]*)\}", html)
+            self.assertIsNotNone(donut_legend_css)
+            self.assertIn("grid-column: 2;", donut_legend_css.group(1))
+            self.assertIn("grid-row: 1;", donut_legend_css.group(1))
+
+            donut_detail_css = re.search(r"\n    \.donut-detail\s*\{([^}]*)\}", html)
+            self.assertIsNotNone(donut_detail_css)
+            self.assertIn("grid-column: 1 / -1;", donut_detail_css.group(1))
+            self.assertIn("grid-row: 2;", donut_detail_css.group(1))
+
+            media_640 = re.search(r"@media\s*\(max-width:\s*640px\)\s*\{(.*?)\n    \}", html, re.S)
+            self.assertIsNotNone(media_640)
+            self.assertIn("grid-column: 1;", media_640.group(1))
+            self.assertIn("grid-row: auto;", media_640.group(1))
 
     def test_combined_year_chart_behavior(self) -> None:
         node = shutil.which("node")
@@ -4166,6 +4430,16 @@ const plain = v => JSON.parse(JSON.stringify(v));
         self.assertIsNotNone(desc_el)
         self.assertTrue((title_el.text or "").strip())
         self.assertTrue((desc_el.text or "").strip())
+        self.assertIn(
+            "Estamos trabalhando para provar todos os achados no Lean.",
+            desc_el.text or "",
+        )
+        bypass_labels = [
+            "".join(t.itertext()).strip()
+            for t in svg_root.findall(".//svg:text[@class='pl-bypass-label']", svg_ns)
+        ]
+        self.assertIn("Em andamento: provar todos os achados no Lean", bypass_labels)
+        self.assertNotIn("Sem verificação no Lean", bypass_labels)
 
         def _extract_stages(el: ET.Element) -> list[tuple[str, list[str]]]:
             titles = [
@@ -4183,10 +4457,19 @@ const plain = v => JSON.parse(JSON.stringify(v));
         standalone_stages = _extract_stages(svg_root)
         from scripts.gen_site import _load_pipeline_desktop_svg, _render_pipeline_mobile_svg
 
-        desktop_stages = _extract_stages(ET.fromstring(_load_pipeline_desktop_svg()))
-        mobile_stages = _extract_stages(ET.fromstring(_render_pipeline_mobile_svg()))
+        desktop_svg = ET.fromstring(_load_pipeline_desktop_svg())
+        mobile_svg = ET.fromstring(_render_pipeline_mobile_svg())
+        desktop_stages = _extract_stages(desktop_svg)
+        mobile_stages = _extract_stages(mobile_svg)
         self.assertEqual(desktop_stages, standalone_stages)
         self.assertEqual(mobile_stages, standalone_stages)
+        for embedded_svg in (desktop_svg, mobile_svg):
+            embedded_desc = embedded_svg.find("svg:desc", svg_ns)
+            self.assertIsNotNone(embedded_desc)
+            self.assertIn(
+                "Estamos trabalhando para provar todos os achados no Lean.",
+                embedded_desc.text or "",
+            )
 
         png_bytes = png_path.read_bytes()
         self.assertEqual(png_bytes[:8], b"\x89PNG\r\n\x1a\n")
@@ -6586,7 +6869,7 @@ def _build_negative_control_cases() -> list[dict]:
         {
             "name": "formatacao_artigo_lc95",
             "categoria": "formatacao_artigo_lc95",
-            "lean_token": "BrLaw.Regras.formatacaoArtigoLC95Valida",
+            "lean_token": "BrLaw.Evidencia.ArtigoFormatacaoLC95Confere",
             "bad": [
                 (
                     _make_meta(940, "LO", "940", "2020-06-01", data_publicacao="2020-06-02"),
@@ -6603,7 +6886,12 @@ def _build_negative_control_cases() -> list[dict]:
             ],
             "expect": {
                 "norma_origem": "LO 940/2020",
-                "payload": {"numero": 10, "usa_prefixo_art": True, "usa_ordinal": True},
+                "payload": {
+                    "numero": 10,
+                    "usa_prefixo_art": True,
+                    "usa_ordinal": True,
+                    "data_sancao": 20200601,
+                },
             },
         },
         {
@@ -7872,6 +8160,58 @@ assert.match(byCardId["MCR-00009"], /Extração verificada no kernel/);
                 text=True,
             )
             self.assertNotEqual(bad_res.returncode, 0, "Expected Lean to reject flipped proposition")
+
+    def test_verify_lean_cli_publishes_kernel_verified(self) -> None:
+        _require_lean_fixture_lake(self, "verify CLI --verify-lean promotion under Lean")
+        from scripts import run_mcr
+
+        repo_root = Path(__file__).resolve().parent.parent
+        meta = _make_meta(7002, "LO", "7002", "2024-03-01", data_publicacao="2024-03-02")
+        text = "Art. 1º O prazo encerra em 31 de abril de 2024.\n"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ("lakefile.toml", "lean-toolchain", "BrLaw.lean"):
+                shutil.copy2(repo_root / name, root / name)
+            brlaw_dir = root / "BrLaw"
+            brlaw_dir.mkdir(parents=True, exist_ok=True)
+            for src in (repo_root / "BrLaw").glob("*.lean"):
+                if src.name != "Achados.lean":
+                    shutil.copy2(src, brlaw_dir / src.name)
+
+            data_dir = root / "data" / "mcr"
+            txt_dir = data_dir / "txt"
+            txt_dir.mkdir(parents=True, exist_ok=True)
+            save_catalog([meta], data_dir / "catalog.json")
+            (txt_dir / f"{meta.source_id}.txt").write_text(text, encoding="utf-8")
+
+            with (
+                mock.patch.object(run_mcr, "iter_normas", side_effect=AssertionError("unexpected live fetch")),
+                mock.patch.object(run_mcr, "download_pdf", side_effect=AssertionError("unexpected PDF download")),
+            ):
+                run_mcr.main(
+                    ["--tipos", "1", "--skip-fetch", "--skip-download", "--no-ocr", "--verify-lean"],
+                    repo_root=root,
+                )
+
+            out_dir = root / "resultados"
+            persisted_json = json.loads((out_dir / "achados.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(persisted_json), 1)
+            self.assertEqual(persisted_json[0]["categoria"], "data_impossivel")
+            self.assertEqual(persisted_json[0]["evidencia"], "kernel_verified")
+
+            with (out_dir / "achados.csv").open("r", encoding="utf-8", newline="") as fp:
+                csv_rows = list(csv.DictReader(fp))
+            self.assertEqual(len(csv_rows), 1)
+            self.assertEqual(csv_rows[0]["evidencia"], "kernel_verified")
+
+            html = (root / "docs" / "index.html").read_text(encoding="utf-8")
+            m = re.search(r'<script id="law-data" type="application/json">(.*?)</script>', html, re.S)
+            self.assertIsNotNone(m)
+            assert m is not None
+            embedded_rows = json.loads(m.group(1))["rows"]
+            self.assertEqual(len(embedded_rows), 1)
+            self.assertEqual(embedded_rows[0]["evidencia"], "kernel_verified")
 
 
 class TestFineRangeConflicts(unittest.TestCase):
@@ -9899,6 +10239,101 @@ assert.ok(fallbackAuditItems[1].includes("Marcio Rauber"), fallbackAuditItems[1]
             }
             html_zero = build_site("zero", [], resumo_zero, with_catalog=False)
 
+            # 5. 18 observed registered categories (including 1-finding slices) and rank-swapped variant
+            eighteen_counts = [
+                ("formatacao_artigo_lc95", 886),
+                ("clausula_revogacao_generica", 248),
+                ("salto_numeracao_inciso", 166),
+                ("inciso_duplicado", 119),
+                ("remissao_norma_revogada", 107),
+                ("salto_numeracao_artigo", 91),
+                ("paragrafo_unico_numerado", 28),
+                ("numeral_extenso_divergente", 24),
+                ("paragrafo_unico_com_numerado", 20),
+                ("alinea_duplicada", 15),
+                ("salto_numeracao_alinea", 15),
+                ("numeracao_duplicada", 11),
+                ("publicacao_anterior_sancao", 11),
+                ("salto_numeracao_paragrafo", 11),
+                ("paragrafo_duplicado", 3),
+                ("remissao_futura", 2),
+                ("data_impossivel", 1),
+                ("revogacao_duplicada", 1),
+            ]
+            achados_18 = []
+            idx_18 = 0
+            for cat, count in eighteen_counts:
+                for _ in range(count):
+                    idx_18 += 1
+                    achados_18.append(
+                        {
+                            "id": f"MCR-18-{idx_18:05d}",
+                            "categoria": cat,
+                            "norma_origem": "LO 5001/2022",
+                            "urn_origem": urn_by_sid[1001],
+                            "norma_alvo": "",
+                            "url_origem": "https://example.org/1001",
+                            "url_alvo": "",
+                            "origem_sapl_id": 1001,
+                            "ano": 2022,
+                            "tipo": "LO",
+                            "tema": "administrativo",
+                            "detalhe": f"Detalhe 18-{idx_18}",
+                            "trecho": "",
+                            "teorema": f"t18_{idx_18}",
+                        }
+                    )
+            resumo_18 = {
+                "normas_no_catalogo": 100,
+                "normas_com_texto": 80,
+                "normas_revogadas_detectadas": 5,
+                "total_achados": len(achados_18),
+                "por_categoria": dict(eighteen_counts),
+                "por_extracao": {"verificada_no_kernel": len(achados_18)},
+                "extracao": {"cached_none": 10, "none": 0, "no_pdf": 10, "placeholder": 0},
+            }
+            html_18 = build_site("eighteen", achados_18, resumo_18)
+
+            # Swap counts between formatacao_artigo_lc95 (rank 1) and data_impossivel (rank 17)
+            swapped_counts = [
+                ("data_impossivel", 20),
+                ("revogacao_duplicada", 10),
+                ("formatacao_artigo_lc95", 1),
+            ]
+            achados_18_swapped = []
+            idx_sw = 0
+            for cat, count in swapped_counts:
+                for _ in range(count):
+                    idx_sw += 1
+                    achados_18_swapped.append(
+                        {
+                            "id": f"MCR-SW-{idx_sw:05d}",
+                            "categoria": cat,
+                            "norma_origem": "LO 5001/2022",
+                            "urn_origem": urn_by_sid[1001],
+                            "norma_alvo": "",
+                            "url_origem": "https://example.org/1001",
+                            "url_alvo": "",
+                            "origem_sapl_id": 1001,
+                            "ano": 2022,
+                            "tipo": "LO",
+                            "tema": "administrativo",
+                            "detalhe": f"Detalhe SW-{idx_sw}",
+                            "trecho": "",
+                            "teorema": f"tsw_{idx_sw}",
+                        }
+                    )
+            resumo_18_swapped = {
+                "normas_no_catalogo": 100,
+                "normas_com_texto": 80,
+                "normas_revogadas_detectadas": 5,
+                "total_achados": len(achados_18_swapped),
+                "por_categoria": dict(swapped_counts),
+                "por_extracao": {"verificada_no_kernel": len(achados_18_swapped)},
+                "extracao": {"cached_none": 10, "none": 0, "no_pdf": 10, "placeholder": 0},
+            }
+            html_18_swapped = build_site("eighteen_swapped", achados_18_swapped, resumo_18_swapped)
+
             probe = root / "probe_split.mjs"
             probe.write_text(
                 rf"""
@@ -9927,6 +10362,10 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
     const classes = new Set();
     let _html = "";
     let _clearBtns = [];
+    let _donutFigure = null;
+    let _donutDetail = null;
+    let _donutSegments = [];
+    let _donutRows = [];
     const el = {{
       id,
       hidden: false,
@@ -9941,6 +10380,32 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
           b.dataset.clear = m[1];
           return b;
         }});
+        if (_html.includes('class="donut-figure')) {{
+          _donutFigure = makeEl(`${{id}}-figure`);
+          _donutDetail = makeEl(`${{id}}-detail`);
+          _donutDetail.classList.add("is-empty");
+          _donutSegments = [..._html.matchAll(/<(path|circle)[^>]*class="donut-segment"[^>]*data-donut-key="([^"]+)"[^>]*>/g)].map(m => {{
+            const s = makeEl(`${{id}}-seg-${{m[2]}}`);
+            s.setAttribute("data-donut-key", m[2]);
+            s.tagName = m[1].toUpperCase();
+            return s;
+          }});
+          _donutRows = [..._html.matchAll(/<(a|div)[^>]*class="[^"]*donut-legend-row[^"]*"[^>]*data-donut-key="([^"]+)"([^>]*)>/g)].map(m => {{
+            const r = makeEl(`${{id}}-row-${{m[2]}}`);
+            r.setAttribute("data-donut-key", m[2]);
+            r.tagName = m[1].toUpperCase();
+            const hrefM = m[3].match(/href="([^"]+)"/);
+            if (hrefM) r.setAttribute("href", hrefM[1]);
+            const tabM = m[3].match(/tabindex="([^"]+)"/);
+            if (tabM) r.setAttribute("tabindex", tabM[1]);
+            return r;
+          }});
+        }} else {{
+          _donutFigure = null;
+          _donutDetail = null;
+          _donutSegments = [];
+          _donutRows = [];
+        }}
       }},
       style: {{ display: "" }},
       dataset: {{}},
@@ -9962,8 +10427,15 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
       dispatchEvent(type, ev = {{}}) {{
         for (const fn of listeners.get(type) || []) fn(ev);
       }},
+      querySelector(sel) {{
+        if (sel === ".donut-figure") return _donutFigure;
+        if (sel === "[data-donut-detail]") return _donutDetail;
+        return null;
+      }},
       querySelectorAll(sel) {{
         if (sel === "button[data-clear]") return _clearBtns;
+        if (sel === ".donut-segment") return _donutSegments;
+        if (sel === ".donut-legend-row") return _donutRows;
         return [];
       }},
       contains() {{ return false; }},
@@ -10058,7 +10530,7 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
   }};
 }}
 
-// 1. Category donut (>5 cats -> top 4 + Outras categorias + <details> links) and 5-bucket extraction donut
+// 1. Category donut (all 6 categories rendered individually, no Outras categorias / <details>) and 5-bucket extraction donut + shared hover/focus interactivity
 {{
   const app = runDashboard({json.dumps(str(html_6))}, "#auditoria");
   assert.equal(app.evalExpr("activeView"), "audit");
@@ -10068,23 +10540,151 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
   assert.equal(app.getEl("view-findings").style.display, "none");
   assert.equal(app.getEl("tab-findings-count").textContent, "10");
 
-  const catHtml = app.getEl("cat-chart").innerHTML;
-  assert.match(catHtml, /<svg class="donut-svg"/);
-  assert.match(catHtml, /Outras categorias/);
-  assert.match(catHtml, /<details class="donut-tail-details">/);
+  const catEl = app.getEl("cat-chart");
+  const catHtml = catEl.innerHTML;
+  assert.match(catHtml, /<svg class="donut-svg"[^>]*aria-hidden="true"/);
+  assert.doesNotMatch(catHtml, /Outras categorias/);
+  assert.doesNotMatch(catHtml, /<details/);
+  assert.doesNotMatch(catHtml, /stroke-dasharray=/);
+  assert.equal([...catHtml.matchAll(/<path class="donut-segment"/g)].length, 6);
+  assert.equal([...catHtml.matchAll(/stroke-linecap="butt"/g)].length, 6);
+  assert.equal([...catHtml.matchAll(/pointer-events="stroke"/g)].length, 6);
+  assert.equal([...catHtml.matchAll(/<a class="donut-legend-link donut-legend-row"/g)].length, 6);
   assert.match(catHtml, /href="#achados\?cat=remissao_norma_revogada"/);
+  assert.match(catHtml, /href="#achados\?cat=data_impossivel"/);
+  assert.match(catHtml, /href="#achados\?cat=lacuna_numeracao"/);
+  assert.match(catHtml, /href="#achados\?cat=alteracao_lei_revogada"/);
   assert.match(catHtml, /href="#achados\?cat=vigencia_inconsistente"/);
   assert.match(catHtml, /href="#achados\?cat=multa_contraditoria"/);
-  assert.equal([...catHtml.matchAll(/stroke-dasharray=/g)].length, 5);
+  assert.match(catHtml, /30,0%/);
+  assert.match(catHtml, /10,0%/);
+  // SVG segments must not be in tab order (no duplicate tab targets)
+  assert.doesNotMatch(catHtml, /<path[^>]*tabindex=/);
 
-  const extHtml = app.getEl("extraction-chart").innerHTML;
-  assert.match(extHtml, /<svg class="donut-svg"/);
+  // Bidirectional hover & focus on category donut
+  const catFigure = catEl.querySelector(".donut-figure");
+  const catDetail = catEl.querySelector("[data-donut-detail]");
+  const catSegs = catEl.querySelectorAll(".donut-segment");
+  const catRows = catEl.querySelectorAll(".donut-legend-row");
+  assert.equal(catSegs.length, 6);
+  assert.equal(catRows.length, 6);
+  assert.equal(catDetail.classList.contains("is-empty"), true);
+
+  // Segment -> legend row activation, then slice-to-hole mouseleave without focus clears to placeholder
+  const seg0 = catSegs[0];
+  const row0 = catRows[0];
+  seg0.dispatchEvent("mouseenter");
+  assert.equal(catFigure.classList.contains("has-active"), true);
+  assert.equal(seg0.classList.contains("is-active"), true);
+  assert.equal(row0.classList.contains("is-active"), true);
+  assert.equal(catDetail.getAttribute("data-active-key"), "remissao_norma_revogada");
+  assert.match(catDetail.innerHTML, /Norma revogada/);
+  assert.match(catDetail.innerHTML, /30,0%/);
+  seg0.dispatchEvent("mouseleave");
+  assert.equal(catFigure.classList.contains("has-active"), false);
+  assert.equal(seg0.classList.contains("is-active"), false);
+  assert.equal(row0.classList.contains("is-active"), false);
+  assert.equal(catDetail.classList.contains("is-empty"), true);
+  assert.equal(catDetail.getAttribute("data-active-key"), null);
+
+  // Legend row -> segment activation, then row mouseleave clears to placeholder
+  const seg5 = catSegs[5];
+  const row5 = catRows[5];
+  row5.dispatchEvent("mouseenter");
+  assert.equal(seg5.classList.contains("is-active"), true);
+  assert.equal(row5.classList.contains("is-active"), true);
+  assert.equal(catDetail.getAttribute("data-active-key"), "vigencia_inconsistente");
+  assert.match(catDetail.innerHTML, /vigencia_inconsistente/);
+  assert.match(catDetail.innerHTML, /10,0%/);
+  row5.dispatchEvent("mouseleave");
+  assert.equal(catFigure.classList.contains("has-active"), false);
+  assert.equal(catDetail.classList.contains("is-empty"), true);
+
+  // Focus on row1, hover slice5, then slice-to-hole mouseleave restores focused row1 without leaving figure
+  const seg1 = catSegs[1];
+  const row1 = catRows[1];
+  row1.dispatchEvent("focus");
+  assert.equal(catDetail.getAttribute("data-active-key"), "data_impossivel");
+  seg5.dispatchEvent("mouseenter");
+  assert.equal(catDetail.getAttribute("data-active-key"), "vigencia_inconsistente");
+  seg5.dispatchEvent("mouseleave");
+  assert.equal(catDetail.getAttribute("data-active-key"), "data_impossivel");
+  assert.equal(seg1.classList.contains("is-active"), true);
+  assert.equal(row1.classList.contains("is-active"), true);
+  assert.equal(seg5.classList.contains("is-active"), false);
+
+  // Figure mouseleave also restores focused row1
+  row5.dispatchEvent("mouseenter");
+  assert.equal(catDetail.getAttribute("data-active-key"), "vigencia_inconsistente");
+  catFigure.dispatchEvent("mouseleave");
+  assert.equal(catDetail.getAttribute("data-active-key"), "data_impossivel");
+  assert.equal(seg1.classList.contains("is-active"), true);
+  assert.equal(row1.classList.contains("is-active"), true);
+
+  // Escape dismisses active detail and mouseleave does NOT resurrect dismissed focus
+  app.sandbox.document.dispatchEvent("keydown", {{ key: "Escape" }});
+  assert.equal(catFigure.classList.contains("has-active"), false);
+  assert.equal(catDetail.classList.contains("is-empty"), true);
+  assert.equal(catDetail.getAttribute("data-active-key"), null);
+  catFigure.dispatchEvent("mouseleave");
+  assert.equal(catDetail.classList.contains("is-empty"), true);
+
+  // Blur clears focus cleanly
+  row1.dispatchEvent("focus");
+  assert.equal(catDetail.getAttribute("data-active-key"), "data_impossivel");
+  row1.dispatchEvent("blur");
+  assert.equal(catDetail.classList.contains("is-empty"), true);
+
+  // Extraction donut: static rows are focusable and support bidirectional hover/focus
+  const extEl = app.getEl("extraction-chart");
+  const extHtml = extEl.innerHTML;
+  assert.match(extHtml, /<svg class="donut-svg"[^>]*aria-hidden="true"/);
   assert.match(extHtml, /Texto extraído/);
   assert.match(extHtml, /PDF sem texto \/ ilegível/);
   assert.match(extHtml, /PDF indisponível no SAPL/);
   assert.match(extHtml, /Stub de migração/);
   assert.match(extHtml, /Sem link de PDF/);
   assert.doesNotMatch(extHtml, /motivo não informado/);
+
+  const extFigure = extEl.querySelector(".donut-figure");
+  const extDetail = extEl.querySelector("[data-donut-detail]");
+  const extSegs = extEl.querySelectorAll(".donut-segment");
+  const extRows = extEl.querySelectorAll(".donut-legend-row");
+  assert.equal(extSegs.length, 5);
+  assert.equal(extRows.length, 5);
+  assert.equal(extRows[0].getAttribute("tabindex"), "0");
+  extRows[1].dispatchEvent("focus");
+  assert.equal(extFigure.classList.contains("has-active"), true);
+  assert.equal(extSegs[1].classList.contains("is-active"), true);
+  assert.equal(extRows[1].classList.contains("is-active"), true);
+  assert.match(extDetail.innerHTML, /PDF sem texto \/ ilegível/);
+  assert.match(extDetail.innerHTML, /12,0%/);
+  // Slice-to-hole mouseleave on extraction donut restores focused row
+  extSegs[0].dispatchEvent("mouseenter");
+  assert.match(extDetail.innerHTML, /Texto extraído/);
+  extSegs[0].dispatchEvent("mouseleave");
+  assert.equal(extSegs[1].classList.contains("is-active"), true);
+  assert.equal(extRows[1].classList.contains("is-active"), true);
+  assert.match(extDetail.innerHTML, /PDF sem texto \/ ilegível/);
+
+  // Rerender resets previous donut state cleanly
+  app.evalExpr("renderCatChart()");
+  const freshCatDetail = app.getEl("cat-chart").querySelector("[data-donut-detail]");
+  assert.equal(freshCatDetail.classList.contains("is-empty"), true);
+
+  // Route change leaving #auditoria clears active donut details and filters findings via category link href
+  app.getEl("cat-chart").querySelectorAll(".donut-segment")[0].dispatchEvent("mouseenter");
+  assert.equal(app.getEl("cat-chart").querySelector("[data-donut-detail]").classList.contains("is-active"), true);
+  app.fireHash("#achados?cat=multa_contraditoria");
+  assert.equal(app.evalExpr("activeView"), "findings");
+  assert.equal(app.evalExpr("state.cat"), "multa_contraditoria");
+  assert.equal(app.evalExpr("filteredRows().length"), 1);
+  assert.equal(app.getEl("cat-chart").querySelector("[data-donut-detail]").classList.contains("is-empty"), true);
+  assert.equal(extDetail.classList.contains("is-empty"), true);
+
+  // Return to #auditoria for remaining routing checks
+  app.fireHash("#auditoria");
+  assert.equal(app.evalExpr("activeView"), "audit");
 
   // "/" shortcut on #auditoria does NOT focus #q or #law-q
   app.sandbox.document.activeElement = null;
@@ -10177,6 +10777,37 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
   const extHtml = app.getEl("extraction-chart").innerHTML;
   assert.doesNotMatch(extHtml, /<svg/);
   assert.doesNotMatch(extHtml, /NaN/);
+}}
+
+// 5. 18-category distribution (including 1-finding slices): no Outras categorias, 18 unique stable-by-ID colors, zero-count registry entries omitted
+{{
+  const app18 = runDashboard({json.dumps(str(html_18))}, "#auditoria");
+  const catHtml18 = app18.getEl("cat-chart").innerHTML;
+  assert.equal(app18.getEl("cat-meta").textContent, "18 categorias");
+  assert.doesNotMatch(catHtml18, /Outras categorias/);
+  assert.doesNotMatch(catHtml18, /<details/);
+  // Zero-count registered category must NOT be materialized
+  assert.doesNotMatch(catHtml18, /hierarquia_normativa/);
+  assert.doesNotMatch(catHtml18, /palavra_repetida/);
+
+  const segMatches18 = [...catHtml18.matchAll(/<path class="donut-segment" data-donut-key="([^"]+)"[^>]*stroke="([^"]+)"/g)];
+  assert.equal(segMatches18.length, 18);
+  const colorByCat18 = new Map(segMatches18.map(m => [m[1], m[2]]));
+  // All 18 categories must have distinct colors (no palette recycling)
+  assert.equal(new Set(colorByCat18.values()).size, 18);
+  // 1-finding slices must have valid arc paths and direct drill-down links
+  assert.match(catHtml18, /href="#achados\?cat=data_impossivel"/);
+  assert.match(catHtml18, /href="#achados\?cat=revogacao_duplicada"/);
+
+  // Rank-independent stable colors: swapping counts keeps exact same color per category ID
+  const appSwapped = runDashboard({json.dumps(str(html_18_swapped))}, "#auditoria");
+  const catHtmlSwapped = appSwapped.getEl("cat-chart").innerHTML;
+  const segMatchesSwapped = [...catHtmlSwapped.matchAll(/<path class="donut-segment" data-donut-key="([^"]+)"[^>]*stroke="([^"]+)"/g)];
+  assert.equal(segMatchesSwapped.length, 3);
+  const colorByCatSwapped = new Map(segMatchesSwapped.map(m => [m[1], m[2]]));
+  assert.equal(colorByCatSwapped.get("formatacao_artigo_lc95"), colorByCat18.get("formatacao_artigo_lc95"));
+  assert.equal(colorByCatSwapped.get("data_impossivel"), colorByCat18.get("data_impossivel"));
+  assert.equal(colorByCatSwapped.get("revogacao_duplicada"), colorByCat18.get("revogacao_duplicada"));
 }}
 """,
                 encoding="utf-8",
@@ -10666,8 +11297,13 @@ class TestSiteSocialMetaTags(unittest.TestCase):
             parser = _HeadParser()
             parser.feed(out_html.read_text(encoding="utf-8"))
 
+        expected_title = "Auditoria da legislação de Marechal Cândido Rondon"
+        self.assertEqual(SITE_TITLE, expected_title)
+        self.assertEqual(SITE_NAME, expected_title)
+        self.assertIn(expected_title, SITE_SOCIAL_IMAGE_ALT)
+
         self.assertEqual(parser.html_lang, "pt-BR")
-        self.assertEqual(parser.titles, [SITE_TITLE])
+        self.assertEqual(parser.titles, [expected_title])
 
         charset_metas = [m for m in parser.metas if "charset" in m]
         self.assertEqual(len(charset_metas), 1)
@@ -10709,9 +11345,9 @@ class TestSiteSocialMetaTags(unittest.TestCase):
 
         expected_og = {
             "og:type": "website",
-            "og:site_name": SITE_NAME,
+            "og:site_name": expected_title,
             "og:locale": "pt_BR",
-            "og:title": SITE_TITLE,
+            "og:title": expected_title,
             "og:description": SITE_DESCRIPTION,
             "og:url": SITE_URL,
             "og:image": SITE_SOCIAL_IMAGE_URL,
@@ -10727,7 +11363,7 @@ class TestSiteSocialMetaTags(unittest.TestCase):
 
         expected_twitter = {
             "twitter:card": "summary_large_image",
-            "twitter:title": SITE_TITLE,
+            "twitter:title": expected_title,
             "twitter:description": SITE_DESCRIPTION,
             "twitter:image": SITE_SOCIAL_IMAGE_URL,
             "twitter:image:alt": SITE_SOCIAL_IMAGE_ALT,

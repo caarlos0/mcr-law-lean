@@ -6,11 +6,11 @@ Adapts the approach of [`dg996/dvns-law`](https://github.com/dg996/dvns-law) and
 
 ## From PDFs to auditable findings
 
-![Six stages from SAPL PDFs and metadata to public findings: extract text or use OCR, parse, check objective rules with evidence, and optionally verify encoded propositions in Lean.](docs/pipeline-infographic.png)
+![Six stages from SAPL PDFs and metadata to public findings, with work under way to verify all findings in Lean.](docs/pipeline-infographic.png)
 
 [Editable SVG](docs/pipeline-infographic.svg)
 
-Dashed lines mark two direct paths: catalog metadata checks that do not require PDF text extraction, and structural findings published to the dashboard without running the Lean 4 kernel gate (`task analyze -- --verify-lean` promotes rows to `kernel_verified` only after `lake build` succeeds on the exact generated modules).
+Dashed lines mark two direct paths: catalog metadata checks that do not require PDF text extraction, and structural findings published to the dashboard without running the Lean 4 kernel gate (`task analyze`, or direct `python3 -m scripts.run_mcr --verify-lean`, promotes rows to `kernel_verified` only after `lake build` succeeds on the exact generated modules). We are working to verify all findings in Lean and will remove the second dashed path once the Lean gate is mandatory.
 
 Real example from the cached text snapshot of LO 2157/1989 ([SAPL record 12952](https://sapl.marechalcandidorondon.pr.leg.br/norma/12952), line 145): the extracted quote `31 de novembro de 1989` feeds a `DataExtraidaConfere` proposition where Lean checks both that the cached quote decodes to `(31, 11, 1989)` (`decodificarDataExtenso`) and that November has no day 31 (`dataValida 31 11 1989 = false`). Neither check authenticates the official PDF, OCR output, or SAPL metadata; confirming those still requires inspecting the source. See [Source evidence and proof scope](#source-evidence-and-proof-scope).
 
@@ -51,19 +51,13 @@ Without `pdftotext`, run via `uv`:
 uv run python -m scripts.run_mcr --tipos 2
 ```
 
-3. Check the generated propositions with the Lean 4 kernel:
+3. Re-analyze the cached corpus, verify the generated propositions with the Lean 4 kernel, and regenerate the dashboard with `kernel_verified` statuses (requires an existing cache and Lean installed):
 
 ```bash
-lake build
+task analyze
 ```
 
-Or run analysis, Lean generation, kernel verification, and dashboard generation together so verified findings are promoted to `kernel_verified`:
-
-```bash
-task analyze -- --verify-lean
-```
-
-Standalone `task site` regenerates `docs/index.html` from `resultados/achados.json` and preserves each finding's persisted `evidencia` status without upgrading it.
+Direct `python3 -m scripts.run_mcr` calls without `--verify-lean` emit structural findings (`structurally_checked`). Standalone `lake build` checks the generated Lean modules without publishing statuses to `resultados/` or `docs/index.html`. Standalone `task site` regenerates `docs/index.html` from `resultados/achados.json` and preserves each finding's persisted `evidencia` status without upgrading it.
 
 ## Source evidence and proof scope
 
@@ -71,8 +65,8 @@ Every finding emitted by `scripts/analyze.py` carries structured source evidence
 
 - **Exact text spans (`texto_extraido`)**: Each text-based finding records the exact substring (`trecho_exato`), 0-based half-open Unicode codepoint offsets (`inicio`, `fim`), 1-based inclusive line numbers (`linha_inicio`, `linha_fim`), and the SHA-256 digest (`sha256`) of the full UTF-8 text snapshot (`data/mcr/txt/<source_id>.txt`) computed before any parser trimming.
 - **Canonical catalog snapshots (`catalogo_sapl`)**: Metadata-based findings (`publicacao_anterior_sancao`, `revogacao_duplicada`, `remissao_futura`, `quorum_insuficiente`) reference the SAPL catalog record by explicit source-ID selector (`catalog.json?source_id=<source_id>`, matching the object with `source_id` in the `catalog.json` array saved by `save_catalog`). Reconstruct the hashed record with `json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(",", ":"))`; each span records its RFC 6901 JSON Pointer (`ponteiro_json`, e.g. `/data`), codepoint offsets inside that canonical string, and SHA-256 digest.
-- **Kernel-verified extraction (`verificada_no_kernel` / `DataExtraidaConfere`)**: For written Portuguese dates (`<dia> de <mês> de <ano>`) in `data_impossivel`, the Lean 4 kernel decodes the quoted source text directly (`BrLaw.Evidencia.decodificarDataExtenso`) and proves the calendar rule over the decoded values. Mismatched or missing evidence fails generation.
-- **Rule proved over extracted data (`nao_verificada` / `RegraSobreDadosExtraidos`)**: For all other finding categories (and unsupported date text variants), the Lean 4 kernel proves the rule over the values extracted by the Python parser while attaching the exact source evidence records; the Python extraction step itself is not verified by the kernel.
+- **Kernel-verified extraction (`verificada_no_kernel` / `DataExtraidaConfere`, `ArtigoFormatacaoLC95Confere`)**: For written Portuguese dates (`<dia> de <mês> de <ano>`) in `data_impossivel`, the Lean 4 kernel decodes the quoted source text directly (`BrLaw.Evidencia.decodificarDataExtenso`) and proves the calendar rule over the decoded values. For supported article headings in `formatacao_artigo_lc95`, the Lean 4 kernel decodes both the exact heading quote (`BrLaw.Evidencia.decodificarCabecalhoArtigoLC95`) and the canonical `/data` sanction-date field from the same source record (`BrLaw.Evidencia.decodificarDataSancao`), proving the LC 95/1998 cutoff (`inicioVigenciaLC95`) and formatting rule over the decoded values. Mismatched or missing evidence fails generation.
+- **Rule proved over extracted data (`nao_verificada` / `RegraSobreDadosExtraidos`)**: For all other finding categories (and unsupported date or article-heading text variants), the Lean 4 kernel proves the rule over the values extracted by the Python parser while attaching the exact source evidence records; the Python extraction step itself is not verified by the kernel.
 
 ## Results
 
@@ -99,7 +93,7 @@ Each finding records an `evidencia` status describing the stage of the encoded c
 Legacy or unrecognized values render as **Evidência não registrada** and are never upgraded automatically.
 
 **Trust boundary:** `PDF / OCR / SAPL -> Python parser & analyzer -> encoded Lean 4 propositions`.
-The Lean kernel verifies only the mathematical/logical proposition over the values emitted by Python. Source URLs and short snippets (`trecho`, sometimes the `ementa`) provide review context, not formal source binding. Default `task analyze` emits `structurally_checked`; only `task analyze -- --verify-lean` promotes rows to `kernel_verified` after `lake build` succeeds on the exact generated modules.
+The Lean kernel verifies only the mathematical/logical proposition over the values emitted by Python. Source URLs and short snippets (`trecho`, sometimes the `ementa`) provide review context, not formal source binding. Direct `python3 -m scripts.run_mcr` without `--verify-lean` emits `structurally_checked`, and standalone `lake build` checks modules without publishing statuses; `task analyze` (or passing `--verify-lean` directly) promotes rows to `kernel_verified` only after `lake build` succeeds on the exact generated modules, and `task site` preserves persisted statuses.
 
 ## Written-out numerals check
 
