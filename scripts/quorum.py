@@ -33,6 +33,8 @@ class QuorumConfig:
     regras_por_norma: dict[str, str] = field(default_factory=dict)
     membros_por_norma: dict[str, Any] = field(default_factory=dict)
     materia_por_norma: dict[str, Any] = field(default_factory=dict)
+    turnos_por_tipo: dict[str, Any] = field(default_factory=dict)
+    turnos_por_norma: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> QuorumConfig:
@@ -42,6 +44,8 @@ class QuorumConfig:
             regras_por_norma=dict(raw.get("regras_por_norma") or {}),
             membros_por_norma=dict(raw.get("membros_por_norma") or {}),
             materia_por_norma=dict(raw.get("materia_por_norma") or {}),
+            turnos_por_tipo=dict(raw.get("turnos_por_tipo") or {}),
+            turnos_por_norma=dict(raw.get("turnos_por_norma") or {}),
         )
 
 
@@ -304,6 +308,37 @@ def resolve_materia_for_norm(meta: NormaMeta, config: QuorumConfig | None) -> tu
     return _parse_pos_int(meta.materia_id)
 
 
+def _parse_required_rounds(val: Any) -> tuple[int | None, bool]:
+    parsed, ok = _parse_pos_int(val)
+    if not ok:
+        return None, False
+    if parsed is None:
+        return None, True
+    if parsed not in (1, 2):
+        return None, False
+    return parsed, True
+
+
+def resolve_required_rounds_for_norm(
+    meta: NormaMeta,
+    config: QuorumConfig | None,
+    regra: str | None = None,
+) -> tuple[int | None, bool]:
+    """Return `(required_rounds, is_valid)` supplied separately from SAPL votes."""
+    if config is not None:
+        found, val = _lookup_norm_override(config.turnos_por_norma, meta)
+        if found:
+            return _parse_required_rounds(val)
+        sigla = meta.tipo_sigla.upper()
+        if sigla in config.turnos_por_tipo:
+            return _parse_required_rounds(config.turnos_por_tipo[sigla])
+        if meta.tipo_sigla in config.turnos_por_tipo:
+            return _parse_required_rounds(config.turnos_por_tipo[meta.tipo_sigla])
+    if meta.tipo_sigla.upper() == "ELO" or regra == "doisTercos":
+        return 2, True
+    return None, True
+
+
 def select_materia_ids_for_quorum(catalog: list[NormaMeta], config: QuorumConfig | None) -> list[int]:
     """Return deduplicated matter IDs for norms explicitly covered by `config`."""
     if config is None:
@@ -421,6 +456,7 @@ def _evaluate_materia_votes(
     regra: str,
     membros_val: int,
     matter_votes: list[dict[str, Any]],
+    required_rounds: int | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any] | None, str, bool | None, list[dict[str, Any]]]:
     """Evaluate all passage rounds for a matter without summing across rounds.
 
@@ -455,6 +491,35 @@ def _evaluate_materia_votes(
 
     if len(round_items) == 1:
         rec, turno, ev, res_sapl, aprov_sapl, _ = round_items[0]
+        if required_rounds == 2:
+            if turno is None:
+                return (
+                    _vote_result(
+                        "desconhecido",
+                        "turnos_nao_identificados",
+                        regra=regra,
+                        membros=membros_val,
+                        limiar=limiar,
+                    ),
+                    None,
+                    "",
+                    None,
+                    turnos,
+                )
+            if turno == "turno_unico":
+                return (
+                    _vote_result(
+                        "desconhecido",
+                        "turno_ausente",
+                        regra=regra,
+                        membros=membros_val,
+                        limiar=limiar,
+                    ),
+                    None,
+                    "",
+                    None,
+                    turnos,
+                )
         if turno in ("1_turno", "2_turno"):
             if ev["status"] == "dadosInvalidos" or (
                 ev["status"] == "insuficiente" and aprov_sapl is True
@@ -538,6 +603,7 @@ def evaluate_corpus_quorum(
         regra = resolve_rule_for_norm(meta, cfg)
         raw_membros = resolve_membership_for_norm(meta, cfg)
         materia_id, materia_ok = resolve_materia_for_norm(meta, cfg)
+        required_rounds, rounds_ok = resolve_required_rounds_for_norm(meta, cfg, regra=regra)
 
         membros_val, membros_ok = _parse_pos_int(raw_membros)
         selected_vote: dict[str, Any] | None = None
@@ -554,6 +620,14 @@ def evaluate_corpus_quorum(
             ev = evaluate_vote(regra, raw_membros, None)
         elif membros_val is None:
             ev = evaluate_vote(regra, None, None)
+        elif not rounds_ok:
+            ev = _vote_result(
+                "dadosInvalidos",
+                "turnos_invalido",
+                regra=regra,
+                membros=membros_val,
+                limiar=limiar_quorum(regra, membros_val),
+            )
         elif not materia_ok:
             ev = _vote_result(
                 "dadosInvalidos",
@@ -582,7 +656,7 @@ def evaluate_corpus_quorum(
         else:
             matter_votes = votes_by_materia.get(materia_id, [])
             ev, selected_vote, resultado_sapl, aprovado_sapl, turnos = _evaluate_materia_votes(
-                regra, membros_val, matter_votes
+                regra, membros_val, matter_votes, required_rounds=required_rounds
             )
 
         votacao_id = None
@@ -591,9 +665,13 @@ def evaluate_corpus_quorum(
             votacao_id = vid if vid_ok else None
 
         status = ev["status"]
+        has_approved_shortfall = (status == "insuficiente" and aprovado_sapl is True) or (
+            ev["motivo"] not in ("coleta_incompleta", "turnos_nao_identificados")
+            and any(t["status"] == "insuficiente" and t["aprovado_sapl"] is True for t in turnos)
+        )
         counts["total_avaliadas"] += 1
         counts[status] = counts.get(status, 0) + 1
-        if status == "insuficiente" and aprovado_sapl is True:
+        if has_approved_shortfall:
             counts["insuficiente_aprovado"] += 1
 
         registros.append(
@@ -605,6 +683,7 @@ def evaluate_corpus_quorum(
                 "regra": ev["regra"],
                 "membros": ev["membros"],
                 "limiar": ev["limiar"],
+                "turnos_exigidos": required_rounds,
                 "votacao_id": votacao_id,
                 "sim": ev["sim"],
                 "nao": ev["nao"],

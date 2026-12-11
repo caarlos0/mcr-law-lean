@@ -1082,12 +1082,33 @@ def analyze_corpus(
         )
         quorum_summary = quorum_report["resumo"]
         for entry in quorum_report["registros"]:
-            if entry["status"] == "insuficiente" and entry["aprovado_sapl"] is True:
-                meta = by_urn.get(entry["urn"])
-                if meta is None:
-                    continue
+            if entry.get("motivo") in ("coleta_incompleta", "turnos_nao_identificados"):
+                continue
+            meta = by_urn.get(entry["urn"])
+            if meta is None:
+                continue
+            regra_label = RULE_LABELS.get(entry["regra"], str(entry["regra"]))
+            failing_rounds = [
+                t
+                for t in (entry.get("turnos") or [])
+                if t["status"] == "insuficiente" and t["aprovado_sapl"] is True
+            ]
+            if not failing_rounds and entry["status"] == "insuficiente" and entry["aprovado_sapl"] is True:
+                failing_rounds = [entry]
+            for rnd in failing_rounds:
                 aid, thm = next_id("quorum")
-                regra_label = RULE_LABELS.get(entry["regra"], str(entry["regra"]))
+                payload = {
+                    "regra": entry["regra"],
+                    "membros": entry["membros"],
+                    "sim": rnd["sim"],
+                    "nao": rnd["nao"],
+                    "abstencoes": rnd["abstencoes"],
+                    "limiar": entry["limiar"],
+                    "materia_id": entry["materia_id"],
+                    "votacao_id": rnd["votacao_id"],
+                }
+                if rnd.get("turno"):
+                    payload["turno"] = rnd["turno"]
                 achados.append(
                     Achado(
                         id=aid,
@@ -1102,25 +1123,16 @@ def analyze_corpus(
                         artigo=0,
                         paragrafo=0,
                         detalhe=(
-                            f"Votação aprovada com {entry['sim']} votos sim, abaixo do limiar de "
+                            f"Votação aprovada com {rnd['sim']} votos sim, abaixo do limiar de "
                             f"{entry['limiar']} ({regra_label}, {entry['membros']} membros)"
                         ),
                         trecho=(
-                            f"SAPL ({entry['resultado_sapl']}): sim={entry['sim']}, "
-                            f"nao={entry['nao']}, abstencoes={entry['abstencoes']} "
-                            f"(matéria {entry['materia_id']}, votação {entry['votacao_id']})"
+                            f"SAPL ({rnd['resultado_sapl']}): sim={rnd['sim']}, "
+                            f"nao={rnd['nao']}, abstencoes={rnd['abstencoes']} "
+                            f"(matéria {entry['materia_id']}, votação {rnd['votacao_id']})"
                         ),
                         teorema=thm,
-                        payload={
-                            "regra": entry["regra"],
-                            "membros": entry["membros"],
-                            "sim": entry["sim"],
-                            "nao": entry["nao"],
-                            "abstencoes": entry["abstencoes"],
-                            "limiar": entry["limiar"],
-                            "materia_id": entry["materia_id"],
-                            "votacao_id": entry["votacao_id"],
-                        },
+                        payload=payload,
                     )
                 )
 

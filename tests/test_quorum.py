@@ -324,6 +324,89 @@ class TestQuorumFixturesAndSaplCache(unittest.TestCase):
         self.assertEqual(quorum_achados[0].norma_origem, "ELO 26/2024")
         self.assertEqual(quorum_achados[0].payload["votacao_id"], 8101)
 
+        # Mixed result: approved first round fails quorum (8101, sim=8) while second round
+        # has invalid counts (sim=10, nao=4 -> total 14 > 13). Preserve dadosInvalidos on the
+        # norm summary, and still emit the confirmed first-round finding referencing vote 8101.
+        mixed_votacoes = [
+            votacoes[0],
+            {
+                "id": 8102,
+                "materia": 9101,
+                "data_hora": "2024-07-30T19:00:00Z",
+                "numero_votos_sim": 10,
+                "numero_votos_nao": 4,
+                "numero_votos_abstencoes": 0,
+                "resultado_nome": "Aprovado em 2º turno",
+                "resultado_natureza": "A",
+            },
+        ]
+        mixed_report = evaluate_corpus_quorum([elo], quorum_config=config, votacoes=mixed_votacoes)
+        self.assertEqual(mixed_report["registros"][0]["status"], "dadosInvalidos")
+        self.assertEqual(mixed_report["registros"][0]["motivo"], "total_excede_membros")
+        self.assertEqual(mixed_report["resumo"]["dadosInvalidos"], 1)
+        self.assertEqual(mixed_report["resumo"]["insuficiente_aprovado"], 1)
+        self.assertEqual(
+            [(t["turno"], t["status"], t["votacao_id"]) for t in mixed_report["registros"][0]["turnos"]],
+            [("1_turno", "insuficiente", 8101), ("2_turno", "dadosInvalidos", 8102)],
+        )
+
+        mixed_achados, mixed_summary = analyze_corpus(
+            [elo], {}, quorum_config=config, votacoes=mixed_votacoes
+        )
+        mixed_quorum = [a for a in mixed_achados if a.categoria == "quorum_insuficiente"]
+        self.assertEqual(len(mixed_quorum), 1)
+        self.assertEqual(mixed_quorum[0].norma_origem, "ELO 26/2024")
+        self.assertEqual(mixed_quorum[0].payload["votacao_id"], 8101)
+        self.assertEqual(mixed_quorum[0].payload["sim"], 8)
+        self.assertEqual(mixed_quorum[0].payload["turno"], "1_turno")
+        self.assertEqual(mixed_summary["quorum"]["dadosInvalidos"], 1)
+        self.assertEqual(mixed_summary["quorum"]["insuficiente_aprovado"], 1)
+
+    def test_lone_unlabeled_vote_for_two_round_norm_stays_desconhecido(self) -> None:
+        # Shaped like live SAPL matter 114067 (ELO 24/2019), vote 1913:
+        # approved, 11 yes votes, no round label.
+        elo = NormaMeta(
+            urn="urn:lex:br;parana;marechal.candido.rondon:municipal:emenda.lei.organica:2019-10-01;24",
+            source_id=1801,
+            tipo_id=11,
+            tipo_sigla="ELO",
+            tipo_descricao="Emenda à Lei Orgânica",
+            numero="24",
+            ano=2019,
+            data="2019-10-01",
+            data_publicacao="2019-10-02",
+            ementa="Emenda à Lei Orgânica com único registro sem identificação de turno.",
+            url_norma="https://sapl.example.invalid/norma/1801",
+            url_pdf=None,
+            materia_id=114067,
+        )
+        vote_1913 = [
+            {
+                "id": 1913,
+                "materia": 114067,
+                "data_hora": "2019-09-23T19:00:00Z",
+                "numero_votos_sim": 11,
+                "numero_votos_nao": 0,
+                "numero_votos_abstencoes": 0,
+                "resultado_nome": "Aprovado",
+                "resultado_natureza": "A",
+            }
+        ]
+        for cfg in (
+            {"membros": 13, "regras_por_tipo": {"ELO": "doisTercos"}},
+            {"membros": 13, "regras_por_tipo": {"ELO": "doisTercos"}, "turnos_por_tipo": {"ELO": 2}},
+        ):
+            report = evaluate_corpus_quorum([elo], quorum_config=cfg, votacoes=vote_1913)
+            rec = report["registros"][0]
+            self.assertEqual(rec["status"], "desconhecido")
+            self.assertEqual(rec["motivo"], "turnos_nao_identificados")
+            self.assertEqual(rec["turnos_exigidos"], 2)
+            self.assertEqual(report["resumo"]["atingiu"], 0)
+            self.assertEqual(report["resumo"]["desconhecido"], 1)
+
+            achados, _ = analyze_corpus([elo], {}, quorum_config=cfg, votacoes=vote_1913)
+            self.assertEqual([a for a in achados if a.categoria == "quorum_insuficiente"], [])
+
     def test_incomplete_paginated_fetch_stays_desconhecido_live_and_after_cache_reload(self) -> None:
         lc = NormaMeta(
             urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:2024-09-01;160",
