@@ -243,6 +243,100 @@ def _process_one(
     return meta.urn, None, "none"
 
 
+def extract_corpus_texts(
+    catalog: list,
+    pdf_dir: Path,
+    txt_dir: Path,
+    *,
+    skip_download: bool,
+    use_ocr: bool,
+    ocr_max_pages: int = 30,
+    reocr_bad: bool = False,
+    workers: int = 4,
+    progress: bool = False,
+    target_source_ids: set[int] | None = None,
+    dry_run: bool = False,
+    ocr_dpi: int = 220,
+    ocr_psm: int = 6,
+    ocr_engine: str = "auto",
+    ocr_grayscale: bool = False,
+    allow_eng_fallback: bool = False,
+    verified_legal_values: list[str] | None = None,
+    report_out: list[dict[str, object]] | None = None,
+) -> tuple[dict[str, ParsedNorma], set[int], dict[str, int | bool]]:
+    parsed_by_urn: dict[str, ParsedNorma] = {}
+    counts: dict[str, int | bool] = {
+        "cached": 0,
+        "pdftotext": 0,
+        "pypdf": 0,
+        "ocr": 0,
+        "reocr": 0,
+        "reocr_rejected": 0,
+        "ocr_error": 0,
+        "dry_run_accept": 0,
+        "dry_run_reject": 0,
+        "placeholder": 0,
+        "none": 0,
+        "no_pdf": 0,
+        "no_pdf_sem_url": 0,
+        "cached_none": 0,
+        "skip_download": bool(skip_download),
+    }
+    report_lock = threading.Lock()
+    usable_text_source_ids: set[int] = set()
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+        future_to_meta = {}
+        for meta in catalog:
+            is_targeted = not target_source_ids or meta.source_id in target_source_ids
+            meta_reocr = reocr_bad and is_targeted
+            meta_force_reocr = bool(target_source_ids) and meta.source_id in target_source_ids and reocr_bad
+            fut = pool.submit(
+                _process_one,
+                meta,
+                pdf_dir,
+                txt_dir,
+                skip_download,
+                use_ocr if is_targeted else False,
+                ocr_max_pages,
+                meta_reocr,
+                dry_run=dry_run,
+                force_reocr=meta_force_reocr,
+                ocr_dpi=ocr_dpi,
+                ocr_psm=ocr_psm,
+                ocr_engine=ocr_engine,
+                ocr_grayscale=ocr_grayscale,
+                allow_eng_fallback=allow_eng_fallback,
+                verified_legal_values=verified_legal_values,
+                report_out=report_out if (report_out is not None and (dry_run or use_ocr or meta_reocr)) else None,
+                report_lock=report_lock,
+            )
+            future_to_meta[fut] = meta
+        done = 0
+        for fut in as_completed(future_to_meta):
+            meta = future_to_meta[fut]
+            urn, text, method = fut.result()
+            counts[method] = int(counts.get(method, 0)) + 1
+            if method == "no_pdf" and not meta.url_pdf:
+                counts["no_pdf_sem_url"] = int(counts["no_pdf_sem_url"]) + 1
+            if text and text.strip():
+                usable_text_source_ids.add(meta.source_id)
+                if not dry_run:
+                    parsed_by_urn[urn] = parse_norma_text(
+                        text,
+                        norma_data=meta.data,
+                    )
+            done += 1
+            if progress and (done % 100 == 0 or done == len(catalog)):
+                print(
+                    f"      Processed {done}/{len(catalog)} "
+                    f"(text={len(usable_text_source_ids)}, ocr={counts['ocr']}, ocr_error={counts['ocr_error']}, "
+                    f"none={int(counts['none']) + int(counts['no_pdf'])})",
+                    flush=True,
+                )
+    counts["sem_url_pdf"] = sum(1 for m in catalog if not m.url_pdf)
+    return parsed_by_urn, usable_text_source_ids, counts
+
+
 def _run_lake_build(repo_root: Path) -> int:
     try:
         res = subprocess.run(["lake", "build"], cwd=repo_root, check=False)
@@ -480,73 +574,27 @@ def main(argv: list[str] | None = None, *, repo_root: Path | None = None) -> Non
         else catalog
     )
     print(f"[2/4] Downloading PDFs and extracting text (workers={args.workers}, ocr={use_ocr})...", flush=True)
-    parsed_by_urn: dict[str, ParsedNorma] = {}
-    counts = {
-        "cached": 0,
-        "pdftotext": 0,
-        "pypdf": 0,
-        "ocr": 0,
-        "reocr": 0,
-        "reocr_rejected": 0,
-        "ocr_error": 0,
-        "dry_run_accept": 0,
-        "dry_run_reject": 0,
-        "placeholder": 0,
-        "none": 0,
-        "no_pdf": 0,
-        "cached_none": 0,
-    }
-
     report_entries: list[dict[str, object]] = []
-    report_lock = threading.Lock()
-    usable_text_source_ids: set[int] = set()
-    with ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
-        future_to_meta = {}
-        for meta in work_catalog:
-            is_targeted = not target_source_ids or meta.source_id in target_source_ids
-            meta_reocr = args.reocr_bad and is_targeted
-            meta_force_reocr = bool(target_source_ids) and meta.source_id in target_source_ids and args.reocr_bad
-            fut = pool.submit(
-                _process_one,
-                meta,
-                pdf_dir,
-                txt_dir,
-                args.skip_download,
-                use_ocr if is_targeted else False,
-                args.ocr_max_pages,
-                meta_reocr,
-                dry_run=args.dry_run,
-                force_reocr=meta_force_reocr,
-                ocr_dpi=args.ocr_dpi,
-                ocr_psm=args.ocr_psm,
-                ocr_engine=args.ocr_engine,
-                ocr_grayscale=args.ocr_grayscale,
-                allow_eng_fallback=args.allow_eng_fallback,
-                verified_legal_values=args.verified_field,
-                report_out=report_entries if (args.dry_run or use_ocr or meta_reocr) else None,
-                report_lock=report_lock,
-            )
-            future_to_meta[fut] = meta
-        done = 0
-        for fut in as_completed(future_to_meta):
-            meta = future_to_meta[fut]
-            urn, text, method = fut.result()
-            counts[method] = counts.get(method, 0) + 1
-            if text and text.strip():
-                usable_text_source_ids.add(meta.source_id)
-                if not args.dry_run:
-                    parsed_by_urn[urn] = parse_norma_text(
-                        text,
-                        norma_data=meta.data,
-                    )
-            done += 1
-            if done % 100 == 0 or done == len(work_catalog):
-                print(
-                    f"      Processed {done}/{len(work_catalog)} "
-                    f"(text={len(usable_text_source_ids)}, ocr={counts['ocr']}, ocr_error={counts['ocr_error']}, "
-                    f"none={counts['none'] + counts['no_pdf']})",
-                    flush=True,
-                )
+    parsed_by_urn, usable_text_source_ids, counts = extract_corpus_texts(
+        work_catalog,
+        pdf_dir,
+        txt_dir,
+        skip_download=args.skip_download,
+        use_ocr=use_ocr,
+        ocr_max_pages=args.ocr_max_pages,
+        reocr_bad=args.reocr_bad,
+        workers=args.workers,
+        progress=True,
+        target_source_ids=target_source_ids,
+        dry_run=args.dry_run,
+        ocr_dpi=args.ocr_dpi,
+        ocr_psm=args.ocr_psm,
+        ocr_engine=args.ocr_engine,
+        ocr_grayscale=args.ocr_grayscale,
+        allow_eng_fallback=args.allow_eng_fallback,
+        verified_legal_values=args.verified_field,
+        report_out=report_entries,
+    )
 
     if args.dry_run:
         print(
@@ -611,7 +659,6 @@ def main(argv: list[str] | None = None, *, repo_root: Path | None = None) -> Non
         votacoes_source=votacoes_source,
         usable_text_source_ids=usable_text_source_ids,
     )
-    counts["sem_url_pdf"] = sum(1 for m in catalog if not m.url_pdf)
     summary["extracao"] = counts
     por_ano: dict[int, int] = {}
     for m in catalog:

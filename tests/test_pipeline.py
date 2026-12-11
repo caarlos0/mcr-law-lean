@@ -87,7 +87,7 @@ from scripts.legislaturas import (
     validate_prefeitos,
 )
 from scripts.parse_norma import parse_norma_text
-from scripts.run_mcr import emit_and_verify_outputs
+from scripts.run_mcr import emit_and_verify_outputs, extract_corpus_texts
 from scripts.sources.sapl import NormaMeta, save_catalog, save_votacoes_cache
 from scripts.urn import build_urn
 
@@ -1576,7 +1576,7 @@ III - terceiro.
             self.assertIn('id="modal-achados"', html)
             self.assertIn('id="audit-findings-panel"', html)
             self.assertIn("auditLawHref", html)
-            self.assertIn("parseAuditLawId", html)
+            self.assertIn("parseFindingsParams", html)
             self.assertIn("applyHashRoute", html)
 
     def test_evidence_spans_hashes_and_catalog_pointers(self) -> None:
@@ -2012,24 +2012,31 @@ III - terceiro.
             generate_site(res_dir, out_html, data_dir=root / "missing-data")
             html = out_html.read_text(encoding="utf-8")
 
-            # Primary nav order: Início, Auditoria, Catálogo
+            # Primary nav order: Início, Auditoria, Achados, Catálogo
             idx_home = html.index('id="tab-home"')
             idx_audit = html.index('id="tab-audit"')
+            idx_findings = html.index('id="tab-findings"')
             idx_cat = html.index('id="tab-catalog"')
             self.assertLess(idx_home, idx_audit)
-            self.assertLess(idx_audit, idx_cat)
+            self.assertLess(idx_audit, idx_findings)
+            self.assertLess(idx_findings, idx_cat)
 
-            # Extract Home, Audit, and shared footer blocks
+            # Extract Home, Audit, Findings, and shared footer blocks
             home_match = re.search(r'<main class="content" id="view-home">(.*?)</main>', html, re.S)
             audit_match = re.search(
                 r'<main class="content" id="view-audit"[^>]*>(.*?)</main>', html, re.S
             )
+            findings_match = re.search(
+                r'<main class="content" id="view-findings"[^>]*>(.*?)</main>', html, re.S
+            )
             foot_match = re.search(r'<footer class="site-foot">(.*?)</footer>', html, re.S)
             self.assertIsNotNone(home_match)
             self.assertIsNotNone(audit_match)
+            self.assertIsNotNone(findings_match)
             self.assertIsNotNone(foot_match)
             home_html = home_match.group(1)
             audit_html = audit_match.group(1)
+            findings_html = findings_match.group(1)
             foot_html = foot_match.group(1)
 
             # Shared footer follows the last <main>
@@ -2071,14 +2078,18 @@ III - terceiro.
             self.assertIn("não decide se uma lei é válida ou inválida", home_html)
             self.assertIn("não substitui decisão judicial", home_html)
             self.assertNotIn("Uma mesma norma pode ter múltiplos achados.", home_html)
+            self.assertNotIn(
+                "A auditoria aplica regras aos dados extraídos.",
+                audit_html,
+            )
             self.assertIn("Uma mesma norma pode ter múltiplos achados.", audit_html)
             self.assertIn(
                 'A auditoria aplica regras aos dados extraídos. Os selos indicam extração, verificação de uma proposição pelo Lean ou falta de registro. Nenhum selo garante a fidelidade do <abbr title="Portable Document Format">PDF</abbr>, <abbr title="Reconhecimento Óptico de Caracteres">OCR</abbr> ou dos metadados do <abbr title="Sistema de Apoio ao Processo Legislativo">SAPL</abbr>.',
-                audit_html,
+                findings_html,
             )
             self.assertIn('<option value="ELO">Emenda à Lei Orgânica (ELO)</option>', html)
             self.assertIn('ELO: "Emenda à Lei Orgânica"', html)
-            self.assertIn('class="btn-primary" id="home-cta-audit" href="#auditoria"', home_html)
+            self.assertIn('class="btn-primary" id="home-cta-findings" href="#achados"', home_html)
             self.assertIn('class="btn-secondary" id="home-cta-catalog" href="#catalogo"', home_html)
             self.assertNotIn("BrLaw", home_html)
 
@@ -2113,7 +2124,7 @@ III - terceiro.
                 pipeline_html,
             )
             self.assertIn(
-                '<a id="home-pipeline-audit-link" href="#auditoria">Ver achados na auditoria</a>',
+                '<a id="home-pipeline-audit-link" href="#achados">Ver achados na auditoria</a>',
                 pipeline_html,
             )
             self.assertNotIn("kernel_verified", pipeline_html)
@@ -2182,7 +2193,7 @@ III - terceiro.
             self.assertEqual(html.count('id="glossary-count"'), 1)
             self.assertNotIn('id="home-glossary-disclosure"', html)
             mains = re.findall(r"<main\b[^>]*>(.*?)</main>", html, re.S)
-            self.assertEqual(len(mains), 3)
+            self.assertEqual(len(mains), 4)
             for main_html in mains:
                 self.assertNotIn('id="glossary"', main_html)
                 self.assertNotIn('id="glossary-count"', main_html)
@@ -2194,6 +2205,7 @@ III - terceiro.
             self.assertIn("LexML URN", home_html)
             self.assertIn("decide +kernel", home_html)
             self.assertNotIn("<footer", audit_html)
+            self.assertNotIn("<footer", findings_html)
 
             # Shared footer: closed glossary disclosure plus source and repo links, no methodology block
             details_matches = re.findall(r"<details\b([^>]*)>(.*?)</details>", foot_html, re.S)
@@ -2221,8 +2233,9 @@ III - terceiro.
             self.assertIn("parseHashRoute", html)
             self.assertIn("navigateHash", html)
             self.assertIn('base === "inicio"', html)
+            self.assertIn('base === "achados"', html)
             self.assertIn('base === "catalogo"', html)
-            self.assertIn('if (activeView === "home") return;', html)
+            self.assertIn('if (activeView !== "findings" && activeView !== "catalog") return;', html)
 
     def test_back_from_catalog_closes_law_modal(self) -> None:
         node = shutil.which("node")
@@ -3124,7 +3137,7 @@ assert.equal(doc.activeElement, secondMark);
 // queued close event from outgoing modal must not cancel the new request or rewrite the new hash.
 let releaseRouteDigest;
 delayDigestGate = new Promise(r => {{ releaseRouteDigest = r; }});
-const passageHash = `#auditoria?trecho=MCR-00001:3&rev={fp}`;
+const passageHash = `#achados?trecho=MCR-00001:3&rev={fp}`;
 fireHash(passageHash);
 // Let the queued close event from the outgoing modal fire while the new digest is still pending
 await new Promise(r => setTimeout(r, 20));
@@ -3140,11 +3153,11 @@ assert.equal(crossMarks.length, 1);
 assert.equal(crossMarks[0].textContent, "<img src=x onerror=alert(1)> texto alvo.");
 assert.equal(crossMarks[0].getAttribute("data-evidence-keys"), "MCR-00001:3");
 assert.ok(crossMarks[0].classList.contains("is-selected"));
-// Close modal manually -> queued close cleans hash back to #auditoria
+// Close modal manually -> queued close cleans hash back to #achados
 getEl("law-modal").close();
 await new Promise(r => setTimeout(r, 15));
 assert.equal(getEl("law-modal").open, false);
-assert.equal(locationObj.hash, "#auditoria");
+assert.equal(locationObj.hash, "#achados");
 
 // Opening from a closed modal restores focus to the opener on close
 const opener = makeNode("A", "fake-opener");
@@ -3155,23 +3168,25 @@ assert.equal(getEl("law-modal").open, true);
 getEl("law-modal").close();
 await new Promise(r => setTimeout(r, 15));
 assert.equal(getEl("law-modal").open, false);
-assert.equal(locationObj.hash, "#auditoria");
+assert.equal(locationObj.hash, "#achados");
 assert.equal(opener.focusCalls, 1);
 
-// 4. Stale route fingerprint: no fetch, cleans hash, sets status
+// 4. Stale route fingerprint (including legacy #auditoria?...): no fetch, cleans hash to #achados, sets status
 const fetchesBeforeStale = fetchLog.length;
 fireHash("#auditoria?trecho=MCR-00001:3&rev=deadbeef0000");
 await new Promise(r => setTimeout(r, 15));
 assert.equal(getEl("law-modal").open, false);
 assert.equal(fetchLog.length, fetchesBeforeStale);
-assert.equal(locationObj.hash, "#auditoria");
+assert.equal(locationObj.hash, "#achados");
 assert.equal(getEl("audit-route-status").hidden, false);
 assert.match(getEl("audit-route-status").textContent, /não corresponde/i);
 
-// 5. Legacy ?lei= filter semantics stay intact and do not open modal
+// 5. Legacy ?lei= filter semantics stay intact, redirect to #achados?lei=101, and do not open modal
 fireHash("#auditoria?lei=101");
 assert.equal(getEl("law-modal").open, false);
+assert.equal(vm.runInContext("activeView", ctx), "findings");
 assert.equal(vm.runInContext("state.lei", ctx), 101);
+assert.equal(locationObj.hash, "#achados?lei=101");
 
 // 6. Failed shard fetch is not cached as empty map; retry succeeds, then stale SHA-256 falls back to plain text + status
 await sandbox.openLawModal(103, {{ fromCatalog: false, evidenceKey: "MCR-00003:0" }});
@@ -3206,38 +3221,38 @@ assert.equal(getEl("law-modal").open, false);
 assert.equal(getEl("modal-findings").hidden, true);
 
 // 9. Achados card norm anchors: native modal hash links (no target="_blank"), repeated-target suppression, external/plain fallbacks, zero arrows
-fireHash("#auditoria");
+fireHash("#achados");
 const cardsHtml = getEl("tbody").innerHTML;
 assert.doesNotMatch(cardsHtml, /[↗→]/);
 // Metadata-only same-origin/target finding (11401): native hash href, no target=_blank, repeated target suppressed
 assert.match(
   cardsHtml,
-  /<span class="finding-laws"><a href="#auditoria\\?norma=11401&amp;achado=MCR-00060" data-open-id="11401" data-finding-id="MCR-00060" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11401">LO 5585\\/2025<\\/a><\\/span>/
+  /<span class="finding-laws"><a href="#achados\\?norma=11401&amp;achado=MCR-00060" data-open-id="11401" data-finding-id="MCR-00060" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11401">LO 5585\\/2025<\\/a><\\/span>/
 );
 // Cross-law finding with cataloged metadata-only target (101 -> 11402): both native modal links, no target=_blank
 assert.match(
   cardsHtml,
-  /<span class="finding-laws"><a href="#auditoria\\?norma=101&amp;achado=MCR-00061" data-open-id="101" data-finding-id="MCR-00061" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101">LO 101\\/2020<\\/a> para <a href="#auditoria\\?norma=11402&amp;achado=MCR-00061" data-open-id="11402" data-finding-id="MCR-00061" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11402">LO 5586\\/2025<\\/a><\\/span>/
+  /<span class="finding-laws"><a href="#achados\\?norma=101&amp;achado=MCR-00061" data-open-id="101" data-finding-id="MCR-00061" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101">LO 101\\/2020<\\/a> para <a href="#achados\\?norma=11402&amp;achado=MCR-00061" data-open-id="11402" data-finding-id="MCR-00061" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11402">LO 5586\\/2025<\\/a><\\/span>/
 );
 // Same label but distinct catalog IDs (11401 -> 11403): target is NOT suppressed
 assert.match(
   cardsHtml,
-  /<span class="finding-laws"><a href="#auditoria\\?norma=11401&amp;achado=MCR-00062" data-open-id="11401" data-finding-id="MCR-00062" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11401">LO 5585\\/2025<\\/a> para <a href="#auditoria\\?norma=11403&amp;achado=MCR-00062" data-open-id="11403" data-finding-id="MCR-00062" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11403">LO 5585\\/2025<\\/a><\\/span>/
+  /<span class="finding-laws"><a href="#achados\\?norma=11401&amp;achado=MCR-00062" data-open-id="11401" data-finding-id="MCR-00062" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11401">LO 5585\\/2025<\\/a> para <a href="#achados\\?norma=11403&amp;achado=MCR-00062" data-open-id="11403" data-finding-id="MCR-00062" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11403">LO 5585\\/2025<\\/a><\\/span>/
 );
 // Truly unresolved external target keeps external href + target=_blank
 assert.match(
   cardsHtml,
-  /<span class="finding-laws"><a href="#auditoria\\?norma=101&amp;achado=MCR-00063" data-open-id="101" data-finding-id="MCR-00063" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101">LO 101\\/2020<\\/a> para <a href="https:\\/\\/external\\.example\\.org\\/norma\\/999" target="_blank" rel="noopener noreferrer">LO 999\\/1999<\\/a><\\/span>/
+  /<span class="finding-laws"><a href="#achados\\?norma=101&amp;achado=MCR-00063" data-open-id="101" data-finding-id="MCR-00063" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101">LO 101\\/2020<\\/a> para <a href="https:\\/\\/external\\.example\\.org\\/norma\\/999" target="_blank" rel="noopener noreferrer">LO 999\\/1999<\\/a><\\/span>/
 );
 // Unresolved target with no URL renders plain text
 assert.match(
   cardsHtml,
-  /<span class="finding-laws"><a href="#auditoria\\?norma=101&amp;achado=MCR-00064" data-open-id="101" data-finding-id="MCR-00064" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101">LO 101\\/2020<\\/a> para LO 888\\/1998<\\/span>/
+  /<span class="finding-laws"><a href="#achados\\?norma=101&amp;achado=MCR-00064" data-open-id="101" data-finding-id="MCR-00064" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101">LO 101\\/2020<\\/a> para LO 888\\/1998<\\/span>/
 );
 // Exact-URL fallback resolves origin (11401) and target (11402) modal links
 assert.match(
   cardsHtml,
-  /<span class="finding-laws"><a href="#auditoria\\?norma=11401&amp;achado=MCR-00065" data-open-id="11401" data-finding-id="MCR-00065" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11401">LO 5585\\/2025<\\/a> para <a href="#auditoria\\?norma=11402&amp;achado=MCR-00065" data-open-id="11402" data-finding-id="MCR-00065" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11402">LO 5586\\/2025<\\/a><\\/span>/
+  /<span class="finding-laws"><a href="#achados\\?norma=11401&amp;achado=MCR-00065" data-open-id="11401" data-finding-id="MCR-00065" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11401">LO 5585\\/2025<\\/a> para <a href="#achados\\?norma=11402&amp;achado=MCR-00065" data-open-id="11402" data-finding-id="MCR-00065" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11402">LO 5586\\/2025<\\/a><\\/span>/
 );
 // Ambiguous URN and shared catalog URL fall back to external links (never guessed)
 assert.match(
@@ -3246,10 +3261,10 @@ assert.match(
 );
 
 // 10. Plain click, in-place open preserving filters/page & #tbody, user close stripping norma/achado, Back, same-hash reopen, modified clicks, cold load, invalid IDs
-fireHash("#auditoria?sev=high");
-vm.runInContext('state.q = "5585"; state.page = 2;', ctx);
+fireHash("#achados?sev=high&q=5585");
+vm.runInContext('state.page = 2;', ctx);
 const tbodyEl = getEl("tbody");
-const normHref = "#auditoria?norma=11401&achado=MCR-00060";
+const normHref = "#achados?sev=high&q=5585&norma=11401&achado=MCR-00060";
 const mockNormLink = makeNode("A", "norm-link-11401");
 mockNormLink.dataset = {{ openId: "11401", findingId: "MCR-00060", saplUrl: "https://example.org/norma/11401" }};
 mockNormLink.textContent = "LO 5585/2025";
@@ -3293,11 +3308,11 @@ assert.match(getEl("modal-title").textContent, /LO 5585\\/2025/);
 assert.equal(getEl("modal-sapl").href, "https://example.org/norma/11401");
 assert.match(body.textContent, /Texto não extraído/);
 
-// User close strips norma/achado preserving underlying audit facet (#auditoria?sev=high) and restores focus
+// User close strips norma/achado preserving underlying findings facets (#achados?sev=high&q=5585) and restores focus
 getEl("law-modal").close();
 await new Promise(r => setTimeout(r, 20));
 assert.equal(getEl("law-modal").open, false);
-assert.equal(locationObj.hash, "#auditoria?sev=high");
+assert.equal(locationObj.hash, "#achados?sev=high&q=5585");
 assert.equal(vm.runInContext("state.page", ctx), 2);
 assert.equal(mockNormLink.focusCalls, 1);
 
@@ -3317,45 +3332,46 @@ assert.equal(getEl("law-modal").open, true);
 const writesBeforeBack = tbodyEl.innerHTMLWrites;
 const htmlBeforeBack = tbodyEl.innerHTML;
 const focusBeforeBack = mockNormLink.focusCalls;
-fireHash("#auditoria?sev=high");
+fireHash("#achados?sev=high&q=5585");
 await new Promise(r => setTimeout(r, 20));
 assert.equal(getEl("law-modal").open, false);
-assert.equal(locationObj.hash, "#auditoria?sev=high");
+assert.equal(locationObj.hash, "#achados?sev=high&q=5585");
 assert.equal(vm.runInContext("pendingRouteCloses", ctx), 0);
 assert.equal(vm.runInContext("state.sev", ctx), "high");
 assert.equal(vm.runInContext("state.q", ctx), "5585");
 assert.equal(vm.runInContext("state.page", ctx), 2);
-assert.equal(tbodyEl.innerHTMLWrites, writesBeforeBack, "Back to unchanged audit facets must not rewrite #tbody");
-assert.equal(tbodyEl.innerHTML, htmlBeforeBack, "Back to unchanged audit facets must keep card DOM intact");
+assert.equal(tbodyEl.innerHTMLWrites, writesBeforeBack, "Back to unchanged findings facets must not rewrite #tbody");
+assert.equal(tbodyEl.innerHTML, htmlBeforeBack, "Back to unchanged findings facets must keep card DOM intact");
 assert.equal(mockNormLink.focusCalls, focusBeforeBack + 1, "Back dismissal must return focus to opener");
 
-// Cold load from #inicio enters #auditoria first and opens cataloged metadata-only target modal (11402)
+// Cold load from #inicio via legacy #auditoria?... enters #achados first, normalizes hash, and opens cataloged metadata-only target modal (11402)
 fireHash("#inicio");
 assert.equal(vm.runInContext("activeView", ctx), "home");
 fireHash("#auditoria?sev=high&norma=11402&achado=MCR-00061");
 await new Promise(r => setTimeout(r, 20));
-assert.equal(vm.runInContext("activeView", ctx), "audit");
+assert.equal(vm.runInContext("activeView", ctx), "findings");
+assert.equal(locationObj.hash, "#achados?sev=high&norma=11402&achado=MCR-00061");
 assert.equal(vm.runInContext("state.sev", ctx), "high");
 assert.equal(getEl("law-modal").open, true);
 assert.match(getEl("modal-title").textContent, /LO 5586\\/2025/);
 getEl("law-modal").close();
 await new Promise(r => setTimeout(r, 20));
-assert.equal(locationObj.hash, "#auditoria?sev=high");
+assert.equal(locationObj.hash, "#achados?sev=high");
 
 // Invalid norma IDs are rejected without opening modal or fetching
 const fetchesBeforeInvalid = fetchLog.length;
 for (const badHash of [
-  "#auditoria?norma=0",
-  "#auditoria?norma=-1",
-  "#auditoria?norma=abc",
-  "#auditoria?norma=999999",
-  "#auditoria?norma=9007199254740992",
+  "#achados?norma=0",
+  "#achados?norma=-1",
+  "#achados?norma=abc",
+  "#achados?norma=999999",
+  "#achados?norma=9007199254740992",
 ]) {{
   fireHash(badHash);
   await new Promise(r => setTimeout(r, 10));
   assert.equal(getEl("law-modal").open, false, `bad hash must not open modal: ${{badHash}}`);
   assert.equal(fetchLog.length, fetchesBeforeInvalid, `bad hash must not fetch: ${{badHash}}`);
-  assert.equal(locationObj.hash, "#auditoria");
+  assert.equal(locationObj.hash, "#achados");
 }}
 """,
                 encoding="utf-8",
@@ -3388,17 +3404,29 @@ for (const badHash of [
 
             self.assertEqual(html.count('<section class="charts-grid">'), 1)
             self.assertNotIn('<section class="grid-2">', html)
+            self.assertNotIn('<div class="charts-stack">', html)
 
-            grid_match = re.search(r'<section class="charts-grid">(.*?)</section>', html, re.S)
+            audit_match = re.search(
+                r'<main class="content" id="view-audit"[^>]*>(.*?)</main>', html, re.S
+            )
+            self.assertIsNotNone(audit_match)
+            audit_html = audit_match.group(1)
+
+            grid_match = re.search(r'<section class="charts-grid">(.*?)</section>', audit_html, re.S)
             self.assertIsNotNone(grid_match)
             grid_html = grid_match.group(1)
 
+            # Band order in #view-audit: full-width year chart -> 2-col donuts -> full-width legislature chart
+            year_pos = audit_html.find('id="year-chart"')
+            grid_pos = audit_html.find('<section class="charts-grid">')
             cat_pos = grid_html.find('id="cat-chart"')
-            stack_pos = grid_html.find('<div class="charts-stack">')
-            year_pos = grid_html.find('id="year-chart"')
             ext_pos = grid_html.find('id="extraction-chart"')
-            self.assertTrue(0 < cat_pos < stack_pos < year_pos < ext_pos)
-            self.assertIn("Leis publicadas e achados por ano", grid_html)
+            leg_pos = audit_html.find('id="legislature-chart"')
+            self.assertTrue(0 < year_pos < grid_pos < leg_pos)
+            self.assertTrue(0 < cat_pos < ext_pos)
+            self.assertIn("Leis publicadas e achados por ano", audit_html)
+            self.assertNotIn('id="stats"', audit_html)
+            self.assertNotIn('id="audit-findings-panel"', audit_html)
             self.assertNotIn("laws-year-chart", html)
             self.assertNotIn("laws-year-meta", html)
             self.assertNotIn("renderLawsByYearChart", html)
@@ -3407,22 +3435,12 @@ for (const badHash of [
             # Tooltip must live outside clipping .panel containers (after </main> / .shell)
             tooltip_pos = html.find('id="year-tooltip"')
             shell_end_pos = html.find('id="law-modal"')
-            self.assertTrue(0 < grid_match.end() < tooltip_pos < shell_end_pos)
+            self.assertTrue(0 < audit_match.end() < tooltip_pos < shell_end_pos)
 
             grid_css = re.search(r"\.charts-grid\s*\{([^}]*)\}", html)
             self.assertIsNotNone(grid_css)
             self.assertIn("align-items: stretch;", grid_css.group(1))
             self.assertNotIn("align-items: start;", grid_css.group(1))
-
-            stack_css = re.search(r"\.charts-stack\s*\{([^}]*)\}", html)
-            self.assertIsNotNone(stack_css)
-            self.assertIn("display: flex;", stack_css.group(1))
-            self.assertIn("flex-direction: column;", stack_css.group(1))
-            self.assertIn("height: 100%;", stack_css.group(1))
-
-            year_panel_css = re.search(r"\.year-panel\s*\{([^}]*)\}", html)
-            self.assertIsNotNone(year_panel_css)
-            self.assertIn("flex: 1;", year_panel_css.group(1))
 
             stats_css = re.search(r"\.stats\s*\{([^}]*)\}", html)
             self.assertIsNotNone(stats_css)
@@ -3435,22 +3453,11 @@ for (const badHash of [
                 r"\.charts-grid[^{]*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\);",
             )
 
-            cat_row_css = re.search(r"\.cat-row\s*\{([^}]*)\}", html)
-            self.assertIsNotNone(cat_row_css)
-            self.assertNotIn("150px", cat_row_css.group(1))
-            self.assertIn("minmax(0, 3fr)", cat_row_css.group(1))
-            self.assertIn("minmax(0, 2fr)", cat_row_css.group(1))
-
-            cat_name_css = re.search(r"\.cat-name\s*\{([^}]*)\}", html)
-            self.assertIsNotNone(cat_name_css)
-            self.assertIn("overflow-wrap: anywhere;", cat_name_css.group(1))
-            self.assertNotIn("white-space: nowrap", cat_name_css.group(1))
-            self.assertNotIn("overflow: hidden", cat_name_css.group(1))
-            self.assertNotIn("text-overflow: ellipsis", cat_name_css.group(1))
-
-            media_480 = re.search(r"@media\s*\(max-width:\s*480px\)\s*\{(.*?)\n    \}", html, re.S)
-            self.assertIsNotNone(media_480)
-            self.assertIn("grid-column: 1 / -1; grid-row: 2;", media_480.group(1))
+            donut_label_css = re.search(r"\.donut-label\s*\{([^}]*)\}", html)
+            self.assertIsNotNone(donut_label_css)
+            self.assertIn("overflow-wrap: anywhere;", donut_label_css.group(1))
+            self.assertNotIn("white-space: nowrap", donut_label_css.group(1))
+            self.assertNotIn("text-overflow: ellipsis", donut_label_css.group(1))
 
     def test_combined_year_chart_behavior(self) -> None:
         node = shutil.which("node")
@@ -3745,28 +3752,32 @@ const plain = v => JSON.parse(JSON.stringify(v));
   let groups = svg.querySelectorAll(".year-group");
   assert.equal(groups.length, 4);
 
-  // Clicking catalog-only year (2019) shows tooltip without filtering
+  // Clicking catalog-only year (2019) shows tooltip without navigating
   groups[0].dispatchEvent("click");
   assert.equal(getAno(), 0);
+  assert.equal(sandbox.location.hash, "#auditoria");
   assert.equal(getEl("year-tooltip").hidden, false);
   assert.match(getEl("year-tooltip").innerHTML, /2019/);
 
-  // Clicking year with findings (2020) toggles state.ano filter
+  // Clicking year with findings (2020) navigates to #achados?ano=2020 (charts stay unfiltered on Auditoria)
   groups[1].dispatchEvent("click");
-  assert.equal(getAno(), 2020);
+  assert.equal(sandbox.location.hash, "#achados?ano=2020");
   assert.equal(sandbox.buildYearTimelineData().years.length, 4);
-  groups = svg.querySelectorAll(".year-group");
-  assert.equal(groups[1].classList.contains("is-selected"), true);
-  assert.equal(groups[0].classList.contains("is-dimmed"), true);
 
-  // Hover + Escape dismisses tooltip while keeping active year filter
+  // Return to Auditoria to test hover/Escape and keyboard navigation
+  sandbox.location.hash = "#auditoria";
+  sandbox.applyHashRoute("#auditoria");
+  groups = svg.querySelectorAll(".year-group");
+  assert.equal(groups[1].classList.contains("is-selected"), false);
+  assert.equal(groups[0].classList.contains("is-dimmed"), false);
+
+  // Hover + Escape dismisses tooltip
   groups[1].dispatchEvent("mouseenter", {{ clientX: 250, clientY: 300 }});
   assert.equal(getEl("year-tooltip").hidden, false);
   sandbox.document.dispatchEvent("keydown", {{ key: "Escape", preventDefault() {{}} }});
   assert.equal(getEl("year-tooltip").hidden, true);
-  assert.equal(getAno(), 2020);
 
-  // Keyboard navigation: ArrowRight / ArrowLeft / Home / End and Enter/Space toggle
+  // Keyboard navigation: ArrowRight / ArrowLeft / Home / End and Enter/Space drill-down
   groups[1].dispatchEvent("keydown", {{ key: "ArrowRight", preventDefault() {{}} }});
   assert.equal(sandbox.document.activeElement.dataset.ano, "2021");
   groups[2].dispatchEvent("keydown", {{ key: "ArrowLeft", preventDefault() {{}} }});
@@ -3778,25 +3789,28 @@ const plain = v => JSON.parse(JSON.stringify(v));
   groups[0].dispatchEvent("keydown", {{ key: "ArrowRight", preventDefault() {{}} }});
   assert.equal(sandbox.document.activeElement.dataset.ano, "2020");
 
-  // Pressing Enter on 2020 toggles filter off
+  // Pressing Enter on 2020 navigates to #achados?ano=2020
   groups[1].dispatchEvent("keydown", {{ key: "Enter", preventDefault() {{}} }});
-  assert.equal(getAno(), 0);
+  assert.equal(sandbox.location.hash, "#achados?ano=2020");
 
-  // Pressing Space on 2022 toggles filter on
+  // Pressing Space on 2022 navigates to #achados?ano=2022
+  sandbox.location.hash = "#auditoria";
+  sandbox.applyHashRoute("#auditoria");
   groups = svg.querySelectorAll(".year-group");
   groups[3].dispatchEvent("keydown", {{ key: " ", preventDefault() {{}} }});
-  assert.equal(getAno(), 2022);
+  assert.equal(sandbox.location.hash, "#achados?ano=2022");
 
-  // Touchstart -> click on a year with findings applies filter AND keeps tooltip visible with counts/ratio
+  // Touchstart -> click on a year with findings navigates to #achados?ano=2020
+  sandbox.location.hash = "#auditoria";
+  sandbox.applyHashRoute("#auditoria");
   groups = svg.querySelectorAll(".year-group");
   groups[1].dispatchEvent("touchstart");
   groups[1].dispatchEvent("click");
-  assert.equal(getAno(), 2020);
-  assert.equal(getEl("year-tooltip").hidden, false);
-  assert.match(getEl("year-tooltip").innerHTML, /2020/);
-  assert.match(getEl("year-tooltip").innerHTML, /0,25/);
+  assert.equal(sandbox.location.hash, "#achados?ano=2020");
 
   // Resize preserves focused year on the replacement group so next arrow key keeps navigating years
+  sandbox.location.hash = "#auditoria";
+  sandbox.applyHashRoute("#auditoria");
   groups = svg.querySelectorAll(".year-group");
   groups[2].focus();
   const oldFocused = sandbox.document.activeElement;
@@ -3923,14 +3937,12 @@ const plain = v => JSON.parse(JSON.stringify(v));
             mobile_nav_match = re.search(r"@media\s*\(max-width:\s*640px\)\s*\{(.*?)\n    \}", css, re.S)
             self.assertIsNotNone(mobile_nav_match)
             mobile_nav_css = mobile_nav_match.group(1)
-            self.assertRegex(mobile_nav_css, r"\.nav-pill\s*\{[^}]*border-radius:\s*var\(--radius-pill\);")
+            self.assertRegex(mobile_nav_css, r"\.nav-pill\s*\{[^}]*border-radius:\s*var\(--radius-panel\);")
             self.assertRegex(mobile_nav_css, r"\.nav-pill\s*\{[^}]*padding:\s*5px;")
-            self.assertRegex(mobile_nav_css, r"\.nav-pill\s*\{[^}]*flex-wrap:\s*nowrap;")
-            self.assertRegex(mobile_nav_css, r"\.nav-links\s*\{[^}]*flex-wrap:\s*nowrap;")
-            self.assertRegex(mobile_nav_css, r"\.nav-links\s*\{[^}]*overflow-x:\s*auto;")
+            self.assertRegex(mobile_nav_css, r"\.nav-links\s*\{[^}]*flex-wrap:\s*wrap;")
+            self.assertRegex(mobile_nav_css, r"\.nav-link\s*\{[^}]*flex:\s*1 1 calc\(50% - 4px\);")
             self.assertRegex(mobile_nav_css, r"\.nav-link\s*\{[^}]*min-height:\s*44px;")
             self.assertRegex(mobile_nav_css, r"\.nav-link:focus-visible\s*\{[^}]*outline-offset:\s*-2px;")
-            self.assertNotRegex(css, r"\.nav-pill\s*\{[^}]*border-radius:\s*var\(--radius-panel\);")
             self.assertNotRegex(css, r"\.nav-link\.active\s*\{[^}]*text-decoration:\s*underline;")
             self.assertNotRegex(css, r"\.home-hero\s+h1\s*\{[^}]*max-width:")
             self.assertNotRegex(css, r"\.home-lead\s*\{[^}]*max-width:")
@@ -3984,7 +3996,7 @@ const plain = v => JSON.parse(JSON.stringify(v));
                 block = re.search(rf"{sel}\s*\{{([^}}]*)\}}", css)
                 self.assertIsNotNone(block)
                 self.assertNotIn("border-top:", block.group(1))
-            self.assertRegex(css, r"#stats\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);")
+            self.assertNotIn('id="stats"', html)
 
             # Framed Home legislature panel, story panel, and method cards; closed-by-default 1-column glossary in footer
             self.assertIn('<section class="home-legislature" id="home-legislature-panel"', html)
@@ -4089,8 +4101,8 @@ const plain = v => JSON.parse(JSON.stringify(v));
                             f"Unexpected ch/ex cap in {prop_name}: {val.strip()} for {matched}",
                         )
 
-            # Consistent dropdown toolbars above tables in both Auditoria and Catálogo
-            for el_id in ("audit-cat", "audit-sev", "audit-tipo", "audit-ano", "q", "law-tema", "law-tipo", "law-ano", "law-status", "law-q"):
+            # Consistent dropdown toolbars above tables in both Achados and Catálogo
+            for el_id in ("audit-cat", "audit-sev", "audit-leg", "audit-tipo", "audit-ano", "q", "law-tema", "law-tipo", "law-ano", "law-status", "law-q"):
                 self.assertIn(f'id="{el_id}"', html)
             self.assertLess(html.index('id="audit-cat"'), html.index('id="tbody"'))
             self.assertLess(html.index('id="audit-sev"'), html.index('id="tbody"'))
@@ -4257,7 +4269,7 @@ const plain = v => JSON.parse(JSON.stringify(v));
             no_cat_html = docs_dir / "no-cat.html"
             generate_site(res_dir, no_cat_html, data_dir=root / "missing-data")
             self.assertIn(
-                '<a id="home-pipeline-audit-link" href="#auditoria?categoria=data_impossivel&amp;tipo=LO&amp;ano=1989">Ver achados na auditoria</a>',
+                '<a id="home-pipeline-audit-link" href="#achados?categoria=data_impossivel&amp;tipo=LO&amp;ano=1989">Ver achados na auditoria</a>',
                 no_cat_html.read_text(encoding="utf-8"),
             )
 
@@ -4271,7 +4283,7 @@ const plain = v => JSON.parse(JSON.stringify(v));
             )
             self.assertIsNotNone(link_match)
             scoped_href = link_match.group(1)
-            self.assertEqual(scoped_href, "#auditoria?lei=12952&amp;categoria=data_impossivel")
+            self.assertEqual(scoped_href, "#achados?lei=12952&amp;categoria=data_impossivel")
             scoped_hash = html_unescape(scoped_href)
 
             data_match = re.search(
@@ -4344,7 +4356,7 @@ for (const id of ["law-modal"]) getEl(id, "DIALOG");
 
 const winListeners = new Map();
 const docListeners = new Map();
-const loc = {{ hash: "#auditoria" }};
+const loc = {{ hash: "#achados" }};
 const sandbox = {{
   console,
   URLSearchParams,
@@ -4406,12 +4418,13 @@ assert.doesNotMatch(getEl("tbody").innerHTML, /31 de novembro de 1989/);
 loc.hash = "#inicio";
 sandbox.window.dispatchEvent("hashchange");
 assert.equal(getEl("view-home").style.display, "");
-assert.equal(getEl("view-audit").style.display, "none");
+assert.equal(getEl("view-findings").style.display, "none");
 
-// 3. Follow the pipeline example's scoped Audit link
+// 3. Follow the pipeline example's scoped Findings link
 loc.hash = {json.dumps(scoped_hash)};
 sandbox.window.dispatchEvent("hashchange");
-assert.equal(getEl("view-audit").style.display, "");
+assert.equal(getEl("view-findings").style.display, "");
+assert.equal(getEl("view-audit").style.display, "none");
 assert.equal(qEl.value, "");
 assert.equal(getEl("match-count").textContent, "1 / 2");
 assert.match(getEl("tbody").innerHTML, /31 de novembro de 1989/);
@@ -4724,21 +4737,9 @@ function runApp(opts = {{}}) {{
   assert.equal(targets[0].textContent, "120");
   assert.equal(targets[3].textContent, "105");
 }}
+// 3. Achados dropdown filters, pagination (10/page), chips, clear-all, deep links, and search isolation
 {{
-  const app = runApp({{ hash: "#auditoria", reducedMotion: false }});
-  const io = app.ioInstances[app.ioInstances.length - 1];
-  const targets = app.getEl("stats").querySelectorAll("[data-count-target]");
-  assert.equal(targets.length, 1);
-  io.cb(targets.map(target => ({{ isIntersecting: true, target }})));
-  assert.equal(targets[0].textContent, "0");
-  app.flushRaf(200);
-  app.flushRaf(600);
-  assert.equal(targets[0].textContent, "105");
-}}
-
-// 3. Auditoria dropdown filters, pagination (10/page), chips, clear-all, deep links, and search isolation
-{{
-  const app = runApp({{ hash: "#auditoria" }});
+  const app = runApp({{ hash: "#achados" }});
   const catSel = app.getEl("audit-cat");
   const tipoSel = app.getEl("audit-tipo");
   const anoSel = app.getEl("audit-ano");
@@ -4760,7 +4761,7 @@ function runApp(opts = {{}}) {{
   assert.equal(app.getEl("page-info").textContent, "Página 1 / 11");
   assert.equal(app.getEl("prev-btn").disabled, true);
   assert.equal(app.getEl("next-btn").disabled, false);
-  assert.equal(app.sandbox.location.hash, "#auditoria");
+  assert.equal(app.sandbox.location.hash, "#achados");
 
   // Advance to page 2 (105 rows -> 11 pages at 10/page) without changing hash
   app.getEl("next-btn").dispatchEvent("click");
@@ -4769,7 +4770,7 @@ function runApp(opts = {{}}) {{
   assert.equal(app.getEl("page-info").textContent, "Página 2 / 11");
   assert.equal(app.getEl("prev-btn").disabled, false);
   assert.equal(app.getEl("next-btn").disabled, false);
-  assert.equal(app.sandbox.location.hash, "#auditoria");
+  assert.equal(app.sandbox.location.hash, "#achados");
 
   // Previous button returns to page 1 without changing hash
   app.getEl("prev-btn").dispatchEvent("click");
@@ -4778,7 +4779,7 @@ function runApp(opts = {{}}) {{
   assert.equal(app.getEl("page-info").textContent, "Página 1 / 11");
   assert.equal(app.getEl("prev-btn").disabled, true);
   assert.equal(app.getEl("next-btn").disabled, false);
-  assert.equal(app.sandbox.location.hash, "#auditoria");
+  assert.equal(app.sandbox.location.hash, "#achados");
 
   // Advance to last partial page (page 11 -> 5 rows)
   for (let p = 1; p < 11; p++) app.getEl("next-btn").dispatchEvent("click");
@@ -4787,7 +4788,7 @@ function runApp(opts = {{}}) {{
   assert.equal(app.getEl("page-info").textContent, "Página 11 / 11");
   assert.equal(app.getEl("prev-btn").disabled, false);
   assert.equal(app.getEl("next-btn").disabled, true);
-  assert.equal(app.sandbox.location.hash, "#auditoria");
+  assert.equal(app.sandbox.location.hash, "#achados");
 
   // From page 2, applying a filter with >10 remaining matches (53 LO rows -> 6 pages) resets page to 1
   app.evalExpr("state.page = 2; renderTable();");
@@ -4840,21 +4841,25 @@ function runApp(opts = {{}}) {{
   assert.equal(tipoSel.value, "");
   assert.equal(anoSel.value, "0");
 
-  // Deep-link canonicalization & query parsing
+  // Legacy #auditoria?... deep-link canonicalization to #achados?... & query parsing
   app.sandbox.location.hash = "#auditoria?categoria=lacuna_numeracao&tipo=LC&ano=2021";
   app.sandbox.window.dispatchEvent("hashchange");
+  assert.equal(app.evalExpr("activeView"), "findings");
   assert.equal(app.evalExpr("state.cat"), "lacuna_numeracao");
   assert.equal(app.evalExpr("state.tipo"), "LC");
   assert.equal(app.evalExpr("state.ano"), 2021);
+  assert.equal(app.sandbox.location.hash, "#achados?cat=lacuna_numeracao&tipo=LC&ano=2021");
 
-  // Invalid query params canonicalize cleanly
+  // Invalid query params canonicalize cleanly to #achados
   app.sandbox.location.hash = "#auditoria?categoria=nao_existe&ano=abc";
   app.sandbox.window.dispatchEvent("hashchange");
+  assert.equal(app.evalExpr("activeView"), "findings");
   assert.equal(app.evalExpr("state.cat"), "");
   assert.equal(app.evalExpr("state.ano"), 0);
+  assert.equal(app.sandbox.location.hash, "#achados");
 
-  // Law-scoped deep link preserves ?lei= when changing Auditoria dropdowns and restores on reload
-  app.sandbox.location.hash = "#auditoria?lei=1001";
+  // Law-scoped deep link preserves ?lei= when changing Achados dropdowns and restores on reload
+  app.sandbox.location.hash = "#achados?lei=1001";
   app.sandbox.window.dispatchEvent("hashchange");
   assert.equal(app.evalExpr("state.lei"), 1001);
   catSel.value = "lacuna_numeracao";
@@ -4863,7 +4868,7 @@ function runApp(opts = {{}}) {{
   tipoSel.dispatchEvent("change", {{ target: tipoSel }});
   assert.equal(app.evalExpr("state.lei"), 1001);
   const scopedHash = app.sandbox.location.hash;
-  assert.equal(scopedHash, "#auditoria?lei=1001&categoria=lacuna_numeracao&tipo=LO");
+  assert.equal(scopedHash, "#achados?lei=1001&cat=lacuna_numeracao&tipo=LO");
 
   const reloaded = runApp({{ hash: scopedHash }});
   assert.equal(reloaded.evalExpr("state.lei"), 1001);
@@ -4876,11 +4881,11 @@ function runApp(opts = {{}}) {{
   assert.ok(leiClearBtn);
   leiClearBtn.dispatchEvent("click");
   assert.equal(reloaded.evalExpr("state.lei"), 0);
-  assert.equal(reloaded.sandbox.location.hash, "#auditoria?categoria=lacuna_numeracao&tipo=LO");
+  assert.equal(reloaded.sandbox.location.hash, "#achados?cat=lacuna_numeracao&tipo=LO");
   reloaded.getEl("clear-all").dispatchEvent("click");
-  assert.equal(reloaded.sandbox.location.hash, "#auditoria");
+  assert.equal(reloaded.sandbox.location.hash, "#achados");
 
-  // Isolation between Auditoria #q and Catálogo #law-q
+  // Isolation between Achados #q and Catálogo #law-q
   app.getEl("q").value = "audit-only";
   app.getEl("q").dispatchEvent("input", {{ target: app.getEl("q") }});
   app.getEl("law-q").value = "catalog-only";
@@ -5790,7 +5795,7 @@ function getEl(id) {{
 
 getEl("law-data").textContent = {json.dumps(data_match.group(1))};
 
-const locationObj = {{ hash: "#auditoria" }};
+const locationObj = {{ hash: "#achados" }};
 const sandbox = {{
   console,
   URLSearchParams,
@@ -5826,7 +5831,7 @@ const auditHtml = getEl("tbody").innerHTML;
 assert.doesNotMatch(auditHtml, /→/);
 assert.match(
   auditHtml,
-  /<a href="#auditoria\\?norma=101&amp;achado=MCR-00001" data-open-id="101" data-finding-id="MCR-00001" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101">LO 100\\/2020<\\/a> para <a href="https:\\/\\/example\\.org\\/norma\\/10" target="_blank" rel="noopener noreferrer">LO 10\\/2010<\\/a>/
+  /<a href="#achados\\?norma=101&amp;achado=MCR-00001" data-open-id="101" data-finding-id="MCR-00001" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101">LO 100\\/2020<\\/a> para <a href="https:\\/\\/example\\.org\\/norma\\/10" target="_blank" rel="noopener noreferrer">LO 10\\/2010<\\/a>/
 );
 
 // 2. Catálogo renders NORMA anchor with catalog-law-link class
@@ -8525,7 +8530,7 @@ function runApp(opts = {{}}) {{
   }};
 }}
 
-// 1. Home renders 4 KPI tiles (with passive spans + clickable '36 críticos'); Auditoria #stats renders only Achados tile; no .stat-sub subtitles
+// 1. Home renders 4 KPI tiles (with passive spans + clickable '36 críticos' linking to #achados?sev=high); Auditoria has no #stats; no .stat-sub subtitles
 {{
   const droppedSubtitles = [
     "stat-sub",
@@ -8539,17 +8544,12 @@ function runApp(opts = {{}}) {{
   ];
   const app = runApp({{ hash: "#inicio" }});
   const homeHtml = app.getEl("home-stats").innerHTML;
-  const auditHtml = app.getEl("stats").innerHTML;
   assert.equal([...homeHtml.matchAll(/class="stat"/g)].length, 4);
-  assert.equal([...auditHtml.matchAll(/class="stat"/g)].length, 1);
   assert.match(homeHtml, /<span class="delta neu">SAPL<\\/span>/);
-  assert.doesNotMatch(auditHtml, /Normas no catálogo|Textos extraídos|Normas revogadas|>SAPL</);
-  for (const [id, html] of [["home-stats", homeHtml], ["stats", auditHtml]]) {{
-    assert.match(html, /<a class="delta neg delta-link" href="#auditoria\\?sev=high"[^>]*>36 críticos<\\/a>/);
-    assert.doesNotMatch(html, /[↗→]/);
-    for (const s of droppedSubtitles) {{
-      assert.equal(html.includes(s), false, `${{id}} must not render ${{s}}`);
-    }}
+  assert.match(homeHtml, /<a class="delta neg delta-link" href="#achados\\?sev=high"[^>]*>36 críticos<\\/a>/);
+  assert.doesNotMatch(homeHtml, /[↗→]/);
+  for (const s of droppedSubtitles) {{
+    assert.equal(homeHtml.includes(s), false, `home-stats must not render ${{s}}`);
   }}
 
   // OCR extraction + structurally_checked payload also renders without .stat-sub or OCR subtitle
@@ -8560,30 +8560,25 @@ function runApp(opts = {{}}) {{
     rows: parsedPayload.rows.map(r => ({{ ...r, evidencia: "structurally_checked" }})),
   }});
   const ocrApp = runApp({{ hash: "#inicio", payload: ocrPayload }});
-  for (const id of ["home-stats", "stats"]) {{
-    const html = ocrApp.getEl(id).innerHTML;
-    for (const s of droppedSubtitles) {{
-      assert.equal(html.includes(s), false, `${{id}} (OCR) must not render ${{s}}`);
-    }}
+  const ocrHtml = ocrApp.getEl("home-stats").innerHTML;
+  for (const s of droppedSubtitles) {{
+    assert.equal(ocrHtml.includes(s), false, `home-stats (OCR) must not render ${{s}}`);
   }}
 
-  // 0 críticos stays a passive span in both Home (4 tiles) and Auditoria (1 tile)
+  // 0 críticos stays a passive span in Home (4 tiles)
   const zeroApp = runApp({{ hash: "#inicio", payload: ZERO_PAYLOAD }});
-  assert.equal([...zeroApp.getEl("home-stats").innerHTML.matchAll(/class="stat"/g)].length, 4);
-  assert.equal([...zeroApp.getEl("stats").innerHTML.matchAll(/class="stat"/g)].length, 1);
-  for (const id of ["home-stats", "stats"]) {{
-    const html = zeroApp.getEl(id).innerHTML;
-    assert.match(html, /<span class="delta pos">0 críticos<\\/span>/);
-    assert.doesNotMatch(html, /delta-link/);
-    for (const s of droppedSubtitles) {{
-      assert.equal(html.includes(s), false, `${{id}} (zero) must not render ${{s}}`);
-    }}
+  const zeroHtml = zeroApp.getEl("home-stats").innerHTML;
+  assert.equal([...zeroHtml.matchAll(/class="stat"/g)].length, 4);
+  assert.match(zeroHtml, /<span class="delta pos">0 críticos<\\/span>/);
+  assert.doesNotMatch(zeroHtml, /delta-link/);
+  for (const s of droppedSubtitles) {{
+    assert.equal(zeroHtml.includes(s), false, `home-stats (zero) must not render ${{s}}`);
   }}
 }}
 
-// 2. Severity dropdown options, card severity labels, page-2 reset, hash creation from bare #auditoria, and facet composition
+// 2. Severity dropdown options, card severity labels, page-2 reset, hash creation from bare #achados, and facet composition
 {{
-  const app = runApp({{ hash: "#auditoria" }});
+  const app = runApp({{ hash: "#achados" }});
   const sevSel = app.getEl("audit-sev");
   const catSel = app.getEl("audit-cat");
   const tipoSel = app.getEl("audit-tipo");
@@ -8603,7 +8598,7 @@ function runApp(opts = {{}}) {{
   assert.match(cardsHtml, /sev-dot sev-high[^>]*><\\/span>\\s*<span class="sev-label sev-text-high">Crítico<\\/span>/);
   assert.match(cardsHtml, /badge ev-badge ok/);
 
-  // Advance to page 2, then select severity -> resets to page 1, filters rows, and writes #auditoria?sev=high even from bare #auditoria
+  // Advance to page 2, then select severity -> resets to page 1, filters rows, and writes #achados?sev=high
   app.getEl("next-btn").dispatchEvent("click");
   assert.equal(app.evalExpr("state.page"), 2);
 
@@ -8612,10 +8607,10 @@ function runApp(opts = {{}}) {{
   assert.equal(app.evalExpr("state.page"), 1);
   assert.equal(app.evalExpr("state.sev"), "high");
   assert.equal(app.evalExpr("filteredRows().length"), 36);
-  assert.equal(app.sandbox.location.hash, "#auditoria?sev=high");
+  assert.equal(app.sandbox.location.hash, "#achados?sev=high");
   assert.match(app.getEl("active-filters").innerHTML, /Severidade: Crítico/);
 
-  // Composes with categoria, tipo, ano
+  // Composes with cat, tipo, ano
   catSel.value = "data_impossivel";
   catSel.dispatchEvent("change", {{ target: catSel }});
   tipoSel.value = "LO";
@@ -8623,7 +8618,7 @@ function runApp(opts = {{}}) {{
   anoSel.value = "2020";
   anoSel.dispatchEvent("change", {{ target: anoSel }});
   assert.equal(app.evalExpr("filteredRows().length"), 18);
-  assert.equal(app.sandbox.location.hash, "#auditoria?sev=high&categoria=data_impossivel&tipo=LO&ano=2020");
+  assert.equal(app.sandbox.location.hash, "#achados?sev=high&cat=data_impossivel&tipo=LO&ano=2020");
 
   // Reloading preserves sev and other facets
   const reloaded = runApp({{ hash: app.sandbox.location.hash }});
@@ -8642,9 +8637,9 @@ function runApp(opts = {{}}) {{
   assert.equal(reloaded.evalExpr("state.sev"), "");
   assert.equal(reloaded.evalExpr("state.page"), 1);
   assert.equal(reloaded.getEl("audit-sev").value, "");
-  assert.equal(reloaded.sandbox.location.hash, "#auditoria?categoria=data_impossivel&tipo=LO&ano=2020");
+  assert.equal(reloaded.sandbox.location.hash, "#achados?cat=data_impossivel&tipo=LO&ano=2020");
 
-  // Limpar resets sev + all filters, page 1, and hash to #auditoria
+  // Limpar resets sev + all filters, page 1, and hash to #achados
   reloaded.getEl("audit-sev").value = "med";
   reloaded.getEl("audit-sev").dispatchEvent("change", {{ target: reloaded.getEl("audit-sev") }});
   assert.equal(reloaded.evalExpr("state.sev"), "med");
@@ -8653,47 +8648,47 @@ function runApp(opts = {{}}) {{
   assert.equal(reloaded.evalExpr("state.cat"), "");
   assert.equal(reloaded.evalExpr("state.page"), 1);
   assert.equal(reloaded.getEl("audit-sev").value, "");
-  assert.equal(reloaded.sandbox.location.hash, "#auditoria");
+  assert.equal(reloaded.sandbox.location.hash, "#achados");
 }}
 
-// 3. Home KPI link navigation, transient search clearing, scroll to #audit-findings-panel, Back/Forward, and invalid sev cleanup
+// 3. Home KPI link navigation, transient search clearing, legacy #auditoria?... redirect, Back/Forward, and invalid sev cleanup
 {{
-  const app = runApp({{ hash: "#auditoria" }});
+  const app = runApp({{ hash: "#achados" }});
   app.getEl("q").value = "transient-search";
   app.getEl("q").dispatchEvent("input", {{ target: app.getEl("q") }});
   assert.equal(app.evalExpr("state.q"), "transient-search");
 
-  // Navigate to #auditoria?sev=high (as Home/Auditoria KPI pill does)
-  app.sandbox.location.hash = "#auditoria?sev=high";
+  // Navigate to #achados?sev=high (as Home KPI pill does)
+  app.sandbox.location.hash = "#achados?sev=high";
   app.sandbox.window.dispatchEvent("hashchange");
+  assert.equal(app.evalExpr("activeView"), "findings");
   assert.equal(app.evalExpr("state.sev"), "high");
   assert.equal(app.evalExpr("state.q"), "");
   assert.equal(app.getEl("q").value, "");
-  assert.ok(app.scrollCalls.some(c => c.id === "audit-findings-panel"));
 
-  // Clicking KPI pill while already on #auditoria?sev=high re-applies route and scrolls
-  const prevScrolls = app.scrollCalls.length;
+  // Clicking KPI pill while already on #achados?sev=high re-applies route
   let prevented = false;
-  const statsEl = app.getEl("stats");
+  const homeStatsEl = app.getEl("home-stats");
   const fakeLink = {{
-    _parent: statsEl,
+    _parent: homeStatsEl,
     closest(sel) {{ return sel.includes("a.delta-link") ? fakeLink : null; }},
-    getAttribute(k) {{ return k === "href" ? "#auditoria?sev=high" : null; }},
+    getAttribute(k) {{ return k === "href" ? "#achados?sev=high" : null; }},
   }};
-  statsEl.dispatchEvent("click", {{
+  homeStatsEl.dispatchEvent("click", {{
     button: 0,
     target: fakeLink,
-    currentTarget: statsEl,
+    currentTarget: homeStatsEl,
     preventDefault() {{ prevented = true; }},
   }});
   assert.equal(prevented, true);
-  assert.equal(app.scrollCalls.length, prevScrolls + 1);
 
-  // Back/Forward to bare #auditoria from a combined facet route clears all serialized facets and restores all rows
+  // Back/Forward to bare #achados from a combined facet route clears all serialized facets and restores all rows
   app.sandbox.location.hash = "#auditoria?sev=high&categoria=data_impossivel&tipo=LO&ano=2020";
   app.sandbox.window.dispatchEvent("hashchange");
+  assert.equal(app.evalExpr("activeView"), "findings");
+  assert.equal(app.sandbox.location.hash, "#achados?sev=high&cat=data_impossivel&tipo=LO&ano=2020");
   assert.equal(app.evalExpr("filteredRows().length"), 18);
-  app.sandbox.location.hash = "#auditoria";
+  app.sandbox.location.hash = "#achados";
   app.sandbox.window.dispatchEvent("hashchange");
   assert.equal(app.evalExpr("state.sev"), "");
   assert.equal(app.evalExpr("state.cat"), "");
@@ -8707,31 +8702,32 @@ function runApp(opts = {{}}) {{
   assert.equal(app.getEl("active-filters").innerHTML, "");
   assert.equal(app.evalExpr("filteredRows().length"), 105);
 
-  // Expired passage deep link with a valid severity facet drops stale search text and renders the facet results
+  // Expired passage deep link with a valid severity facet drops stale search text, redirects legacy #auditoria?, and renders the facet results
   app.getEl("q").value = "sem-correspondencia-xyz";
   app.getEl("q").dispatchEvent("input", {{ target: app.getEl("q") }});
   assert.equal(app.evalExpr("filteredRows().length"), 0);
   app.sandbox.location.hash = "#auditoria?sev=high&trecho=MCR-00001:0&rev=old";
   app.sandbox.window.dispatchEvent("hashchange");
-  assert.equal(app.sandbox.location.hash, "#auditoria?sev=high");
+  assert.equal(app.sandbox.location.hash, "#achados?sev=high");
   assert.equal(app.evalExpr("state.sev"), "high");
   assert.equal(app.evalExpr("state.q"), "");
   assert.equal(app.getEl("q").value, "");
   assert.equal(app.evalExpr("filteredRows().length"), 36);
   assert.equal(app.getEl("audit-route-status").hidden, false);
 
-  // Invalid sev cleans up to bare #auditoria
+  // Invalid sev cleans up to bare #achados
   app.sandbox.location.hash = "#auditoria?sev=critical";
   app.sandbox.window.dispatchEvent("hashchange");
+  assert.equal(app.evalExpr("activeView"), "findings");
   assert.equal(app.evalExpr("state.sev"), "");
-  assert.equal(app.sandbox.location.hash, "#auditoria");
+  assert.equal(app.sandbox.location.hash, "#achados");
 
-  // Invalid sev mixed with valid facet cleans only invalid sev
+  // Invalid sev mixed with valid facet cleans only invalid sev and redirects to #achados?tipo=LO
   app.sandbox.location.hash = "#auditoria?sev=bogus&tipo=LO";
   app.sandbox.window.dispatchEvent("hashchange");
   assert.equal(app.evalExpr("state.sev"), "");
   assert.equal(app.evalExpr("state.tipo"), "LO");
-  assert.equal(app.sandbox.location.hash, "#auditoria?tipo=LO");
+  assert.equal(app.sandbox.location.hash, "#achados?tipo=LO");
 }}
 
 // 4. Passage modal close preserves sev in state and URL hash
@@ -8740,13 +8736,14 @@ function runApp(opts = {{}}) {{
   const fp = parsed.evidence_fingerprint;
   assert.ok(fp);
   const app = runApp({{ hash: `#auditoria?sev=high&trecho=MCR-00001:0&rev=${{fp}}` }});
+  assert.equal(app.evalExpr("activeView"), "findings");
   assert.equal(app.evalExpr("state.sev"), "high");
   assert.equal(app.getEl("law-modal").open, true);
 
   app.getEl("law-modal").close();
   assert.equal(app.getEl("law-modal").open, false);
   assert.equal(app.evalExpr("state.sev"), "high");
-  assert.equal(app.sandbox.location.hash, "#auditoria?sev=high");
+  assert.equal(app.sandbox.location.hash, "#achados?sev=high");
 }}
 """,
                 encoding="utf-8",
@@ -9251,13 +9248,13 @@ class TestLegislatureRankings(unittest.TestCase):
             self.assertEqual((by_num[14]["achados"], by_num[14]["normas_catalogo"], by_num[14]["achados_por_100_normas"]), (1, 1, 100.0))
             self.assertEqual((by_num[13]["achados"], by_num[13]["normas_catalogo"], by_num[13]["achados_por_100_normas"]), (1, 2, 50.0))
 
-            # Audit panel placement: between .charts-grid and #audit-findings-panel, 3-tab nav preserved
+            # Audit panel placement: after .charts-grid inside #view-audit; 4-tab nav
             charts_idx = html.index('<section class="charts-grid">')
             leg_idx = html.index('<section class="panel" id="legislature-panel"')
             findings_idx = html.index('<section class="panel" id="audit-findings-panel">')
             self.assertLess(charts_idx, leg_idx)
             self.assertLess(leg_idx, findings_idx)
-            self.assertEqual(len(re.findall(r'class="nav-link(?:\s|")', html)), 3)
+            self.assertEqual(len(re.findall(r'class="nav-link(?:\s|")', html)), 4)
 
             # Home panel placement: between #home-stats and #home-about
             home_stats_idx = html.index('id="home-stats"')
@@ -9286,30 +9283,12 @@ class TestLegislatureRankings(unittest.TestCase):
             self.assertNotIn("home-legislature-metric-total", home_section_html)
             self.assertNotIn("home-legislature-metric-rate", home_section_html)
             self.assertIn('id="home-legislature-chart"', home_section_html)
-            self.assertIn("Ver todas as legislaturas", html)
-            self.assertIn('aria-controls="legislature-table-wrap"', html)
-            leg_thead_match = re.search(
-                r'<table class="legislature-table"[^>]*>\s*<thead>(.*?)</thead>',
-                html,
-                re.S,
-            )
-            self.assertIsNotNone(leg_thead_match)
-            leg_headers = re.findall(r'<th[^>]*>(.*?)</th>', leg_thead_match.group(1), re.S)
-            self.assertEqual(
-                leg_headers,
-                [
-                    "Legislatura / Período",
-                    "Achados",
-                    "Normas afetadas",
-                    "Normas no catálogo",
-                    "Com texto extraído",
-                ],
-            )
-            self.assertIn('<th scope="col">Legislatura / Período</th>', html)
-            self.assertIn('<th scope="col" class="r">Com texto extraído</th>', html)
-            self.assertIn(".legislature-table-wrap", html)
-            self.assertIn(".legislature-mayors", html)
+            self.assertIn('id="legislature-chart"', html)
+            self.assertNotIn('id="legislature-toggle"', html)
+            self.assertNotIn('class="legislature-table"', html)
             self.assertIn(".legislature-chart", html)
+            self.assertIn(".legislature-bar-link", html)
+            self.assertIn(".legislature-bar-meta", html)
             self.assertRegex(html, r"#legislature-panel\[hidden\],\s*#home-legislature-panel\[hidden\]\s*\{\s*display:\s*none;\s*\}")
             self.assertNotIn("box-shadow", html)
             self.assertIn('target="_blank" rel="noopener noreferrer">SAPL (legislaturas oficiais)</a>', html)
@@ -9317,7 +9296,6 @@ class TestLegislatureRankings(unittest.TestCase):
             self.assertNotIn("SAPL (legislaturas oficiais) ↗", html)
             self.assertNotIn("Prefeitura (galeria de prefeitos) ↗", html)
             self.assertIn('id="home-legislature-audit-link" href="#auditoria">Ver detalhes na auditoria</a>', html)
-            self.assertIn(".legislature-table-wrap:focus-visible", html)
 
             # Legacy resumo.json without achados_por_legislatura and WITHOUT catalog stays hidden
             legacy_out = root / "resultados_legacy"
@@ -9546,32 +9524,43 @@ function runDashboard(htmlPath) {{
 
 const full = runDashboard({json.dumps(str(docs_dir / "index.html"))});
 const panel = full.getEl("legislature-panel");
-const tbody = full.getEl("legislature-tbody");
-const toggle = full.getEl("legislature-toggle");
+const auditChart = full.getEl("legislature-chart");
 const source = full.getEl("legislature-source");
 
 assert.equal(panel.hidden, false);
-assert.equal(toggle.hidden, false);
-assert.equal(toggle.getAttribute("aria-expanded"), "false");
-// Audit top 3 by achados desc, tiebreak numero desc: 15 (2 findings), 16 (1), 14 (1)
-const initialRows = [...tbody.innerHTML.matchAll(/<tr>([\\s\\S]*?)<\\/tr>/g)].map(m => m[1]);
-assert.equal(initialRows.length, 3);
-for (const rowHtml of initialRows) {{
-  assert.equal([...rowHtml.matchAll(/<td\\b/g)].length, 5, rowHtml);
-  assert.equal([...rowHtml.matchAll(/<td class="r num">/g)].length, 4, rowHtml);
-}}
-assert.ok(initialRows[0].includes("15ª Legislatura"), initialRows[0]);
-assert.ok(initialRows[0].includes("01/01/2021 a 31/12/2024"), initialRows[0]);
-assert.ok(initialRows[0].includes('<span class="legislature-mayors">Marcio Rauber</span>'), initialRows[0]);
-assert.ok(initialRows[0].includes("4 / 4 (100,0%)"), initialRows[0]);
-assert.ok(initialRows[1].includes("16ª Legislatura"), initialRows[1]);
-assert.ok(initialRows[1].includes("Em andamento"), initialRows[1]);
-assert.ok(initialRows[1].includes('<span class="legislature-mayors">Adriano Backes</span>'), initialRows[1]);
-assert.ok(initialRows[1].includes("1 / 1 (100,0%)"), initialRows[1]);
-assert.ok(initialRows[2].includes("14ª Legislatura"), initialRows[2]);
-assert.ok(initialRows[2].includes('<span class="legislature-mayors">Marcio Rauber</span>'), initialRows[2]);
-assert.ok(!tbody.innerHTML.includes(">50,0<"));
-assert.ok(!tbody.innerHTML.includes(">100,0<"));
+assert.equal(full.getEl("legislature-meta").textContent, "16 legislaturas + período não identificado");
+assert.ok(!full.getEl("legislature-meta").textContent.includes("Dados até"));
+
+// Audit renders all 16 legislatures in reverse chronological order (16 -> 1) plus unidentified bucket last (17 items total)
+const auditItems = [...auditChart.innerHTML.matchAll(/<li class="legislature-bar-item[^"]*">([\\s\\S]*?)<\\/li>/g)].map(m => m[1]);
+assert.equal(auditItems.length, 17, auditChart.innerHTML);
+// No-catalog fixture cannot reconcile row membership, so bars keep persisted aggregates visible without drill-down links
+assert.equal(full.getEl("audit-leg-field").hidden, true);
+// First bar: 16th legislature (2025-2028, Adriano Backes, Em andamento, count 1, 50.00% width, non-link without catalog)
+assert.ok(!auditItems[0].includes("href="), auditItems[0]);
+assert.ok(auditItems[0].includes("2025-2028"), auditItems[0]);
+assert.ok(auditItems[0].includes("Adriano Backes"), auditItems[0]);
+assert.ok(auditItems[0].includes("Em andamento"), auditItems[0]);
+assert.ok(auditItems[0].includes('<span class="legislature-bar-count">1</span>'), auditItems[0]);
+assert.ok(auditItems[0].includes('style="width:50.00%"'), auditItems[0]);
+assert.ok(auditItems[0].includes("Com texto extraído: 1 / 1 (100,0%)"), auditItems[0]);
+// Second bar: 15th legislature (2021-2024, Marcio Rauber, count 2, 100.00% width, non-link without catalog)
+assert.ok(!auditItems[1].includes("href="), auditItems[1]);
+assert.ok(auditItems[1].includes("2021-2024"), auditItems[1]);
+assert.ok(auditItems[1].includes("Marcio Rauber"), auditItems[1]);
+assert.ok(auditItems[1].includes('<span class="legislature-bar-count">2</span>'), auditItems[1]);
+assert.ok(auditItems[1].includes('style="width:100.00%"'), auditItems[1]);
+assert.ok(auditItems[1].includes("Com texto extraído: 4 / 4 (100,0%)"), auditItems[1]);
+// Third bar: 14th legislature (2017-2020, Marcio Rauber, count 1, non-link without catalog)
+assert.ok(!auditItems[2].includes("href="), auditItems[2]);
+assert.ok(auditItems[2].includes("2017-2020"), auditItems[2]);
+// Last identified bar (index 15): 1st legislature (1961-1965), 0 findings -> non-link
+assert.ok(auditItems[15].includes("1961-1965"), auditItems[15]);
+assert.ok(!auditItems[15].includes("href="), auditItems[15]);
+// Final bar (index 16): Período não identificado -> non-link, no mayor
+assert.ok(auditItems[16].includes("Período não identificado"), auditItems[16]);
+assert.ok(!auditItems[16].includes("href="), auditItems[16]);
+assert.ok(!auditItems[16].includes('class="legislature-bar-mayor"'), auditItems[16]);
 assert.ok(!source.innerHTML.includes("↗"));
 assert.ok(!source.innerHTML.includes("→"));
 
@@ -9609,8 +9598,6 @@ assert.ok(barItems[2].includes('style="width:50.00%"'), barItems[2]);
 assert.ok(!homeChart.innerHTML.includes("Período não identificado"));
 assert.equal(homeMeta.textContent, "Top 3 de 16 legislaturas");
 assert.ok(!homeMeta.textContent.includes("Dados até"));
-assert.equal(full.getEl("legislature-meta").textContent, "Top 3 de 16 legislaturas");
-assert.ok(!full.getEl("legislature-meta").textContent.includes("Dados até"));
 assert.ok(homeSource.innerHTML.includes("Dados até"));
 assert.ok(source.innerHTML.includes("Dados até"));
 assert.ok(homeSource.innerHTML.includes('target="_blank" rel="noopener noreferrer">SAPL (legislaturas oficiais)</a>'));
@@ -9619,25 +9606,6 @@ assert.ok(!homeSource.innerHTML.includes("↗"));
 assert.ok(!homeSource.innerHTML.includes("→"));
 assert.ok(!full.html.includes('id="home-legislature-metric-total"'));
 assert.ok(!full.html.includes('id="home-legislature-metric-rate"'));
-
-// Audit toggle reveals all 16 legislatures + Período não identificado (17 rows)
-toggle.click();
-assert.equal(toggle.getAttribute("aria-expanded"), "true");
-assert.equal(full.getEl("legislature-meta").textContent, "17 períodos");
-assert.ok(!full.getEl("legislature-meta").textContent.includes("Dados até"));
-const expandedRows = [...tbody.innerHTML.matchAll(/<tr>([\\s\\S]*?)<\\/tr>/g)].map(m => m[1]);
-assert.equal(expandedRows.length, 17);
-for (const rowHtml of expandedRows) {{
-  assert.equal([...rowHtml.matchAll(/<td\\b/g)].length, 5, rowHtml);
-  assert.equal([...rowHtml.matchAll(/<td class="r num">/g)].length, 4, rowHtml);
-}}
-for (const identifiedRow of expandedRows.slice(0, 16)) {{
-  assert.ok(identifiedRow.includes('class="legislature-mayors"'), identifiedRow);
-}}
-const unidRow = expandedRows[16];
-assert.ok(unidRow.includes("Período não identificado"), unidRow);
-assert.ok(!unidRow.includes('class="legislature-mayors"'), unidRow);
-assert.ok(tbody.innerHTML.includes(">—<"));
 
 // All-zero fixture renders 0% width bars without NaN or division errors
 const zero = runDashboard({json.dumps(str(zero_html_path))});
@@ -9657,12 +9625,12 @@ assert.equal(oldItems.length, 3);
 assert.ok(oldItems[0].includes("1970-1973"), oldItems[0]);
 assert.ok(oldItems[0].includes("Werner Wanderer, Dealmo Selmiro Poersch, Almiro Bauermann"), oldItems[0]);
 assert.ok(oldItems[0].includes('<span class="legislature-bar-count">99</span>'), oldItems[0]);
-const oldAuditRows = [...oldPersisted.getEl("legislature-tbody").innerHTML.matchAll(/<tr>([\\s\\S]*?)<\\/tr>/g)].map(m => m[1]);
-assert.equal(oldAuditRows.length, 3);
-assert.equal([...oldAuditRows[0].matchAll(/<td\\b/g)].length, 5, oldAuditRows[0]);
-assert.ok(oldAuditRows[0].includes("3ª Legislatura"), oldAuditRows[0]);
-assert.ok(oldAuditRows[0].includes('<span class="legislature-mayors">Werner Wanderer, Dealmo Selmiro Poersch, Almiro Bauermann</span>'), oldAuditRows[0]);
-assert.ok(oldAuditRows[0].includes(">99<"), oldAuditRows[0]);
+const oldAuditItems = [...oldPersisted.getEl("legislature-chart").innerHTML.matchAll(/<li class="legislature-bar-item[^"]*">([\\s\\S]*?)<\\/li>/g)].map(m => m[1]);
+assert.equal(oldAuditItems.length, 17);
+// 3rd legislature is at index 13 in reverse chronological order (16..1)
+assert.ok(oldAuditItems[13].includes("1970-1973"), oldAuditItems[13]);
+assert.ok(oldAuditItems[13].includes("Werner Wanderer, Dealmo Selmiro Poersch, Almiro Bauermann"), oldAuditItems[13]);
+assert.ok(oldAuditItems[13].includes('<span class="legislature-bar-count">99</span>'), oldAuditItems[13]);
 
 // Legacy resumo WITHOUT catalog keeps both Audit and Home legislature panels hidden cleanly
 const legacy = runDashboard({json.dumps(str(legacy_html_path))});
@@ -9675,20 +9643,885 @@ assert.equal(fallback.getEl("legislature-panel").hidden, false);
 assert.equal(fallback.getEl("home-legislature-panel").hidden, false);
 assert.ok(fallback.getEl("home-legislature-chart").innerHTML.includes("2021-2024"));
 assert.ok(fallback.getEl("home-legislature-chart").innerHTML.includes("Marcio Rauber"));
-const fallbackAuditRows = [...fallback.getEl("legislature-tbody").innerHTML.matchAll(/<tr>([\\s\\S]*?)<\\/tr>/g)].map(m => m[1]);
-assert.equal(fallbackAuditRows.length, 3);
-for (const rowHtml of fallbackAuditRows) {{
-  assert.equal([...rowHtml.matchAll(/<td\\b/g)].length, 5, rowHtml);
-}}
-assert.ok(fallbackAuditRows[0].includes("15ª Legislatura"), fallbackAuditRows[0]);
-assert.ok(fallbackAuditRows[0].includes('<span class="legislature-mayors">Marcio Rauber</span>'), fallbackAuditRows[0]);
-assert.ok(fallbackAuditRows[1].includes("16ª Legislatura"), fallbackAuditRows[1]);
-assert.ok(fallbackAuditRows[1].includes('<span class="legislature-mayors">Adriano Backes</span>'), fallbackAuditRows[1]);
+const fallbackAuditItems = [...fallback.getEl("legislature-chart").innerHTML.matchAll(/<li class="legislature-bar-item[^"]*">([\\s\\S]*?)<\\/li>/g)].map(m => m[1]);
+assert.equal(fallbackAuditItems.length, 17);
+assert.ok(fallbackAuditItems[0].includes("2025-2028"), fallbackAuditItems[0]);
+assert.ok(fallbackAuditItems[0].includes("Adriano Backes"), fallbackAuditItems[0]);
+assert.ok(fallbackAuditItems[1].includes("2021-2024"), fallbackAuditItems[1]);
+assert.ok(fallbackAuditItems[1].includes("Marcio Rauber"), fallbackAuditItems[1]);
 """,
                     encoding="utf-8",
                 )
                 res = subprocess.run([node, str(probe)], capture_output=True, text=True)
                 self.assertEqual(res.returncode, 0, f"node probe failed:\n{res.stdout}\n{res.stderr}")
+
+    def test_split_auditoria_achados_donuts_legislature_filter_and_routing(self) -> None:
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            catalog_dir = root / "catalog"
+            catalog_dir.mkdir(parents=True)
+            laws = [
+                {
+                    "source_id": 1001,
+                    "urn": "urn:lex:br;pr;mcr:municipal:lei:2022;5001",
+                    "tipo": "LO",
+                    "tipo_nome": "Lei Ordinária",
+                    "numero": "5001",
+                    "ano": 2022,
+                    "data": "2022-05-10",
+                    "ementa": "Lei da 15a legislatura",
+                    "url": "https://example.org/1001",
+                    "texto_chars": 1200,
+                },
+                {
+                    "source_id": 1002,
+                    "urn": "urn:lex:br;pr;mcr:municipal:lei.complementar:2025;200",
+                    "tipo": "LC",
+                    "tipo_nome": "Lei Complementar",
+                    "numero": "200",
+                    "ano": 2025,
+                    "data": "2025-03-15",
+                    "ementa": "Lei da 16a legislatura",
+                    "url": "https://example.org/1002",
+                    "texto_chars": 900,
+                },
+                {
+                    "source_id": 1003,
+                    "urn": "urn:lex:br;pr;mcr:municipal:lei:2018;4001",
+                    "tipo": "LO",
+                    "tipo_nome": "Lei Ordinária",
+                    "numero": "4001",
+                    "ano": 2018,
+                    "data": "2018-04-01",
+                    "ementa": "Lei da 14a legislatura",
+                    "url": "https://example.org/1003",
+                    "texto_chars": 0,
+                },
+            ]
+            urn_by_sid = {law["source_id"]: law["urn"] for law in laws}
+            (catalog_dir / "catalog.json").write_text(json.dumps(laws), encoding="utf-8")
+
+            def build_site(
+                name: str,
+                achados: list[dict],
+                resumo: dict,
+                with_catalog: bool = True,
+            ) -> Path:
+                out_res = root / f"res_{name}"
+                out_docs = root / f"docs_{name}"
+                out_res.mkdir(parents=True, exist_ok=True)
+                (out_res / "achados.json").write_text(json.dumps(achados), encoding="utf-8")
+                (out_res / "resumo.json").write_text(json.dumps(resumo), encoding="utf-8")
+                generate_site(
+                    out_res,
+                    out_docs / "index.html",
+                    data_dir=catalog_dir if with_catalog else root / "missing_data",
+                )
+                return out_docs / "index.html"
+
+            # 1. Six categories (>5 -> top 4 + Outras categorias tail) + full 5-bucket extraction + legislatures
+            six_cats = [
+                ("remissao_norma_revogada", 1001, 2022, "LO"),
+                ("remissao_norma_revogada", 1001, 2022, "LO"),
+                ("remissao_norma_revogada", 1001, 2022, "LO"),
+                ("data_impossivel", 1002, 2025, "LC"),
+                ("data_impossivel", 1002, 2025, "LC"),
+                ("lacuna_numeracao", 1001, 2022, "LO"),
+                ("lacuna_numeracao", 1003, 2018, "LO"),
+                ("alteracao_lei_revogada", 1001, 2022, "LO"),
+                ("vigencia_inconsistente", 1002, 2025, "LC"),
+                ("multa_contraditoria", 1003, 2018, "LO"),
+            ]
+            achados_6 = [
+                {
+                    "id": f"MCR-{i + 1:05d}",
+                    "categoria": cat,
+                    "norma_origem": f"{tipo} {100 + i}/{ano}",
+                    "urn_origem": urn_by_sid[sid],
+                    "norma_alvo": "",
+                    "url_origem": f"https://example.org/{sid}",
+                    "url_alvo": "",
+                    "origem_sapl_id": sid,
+                    "ano": ano,
+                    "tipo": tipo,
+                    "tema": "administrativo",
+                    "detalhe": f"Detalhe {i + 1}",
+                    "trecho": "",
+                    "teorema": f"t_{i + 1}",
+                }
+                for i, (cat, sid, ano, tipo) in enumerate(six_cats)
+            ]
+            resumo_6 = {
+                "normas_no_catalogo": 100,
+                "normas_com_texto": 70,
+                "normas_revogadas_detectadas": 5,
+                "total_achados": len(achados_6),
+                "por_categoria": {
+                    "remissao_norma_revogada": 3,
+                    "data_impossivel": 2,
+                    "lacuna_numeracao": 2,
+                    "alteracao_lei_revogada": 1,
+                    "vigencia_inconsistente": 1,
+                    "multa_contraditoria": 1,
+                },
+                "por_extracao": {"verificada_no_kernel": len(achados_6)},
+                "extracao": {
+                    "cached_none": 10,
+                    "none": 2,
+                    "no_pdf": 15,
+                    "no_pdf_sem_url": 5,
+                    "sem_url_pdf": 5,
+                    "skip_download": False,
+                    "placeholder": 3,
+                },
+            }
+            html_6 = build_site("six", achados_6, resumo_6)
+
+            # 2. Single-slice category (100%) + legacy residual extraction (sum < total)
+            achados_1 = [achados_6[0]]
+            resumo_1 = {
+                "normas_no_catalogo": 100,
+                "normas_com_texto": 40,
+                "total_achados": 1,
+                "por_categoria": {"remissao_norma_revogada": 1},
+                "extracao": {},
+            }
+            html_1 = build_site("single", achados_1, resumo_1)
+
+            # 3. Empty findings (0) + inconsistent extraction (sum > normas_no_catalogo)
+            resumo_inconsistent = {
+                "normas_no_catalogo": 10,
+                "normas_com_texto": 8,
+                "total_achados": 0,
+                "por_categoria": {},
+                "extracao": {"cached_none": 5, "no_pdf": 2, "sem_url_pdf": 1},
+            }
+            html_inconsistent = build_site("inconsistent", [], resumo_inconsistent)
+
+            # 4. Empty catalog (normas_no_catalogo == 0)
+            resumo_zero = {
+                "normas_no_catalogo": 0,
+                "normas_com_texto": 0,
+                "total_achados": 0,
+                "por_categoria": {},
+                "extracao": {},
+            }
+            html_zero = build_site("zero", [], resumo_zero, with_catalog=False)
+
+            probe = root / "probe_split.mjs"
+            probe.write_text(
+                rf"""
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import vm from "node:vm";
+
+function runDashboard(htmlPath, initialHash = "#auditoria") {{
+  const html = fs.readFileSync(htmlPath, "utf8");
+  const dataMatch = html.match(/<script id="law-data" type="application\/json">([\s\S]*?)<\/script>/);
+  assert.ok(dataMatch, "embedded law-data missing");
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.ok(scripts.length >= 1, "app script missing");
+  const appJs = scripts[scripts.length - 1][1];
+
+  const elements = new Map();
+  const winListeners = new Map();
+  const docListeners = new Map();
+  const replaceCalls = [];
+  const locationObj = {{ hash: initialHash }};
+  let activeEl = null;
+
+  function makeEl(id) {{
+    const listeners = new Map();
+    const attrs = new Map();
+    const classes = new Set();
+    let _html = "";
+    let _clearBtns = [];
+    const el = {{
+      id,
+      hidden: false,
+      disabled: false,
+      value: "",
+      textContent: "",
+      get innerHTML() {{ return _html; }},
+      set innerHTML(v) {{
+        _html = String(v);
+        _clearBtns = [..._html.matchAll(/data-clear="([^"]+)"/g)].map(m => {{
+          const b = makeEl(`clear-${{m[1]}}`);
+          b.dataset.clear = m[1];
+          return b;
+        }});
+      }},
+      style: {{ display: "" }},
+      dataset: {{}},
+      focusCalls: 0,
+      parentElement: {{ clientWidth: 720 }},
+      classList: {{
+        add(c) {{ classes.add(c); }},
+        remove(c) {{ classes.delete(c); }},
+        toggle(c, f) {{ if (f === undefined) {{ if (classes.has(c)) classes.delete(c); else classes.add(c); }} else if (f) classes.add(c); else classes.delete(c); }},
+        contains(c) {{ return classes.has(c); }},
+      }},
+      setAttribute(k, v) {{ attrs.set(k, String(v)); }},
+      getAttribute(k) {{ return attrs.has(k) ? attrs.get(k) : null; }},
+      removeAttribute(k) {{ attrs.delete(k); }},
+      addEventListener(type, fn) {{
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      }},
+      dispatchEvent(type, ev = {{}}) {{
+        for (const fn of listeners.get(type) || []) fn(ev);
+      }},
+      querySelectorAll(sel) {{
+        if (sel === "button[data-clear]") return _clearBtns;
+        return [];
+      }},
+      contains() {{ return false; }},
+      getBoundingClientRect() {{ return {{ width: 720, height: 240, left: 0, top: 0 }}; }},
+      focus() {{ el.focusCalls += 1; activeEl = el; }},
+      blur() {{ if (activeEl === el) activeEl = null; }},
+      scrollIntoView() {{}},
+      close() {{}},
+      showModal() {{}},
+    }};
+    return el;
+  }}
+
+  function getEl(id) {{
+    if (!elements.has(id)) elements.set(id, makeEl(id));
+    return elements.get(id);
+  }}
+
+  getEl("law-data").textContent = dataMatch[1];
+
+  const sandbox = {{
+    console,
+    Math,
+    Date,
+    JSON,
+    Number,
+    String,
+    Array,
+    Object,
+    Set,
+    Map,
+    RegExp,
+    URLSearchParams,
+    Intl,
+    setTimeout,
+    clearTimeout,
+    requestAnimationFrame(cb) {{ cb(0); return 1; }},
+    cancelAnimationFrame() {{}},
+    location: locationObj,
+    history: {{
+      replaceState(_s, _t, url) {{
+        replaceCalls.push(url);
+        locationObj.hash = url;
+      }},
+    }},
+    localStorage: {{ getItem() {{ return null; }}, setItem() {{}} }},
+    document: {{
+      documentElement: makeEl("html"),
+      get activeElement() {{ return activeEl; }},
+      set activeElement(v) {{ activeEl = v; }},
+      getElementById: getEl,
+      createElement: (tag) => makeEl(tag),
+      createElementNS: (_ns, tag) => makeEl(tag),
+      querySelectorAll() {{ return []; }},
+      addEventListener(type, fn) {{
+        if (!docListeners.has(type)) docListeners.set(type, []);
+        docListeners.get(type).push(fn);
+      }},
+      dispatchEvent(type, ev = {{}}) {{
+        for (const fn of docListeners.get(type) || []) fn(ev);
+      }},
+    }},
+    window: {{
+      innerWidth: 1200,
+      innerHeight: 800,
+      matchMedia() {{ return {{ matches: false, addEventListener() {{}} }}; }},
+      addEventListener(type, fn) {{
+        if (!winListeners.has(type)) winListeners.set(type, []);
+        winListeners.get(type).push(fn);
+      }},
+      dispatchEvent(type, ev = {{}}) {{
+        for (const fn of winListeners.get(type) || []) fn(ev);
+      }},
+      scrollTo() {{}},
+      getSelection() {{ return ""; }},
+    }},
+    fetch: async () => ({{ ok: false, status: 404, json: async () => ({{}}) }}),
+  }};
+  sandbox.globalThis = sandbox;
+  const ctx = vm.createContext(sandbox);
+  vm.runInContext(appJs, ctx);
+  return {{
+    getEl,
+    locationObj,
+    replaceCalls,
+    sandbox,
+    evalExpr(expr) {{ return vm.runInContext(expr, ctx); }},
+    fireHash(h) {{
+      locationObj.hash = h;
+      sandbox.window.dispatchEvent("hashchange");
+    }},
+  }};
+}}
+
+// 1. Category donut (>5 cats -> top 4 + Outras categorias + <details> links) and 5-bucket extraction donut
+{{
+  const app = runDashboard({json.dumps(str(html_6))}, "#auditoria");
+  assert.equal(app.evalExpr("activeView"), "audit");
+  assert.equal(app.getEl("tab-audit").getAttribute("aria-current"), "page");
+  assert.equal(app.getEl("tab-findings").getAttribute("aria-current"), null);
+  assert.equal(app.getEl("view-audit").style.display, "");
+  assert.equal(app.getEl("view-findings").style.display, "none");
+  assert.equal(app.getEl("tab-findings-count").textContent, "10");
+
+  const catHtml = app.getEl("cat-chart").innerHTML;
+  assert.match(catHtml, /<svg class="donut-svg"/);
+  assert.match(catHtml, /Outras categorias/);
+  assert.match(catHtml, /<details class="donut-tail-details">/);
+  assert.match(catHtml, /href="#achados\?cat=remissao_norma_revogada"/);
+  assert.match(catHtml, /href="#achados\?cat=vigencia_inconsistente"/);
+  assert.match(catHtml, /href="#achados\?cat=multa_contraditoria"/);
+  assert.equal([...catHtml.matchAll(/stroke-dasharray=/g)].length, 5);
+
+  const extHtml = app.getEl("extraction-chart").innerHTML;
+  assert.match(extHtml, /<svg class="donut-svg"/);
+  assert.match(extHtml, /Texto extraído/);
+  assert.match(extHtml, /PDF sem texto \/ ilegível/);
+  assert.match(extHtml, /PDF indisponível no SAPL/);
+  assert.match(extHtml, /Stub de migração/);
+  assert.match(extHtml, /Sem link de PDF/);
+  assert.doesNotMatch(extHtml, /motivo não informado/);
+
+  // "/" shortcut on #auditoria does NOT focus #q or #law-q
+  app.sandbox.document.activeElement = null;
+  app.sandbox.document.dispatchEvent("keydown", {{ key: "/", preventDefault() {{}} }});
+  assert.equal(app.getEl("q").focusCalls, 0);
+  assert.equal(app.getEl("law-q").focusCalls, 0);
+
+  // Bare #auditoria? stays on Auditoria (no redirect to #achados)
+  app.fireHash("#auditoria?");
+  assert.equal(app.evalExpr("activeView"), "audit");
+
+  // Legislature drill-down #achados?leg=15 switches to findings, populates #audit-leg, filters rows, renders chip
+  app.fireHash("#achados?leg=15");
+  assert.equal(app.evalExpr("activeView"), "findings");
+  assert.equal(app.getEl("tab-findings").getAttribute("aria-current"), "page");
+  assert.equal(app.getEl("view-findings").style.display, "");
+  assert.equal(app.getEl("view-audit").style.display, "none");
+  assert.equal(app.evalExpr("state.leg"), 15);
+  assert.equal(app.getEl("audit-leg").value, "15");
+  assert.equal(app.getEl("audit-leg-field").hidden, false);
+  assert.equal(app.evalExpr("filteredRows().length"), 5);
+  assert.match(app.getEl("active-filters").innerHTML, /Legislatura: 2021-2024/);
+
+  // "/" shortcut on #achados focuses #q
+  app.sandbox.document.activeElement = null;
+  app.sandbox.document.dispatchEvent("keydown", {{ key: "/", preventDefault() {{}} }});
+  assert.equal(app.getEl("q").focusCalls, 1);
+
+  // Removing leg chip clears state.leg and hash
+  const legClear = app.getEl("active-filters").querySelectorAll("button[data-clear]").find(b => b.dataset.clear === "leg");
+  assert.ok(legClear);
+  legClear.dispatchEvent("click");
+  assert.equal(app.evalExpr("state.leg"), 0);
+  assert.equal(app.getEl("audit-leg").value, "0");
+  assert.equal(app.locationObj.hash, "#achados");
+
+  // Changing #audit-leg dropdown filters rows and updates hash
+  app.getEl("audit-leg").value = "16";
+  app.getEl("audit-leg").dispatchEvent("change", {{ target: app.getEl("audit-leg") }});
+  assert.equal(app.evalExpr("state.leg"), 16);
+  assert.equal(app.evalExpr("filteredRows().length"), 3);
+  assert.equal(app.locationObj.hash, "#achados?leg=16");
+
+  // Legacy #auditoria?categoria=...&law=...&leg=... redirects via history.replaceState to canonical #achados?...
+  const replacesBefore = app.replaceCalls.length;
+  app.fireHash("#auditoria?categoria=data_impossivel&law=1002&leg=16");
+  assert.equal(app.evalExpr("activeView"), "findings");
+  assert.equal(app.locationObj.hash, "#achados?lei=1002&cat=data_impossivel&leg=16");
+  assert.ok(app.replaceCalls.length > replacesBefore);
+  assert.equal(app.evalExpr("state.lei"), 1002);
+  assert.equal(app.evalExpr("state.cat"), "data_impossivel");
+  assert.equal(app.evalExpr("state.leg"), 16);
+
+  // Invalid leg params are rejected cleanly
+  app.fireHash("#achados?leg=99");
+  assert.equal(app.evalExpr("state.leg"), 0);
+  assert.equal(app.locationObj.hash, "#achados");
+}}
+
+// 2. Single-slice 100% category donut uses full <circle> (no stroke-dasharray) and legacy residual extraction bucket
+{{
+  const app = runDashboard({json.dumps(str(html_1))}, "#auditoria");
+  const catHtml = app.getEl("cat-chart").innerHTML;
+  assert.equal([...catHtml.matchAll(/<circle\b/g)].length, 2); // track + 100% ring
+  assert.doesNotMatch(catHtml, /stroke-dasharray=/);
+  assert.doesNotMatch(catHtml, /Outras categorias/);
+  assert.doesNotMatch(catHtml, /<details/);
+
+  const extHtml = app.getEl("extraction-chart").innerHTML;
+  assert.match(extHtml, /Sem texto \(motivo não informado\)/);
+  assert.match(extHtml, /60/);
+}}
+
+// 3. Empty findings (0) + inconsistent extraction (sum > normas_no_catalogo) fallback
+{{
+  const app = runDashboard({json.dumps(str(html_inconsistent))}, "#auditoria");
+  const catHtml = app.getEl("cat-chart").innerHTML;
+  assert.doesNotMatch(catHtml, /<svg/);
+  assert.match(catHtml, /Nenhum achado/);
+
+  const extHtml = app.getEl("extraction-chart").innerHTML;
+  assert.match(extHtml, /inconsistente/i);
+  assert.match(extHtml, /Sem texto extraído/);
+  assert.doesNotMatch(extHtml, /NaN/);
+}}
+
+// 4. Empty catalog (normas_no_catalogo == 0) renders extraction empty state cleanly
+{{
+  const app = runDashboard({json.dumps(str(html_zero))}, "#auditoria");
+  const extHtml = app.getEl("extraction-chart").innerHTML;
+  assert.doesNotMatch(extHtml, /<svg/);
+  assert.doesNotMatch(extHtml, /NaN/);
+}}
+""",
+                encoding="utf-8",
+            )
+            res = subprocess.run([node, str(probe)], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, f"node probe failed:\n{res.stdout}\n{res.stderr}")
+
+    def test_legislature_drilldown_matches_aggregate_and_excludes_unidentified_year_rows(self) -> None:
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_dir = root / "data"
+            data_dir.mkdir(parents=True)
+            res_dir = root / "resultados"
+            res_dir.mkdir(parents=True)
+            out_html = root / "site" / "index.html"
+            out_html.parent.mkdir(parents=True)
+
+            catalog = [
+                NormaMeta(
+                    source_id=2001,
+                    tipo_id=1,
+                    tipo_sigla="LO",
+                    tipo_descricao="Lei Ordinária",
+                    numero="100",
+                    ano=2022,
+                    data="2022-05-10",
+                    data_publicacao=None,
+                    ementa="Lei com data válida",
+                    urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2022-05-10;100",
+                    url_norma="https://example.org/norma/2001",
+                    url_pdf="https://example.org/2001.pdf",
+                ),
+                NormaMeta(
+                    source_id=2002,
+                    tipo_id=1,
+                    tipo_sigla="LO",
+                    tipo_descricao="Lei Ordinária",
+                    numero="101",
+                    ano=2022,
+                    data="",
+                    data_publicacao=None,
+                    ementa="Lei sem data no catálogo",
+                    urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2022;101",
+                    url_norma="https://example.org/norma/2002",
+                    url_pdf="https://example.org/2002.pdf",
+                ),
+                NormaMeta(
+                    source_id=2003,
+                    tipo_id=1,
+                    tipo_sigla="LO",
+                    tipo_descricao="Lei Ordinária",
+                    numero="102",
+                    ano=2022,
+                    data="data-invalida",
+                    data_publicacao=None,
+                    ementa="Lei com data inválida no catálogo",
+                    urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2022;102",
+                    url_norma="https://example.org/norma/2003",
+                    url_pdf="https://example.org/2003.pdf",
+                ),
+            ]
+            save_catalog(catalog, data_dir / "catalog.json")
+
+            achados = [
+                {
+                    "id": "MCR-2022-VALID",
+                    "categoria": "data_impossivel",
+                    "grau": "certo",
+                    "norma_origem": "LO 100/2022",
+                    "urn_origem": catalog[0].urn,
+                    "url_origem": catalog[0].url_norma,
+                    "detalhe": "Data impossível em norma com data válida",
+                    "teorema": "t_valid",
+                    "evidencia": "kernel_verified",
+                    "extracao": "verificada_no_kernel",
+                },
+                {
+                    "id": "MCR-2022-MISSING",
+                    "categoria": "data_impossivel",
+                    "grau": "certo",
+                    "norma_origem": "LO 101/2022",
+                    "urn_origem": catalog[1].urn,
+                    "url_origem": catalog[1].url_norma,
+                    "detalhe": "Data impossível em norma sem data de catálogo",
+                    "teorema": "t_missing",
+                    "evidencia": "kernel_verified",
+                    "extracao": "verificada_no_kernel",
+                },
+                {
+                    "id": "MCR-2022-INVALID",
+                    "categoria": "data_impossivel",
+                    "grau": "certo",
+                    "norma_origem": "LO 102/2022",
+                    "urn_origem": catalog[2].urn,
+                    "url_origem": catalog[2].url_norma,
+                    "detalhe": "Data impossível em norma com data inválida",
+                    "teorema": "t_invalid",
+                    "evidencia": "kernel_verified",
+                    "extracao": "verificada_no_kernel",
+                },
+            ]
+            resumo = {
+                "normas_no_catalogo": 3,
+                "normas_com_texto": 3,
+                "total_achados": 3,
+                "por_categoria": {"data_impossivel": 3},
+                "extracao": {},
+            }
+            (res_dir / "achados.json").write_text(json.dumps(achados), encoding="utf-8")
+            (res_dir / "resumo.json").write_text(json.dumps(resumo), encoding="utf-8")
+            generate_site(res_dir, out_html, data_dir=data_dir)
+
+            probe = root / "probe_leg_parity.mjs"
+            probe.write_text(
+                rf"""
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import vm from "node:vm";
+
+const html = fs.readFileSync({json.dumps(str(out_html))}, "utf8");
+const dataMatch = html.match(/<script id="law-data" type="application\/json">([\s\S]*?)<\/script>/);
+assert.ok(dataMatch);
+const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+const appJs = scripts[scripts.length - 1][1];
+
+const elements = new Map();
+function makeEl(id) {{
+  let _html = "";
+  const attrs = new Map();
+  const classes = new Set();
+  return {{
+    id,
+    hidden: false,
+    disabled: false,
+    value: "",
+    textContent: "",
+    get innerHTML() {{ return _html; }},
+    set innerHTML(v) {{ _html = String(v); }},
+    style: {{ display: "" }},
+    dataset: {{}},
+    parentElement: {{ clientWidth: 720 }},
+    classList: {{
+      add(c) {{ classes.add(c); }},
+      remove(c) {{ classes.delete(c); }},
+      toggle(c, f) {{ if (f === undefined) {{ if (classes.has(c)) classes.delete(c); else classes.add(c); }} else if (f) classes.add(c); else classes.delete(c); }},
+      contains(c) {{ return classes.has(c); }},
+    }},
+    setAttribute(k, v) {{ attrs.set(k, String(v)); }},
+    getAttribute(k) {{ return attrs.has(k) ? attrs.get(k) : null; }},
+    removeAttribute(k) {{ attrs.delete(k); }},
+    addEventListener() {{}},
+    querySelector() {{ return null; }},
+    querySelectorAll() {{ return []; }},
+    closest() {{ return null; }},
+    focus() {{}},
+    scrollIntoView() {{}},
+    getBoundingClientRect() {{ return {{ width: 720, height: 240 }}; }},
+  }};
+}}
+function getEl(id) {{
+  if (!elements.has(id)) elements.set(id, makeEl(id));
+  return elements.get(id);
+}}
+getEl("law-data").textContent = dataMatch[1];
+
+const winListeners = new Map();
+const locationObj = {{ hash: "#auditoria", pathname: "/index.html", search: "" }};
+const sandbox = {{
+  console,
+  URLSearchParams,
+  setTimeout,
+  clearTimeout,
+  requestAnimationFrame: fn => fn(),
+  location: locationObj,
+  history: {{
+    replaceState(_s, _t, url) {{
+      const i = String(url).indexOf("#");
+      locationObj.hash = i >= 0 ? String(url).slice(i) : "";
+    }},
+  }},
+  window: {{
+    innerWidth: 1200,
+    addEventListener(type, fn) {{
+      if (!winListeners.has(type)) winListeners.set(type, []);
+      winListeners.get(type).push(fn);
+    }},
+    scrollTo() {{}},
+  }},
+  document: {{
+    activeElement: null,
+    body: {{ style: {{ overflow: "" }} }},
+    getElementById: getEl,
+    querySelector() {{ return null; }},
+    querySelectorAll() {{ return []; }},
+    addEventListener() {{}},
+  }},
+  fetch: async () => ({{ ok: false, status: 404, json: async () => ({{}}), text: async () => "" }}),
+}};
+sandbox.window.location = locationObj;
+sandbox.window.history = sandbox.history;
+sandbox.globalThis = sandbox;
+const ctx = vm.createContext(sandbox);
+vm.runInContext(appJs, ctx);
+
+// Chart aggregate has 1 in 15ª Legislatura and 2 in Período não identificado
+const legChartHtml = getEl("legislature-chart").innerHTML;
+const leg15Link = legChartHtml.match(/<a class="legislature-bar-link" href="(#achados\?leg=15)">([\s\S]*?)<\/a>/);
+assert.ok(leg15Link, "15ª Legislatura bar link missing");
+assert.match(leg15Link[2], /2021-2024/);
+assert.match(leg15Link[2], /<span class="legislature-bar-count">1<\/span>/);
+assert.match(legChartHtml, /Período não identificado[\s\S]*?<span class="legislature-bar-count">2<\/span>/);
+
+// Following the bar link returns ONLY MCR-2022-VALID (never the unidentified 2022 findings)
+locationObj.hash = leg15Link[1];
+for (const fn of winListeners.get("hashchange") || []) fn();
+const reachedIds = Array.from(vm.runInContext("filteredRows().map(r => r.id)", ctx));
+assert.deepEqual(reachedIds, ["MCR-2022-VALID"]);
+""",
+                encoding="utf-8",
+            )
+            res = subprocess.run([node, str(probe)], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, f"node probe failed:\n{res.stdout}\n{res.stderr}")
+
+    def test_extraction_donut_cache_hit_blank_url_and_skip_download_label(self) -> None:
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_dir = root / "data"
+            pdf_dir = data_dir / "pdfs"
+            txt_dir = data_dir / "txt"
+            pdf_dir.mkdir(parents=True)
+            txt_dir.mkdir(parents=True)
+
+            # 1 blank-URL law with cached text, 1 blank-URL law with no PDF, 1 URL-present law with no local PDF
+            catalog = [
+                NormaMeta(
+                    source_id=3001,
+                    tipo_id=1,
+                    tipo_sigla="LO",
+                    tipo_descricao="Lei Ordinária",
+                    numero="1",
+                    ano=2022,
+                    data="2022-01-10",
+                    data_publicacao=None,
+                    ementa="Blank URL with cached text",
+                    urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2022-01-10;1",
+                    url_norma="https://example.org/norma/3001",
+                    url_pdf="",
+                ),
+                NormaMeta(
+                    source_id=3002,
+                    tipo_id=1,
+                    tipo_sigla="LO",
+                    tipo_descricao="Lei Ordinária",
+                    numero="2",
+                    ano=2022,
+                    data="2022-01-11",
+                    data_publicacao=None,
+                    ementa="Blank URL with no PDF",
+                    urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2022-01-11;2",
+                    url_norma="https://example.org/norma/3002",
+                    url_pdf="",
+                ),
+                NormaMeta(
+                    source_id=3003,
+                    tipo_id=1,
+                    tipo_sigla="LO",
+                    tipo_descricao="Lei Ordinária",
+                    numero="3",
+                    ano=2022,
+                    data="2022-01-12",
+                    data_publicacao=None,
+                    ementa="Has URL but no local PDF",
+                    urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2022-01-12;3",
+                    url_norma="https://example.org/norma/3003",
+                    url_pdf="https://example.org/3003.pdf",
+                ),
+            ]
+            save_catalog(catalog, data_dir / "catalog.json")
+            (txt_dir / "3001.txt").write_text("Art. 1º Lei com texto em cache.", encoding="utf-8")
+
+            parsed_by_urn, usable_ids, counts = extract_corpus_texts(
+                catalog,
+                pdf_dir,
+                txt_dir,
+                skip_download=True,
+                use_ocr=False,
+                workers=1,
+            )
+            self.assertEqual(len(parsed_by_urn), 1)
+            self.assertEqual(usable_ids, {3001})
+            self.assertEqual(counts["cached"], 1)
+            self.assertEqual(counts["no_pdf"], 2)
+            self.assertEqual(counts["sem_url_pdf"], 2)
+            self.assertEqual(counts["no_pdf_sem_url"], 1)
+            self.assertIs(counts["skip_download"], True)
+
+            def render_site(name: str, extracao: dict, *, site_data_dir: Path | None = data_dir) -> Path:
+                res_dir = root / f"res_{name}"
+                res_dir.mkdir(parents=True)
+                out_html = root / f"site_{name}" / "index.html"
+                out_html.parent.mkdir(parents=True)
+                resumo = {
+                    "normas_no_catalogo": 3,
+                    "normas_com_texto": 1,
+                    "total_achados": 0,
+                    "por_categoria": {},
+                    "extracao": extracao,
+                }
+                (res_dir / "achados.json").write_text("[]", encoding="utf-8")
+                (res_dir / "resumo.json").write_text(json.dumps(resumo), encoding="utf-8")
+                generate_site(res_dir, out_html, data_dir=site_data_dir)
+                return out_html
+
+            html_fresh = render_site("fresh", counts)
+            legacy_counts = {k: v for k, v in counts.items() if k not in {"no_pdf_sem_url", "skip_download"}}
+            empty_data_dir = root / "empty_data"
+            empty_data_dir.mkdir(parents=True)
+            html_legacy_no_catalog = render_site("legacy_no_cat", legacy_counts, site_data_dir=empty_data_dir)
+            # Mutate local cache after analysis (delete cached txt for blank-URL law 3001)
+            (txt_dir / "3001.txt").unlink()
+            html_legacy_changed_cache = render_site("legacy_changed_cache", legacy_counts, site_data_dir=data_dir)
+
+            probe = root / "probe_ext_cache.mjs"
+            probe.write_text(
+                rf"""
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import vm from "node:vm";
+
+function renderExtractionHtml(htmlPath) {{
+  const html = fs.readFileSync(htmlPath, "utf8");
+  const dataMatch = html.match(/<script id="law-data" type="application\/json">([\s\S]*?)<\/script>/);
+  assert.ok(dataMatch);
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  const appJs = scripts[scripts.length - 1][1];
+  const elements = new Map();
+  function makeEl(id) {{
+    let _html = "";
+    const attrs = new Map();
+    const classes = new Set();
+    return {{
+      id,
+      hidden: false,
+      disabled: false,
+      value: "",
+      textContent: "",
+      get innerHTML() {{ return _html; }},
+      set innerHTML(v) {{ _html = String(v); }},
+      style: {{ display: "" }},
+      dataset: {{}},
+      parentElement: {{ clientWidth: 720 }},
+      classList: {{
+        add(c) {{ classes.add(c); }},
+        remove(c) {{ classes.delete(c); }},
+        toggle(c, f) {{ if (f === undefined) {{ if (classes.has(c)) classes.delete(c); else classes.add(c); }} else if (f) classes.add(c); else classes.delete(c); }},
+        contains(c) {{ return classes.has(c); }},
+      }},
+      setAttribute(k, v) {{ attrs.set(k, String(v)); }},
+      getAttribute(k) {{ return attrs.has(k) ? attrs.get(k) : null; }},
+      removeAttribute(k) {{ attrs.delete(k); }},
+      addEventListener() {{}},
+      querySelector() {{ return null; }},
+      querySelectorAll() {{ return []; }},
+      closest() {{ return null; }},
+      focus() {{}},
+      scrollIntoView() {{}},
+      getBoundingClientRect() {{ return {{ width: 720, height: 240 }}; }},
+    }};
+  }}
+  function getEl(id) {{
+    if (!elements.has(id)) elements.set(id, makeEl(id));
+    return elements.get(id);
+  }}
+  getEl("law-data").textContent = dataMatch[1];
+  const locationObj = {{ hash: "#auditoria", pathname: "/index.html", search: "" }};
+  const sandbox = {{
+    console,
+    URLSearchParams,
+    setTimeout,
+    clearTimeout,
+    requestAnimationFrame: fn => fn(),
+    location: locationObj,
+    history: {{ replaceState() {{}} }},
+    window: {{ innerWidth: 1200, addEventListener() {{}}, scrollTo() {{}} }},
+    document: {{
+      activeElement: null,
+      body: {{ style: {{ overflow: "" }} }},
+      getElementById: getEl,
+      querySelector() {{ return null; }},
+      querySelectorAll() {{ return []; }},
+      addEventListener() {{}},
+    }},
+    fetch: async () => ({{ ok: false, status: 404, json: async () => ({{}}), text: async () => "" }}),
+  }};
+  sandbox.window.location = locationObj;
+  sandbox.window.history = sandbox.history;
+  sandbox.globalThis = sandbox;
+  vm.runInContext(appJs, vm.createContext(sandbox));
+  return getEl("extraction-chart").innerHTML;
+}}
+
+// Persisted intersection splits no_pdf cleanly into 1 absent local PDF + 1 missing link
+const freshHtml = renderExtractionHtml({json.dumps(str(html_fresh))});
+assert.doesNotMatch(freshHtml, /inconsistente/i);
+assert.doesNotMatch(freshHtml, /PDF indisponível no SAPL/);
+assert.doesNotMatch(freshHtml, /Sem PDF disponível/);
+assert.match(freshHtml, /Texto extraído<\/span>\s*<span class="donut-val">1<\/span>/);
+assert.match(freshHtml, /PDF ausente localmente<\/span>\s*<span class="donut-val">1<\/span>/);
+assert.match(freshHtml, /Sem link de PDF<\/span>\s*<span class="donut-val">1<\/span>/);
+
+// Legacy artifacts without persisted no_pdf_sem_url (no catalog OR changed cache) keep no_pdf combined
+for (const htmlPath of [{json.dumps(str(html_legacy_no_catalog))}, {json.dumps(str(html_legacy_changed_cache))}]) {{
+  const legacyHtml = renderExtractionHtml(htmlPath);
+  assert.doesNotMatch(legacyHtml, /inconsistente/i);
+  assert.doesNotMatch(legacyHtml, /PDF indisponível no SAPL/);
+  assert.doesNotMatch(legacyHtml, /Sem link de PDF/);
+  assert.match(legacyHtml, /Texto extraído<\/span>\s*<span class="donut-val">1<\/span>/);
+  assert.match(legacyHtml, /Sem PDF disponível<\/span>\s*<span class="donut-val">2<\/span>/);
+}}
+""",
+                encoding="utf-8",
+            )
+            res = subprocess.run([node, str(probe)], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, f"node probe failed:\n{res.stdout}\n{res.stderr}")
 
 
 class _HeadParser(HTMLParser):
