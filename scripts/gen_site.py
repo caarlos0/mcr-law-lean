@@ -2940,7 +2940,7 @@ def generate_site(
           <span class="panel-meta" id="match-count" aria-live="polite"></span>
         </div>
         <div class="evidence-note">
-          A auditoria aplica regras aos dados extraídos. Os selos indicam extração, verificação de uma proposição pelo Lean ou falta de registro. Nenhum selo garante a fidelidade do <abbr title="Portable Document Format">PDF</abbr>, <abbr title="Reconhecimento Óptico de Caracteres">OCR</abbr> ou dos metadados do <abbr title="Sistema de Apoio ao Processo Legislativo">SAPL</abbr>.
+          Por padrão, o Lean prova a regra sobre valores extraídos pelo parser Python, acompanhados do trecho e do hash da fonte para auditoria. Achados com decodificação do trecho no kernel trazem selo próprio (pendente ou verificada). Nenhum selo garante a fidelidade do <abbr title="Portable Document Format">PDF</abbr>, <abbr title="Reconhecimento Óptico de Caracteres">OCR</abbr> ou dos metadados do <abbr title="Sistema de Apoio ao Processo Legislativo">SAPL</abbr>.
         </div>
         <div class="cat-controls" id="audit-controls">
           <div class="control-field">
@@ -3660,36 +3660,23 @@ def generate_site(
       return (ev === "kernel_verified" && e === "verificada_no_kernel") ? "ok" : "muted";
     }}
     function extracaoLabel(e, ev) {{
-      if (ev !== "kernel_verified") {{
-        return e === "verificada_no_kernel"
-          ? "Decodificação no kernel pendente"
-          : "Escopo: regra sobre dados extraídos";
-      }}
-      return e === "verificada_no_kernel"
+      if (e !== "verificada_no_kernel") return "";
+      return ev === "kernel_verified"
         ? "Extração verificada no kernel"
-        : "Regra sobre dados extraídos";
+        : "Decodificação no kernel pendente";
     }}
-    function extracaoDesc(e, ev, hasSourceEv) {{
-      if (ev !== "kernel_verified") {{
-        if (e === "verificada_no_kernel") {{
-          return "Proposição gerada para decodificação do trecho no kernel do Lean 4; ainda não verificada pelo kernel.";
-        }}
-        return hasSourceEv
-          ? "Escopo da proposição: regra sobre valores extraídos pelo parser Python, acompanhados do trecho e do hash da fonte (verificação do kernel ainda não confirmada)."
-          : "Escopo da proposição: regra sobre valores extraídos pelo parser Python (sem metadados estruturados de trecho e hash nesta linha e sem verificação do kernel confirmada).";
-      }}
-      if (e === "verificada_no_kernel") {{
+    function extracaoDesc(e, ev) {{
+      if (e !== "verificada_no_kernel") return "";
+      if (ev === "kernel_verified") {{
         return "O kernel do Lean 4 decodifica o trecho exato da fonte e prova a regra sobre os valores decodificados.";
       }}
-      return hasSourceEv
-        ? "O kernel do Lean 4 prova a regra sobre os valores extraídos pelo parser Python, acompanhados do trecho e do hash da fonte."
-        : "O kernel do Lean 4 prova a regra sobre os valores extraídos pelo parser Python (sem metadados estruturados de trecho e hash nesta linha).";
+      return "Proposição gerada para decodificação do trecho no kernel do Lean 4; ainda não verificada pelo kernel.";
     }}
     function renderScopeBadge(r) {{
-      if (!r.extracao) return "";
-      const hasSourceEv = Array.isArray(r.evidencias) && r.evidencias.length > 0;
+      const label = extracaoLabel(r.extracao, r.evidencia);
+      if (!label) return "";
       const cls = extracaoClass(r.extracao, r.evidencia);
-      return `<div style="margin-top:4px"><span class="badge ${{cls}}" title="${{esc(extracaoDesc(r.extracao, r.evidencia, hasSourceEv))}}">${{esc(extracaoLabel(r.extracao, r.evidencia))}}</span></div>`;
+      return `<div style="margin-top:4px"><span class="badge ${{cls}}" title="${{esc(extracaoDesc(r.extracao, r.evidencia))}}">${{esc(label)}}</span></div>`;
     }}
     function formatEvidenceLoc(ev) {{
       const parts = [];
