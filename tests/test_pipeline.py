@@ -2057,22 +2057,67 @@ III - terceiro.
         taskfile = (Path(__file__).resolve().parent.parent / "Taskfile.yaml").read_text(encoding="utf-8")
         test_block = re.search(r"(?ms)^  test:\n(.*?)(?=^  \S|\Z)", taskfile)
         fixtures_block = re.search(r"(?ms)^  test-lean-fixtures:\n(.*?)(?=^  \S|\Z)", taskfile)
+        analyze_block = re.search(r"(?ms)^  analyze:\n(.*?)(?=^  \S|\Z)", taskfile)
         check_block = re.search(r"(?ms)^  check:\n(.*?)(?=^  \S|\Z)", taskfile)
         self.assertIsNotNone(test_block)
         self.assertIsNotNone(fixtures_block)
+        self.assertIsNotNone(analyze_block)
         self.assertIsNotNone(check_block)
 
-        assert test_block is not None and fixtures_block is not None and check_block is not None
+        assert (
+            test_block is not None
+            and fixtures_block is not None
+            and analyze_block is not None
+            and check_block is not None
+        )
         self.assertIn("RUN_LEAN_FIXTURES=0 uv run python -m unittest discover -s tests -v", test_block.group(1))
         build_pos = fixtures_block.group(1).find("lake build BrLaw")
         opt_in_pos = fixtures_block.group(1).find("RUN_LEAN_FIXTURES=1")
         self.assertGreaterEqual(build_pos, 0)
         self.assertGreater(opt_in_pos, build_pos)
+        self.assertIn(
+            "tests.test_pipeline.TestNegativeControlsAndEvidence.test_verify_lean_cli_publishes_kernel_verified",
+            fixtures_block.group(1),
+        )
+
+        self.assertIn(
+            "uv run python -m scripts.run_mcr --tipos {{.TIPOS}} --skip-fetch --skip-download --no-ocr --verify-lean {{.CLI_ARGS}}",
+            analyze_block.group(1),
+        )
 
         test_pos = check_block.group(1).find("task: test\n")
         fixtures_pos = check_block.group(1).find("task: test-lean-fixtures")
+        analyze_pos = check_block.group(1).find("task: analyze")
         self.assertGreaterEqual(test_pos, 0)
         self.assertGreater(fixtures_pos, test_pos)
+        self.assertGreater(analyze_pos, fixtures_pos)
+        self.assertNotIn("scripts.run_mcr", check_block.group(1))
+        self.assertRegex(check_block.group(1)[analyze_pos:], r'(?m)^\s+CLI_ARGS:\s*""\s*$')
+
+        task_bin = shutil.which("task")
+        if task_bin:
+            repo_root = Path(__file__).resolve().parent.parent
+            dry_analyze = subprocess.run(
+                [task_bin, "--dry", "analyze", "--", "--workers", "1"],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(dry_analyze.returncode, 0, dry_analyze.stderr + dry_analyze.stdout)
+            self.assertIn("--verify-lean --workers 1", dry_analyze.stdout + dry_analyze.stderr)
+
+            dry_check = subprocess.run(
+                [task_bin, "--dry", "check", "--", "--dry-run"],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(dry_check.returncode, 0, dry_check.stderr + dry_check.stdout)
+            combined = dry_check.stdout + dry_check.stderr
+            self.assertIn("--verify-lean", combined)
+            self.assertNotIn("--dry-run", combined)
 
     def test_generate_site_home_view_and_shared_footer(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -7988,6 +8033,58 @@ assert.match(byCardId["MCR-00009"], /Extração verificada no kernel/);
                 text=True,
             )
             self.assertNotEqual(bad_res.returncode, 0, "Expected Lean to reject flipped proposition")
+
+    def test_verify_lean_cli_publishes_kernel_verified(self) -> None:
+        _require_lean_fixture_lake(self, "verify CLI --verify-lean promotion under Lean")
+        from scripts import run_mcr
+
+        repo_root = Path(__file__).resolve().parent.parent
+        meta = _make_meta(7002, "LO", "7002", "2024-03-01", data_publicacao="2024-03-02")
+        text = "Art. 1º O prazo encerra em 31 de abril de 2024.\n"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ("lakefile.toml", "lean-toolchain", "BrLaw.lean"):
+                shutil.copy2(repo_root / name, root / name)
+            brlaw_dir = root / "BrLaw"
+            brlaw_dir.mkdir(parents=True, exist_ok=True)
+            for src in (repo_root / "BrLaw").glob("*.lean"):
+                if src.name != "Achados.lean":
+                    shutil.copy2(src, brlaw_dir / src.name)
+
+            data_dir = root / "data" / "mcr"
+            txt_dir = data_dir / "txt"
+            txt_dir.mkdir(parents=True, exist_ok=True)
+            save_catalog([meta], data_dir / "catalog.json")
+            (txt_dir / f"{meta.source_id}.txt").write_text(text, encoding="utf-8")
+
+            with (
+                mock.patch.object(run_mcr, "iter_normas", side_effect=AssertionError("unexpected live fetch")),
+                mock.patch.object(run_mcr, "download_pdf", side_effect=AssertionError("unexpected PDF download")),
+            ):
+                run_mcr.main(
+                    ["--tipos", "1", "--skip-fetch", "--skip-download", "--no-ocr", "--verify-lean"],
+                    repo_root=root,
+                )
+
+            out_dir = root / "resultados"
+            persisted_json = json.loads((out_dir / "achados.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(persisted_json), 1)
+            self.assertEqual(persisted_json[0]["categoria"], "data_impossivel")
+            self.assertEqual(persisted_json[0]["evidencia"], "kernel_verified")
+
+            with (out_dir / "achados.csv").open("r", encoding="utf-8", newline="") as fp:
+                csv_rows = list(csv.DictReader(fp))
+            self.assertEqual(len(csv_rows), 1)
+            self.assertEqual(csv_rows[0]["evidencia"], "kernel_verified")
+
+            html = (root / "docs" / "index.html").read_text(encoding="utf-8")
+            m = re.search(r'<script id="law-data" type="application/json">(.*?)</script>', html, re.S)
+            self.assertIsNotNone(m)
+            assert m is not None
+            embedded_rows = json.loads(m.group(1))["rows"]
+            self.assertEqual(len(embedded_rows), 1)
+            self.assertEqual(embedded_rows[0]["evidencia"], "kernel_verified")
 
 
 class TestFineRangeConflicts(unittest.TestCase):
