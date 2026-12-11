@@ -2028,6 +2028,20 @@ III - terceiro.
             self.assertIn('id="home-cta-audit" href="#auditoria"', home_html)
             self.assertNotIn("BrLaw", home_html)
 
+            # Compact legislature ranking panel sits after #home-stats and before explanatory cards
+            idx_home_stats = home_html.index('id="home-stats"')
+            idx_home_leg = home_html.index('id="home-legislature-panel"')
+            idx_home_grid = home_html.index('<section class="home-grid">')
+            self.assertLess(idx_home_stats, idx_home_leg)
+            self.assertLess(idx_home_leg, idx_home_grid)
+            self.assertIn("Achados por legislatura", home_html)
+            self.assertIn('role="group" aria-label="Ordenar ranking por"', home_html)
+            self.assertIn("Total de achados", home_html)
+            self.assertIn("Achados por 100 normas", home_html)
+            self.assertIn('id="home-legislature-audit-link" href="#auditoria">Ver detalhes na auditoria</a>', home_html)
+            self.assertNotIn("↗", home_html)
+            self.assertNotIn("→", home_html)
+
             # Glossary and methodology live once inside Home, not in Audit footer
             self.assertEqual(html.count('id="glossary"'), 1)
             self.assertIn('id="glossary"', home_html)
@@ -7244,20 +7258,33 @@ class TestLegislatureRankings(unittest.TestCase):
         )
 
     def test_dashboard_legislature_panel_rendering_a11y_mobile_and_legacy_resumo(self) -> None:
-        # Build fixture spanning 4 terms (with a tie on findings) + 1 unidentified norm
+        # Build fixture spanning 5 terms with distinct denominators and ties + 1 unidentified norm
         n12 = self._meta(301, "100", 2010, "2010-05-01")
-        n13 = self._meta(302, "200", 2014, "2014-05-01")
+        n13a = self._meta(302, "200", 2014, "2014-05-01")
+        n13b = self._meta(310, "201", 2015, "2015-05-01")
         n14 = self._meta(303, "300", 2018, "2018-05-01")
-        n15 = self._meta(304, "400", 2022, "2022-05-01")
+        n15a = self._meta(304, "400", 2022, "2022-05-01")
+        n15b = self._meta(307, "401", 2022, "2022-06-01")
+        n15c = self._meta(308, "402", 2023, "2023-06-01")
+        n15d = self._meta(309, "403", 2024, "2024-06-01")
         n16 = self._meta(305, "500", 2026, "2026-02-15")
         n_unid = self._meta(306, "600", 2020, "")
-        catalog = [n12, n13, n14, n15, n16, n_unid]
+        catalog = [n12, n13a, n13b, n14, n15a, n15b, n15c, n15d, n16, n_unid]
 
-        # Give n15 2 findings (duplicate articles), n14 1 finding, n13 1 finding, n16 1 finding
+        # Term 15: 2 findings / 4 norms (50.0)
+        # Term 16: 1 finding / 1 norm (100.0, partial)
+        # Term 14: 1 finding / 1 norm (100.0)
+        # Term 13: 1 finding / 2 norms (50.0)
+        # Term 12: 0 findings / 1 norm (0.0)
+        # Terms 1..11: 0 findings / 0 norms (null rate)
         texts = {
-            n15.urn: "Art. 1º Texto A.\nArt. 1º Texto B.\nArt. 3º Texto C.\n",
+            n15a.urn: "Art. 1º Texto A.\nArt. 1º Texto B.\n",
+            n15b.urn: "Art. 1º Texto A.\nArt. 1º Texto B.\n",
+            n15c.urn: "Art. 1º Texto normal.\n",
+            n15d.urn: "Art. 1º Texto normal.\n",
             n14.urn: "Art. 1º Texto.\nArt. 1º Repetido.\n",
-            n13.urn: "Art. 1º Texto.\nArt. 1º Repetido.\n",
+            n13a.urn: "Art. 1º Texto.\nArt. 1º Repetido.\n",
+            n13b.urn: "Art. 1º Texto normal.\n",
             n16.urn: "Art. 1º Texto.\nArt. 1º Repetido.\n",
             n12.urn: "Art. 1º Texto normal.\n",
         }
@@ -7266,10 +7293,11 @@ class TestLegislatureRankings(unittest.TestCase):
             for meta in catalog
             if meta.urn in texts
         }
+        usable_sids = {meta.source_id for meta in catalog if meta.urn in texts}
         achados, summary = analyze_corpus(
             catalog,
             parsed_by_urn,
-            usable_text_source_ids={301, 302, 303, 304, 305},
+            usable_text_source_ids=usable_sids,
         )
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -7283,8 +7311,16 @@ class TestLegislatureRankings(unittest.TestCase):
             # Persisted in resumo.json
             persisted_resumo = json.loads((out_dir / "resumo.json").read_text(encoding="utf-8"))
             self.assertIn("achados_por_legislatura", persisted_resumo)
+            by_num = {
+                row["numero"]: row
+                for row in persisted_resumo["achados_por_legislatura"]["legislaturas"]
+            }
+            self.assertEqual((by_num[15]["achados"], by_num[15]["normas_catalogo"], by_num[15]["achados_por_100_normas"]), (2, 4, 50.0))
+            self.assertEqual((by_num[16]["achados"], by_num[16]["normas_catalogo"], by_num[16]["achados_por_100_normas"]), (1, 1, 100.0))
+            self.assertEqual((by_num[14]["achados"], by_num[14]["normas_catalogo"], by_num[14]["achados_por_100_normas"]), (1, 1, 100.0))
+            self.assertEqual((by_num[13]["achados"], by_num[13]["normas_catalogo"], by_num[13]["achados_por_100_normas"]), (1, 2, 50.0))
 
-            # Panel placement: between .charts-grid and #audit-findings-panel, 3-tab nav preserved
+            # Audit panel placement: between .charts-grid and #audit-findings-panel, 3-tab nav preserved
             charts_idx = html.index('<section class="charts-grid">')
             leg_idx = html.index('<section class="panel" id="legislature-panel"')
             findings_idx = html.index('<section class="panel" id="audit-findings-panel">')
@@ -7292,7 +7328,14 @@ class TestLegislatureRankings(unittest.TestCase):
             self.assertLess(leg_idx, findings_idx)
             self.assertEqual(len(re.findall(r'class="nav-link(?:\s|")', html)), 3)
 
-            # Copy, a11y, mobile CSS, flat hairline style (no box-shadow), no arrow glyphs in source link
+            # Home panel placement: between #home-stats and .home-grid
+            home_stats_idx = html.index('id="home-stats"')
+            home_leg_idx = html.index('id="home-legislature-panel"')
+            home_grid_idx = html.index('<section class="home-grid">')
+            self.assertLess(home_stats_idx, home_leg_idx)
+            self.assertLess(home_leg_idx, home_grid_idx)
+
+            # Copy, a11y, mobile CSS, flat hairline style (no box-shadow), no arrow glyphs in links
             self.assertIn(
                 "Achados da auditoria agrupados pela data da norma. Os números não indicam autoria nem responsabilidade. Uma mesma norma pode ter múltiplos achados.",
                 html,
@@ -7302,12 +7345,18 @@ class TestLegislatureRankings(unittest.TestCase):
             self.assertIn('aria-controls="legislature-table-wrap"', html)
             self.assertIn('<th scope="col">Legislatura / Período</th>', html)
             self.assertIn(".legislature-table-wrap", html)
-            self.assertRegex(html, r"#legislature-panel\[hidden\]\s*\{\s*display:\s*none;\s*\}")
+            self.assertRegex(html, r"#legislature-panel\[hidden\],\s*#home-legislature-panel\[hidden\]\s*\{\s*display:\s*none;\s*\}")
             self.assertNotIn("box-shadow", html)
             self.assertIn("SAPL (legislaturas oficiais)</a>", html)
             self.assertNotIn("SAPL (legislaturas oficiais) ↗", html)
+            self.assertIn('id="home-legislature-audit-link" href="#auditoria">Ver detalhes na auditoria</a>', html)
+            self.assertIn(
+                '<div class="legislature-table-wrap" id="home-legislature-table-wrap" role="region" aria-label="Ranking de achados por legislatura" tabindex="0">',
+                html,
+            )
+            self.assertIn(".legislature-table-wrap:focus-visible", html)
 
-            # Legacy resumo.json without achados_por_legislatura generates cleanly
+            # Legacy resumo.json without achados_por_legislatura and WITHOUT catalog stays hidden
             legacy_out = root / "resultados_legacy"
             legacy_out.mkdir(parents=True)
             (legacy_out / "achados.json").write_text(
@@ -7319,6 +7368,93 @@ class TestLegislatureRankings(unittest.TestCase):
             (legacy_out / "resumo.json").write_text(json.dumps(legacy_resumo), encoding="utf-8")
             legacy_html_path = root / "docs_legacy" / "index.html"
             generate_site(legacy_out, legacy_html_path)
+            legacy_data_match = re.search(
+                r'<script id="law-data" type="application/json">(.*?)</script>',
+                legacy_html_path.read_text(encoding="utf-8"),
+                re.S,
+            )
+            self.assertIsNotNone(legacy_data_match)
+            legacy_embedded = json.loads(legacy_data_match.group(1))
+            self.assertNotIn("achados_por_legislatura", legacy_embedded["resumo"])
+
+            # Legacy resumo.json without achados_por_legislatura WITH catalog computes exact parity
+            fallback_data_dir = root / "data_fallback"
+            (fallback_data_dir / "txt").mkdir(parents=True)
+            catalog_json = [
+                {
+                    "source_id": m.source_id,
+                    "tipo_sigla": m.tipo_sigla,
+                    "tipo_descricao": m.tipo_descricao,
+                    "numero": m.numero,
+                    "ano": m.ano,
+                    "data": m.data,
+                    "data_publicacao": m.data_publicacao,
+                    "ementa": m.ementa,
+                    "urn": m.urn,
+                    "url_norma": m.url_norma,
+                    "url_pdf": m.url_pdf,
+                }
+                for m in catalog
+            ]
+            (fallback_data_dir / "catalog.json").write_text(
+                json.dumps(catalog_json), encoding="utf-8"
+            )
+            for m in catalog:
+                if m.urn in texts:
+                    (fallback_data_dir / "txt" / f"{m.source_id}.txt").write_text(
+                        texts[m.urn], encoding="utf-8"
+                    )
+            fallback_html_path = root / "docs_fallback" / "index.html"
+            generate_site(legacy_out, fallback_html_path, data_dir=fallback_data_dir)
+            fallback_data_match = re.search(
+                r'<script id="law-data" type="application/json">(.*?)</script>',
+                fallback_html_path.read_text(encoding="utf-8"),
+                re.S,
+            )
+            self.assertIsNotNone(fallback_data_match)
+            fallback_embedded = json.loads(fallback_data_match.group(1))
+            self.assertEqual(
+                fallback_embedded["resumo"].get("achados_por_legislatura"),
+                persisted_resumo["achados_por_legislatura"],
+            )
+
+            # Persisted achados_por_legislatura takes precedence over conflicting catalog
+            conflict_data_dir = root / "data_conflict"
+            conflict_data_dir.mkdir(parents=True)
+            conflict_norm = self._meta(999, "1", 1962, "1962-05-01")
+            (conflict_data_dir / "catalog.json").write_text(
+                json.dumps(
+                    [
+                        {
+                            "source_id": conflict_norm.source_id,
+                            "tipo_sigla": conflict_norm.tipo_sigla,
+                            "tipo_descricao": conflict_norm.tipo_descricao,
+                            "numero": conflict_norm.numero,
+                            "ano": conflict_norm.ano,
+                            "data": conflict_norm.data,
+                            "data_publicacao": conflict_norm.data_publicacao,
+                            "ementa": conflict_norm.ementa,
+                            "urn": conflict_norm.urn,
+                            "url_norma": conflict_norm.url_norma,
+                            "url_pdf": conflict_norm.url_pdf,
+                        }
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            conflict_html_path = root / "docs_conflict" / "index.html"
+            generate_site(out_dir, conflict_html_path, data_dir=conflict_data_dir)
+            conflict_data_match = re.search(
+                r'<script id="law-data" type="application/json">(.*?)</script>',
+                conflict_html_path.read_text(encoding="utf-8"),
+                re.S,
+            )
+            self.assertIsNotNone(conflict_data_match)
+            conflict_embedded = json.loads(conflict_data_match.group(1))
+            self.assertEqual(
+                conflict_embedded["resumo"].get("achados_por_legislatura"),
+                persisted_resumo["achados_por_legislatura"],
+            )
 
             node = shutil.which("node")
             if node:
@@ -7344,7 +7480,7 @@ function runDashboard(htmlPath) {{
       const attrs = {{}};
       elements.set(id, {{
         id,
-        hidden: id === "legislature-panel" || id === "legislature-toggle",
+        hidden: id === "legislature-panel" || id === "home-legislature-panel" || id === "legislature-toggle",
         innerHTML: "",
         textContent: "",
         value: "",
@@ -7401,18 +7537,69 @@ const source = full.getEl("legislature-source");
 assert.equal(panel.hidden, false);
 assert.equal(toggle.hidden, false);
 assert.equal(toggle.getAttribute("aria-expanded"), "false");
-// Top 3 rows by achados desc, tiebreak numero desc: 15 (2 findings), 16 (1), 14 (1)
+// Audit top 3 by achados desc, tiebreak numero desc: 15 (2 findings), 16 (1), 14 (1)
 const initialRows = [...tbody.innerHTML.matchAll(/<tr>/g)];
 assert.equal(initialRows.length, 3);
+assert.ok(tbody.innerHTML.includes("15ª Legislatura"), tbody.innerHTML);
+assert.ok(tbody.innerHTML.includes("16ª Legislatura"), tbody.innerHTML);
+assert.ok(tbody.innerHTML.includes("14ª Legislatura"), tbody.innerHTML);
 assert.ok(tbody.innerHTML.indexOf("15ª Legislatura") < tbody.innerHTML.indexOf("16ª Legislatura"));
 assert.ok(tbody.innerHTML.indexOf("16ª Legislatura") < tbody.innerHTML.indexOf("14ª Legislatura"));
 assert.ok(tbody.innerHTML.includes("Em andamento"));
 assert.ok(!source.innerHTML.includes("↗"));
 assert.ok(!source.innerHTML.includes("→"));
 // Rate formatted with 1 decimal and no percent sign
-assert.ok(tbody.innerHTML.includes(">200,0<") || tbody.innerHTML.includes(">100,0<"));
+assert.ok(tbody.innerHTML.includes(">50,0<") && tbody.innerHTML.includes(">100,0<"));
 
-// Toggle reveals all 16 legislatures + Período não identificado (17 rows)
+// Home top 3 in default total mode: 15 (2/4=50,0), 16 (1/1=100,0), 14 (1/1=100,0)
+const homePanel = full.getEl("home-legislature-panel");
+const homeTbody = full.getEl("home-legislature-tbody");
+const homeMeta = full.getEl("home-legislature-meta");
+const homeSource = full.getEl("home-legislature-source");
+const totalBtn = full.getEl("home-legislature-metric-total");
+const rateBtn = full.getEl("home-legislature-metric-rate");
+const totalTh = full.getEl("home-legislature-th-total");
+const rateTh = full.getEl("home-legislature-th-rate");
+
+assert.equal(homePanel.hidden, false);
+assert.equal(totalBtn.getAttribute("aria-pressed"), "true");
+assert.equal(rateBtn.getAttribute("aria-pressed"), "false");
+assert.equal(totalTh.getAttribute("aria-sort"), "descending");
+assert.equal(rateTh.getAttribute("aria-sort"), undefined);
+assert.equal([...homeTbody.innerHTML.matchAll(/<tr>/g)].length, 3);
+assert.ok(homeTbody.innerHTML.includes("15ª Legislatura"), homeTbody.innerHTML);
+assert.ok(homeTbody.innerHTML.includes("16ª Legislatura"), homeTbody.innerHTML);
+assert.ok(homeTbody.innerHTML.includes("14ª Legislatura"), homeTbody.innerHTML);
+assert.ok(homeTbody.innerHTML.indexOf("15ª Legislatura") < homeTbody.innerHTML.indexOf("16ª Legislatura"));
+assert.ok(homeTbody.innerHTML.indexOf("16ª Legislatura") < homeTbody.innerHTML.indexOf("14ª Legislatura"));
+assert.ok(homeTbody.innerHTML.includes("Em andamento"));
+assert.ok(!homeTbody.innerHTML.includes("Período não identificado"));
+assert.ok(homeMeta.textContent.includes("Top 3 de 16 legislaturas"));
+assert.ok(homeSource.innerHTML.includes("SAPL (legislaturas oficiais)"));
+assert.ok(!homeSource.innerHTML.includes("↗"));
+assert.ok(!homeSource.innerHTML.includes("→"));
+
+// Switch Home metric to rate mode: reorders to 16 (100,0), 14 (100,0), 15 (50,0) and omits 11 null-rate terms
+rateBtn.click();
+assert.equal(totalBtn.getAttribute("aria-pressed"), "false");
+assert.equal(rateBtn.getAttribute("aria-pressed"), "true");
+assert.equal(totalTh.getAttribute("aria-sort"), undefined);
+assert.equal(rateTh.getAttribute("aria-sort"), "descending");
+assert.equal([...homeTbody.innerHTML.matchAll(/<tr>/g)].length, 3);
+assert.ok(homeTbody.innerHTML.includes("16ª Legislatura"), homeTbody.innerHTML);
+assert.ok(homeTbody.innerHTML.includes("14ª Legislatura"), homeTbody.innerHTML);
+assert.ok(homeTbody.innerHTML.includes("15ª Legislatura"), homeTbody.innerHTML);
+assert.ok(homeTbody.innerHTML.indexOf("16ª Legislatura") < homeTbody.innerHTML.indexOf("14ª Legislatura"), homeTbody.innerHTML);
+assert.ok(homeTbody.innerHTML.indexOf("14ª Legislatura") < homeTbody.innerHTML.indexOf("15ª Legislatura"), homeTbody.innerHTML);
+assert.ok(homeMeta.textContent.includes("Top 3 de 5 legislaturas"));
+assert.ok(!homeTbody.innerHTML.includes("Período não identificado"));
+
+// Switch back to total mode restores original order
+totalBtn.click();
+assert.equal(totalBtn.getAttribute("aria-pressed"), "true");
+assert.ok(homeTbody.innerHTML.indexOf("15ª Legislatura") < homeTbody.innerHTML.indexOf("16ª Legislatura"));
+
+// Audit toggle reveals all 16 legislatures + Período não identificado (17 rows)
 toggle.click();
 assert.equal(toggle.getAttribute("aria-expanded"), "true");
 const expandedRows = [...tbody.innerHTML.matchAll(/<tr>/g)];
@@ -7420,9 +7607,16 @@ assert.equal(expandedRows.length, 17);
 assert.ok(tbody.innerHTML.includes("Período não identificado"));
 assert.ok(tbody.innerHTML.includes(">—<"));
 
-// Legacy resumo keeps panel hidden cleanly
+// Legacy resumo WITHOUT catalog keeps both Audit and Home legislature panels hidden cleanly
 const legacy = runDashboard({json.dumps(str(legacy_html_path))});
 assert.equal(legacy.getEl("legislature-panel").hidden, true);
+assert.equal(legacy.getEl("home-legislature-panel").hidden, true);
+
+// Legacy resumo WITH catalog renders both Audit and Home panels via fallback
+const fallback = runDashboard({json.dumps(str(fallback_html_path))});
+assert.equal(fallback.getEl("legislature-panel").hidden, false);
+assert.equal(fallback.getEl("home-legislature-panel").hidden, false);
+assert.ok(fallback.getEl("home-legislature-tbody").innerHTML.includes("15ª Legislatura"));
 """,
                     encoding="utf-8",
                 )
