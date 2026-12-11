@@ -843,6 +843,9 @@ def generate_site(
       overflow-x: auto;
       -webkit-overflow-scrolling: touch;
     }}
+    .legislature-table-wrap:focus-visible {{
+      outline-offset: -2px;
+    }}
     .legislature-table {{
       width: 100%;
       min-width: 620px;
@@ -1940,7 +1943,7 @@ def generate_site(
         <div class="evidence-note">
           Achados da auditoria agrupados pela data da norma. Os números não indicam autoria nem responsabilidade. Uma mesma norma pode ter múltiplos achados.
         </div>
-        <div class="legislature-table-wrap" id="home-legislature-table-wrap">
+        <div class="legislature-table-wrap" id="home-legislature-table-wrap" role="region" aria-label="Ranking de achados por legislatura" tabindex="0">
           <table class="legislature-table legislature-table-compact" aria-label="Top 3 legislaturas por achados da auditoria">
             <thead>
               <tr>

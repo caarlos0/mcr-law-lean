@@ -7350,6 +7350,11 @@ class TestLegislatureRankings(unittest.TestCase):
             self.assertIn("SAPL (legislaturas oficiais)</a>", html)
             self.assertNotIn("SAPL (legislaturas oficiais) ↗", html)
             self.assertIn('id="home-legislature-audit-link" href="#auditoria">Ver detalhes na auditoria</a>', html)
+            self.assertIn(
+                '<div class="legislature-table-wrap" id="home-legislature-table-wrap" role="region" aria-label="Ranking de achados por legislatura" tabindex="0">',
+                html,
+            )
+            self.assertIn(".legislature-table-wrap:focus-visible", html)
 
             # Legacy resumo.json without achados_por_legislatura and WITHOUT catalog stays hidden
             legacy_out = root / "resultados_legacy"
