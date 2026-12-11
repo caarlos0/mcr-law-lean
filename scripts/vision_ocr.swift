@@ -38,21 +38,21 @@ func renderPage(_ page: PDFPage, dpi: CGFloat) -> CGImage? {
     return ctx.makeImage()
 }
 
-func recognize(_ image: CGImage, orientation: CGImagePropertyOrientation) -> (String, Double) {
+func recognize(_ image: CGImage, orientation: CGImagePropertyOrientation) -> (String, Double, String?) {
     let req = VNRecognizeTextRequest()
     req.recognitionLevel = .accurate
-    req.recognitionLanguages = ["pt-BR", "pt", "en-US"]
+    req.recognitionLanguages = ["pt-BR", "en-US"]
     req.usesLanguageCorrection = true
 
     let handler = VNImageRequestHandler(cgImage: image, orientation: orientation, options: [:])
     do {
         try handler.perform([req])
     } catch {
-        return ("", 0)
+        return ("", 0, "\(error)")
     }
 
     guard let results = req.results, !results.isEmpty else {
-        return ("", 0)
+        return ("", 0, nil)
     }
 
     var items: [ObsLine] = []
@@ -96,30 +96,48 @@ func recognize(_ image: CGImage, orientation: CGImagePropertyOrientation) -> (St
             .map { $0.text }
             .joined(separator: "  ")
     }
-    return (lines.joined(separator: "\n"), score)
+    return (lines.joined(separator: "\n"), score, nil)
 }
 
-let args = CommandLine.arguments
-guard args.count >= 2 else {
-    FileHandle.standardError.write(Data("usage: vision_ocr <pdf_path> [max_pages] [dpi]\n".utf8))
+var rawArgs = Array(CommandLine.arguments.dropFirst())
+var jsonMode = false
+if let idx = rawArgs.firstIndex(of: "--json") {
+    jsonMode = true
+    rawArgs.remove(at: idx)
+}
+
+guard !rawArgs.isEmpty else {
+    FileHandle.standardError.write(Data("usage: vision_ocr [--json] <pdf_path> [max_pages] [dpi]\n".utf8))
     exit(2)
 }
 
-let pdfURL = URL(fileURLWithPath: args[1])
-let maxPages = args.count >= 3 ? (Int(args[2]) ?? 30) : 30
-let dpi = args.count >= 4 ? CGFloat(Double(args[3]) ?? 200.0) : 200.0
+let pdfURL = URL(fileURLWithPath: rawArgs[0])
+let maxPages = rawArgs.count >= 2 ? (Int(rawArgs[1]) ?? 30) : 30
+let dpi = rawArgs.count >= 3 ? CGFloat(Double(rawArgs[2]) ?? 200.0) : 200.0
 
 guard let doc = PDFDocument(url: pdfURL) else {
     FileHandle.standardError.write(Data("failed to open PDF\n".utf8))
     exit(1)
 }
 
-let pageCount = min(doc.pageCount, maxPages)
+let pagesTotal = doc.pageCount
+let pagesExpected = min(pagesTotal, maxPages)
+var pagesProcessed = 0
+var pagesWithText = 0
 var pagesOut: [String] = []
+var errors: [String] = []
 
-for i in 0..<pageCount {
-    guard let page = doc.page(at: i), let img = renderPage(page, dpi: dpi) else { continue }
-    let (upText, upScore) = recognize(img, orientation: .up)
+for i in 0..<pagesExpected {
+    let pageNum = i + 1
+    guard let page = doc.page(at: i), let img = renderPage(page, dpi: dpi) else {
+        errors.append("page \(pageNum): failed to render PDF page")
+        continue
+    }
+    pagesProcessed += 1
+    let (upText, upScore, upErr) = recognize(img, orientation: .up)
+    if let err = upErr {
+        errors.append("page \(pageNum) (.up): \(err)")
+    }
 
     // Always test 90°/270° if upright score looks low OR page has many short lines (sideways table)
     let upLines = upText.split(separator: "\n")
@@ -127,9 +145,13 @@ for i in 0..<pageCount {
     var bestText = upText
     var bestScore = upScore
 
-    if upScore < 400 || avgLineLen < 22 {
-        for orient in [CGImagePropertyOrientation.right, CGImagePropertyOrientation.left] {
-            let (t, sc) = recognize(img, orientation: orient)
+    if upErr == nil && (upScore < 400 || avgLineLen < 22) {
+        for (label, orient) in [(".right", CGImagePropertyOrientation.right), (".left", CGImagePropertyOrientation.left)] {
+            let (t, sc, rotErr) = recognize(img, orientation: orient)
+            if let err = rotErr {
+                errors.append("page \(pageNum) (\(label)): \(err)")
+                continue
+            }
             if sc > bestScore * 1.15 {
                 bestScore = sc
                 bestText = t
@@ -138,8 +160,34 @@ for i in 0..<pageCount {
     }
 
     if !bestText.isEmpty {
+        pagesWithText += 1
         pagesOut.append(bestText)
     }
 }
 
-print(pagesOut.joined(separator: "\n\n"))
+let combinedText = pagesOut.joined(separator: "\n\n")
+if !errors.isEmpty {
+    let summary = errors.joined(separator: "; ") + "\n"
+    FileHandle.standardError.write(Data(summary.utf8))
+}
+
+if jsonMode {
+    let payload: [String: Any] = [
+        "pages_total": pagesTotal,
+        "pages_expected": pagesExpected,
+        "pages_processed": pagesProcessed,
+        "pages_with_text": pagesWithText,
+        "errors": errors,
+        "text": combinedText,
+    ]
+    if let data = try? JSONSerialization.data(withJSONObject: payload, options: []),
+       let jsonStr = String(data: data, encoding: .utf8) {
+        print(jsonStr)
+    }
+} else {
+    print(combinedText)
+}
+
+if pagesExpected > 0 && pagesWithText == 0 && !errors.isEmpty {
+    exit(1)
+}
