@@ -2153,6 +2153,31 @@ III - terceiro.
                 f"Expected CCLXXXVIII DuplicadoExtraidoConfere theorem to compile:\n{ok_288.stdout}\n{ok_288.stderr}",
             )
 
+            # Nonbreaking space (U+00A0) after Art. period must compile in Lean identically to Python.
+            meta_nbsp = self._mk_meta(91289, data="2024-06-15", ano=2024)
+            txt_nbsp = "Art.\u00a01º Um.\nArt. 3º Três.\n"
+            ach_nbsp, _ = analyze_corpus([meta_nbsp], {meta_nbsp.urn: parse_norma_text(txt_nbsp)})
+            gap_nbsp = [a for a in ach_nbsp if a.categoria == "salto_numeracao_artigo"]
+            self.assertEqual(len(gap_nbsp), 1)
+            self.assertEqual(gap_nbsp[0].extracao, "verificada_no_kernel")
+            code_nbsp, count_nbsp = _render_module("NbspGap", [asdict(gap_nbsp[0])])
+            self.assertEqual(count_nbsp, 1)
+            self.assertIn("BrLaw.Evidencia.SaltoExtraidoConfere", code_nbsp)
+            self.assertIn(".artigo 100 300", code_nbsp)
+            lean_nbsp = root / "BrLaw" / "Achados" / "NbspGap.lean"
+            lean_nbsp.write_text(code_nbsp, encoding="utf-8")
+            ok_nbsp = subprocess.run(
+                [lake, "env", "lean", str(lean_nbsp)],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(
+                ok_nbsp.returncode,
+                0,
+                f"Expected U+00A0 SaltoExtraidoConfere theorem to compile:\n{ok_nbsp.stdout}\n{ok_nbsp.stderr}",
+            )
+
     def test_sequence_duplicate_and_repeated_word_verified_and_tampered(self) -> None:
         cases = [
             (
@@ -2332,7 +2357,17 @@ III - terceiro.
         self.assertEqual(f_split[0].extracao, "nao_verificada")
         self.assertNotIn("recorte_estrutural", [ev.papel for ev in f_split[0].evidencias])
 
+        # 3b. Malformed alínea heading (`b)Dois;`) between `a)` and `c)` must fail closed
+        meta_mal_ali = self._mk_meta(7207, data="2024-06-15", ano=2024)
+        txt_mal_ali = "Art. 1º Regra:\nI - item:\na) Um;\nb)Dois;\nc) Três.\n"
+        ach_mal_ali, _ = analyze_corpus([meta_mal_ali], {meta_mal_ali.urn: parse_norma_text(txt_mal_ali)})
+        f_mal_ali = [a for a in ach_mal_ali if a.categoria == "salto_numeracao_alinea"]
+        self.assertEqual(len(f_mal_ali), 1)
+        self.assertEqual(f_mal_ali[0].extracao, "nao_verificada")
+        self.assertNotIn("recorte_estrutural", [ev.papel for ev in f_mal_ali[0].evidencias])
+
         # 4. Direct negative controls on strict Python mirrors (mirroring Lean kernel rules)
+        self.assertFalse(verify_salto_recorte_strict("a) Um;\nb)Dois;\nc) Três.", "alinea", 100, 300))
         self.assertIsNone(decode_repeated_word_pair_strict("conselho  conselho"))
         self.assertIsNone(decode_repeated_word_pair_strict("a×b a×b"))
         self.assertIsNone(decode_repeated_word_pair_strict("a" * 65 + " " + "a" * 65))

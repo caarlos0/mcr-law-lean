@@ -81,7 +81,7 @@ private def ehEspaco (c : Char) : Bool :=
   c == ' ' || c == '\t' || c == '\n' || c == '\r'
 
 private def ehEspacoHorizontal (c : Char) : Bool :=
-  c == ' ' || c == '\t'
+  c == ' ' || c == '\t' || c == Char.ofNat 0xA0
 
 private def dividirTokens (s : String) : List String :=
   let rec go (cs : List Char) (cur : List Char) (acc : List String) : List String :=
@@ -673,6 +673,7 @@ private def ehCabecalhoSuspeito (cs : List Char) : Bool :=
     else
       match trimmed with
       | '§' :: _ => true
+      | ch :: ')' :: _ => ehLetraMinusculaAscii ch
       | ch :: '-' :: _ :: ')' :: rest =>
         ehLetraMinusculaAscii ch && ehFimOuEspacoH rest
       | _ =>
@@ -1052,6 +1053,7 @@ example : decodificarDataExtenso "31 de Março de 2024" = some (31, 3, 2024) := 
 example : decodificarDataExtenso "31º de abril de 2024" = none := by decide
 example : decodificarDataExtenso "31/04/2024" = none := by decide
 example : decodificarCabecalhoArtigo "Art. 1º Dispõe sobre o tema." = some 100 := by decide
+example : decodificarCabecalhoArtigo "Art.\u00a01º Um." = some 100 := by decide
 example : decodificarCabecalhoArtigo "Art. 14-A. Texto incluído." = some 1401 := by decide
 example : decodificarCabecalhoArtigo "Art. 12-l. Malformado." = none := by decide
 example : decodificarCabecalhoArtigo "Art. 2º, Par. 1º, Alínea I da Lei 4.320/64" = none := by decide
@@ -1067,6 +1069,11 @@ example : decodificarCabecalhoInciso "IIV - inválido;" = none := by decide
 example : decodificarCabecalhoInciso "D) ambíguo;" = none := by decide
 example : decodificarCabecalhoAlinea "a) primeira;" = some 100 := by decide
 example : decodificarCabecalhoAlinea "b-A) segunda;" = some 201 := by decide
+example : ¬ SaltoExtraidoConfere
+    { papel := "recorte_estrutural", tipoFonte := .textoExtraido, urn := "", sourceId := 1,
+      snapshot := "", sha256 := "", inicio := 0, fim := 33, linhaInicio := 1, linhaFim := 4,
+      trechoExato := "I - item:\na) Um;\nb)Dois;\nc) Três." }
+    .alinea 100 300 := by decide
 example : decodificarCabecalhoArtigoLC95 "Art. 10º Dez." = some (10, true, true) := by decide
 example : decodificarCabecalhoArtigoLC95 "Art. 1 ° Um." = some (1, true, true) := by decide
 example : decodificarCabecalhoArtigoLC95 "Artigo\n7º Quebra." = some (7, false, true) := by decide

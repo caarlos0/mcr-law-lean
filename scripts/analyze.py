@@ -499,6 +499,8 @@ def _is_suspicious_heading_strict(line: str) -> bool:
                     return True
     if trimmed.startswith("§"):
         return True
+    if len(trimmed) >= 2 and "a" <= trimmed[0] <= "z" and trimmed[1] == ")":
+        return True
     if len(trimmed) >= 4 and "a" <= trimmed[0] <= "z" and trimmed[1] == "-" and trimmed[3] == ")":
         if len(trimmed) == 4 or _is_hspace(trimmed[4]) or trimmed[4] == "\r":
             return True
