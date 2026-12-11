@@ -532,7 +532,6 @@ def generate_site(
     ).replace("</", "<\\/")
 
     light_vars = _css_theme_vars("light", "      ")
-    dark_vars = _css_theme_vars("dark", "      ")
     dark_media_vars = _css_theme_vars("dark", "        ")
 
     html = f"""<!doctype html>
@@ -541,30 +540,16 @@ def generate_site(
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Legislação Municipal: Marechal Cândido Rondon (PR)</title>
-  <script id="theme-init">
-    (function () {{
-      try {{
-        var saved = localStorage.getItem("mcr-theme");
-        if (saved === "light" || saved === "dark") {{
-          document.documentElement.dataset.theme = saved;
-        }}
-      }} catch (_err) {{}}
-    }})();
-  </script>
   <style>
-    :root,
-    :root[data-theme="light"] {{
+    :root {{
 {light_vars}
       --sans: Inter, Helvetica, Arial, sans-serif;
       --mono: ui-monospace, monospace;
     }}
     @media (prefers-color-scheme: dark) {{
-      :root:not([data-theme]) {{
+      :root {{
 {dark_media_vars}
       }}
-    }}
-    :root[data-theme="dark"] {{
-{dark_vars}
     }}
     * {{ box-sizing: border-box; }}
     html {{
@@ -659,6 +644,7 @@ def generate_site(
       border-radius: var(--radius-pill);
       font-size: 13px;
       font-weight: 500;
+      white-space: nowrap;
       cursor: pointer;
       font-family: inherit;
       transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
@@ -672,8 +658,6 @@ def generate_site(
       border-color: var(--accent);
       color: var(--accent);
       font-weight: 600;
-      text-decoration: underline;
-      text-underline-offset: 3px;
     }}
     .nav-count {{
       font-family: var(--sans);
@@ -682,16 +666,6 @@ def generate_site(
       color: var(--text-muted);
     }}
     .nav-link.active .nav-count {{
-      color: var(--accent);
-    }}
-    .theme-toggle {{
-      white-space: nowrap;
-      border-radius: var(--radius-pill);
-      padding: 5px 12px;
-    }}
-    .theme-toggle[aria-pressed="true"] {{
-      background: var(--accent-soft);
-      border-color: var(--accent);
       color: var(--accent);
     }}
     .content {{
@@ -1638,9 +1612,39 @@ def generate_site(
       .charts-stack {{ height: auto; }}
       .year-panel {{ flex: none; }}
       .year-svg {{ height: 200px; }}
+    }}
+    @media (max-width: 640px) {{
+      .nav-wrap {{
+        top: 8px;
+        padding: 8px 0 6px;
+      }}
       .nav-pill {{
-        border-radius: var(--radius-panel);
-        padding: 8px 12px;
+        border-radius: var(--radius-pill);
+        padding: 4px;
+        flex-wrap: nowrap;
+        gap: 0;
+      }}
+      .nav-brand {{
+        display: none;
+      }}
+      .nav-links {{
+        width: 100%;
+        flex-wrap: nowrap;
+        justify-content: space-between;
+        gap: 2px;
+        overflow-x: auto;
+        scrollbar-width: none;
+      }}
+      .nav-links::-webkit-scrollbar {{
+        display: none;
+      }}
+      .nav-link {{
+        flex: 1 0 auto;
+        justify-content: center;
+        min-height: 36px;
+        padding: 6px 10px;
+        font-size: 12.5px;
+        gap: 4px;
       }}
     }}
     @media (max-width: 480px) {{
@@ -1656,6 +1660,15 @@ def generate_site(
       .cat-num {{ grid-column: 2; grid-row: 1; }}
       .cat-pct {{ grid-column: 3; grid-row: 1; }}
       .cat-track {{ grid-column: 1 / -1; grid-row: 2; }}
+    }}
+    @media (max-width: 360px) {{
+      .nav-link {{
+        padding: 6px 8px;
+        font-size: 12px;
+      }}
+      .nav-count {{
+        font-size: 11px;
+      }}
     }}
     @media (prefers-reduced-motion: reduce) {{
       *, *::before, *::after {{
@@ -1683,7 +1696,6 @@ def generate_site(
             <span>Auditoria</span><span class="nav-count" id="tab-audit-count"></span>
           </button>
         </div>
-        <button class="btn-ghost theme-toggle" id="theme-toggle" type="button" aria-pressed="false">Tema escuro</button>
       </nav>
     </header>
 
@@ -2055,46 +2067,6 @@ def generate_site(
     function prefersReducedMotion() {{
       const mq = safeMatchMedia("(prefers-reduced-motion: reduce)");
       return !!(mq && mq.matches);
-    }}
-
-    function getEffectiveTheme() {{
-      const root = document.documentElement;
-      const explicit = root && root.dataset ? root.dataset.theme : "";
-      if (explicit === "light" || explicit === "dark") return explicit;
-      const mq = safeMatchMedia("(prefers-color-scheme: dark)");
-      return mq && mq.matches ? "dark" : "light";
-    }}
-
-    function syncThemeButton() {{
-      const btn = document.getElementById("theme-toggle");
-      if (!btn) return;
-      const dark = getEffectiveTheme() === "dark";
-      btn.setAttribute("aria-pressed", dark ? "true" : "false");
-    }}
-
-    function toggleTheme() {{
-      const next = getEffectiveTheme() === "dark" ? "light" : "dark";
-      if (document.documentElement && document.documentElement.dataset) {{
-        document.documentElement.dataset.theme = next;
-      }}
-      try {{
-        if (typeof localStorage !== "undefined") {{
-          localStorage.setItem("mcr-theme", next);
-        }}
-      }} catch (_err) {{}}
-      syncThemeButton();
-    }}
-
-    const darkSchemeMq = safeMatchMedia("(prefers-color-scheme: dark)");
-    if (darkSchemeMq && typeof darkSchemeMq.addEventListener === "function") {{
-      darkSchemeMq.addEventListener("change", () => {{
-        const explicit = document.documentElement && document.documentElement.dataset
-          ? document.documentElement.dataset.theme
-          : "";
-        if (explicit !== "light" && explicit !== "dark") {{
-          syncThemeButton();
-        }}
-      }});
     }}
 
     function auditLawHref(lawId) {{
@@ -3066,7 +3038,6 @@ def generate_site(
     initAuditFilters();
     renderExtractionChart();
     renderGlossary();
-    syncThemeButton();
     render();
     window.addEventListener("resize", () => {{
       if (activeView === "audit") {{
@@ -4125,8 +4096,6 @@ def generate_site(
     document.getElementById("tab-home").addEventListener("click", () => navigateHash("#inicio"));
     document.getElementById("tab-catalog").addEventListener("click", () => navigateHash("#catalogo"));
     document.getElementById("tab-audit").addEventListener("click", () => navigateHash("#auditoria"));
-    const themeBtn = document.getElementById("theme-toggle");
-    if (themeBtn) themeBtn.addEventListener("click", toggleTheme);
 
     document.getElementById("law-tema").addEventListener("change", e => {{
       catState.tema = e.target.value;
