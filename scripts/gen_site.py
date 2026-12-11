@@ -1233,6 +1233,12 @@ def generate_site(
       color: var(--accent);
       text-decoration-color: var(--accent);
     }}
+    a.catalog-law-link,
+    a.catalog-law-link:hover {{
+      color: inherit;
+      text-decoration: none;
+      transition: none;
+    }}
     .snippet {{
       margin-top: 4px;
       font-size: 12px;
@@ -1786,7 +1792,7 @@ def generate_site(
             puladas (<code>0 sorry</code>): parte decodifica o trecho exato no kernel e as demais
             checam a regra sobre os valores extraídos do SAPL. Quando disponíveis no artefato, o
             painel exibe o trecho estruturado e o hash SHA-256 da fonte na tabela de auditoria.
-            <a href="{REPO_URL}" target="_blank" rel="noopener">Ver provas em Lean 4.36 ↗</a>
+            <a href="{REPO_URL}" target="_blank" rel="noopener">Ver provas em Lean 4.36</a>
           </div>
         </div>
       </section>
@@ -1955,8 +1961,8 @@ def generate_site(
     </main>
 
     <footer class="site-foot">
-      <span>Fonte: <a href="https://sapl.marechalcandidorondon.pr.leg.br/" target="_blank" rel="noopener">SAPL Câmara Municipal ↗</a></span>
-      <span>Código: <a href="{REPO_URL}" target="_blank" rel="noopener">GitHub ↗</a></span>
+      <span>Fonte: <a href="https://sapl.marechalcandidorondon.pr.leg.br/" target="_blank" rel="noopener">SAPL Câmara Municipal</a></span>
+      <span>Código: <a href="{REPO_URL}" target="_blank" rel="noopener">GitHub</a></span>
     </footer>
   </div>
 
@@ -1970,8 +1976,8 @@ def generate_site(
       </div>
       <div class="modal-actions">
         <a class="badge-btn" id="modal-achados" style="display:none"></a>
-        <a class="badge-btn" id="modal-sapl" href="#" target="_blank" rel="noopener">SAPL ↗</a>
-        <a class="badge-btn" id="modal-pdf" href="#" target="_blank" rel="noopener">PDF ↗</a>
+        <a class="badge-btn" id="modal-sapl" href="#" target="_blank" rel="noopener">SAPL</a>
+        <a class="badge-btn" id="modal-pdf" href="#" target="_blank" rel="noopener">PDF</a>
         <button class="btn-ghost" id="modal-close" type="button">Fechar</button>
       </div>
     </div>
@@ -2967,7 +2973,7 @@ def generate_site(
             ? `<a href="${{esc(r.url_origem || "#")}}" target="_blank" rel="noopener" data-open-id="${{r.origin_law_id}}" data-finding-id="${{esc(r.id)}}">${{esc(r.norma_origem)}}</a>`
             : `<a href="${{esc(r.url_origem)}}" target="_blank" rel="noopener">${{esc(r.norma_origem)}}</a>`;
           const alvoHtml = r.norma_alvo && r.norma_alvo !== r.norma_origem
-            ? `<span style="color:var(--text-muted);margin:0 5px">→</span><a href="${{esc(r.url_alvo)}}" target="_blank" rel="noopener">${{esc(r.norma_alvo)}}</a>`
+            ? ` para <a href="${{esc(r.url_alvo)}}" target="_blank" rel="noopener">${{esc(r.norma_alvo)}}</a>`
             : "";
           const scopeHtml = renderScopeBadge(r);
           const evs = Array.isArray(r.evidencias) ? r.evidencias : [];
@@ -3306,7 +3312,7 @@ def generate_site(
           return `
             <tr class="law-row" data-open-id="${{l.id}}">
               <td class="norma">
-                <a href="${{esc(l.u || "#")}}" data-open-id="${{l.id}}">${{esc(label)}}</a>
+                <a class="catalog-law-link" href="${{esc(l.u || "#")}}" data-open-id="${{l.id}}">${{esc(label)}}</a>
               </td>
               <td class="num" style="white-space:nowrap">${{esc(l.d || String(l.y))}}</td>
               <td>
