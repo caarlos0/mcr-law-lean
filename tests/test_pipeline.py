@@ -2326,6 +2326,83 @@ assert.equal(getEl("law-modal").open, false);
                     "url_norma": "https://example.org/norma/103",
                     "url_pdf": None,
                 },
+                {
+                    "urn": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2025-05-28;5585",
+                    "source_id": 11401,
+                    "tipo_sigla": "LO",
+                    "numero": "5585",
+                    "ano": 2025,
+                    "data": "2025-05-28",
+                    "ementa": "Norma somente metadados (origem/alvo iguais).",
+                    "url_norma": "https://example.org/norma/11401",
+                    "url_pdf": None,
+                },
+                {
+                    "urn": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2025-06-01;5586",
+                    "source_id": 11402,
+                    "tipo_sigla": "LO",
+                    "numero": "5586",
+                    "ano": 2025,
+                    "data": "2025-06-01",
+                    "ementa": "Norma alvo catalogada somente metadados.",
+                    "url_norma": "https://example.org/norma/11402",
+                    "url_pdf": None,
+                },
+                {
+                    "urn": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2025-06-02;5585",
+                    "source_id": 11403,
+                    "tipo_sigla": "LO",
+                    "numero": "5585",
+                    "ano": 2025,
+                    "data": "2025-06-02",
+                    "ementa": "Segunda LO 5585/2025 com source_id distinto.",
+                    "url_norma": "https://example.org/norma/11403",
+                    "url_pdf": None,
+                },
+                {
+                    "urn": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2025-07-01;9000",
+                    "source_id": 11404,
+                    "tipo_sigla": "LO",
+                    "numero": "9000",
+                    "ano": 2025,
+                    "data": "2025-07-01",
+                    "ementa": "Entrada ambígua A.",
+                    "url_norma": "https://example.org/norma/11404",
+                    "url_pdf": None,
+                },
+                {
+                    "urn": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2025-07-01;9000",
+                    "source_id": 11405,
+                    "tipo_sigla": "LO",
+                    "numero": "9000",
+                    "ano": 2025,
+                    "data": "2025-07-01",
+                    "ementa": "Entrada ambígua B.",
+                    "url_norma": "https://example.org/norma/11405",
+                    "url_pdf": None,
+                },
+                {
+                    "urn": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2025-07-02;9001",
+                    "source_id": 11406,
+                    "tipo_sigla": "LO",
+                    "numero": "9001",
+                    "ano": 2025,
+                    "data": "2025-07-02",
+                    "ementa": "URL compartilhada A.",
+                    "url_norma": "https://example.org/norma/shared",
+                    "url_pdf": None,
+                },
+                {
+                    "urn": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2025-07-03;9002",
+                    "source_id": 11407,
+                    "tipo_sigla": "LO",
+                    "numero": "9002",
+                    "ano": 2025,
+                    "data": "2025-07-03",
+                    "ementa": "URL compartilhada B.",
+                    "url_norma": "https://example.org/norma/shared",
+                    "url_pdf": None,
+                },
             ]
             (data_dir / "catalog.json").write_text(json.dumps(catalog), encoding="utf-8")
 
@@ -2477,15 +2554,128 @@ assert.equal(getEl("law-modal").open, false);
                         }
                     ],
                 },
+                {
+                    "id": "MCR-00060",
+                    "categoria": "publicacao_anterior_sancao",
+                    "grau": "certo",
+                    "urn_origem": catalog[3]["urn"],
+                    "norma_origem": "LO 5585/2025",
+                    "url_origem": catalog[3]["url_norma"],
+                    "urn_alvo": catalog[3]["urn"],
+                    "norma_alvo": "LO 5585/2025",
+                    "url_alvo": catalog[3]["url_norma"],
+                    "detalhe": "Publicação (20250526) anterior à sanção (20250528)",
+                    "trecho": '"data":"2025-05-28"; "data_publicacao":"2025-05-26"',
+                    "teorema": "pub_ant_00060",
+                    "evidencias": [
+                        {
+                            "papel": "metadado_sancao",
+                            "tipo_fonte": "catalogo_sapl",
+                            "source_id": 11401,
+                            "snapshot": "catalog.json?source_id=11401",
+                            "sha256": "0" * 64,
+                            "trecho_exato": '"data":"2025-05-28"',
+                            "inicio": 0,
+                            "fim": 18,
+                            "linha_inicio": 1,
+                            "linha_fim": 1,
+                            "ponteiro_json": "/data",
+                        }
+                    ],
+                },
+                {
+                    "id": "MCR-00061",
+                    "categoria": "remissao_norma_revogada",
+                    "grau": "certo",
+                    "urn_origem": catalog[0]["urn"],
+                    "norma_origem": "LO 101/2020",
+                    "url_origem": catalog[0]["url_norma"],
+                    "urn_alvo": catalog[4]["urn"],
+                    "norma_alvo": "LO 5586/2025",
+                    "url_alvo": catalog[4]["url_norma"],
+                    "detalhe": "Cross-law para alvo catalogado somente metadados.",
+                    "trecho": "LO 5586/2025",
+                    "teorema": "thm_61",
+                },
+                {
+                    "id": "MCR-00062",
+                    "categoria": "remissao_norma_revogada",
+                    "grau": "certo",
+                    "urn_origem": catalog[3]["urn"],
+                    "norma_origem": "LO 5585/2025",
+                    "url_origem": catalog[3]["url_norma"],
+                    "urn_alvo": catalog[5]["urn"],
+                    "norma_alvo": "LO 5585/2025",
+                    "url_alvo": catalog[5]["url_norma"],
+                    "detalhe": "Mesmo rótulo com source_id diferente não deve suprimir alvo.",
+                    "trecho": "LO 5585/2025",
+                    "teorema": "thm_62",
+                },
+                {
+                    "id": "MCR-00063",
+                    "categoria": "remissao_norma_revogada",
+                    "grau": "certo",
+                    "urn_origem": catalog[0]["urn"],
+                    "norma_origem": "LO 101/2020",
+                    "url_origem": catalog[0]["url_norma"],
+                    "urn_alvo": "urn:lex:br:external:999",
+                    "norma_alvo": "LO 999/1999",
+                    "url_alvo": "https://external.example.org/norma/999",
+                    "detalhe": "Alvo externo não catalogado.",
+                    "trecho": "LO 999/1999",
+                    "teorema": "thm_63",
+                },
+                {
+                    "id": "MCR-00064",
+                    "categoria": "remissao_norma_revogada",
+                    "grau": "certo",
+                    "urn_origem": catalog[0]["urn"],
+                    "norma_origem": "LO 101/2020",
+                    "url_origem": catalog[0]["url_norma"],
+                    "urn_alvo": "",
+                    "norma_alvo": "LO 888/1998",
+                    "url_alvo": "",
+                    "detalhe": "Alvo sem URL vira texto simples.",
+                    "trecho": "LO 888/1998",
+                    "teorema": "thm_64",
+                },
+                {
+                    "id": "MCR-00065",
+                    "categoria": "remissao_norma_revogada",
+                    "grau": "certo",
+                    "urn_origem": "",
+                    "norma_origem": "LO 5585/2025",
+                    "url_origem": catalog[3]["url_norma"],
+                    "urn_alvo": "urn:lex:br:missing:5586",
+                    "norma_alvo": "LO 5586/2025",
+                    "url_alvo": catalog[4]["url_norma"],
+                    "detalhe": "Fallback por url_norma exata única sem alterar origin_law_id.",
+                    "trecho": "fallback url",
+                    "teorema": "thm_65",
+                },
+                {
+                    "id": "MCR-00066",
+                    "categoria": "remissao_norma_revogada",
+                    "grau": "certo",
+                    "urn_origem": catalog[6]["urn"],
+                    "norma_origem": "LO 9000/2025",
+                    "url_origem": catalog[3]["url_norma"],
+                    "urn_alvo": "",
+                    "norma_alvo": "LO 9001/2025",
+                    "url_alvo": "https://example.org/norma/shared",
+                    "detalhe": "URN ambígua e URL compartilhada não devem resolver link IDs.",
+                    "trecho": "ambiguo",
+                    "teorema": "thm_66",
+                },
             ]
             (res_dir / "achados.json").write_text(json.dumps(achados), encoding="utf-8")
             (res_dir / "resumo.json").write_text(
                 json.dumps(
                     {
-                        "normas_no_catalogo": 3,
+                        "normas_no_catalogo": len(catalog),
                         "normas_com_texto": 3,
                         "normas_revogadas_detectadas": 0,
-                        "total_achados": 3,
+                        "total_achados": len(achados),
                         "revogadas": {},
                     }
                 ),
@@ -2495,6 +2685,8 @@ assert.equal(getEl("law-modal").open, false);
             out_html = docs_dir / "index.html"
             generate_site(res_dir, out_html, data_dir=data_dir)
             html = out_html.read_text(encoding="utf-8")
+            self.assertNotIn("↗", html)
+            self.assertNotIn("→", html)
 
             data_match = re.search(
                 r'<script id="law-data" type="application/json">(.*?)</script>', html, re.S
@@ -2504,6 +2696,19 @@ assert.equal(getEl("law-modal").open, false);
             self.assertIsNotNone(script_match)
 
             payload = json.loads(data_match.group(1))
+            rows_by_id = {row["id"]: row for row in payload["rows"]}
+            # Exact-URL fallback resolves link IDs without altering origin_law_id filters/counts
+            self.assertIsNone(rows_by_id["MCR-00065"]["origin_law_id"])
+            self.assertEqual(rows_by_id["MCR-00065"]["origin_link_id"], 11401)
+            self.assertEqual(rows_by_id["MCR-00065"]["target_link_id"], 11402)
+            # Ambiguous URN and shared catalog URL must not resolve
+            self.assertIsNone(rows_by_id["MCR-00066"]["origin_law_id"])
+            self.assertIsNone(rows_by_id["MCR-00066"]["origin_link_id"])
+            self.assertIsNone(rows_by_id["MCR-00066"]["target_link_id"])
+            # Laws catalog finding count for 11401 reflects only origin_law_id (MCR-00060, MCR-00062), not URL fallback MCR-00065
+            laws_parsed = json.loads((docs_dir / "laws.json").read_text(encoding="utf-8"))
+            laws_by_id = {law["id"]: law for law in laws_parsed}
+            self.assertEqual(laws_by_id[11401]["f"], 2)
             fp = payload["evidence_fingerprint"]
             laws_json = (docs_dir / "laws.json").read_text(encoding="utf-8")
             txt_2020_json = (docs_dir / "txt" / "2020.json").read_text(encoding="utf-8")
@@ -2537,6 +2742,7 @@ function makeNode(tagName, id = "") {{
     isConnected: true,
     focusCalls: 0,
     scrollCalls: [],
+    innerHTMLWrites: 0,
     parentElement: {{ clientWidth: 600 }},
     get className() {{ return Array.from(classes).join(" "); }},
     set className(v) {{
@@ -2553,10 +2759,12 @@ function makeNode(tagName, id = "") {{
     }},
     get innerHTML() {{ return _innerHTML; }},
     set innerHTML(v) {{
+      node.innerHTMLWrites++;
       node.children = [];
       _innerHTML = String(v ?? "");
       _text = _innerHTML;
     }},
+    contains() {{ return true; }},
     appendChild(child) {{
       if (child && child.nodeType === 11) {{
         for (const c of child.children) node.children.push(c);
@@ -2841,6 +3049,159 @@ releaseDigest();
 await pClosing;
 assert.equal(getEl("law-modal").open, false);
 assert.equal(getEl("modal-findings").hidden, true);
+
+// 9. Achados card norm anchors: native modal hash links (no target="_blank"), repeated-target suppression, external/plain fallbacks, zero arrows
+fireHash("#auditoria");
+const cardsHtml = getEl("tbody").innerHTML;
+assert.doesNotMatch(cardsHtml, /[↗→]/);
+// Metadata-only same-origin/target finding (11401): native hash href, no target=_blank, repeated target suppressed
+assert.match(
+  cardsHtml,
+  /<span class="finding-laws"><a href="#auditoria\\?norma=11401&amp;achado=MCR-00060" data-open-id="11401" data-finding-id="MCR-00060" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11401">LO 5585\\/2025<\\/a><\\/span>/
+);
+// Cross-law finding with cataloged metadata-only target (101 -> 11402): both native modal links, no target=_blank
+assert.match(
+  cardsHtml,
+  /<span class="finding-laws"><a href="#auditoria\\?norma=101&amp;achado=MCR-00061" data-open-id="101" data-finding-id="MCR-00061" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101">LO 101\\/2020<\\/a> para <a href="#auditoria\\?norma=11402&amp;achado=MCR-00061" data-open-id="11402" data-finding-id="MCR-00061" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11402">LO 5586\\/2025<\\/a><\\/span>/
+);
+// Same label but distinct catalog IDs (11401 -> 11403): target is NOT suppressed
+assert.match(
+  cardsHtml,
+  /<span class="finding-laws"><a href="#auditoria\\?norma=11401&amp;achado=MCR-00062" data-open-id="11401" data-finding-id="MCR-00062" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11401">LO 5585\\/2025<\\/a> para <a href="#auditoria\\?norma=11403&amp;achado=MCR-00062" data-open-id="11403" data-finding-id="MCR-00062" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11403">LO 5585\\/2025<\\/a><\\/span>/
+);
+// Truly unresolved external target keeps external href + target=_blank
+assert.match(
+  cardsHtml,
+  /<span class="finding-laws"><a href="#auditoria\\?norma=101&amp;achado=MCR-00063" data-open-id="101" data-finding-id="MCR-00063" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101">LO 101\\/2020<\\/a> para <a href="https:\\/\\/external\\.example\\.org\\/norma\\/999" target="_blank" rel="noopener">LO 999\\/1999<\\/a><\\/span>/
+);
+// Unresolved target with no URL renders plain text
+assert.match(
+  cardsHtml,
+  /<span class="finding-laws"><a href="#auditoria\\?norma=101&amp;achado=MCR-00064" data-open-id="101" data-finding-id="MCR-00064" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101">LO 101\\/2020<\\/a> para LO 888\\/1998<\\/span>/
+);
+// Exact-URL fallback resolves origin (11401) and target (11402) modal links
+assert.match(
+  cardsHtml,
+  /<span class="finding-laws"><a href="#auditoria\\?norma=11401&amp;achado=MCR-00065" data-open-id="11401" data-finding-id="MCR-00065" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11401">LO 5585\\/2025<\\/a> para <a href="#auditoria\\?norma=11402&amp;achado=MCR-00065" data-open-id="11402" data-finding-id="MCR-00065" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11402">LO 5586\\/2025<\\/a><\\/span>/
+);
+// Ambiguous URN and shared catalog URL fall back to external links (never guessed)
+assert.match(
+  cardsHtml,
+  /<span class="finding-laws"><a href="https:\\/\\/example\\.org\\/norma\\/11401" target="_blank" rel="noopener">LO 9000\\/2025<\\/a> para <a href="https:\\/\\/example\\.org\\/norma\\/shared" target="_blank" rel="noopener">LO 9001\\/2025<\\/a><\\/span>/
+);
+
+// 10. Plain click, in-place open preserving filters/page & #tbody, user close stripping norma/achado, Back, same-hash reopen, modified clicks, cold load, invalid IDs
+fireHash("#auditoria?sev=high");
+vm.runInContext('state.q = "5585"; state.page = 2;', ctx);
+const tbodyEl = getEl("tbody");
+const normHref = "#auditoria?norma=11401&achado=MCR-00060";
+const mockNormLink = makeNode("A", "norm-link-11401");
+mockNormLink.dataset = {{ openId: "11401", findingId: "MCR-00060", saplUrl: "https://example.org/norma/11401" }};
+mockNormLink.textContent = "LO 5585/2025";
+mockNormLink.setAttribute("href", normHref);
+mockNormLink.closest = (sel) => sel === "a[data-open-id]" ? mockNormLink : null;
+doc.activeElement = mockNormLink;
+
+function dispatchCardClick(overrides = {{}}) {{
+  const ev = {{
+    defaultPrevented: false,
+    button: 0,
+    metaKey: false,
+    ctrlKey: false,
+    shiftKey: false,
+    altKey: false,
+    target: mockNormLink,
+    currentTarget: tbodyEl,
+    preventDefault() {{ this.defaultPrevented = true; }},
+    ...overrides,
+  }};
+  tbodyEl.dispatchEvent("click", ev);
+  return ev;
+}}
+
+// Plain click with different hash lets native hash href navigate (defaultPrevented === false)
+const plainEv = dispatchCardClick();
+assert.equal(plainEv.defaultPrevented, false);
+
+// Browser navigates to hash in-place: #tbody must NOT be rewritten, filters/page preserved, modal opens for 11401
+const writesBeforeInPlace = tbodyEl.innerHTMLWrites;
+const htmlBeforeInPlace = tbodyEl.innerHTML;
+fireHash(normHref);
+await new Promise(r => setTimeout(r, 20));
+assert.equal(tbodyEl.innerHTMLWrites, writesBeforeInPlace, "in-place open must not replace #tbody");
+assert.equal(tbodyEl.innerHTML, htmlBeforeInPlace);
+assert.equal(vm.runInContext("state.sev", ctx), "high");
+assert.equal(vm.runInContext("state.q", ctx), "5585");
+assert.equal(vm.runInContext("state.page", ctx), 2);
+assert.equal(getEl("law-modal").open, true);
+assert.match(getEl("modal-title").textContent, /LO 5585\\/2025/);
+assert.equal(getEl("modal-sapl").href, "https://example.org/norma/11401");
+assert.match(body.textContent, /Texto não extraído/);
+
+// User close strips norma/achado preserving underlying audit facet (#auditoria?sev=high) and restores focus
+getEl("law-modal").close();
+await new Promise(r => setTimeout(r, 20));
+assert.equal(getEl("law-modal").open, false);
+assert.equal(locationObj.hash, "#auditoria?sev=high");
+assert.equal(vm.runInContext("state.page", ctx), 2);
+assert.equal(mockNormLink.focusCalls, 1);
+
+// Same-hash plain click intercepts to reopen; modified/middle clicks always keep native href semantics
+doc.activeElement = mockNormLink;
+locationObj.hash = normHref;
+assert.equal(dispatchCardClick({{ metaKey: true }}).defaultPrevented, false);
+assert.equal(dispatchCardClick({{ ctrlKey: true }}).defaultPrevented, false);
+assert.equal(dispatchCardClick({{ button: 1 }}).defaultPrevented, false);
+assert.equal(getEl("law-modal").open, false);
+const sameHashEv = dispatchCardClick();
+assert.equal(sameHashEv.defaultPrevented, true);
+await new Promise(r => setTimeout(r, 20));
+assert.equal(getEl("law-modal").open, true);
+
+// Browser Back from filtered page > 1 dismisses modal via route-close fencing without resetting page or rewriting #tbody, restoring focus to opener
+const writesBeforeBack = tbodyEl.innerHTMLWrites;
+const htmlBeforeBack = tbodyEl.innerHTML;
+const focusBeforeBack = mockNormLink.focusCalls;
+fireHash("#auditoria?sev=high");
+await new Promise(r => setTimeout(r, 20));
+assert.equal(getEl("law-modal").open, false);
+assert.equal(locationObj.hash, "#auditoria?sev=high");
+assert.equal(vm.runInContext("pendingRouteCloses", ctx), 0);
+assert.equal(vm.runInContext("state.sev", ctx), "high");
+assert.equal(vm.runInContext("state.q", ctx), "5585");
+assert.equal(vm.runInContext("state.page", ctx), 2);
+assert.equal(tbodyEl.innerHTMLWrites, writesBeforeBack, "Back to unchanged audit facets must not rewrite #tbody");
+assert.equal(tbodyEl.innerHTML, htmlBeforeBack, "Back to unchanged audit facets must keep card DOM intact");
+assert.equal(mockNormLink.focusCalls, focusBeforeBack + 1, "Back dismissal must return focus to opener");
+
+// Cold load from #inicio enters #auditoria first and opens cataloged metadata-only target modal (11402)
+fireHash("#inicio");
+assert.equal(vm.runInContext("activeView", ctx), "home");
+fireHash("#auditoria?sev=high&norma=11402&achado=MCR-00061");
+await new Promise(r => setTimeout(r, 20));
+assert.equal(vm.runInContext("activeView", ctx), "audit");
+assert.equal(vm.runInContext("state.sev", ctx), "high");
+assert.equal(getEl("law-modal").open, true);
+assert.match(getEl("modal-title").textContent, /LO 5586\\/2025/);
+getEl("law-modal").close();
+await new Promise(r => setTimeout(r, 20));
+assert.equal(locationObj.hash, "#auditoria?sev=high");
+
+// Invalid norma IDs are rejected without opening modal or fetching
+const fetchesBeforeInvalid = fetchLog.length;
+for (const badHash of [
+  "#auditoria?norma=0",
+  "#auditoria?norma=-1",
+  "#auditoria?norma=abc",
+  "#auditoria?norma=999999",
+  "#auditoria?norma=9007199254740992",
+]) {{
+  fireHash(badHash);
+  await new Promise(r => setTimeout(r, 10));
+  assert.equal(getEl("law-modal").open, false, `bad hash must not open modal: ${{badHash}}`);
+  assert.equal(fetchLog.length, fetchesBeforeInvalid, `bad hash must not fetch: ${{badHash}}`);
+  assert.equal(locationObj.hash, "#auditoria");
+}}
 """,
                 encoding="utf-8",
             )
@@ -4278,12 +4639,12 @@ const sandbox = {{
 const ctx = vm.createContext(sandbox);
 vm.runInContext({json.dumps(script_match.group(1))}, ctx);
 
-// 1. Audit origin/target separator has no → and preserves distinct origin and target links
+// 1. Audit origin/target separator has no → and uses modal hash link for cataloged origin while keeping external link for unresolved target
 const auditHtml = getEl("tbody").innerHTML;
 assert.doesNotMatch(auditHtml, /→/);
 assert.match(
   auditHtml,
-  /<a href="https:\\/\\/example\\.org\\/norma\\/101"[^>]*>LO 100\\/2020<\\/a> para <a href="https:\\/\\/example\\.org\\/norma\\/10"[^>]*>LO 10\\/2010<\\/a>/
+  /<a href="#auditoria\\?norma=101&amp;achado=MCR-00001" data-open-id="101" data-finding-id="MCR-00001" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101">LO 100\\/2020<\\/a> para <a href="https:\\/\\/example\\.org\\/norma\\/10" target="_blank" rel="noopener">LO 10\\/2010<\\/a>/
 );
 
 // 2. Catálogo renders NORMA anchor with catalog-law-link class
