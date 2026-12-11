@@ -980,17 +980,94 @@ def generate_site(
       font-size: 12px;
     }}
     .cat-pct {{ color: var(--text-muted); font-size: 11.5px; }}
+    .glossary-disclosure {{
+      margin-top: 28px;
+      border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+    }}
+    .glossary-summary {{
+      min-height: 44px;
+      padding: 14px 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      cursor: pointer;
+      list-style: none;
+      color: var(--text);
+    }}
+    .glossary-summary::-webkit-details-marker {{
+      display: none;
+    }}
+    .glossary-summary-main {{
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 4px 12px;
+      min-width: 0;
+    }}
+    .glossary-summary-title {{
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      color: var(--text);
+    }}
+    .glossary-summary-meta {{
+      font-size: 12px;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }}
+    .glossary-summary::after {{
+      content: "+";
+      flex-shrink: 0;
+      font-size: 18px;
+      font-weight: 400;
+      line-height: 1;
+      color: var(--text-muted);
+    }}
+    .glossary-disclosure[open] > .glossary-summary::after {{
+      content: "−";
+    }}
+    .glossary-summary:hover .glossary-summary-title {{
+      color: var(--accent);
+    }}
     .glossary {{
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-      gap: 12px 20px;
+      max-width: 68ch;
+      padding: 4px 0 22px;
+    }}
+    .glossary-list {{
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      margin: 0;
+      padding: 0;
     }}
     .glossary-item {{
-      font-size: 12.5px;
-      color: var(--text-secondary);
-      line-height: 1.5;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
     }}
-    .glossary-item strong {{ color: var(--text); font-weight: 600; }}
+    .glossary-item:first-child {{
+      padding-top: 0;
+      border-top: none;
+    }}
+    .glossary-term {{
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text);
+      line-height: 1.4;
+    }}
+    .glossary-desc {{
+      margin: 4px 0 0;
+      font-size: 13.5px;
+      color: var(--text-secondary);
+      line-height: 1.6;
+    }}
+    .glossary-empty {{
+      margin: 0;
+      font-size: 13.5px;
+      color: var(--text-muted);
+      line-height: 1.6;
+    }}
     .year-panel {{ flex: 1; }}
     .year-panel-body {{
       flex: 1;
@@ -1653,60 +1730,75 @@ def generate_site(
       outline: 2px solid var(--accent);
       outline-offset: 1px;
     }}
+    #view-home {{
+      gap: 48px;
+      padding: 24px 0 40px;
+    }}
     .home-hero {{
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-panel);
-      padding: 28px 28px 24px;
+      padding: 36px 0 20px;
+    }}
+    .home-hero-inner {{
+      max-width: 78ch;
     }}
     .home-eyebrow {{
-      margin: 0 0 8px;
+      margin: 0 0 12px;
       font-size: 12px;
       font-weight: 600;
       text-transform: uppercase;
-      letter-spacing: 0.06em;
+      letter-spacing: 0.08em;
       color: var(--accent);
     }}
     .home-hero h1 {{
       margin: 0;
-      font-size: 24px;
+      font-size: clamp(32px, 5vw, 60px);
       font-weight: 600;
-      letter-spacing: -0.02em;
-      line-height: 1.25;
+      letter-spacing: -0.03em;
+      line-height: 1.08;
       color: var(--text);
     }}
+    .home-hero-lead-wrap {{
+      max-width: 60ch;
+      margin-top: 18px;
+    }}
     .home-lead {{
-      margin: 10px 0 0;
-      font-size: 14px;
+      margin: 0;
+      font-size: clamp(15px, 1.4vw, 18px);
       line-height: 1.6;
       color: var(--text-secondary);
     }}
     .home-actions {{
-      margin-top: 20px;
+      margin-top: 28px;
       display: flex;
       flex-wrap: wrap;
-      gap: 10px;
+      align-items: center;
+      gap: 12px;
+    }}
+    .home-hero .hand-rule {{
+      margin-top: 32px;
+      opacity: 0.7;
     }}
     .btn-primary, .btn-secondary {{
       display: inline-flex;
       align-items: center;
+      justify-content: center;
       gap: 6px;
-      padding: 8px 16px;
+      min-height: 44px;
+      padding: 10px 20px;
       border-radius: var(--radius-control);
-      font-size: 13px;
+      font-size: 14px;
       text-decoration: none;
       background: transparent;
-      transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+      transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, opacity 120ms ease;
     }}
     .btn-primary {{
+      background: var(--accent);
       border: 1px solid var(--accent);
-      color: var(--accent);
+      color: var(--surface);
       font-weight: 600;
     }}
     .btn-primary:hover {{
-      background: var(--accent-soft);
-      border-color: var(--accent);
-      color: var(--accent);
+      opacity: 0.9;
+      color: var(--surface);
     }}
     .btn-secondary {{
       border: 1px solid var(--border-strong);
@@ -1718,58 +1810,148 @@ def generate_site(
       border-color: var(--accent);
       color: var(--accent);
     }}
-    .home-grid {{
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      align-items: stretch;
-      gap: 16px;
+    #home-stats {{
+      border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      padding: 22px 0;
+      gap: 0;
     }}
-    .home-card {{
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-panel);
-      padding: 20px;
+    #home-stats .stat {{
+      background: transparent;
+      border: none;
+      border-radius: 0;
+      padding: 4px 22px;
+    }}
+    #home-stats .stat:first-child {{
+      padding-left: 0;
+    }}
+    #home-stats .stat:last-child {{
+      padding-right: 0;
+    }}
+    #home-stats .stat + .stat {{
+      border-left: 1px solid var(--border);
+    }}
+    #home-stats .stat-val {{
+      margin-top: 10px;
+      font-size: clamp(26px, 2.8vw, 34px);
+      letter-spacing: -0.025em;
+    }}
+    #home-legislature-panel {{
       display: flex;
       flex-direction: column;
       min-width: 0;
     }}
-    .home-card-wide {{
-      grid-column: 1 / -1;
+    #home-legislature-panel .panel-head {{
+      padding: 0 0 14px;
+      border-bottom: 1px solid var(--border);
     }}
-    .home-card h2 {{
-      margin: 0 0 8px;
-      font-size: 15px;
+    #home-legislature-panel .panel-title {{
+      font-size: 20px;
       font-weight: 600;
-      letter-spacing: -0.01em;
-      color: var(--text);
+      letter-spacing: -0.02em;
     }}
-    .home-card p {{
-      margin: 0;
-      font-size: 13.5px;
-      line-height: 1.6;
-      color: var(--text-secondary);
-    }}
-    .home-card p + p {{ margin-top: 10px; }}
-    .home-disclaimer {{
+    #home-legislature-panel .evidence-note {{
+      padding: 12px 0 16px;
+      border-bottom: none;
+      background: transparent;
       font-size: 12.5px;
       color: var(--text-muted);
-      padding-top: 10px;
+      max-width: 68ch;
+    }}
+    #home-legislature-panel .legislature-table th:first-child,
+    #home-legislature-panel .legislature-table td:first-child {{
+      padding-left: 0;
+    }}
+    #home-legislature-panel .legislature-table th:last-child,
+    #home-legislature-panel .legislature-table td:last-child {{
+      padding-right: 0;
+    }}
+    #home-legislature-panel .legislature-foot {{
+      padding: 14px 0 0;
       border-top: 1px solid var(--border);
+    }}
+    .home-editorial {{
+      display: flex;
+      flex-direction: column;
+    }}
+    .home-story {{
+      display: grid;
+      grid-template-columns: minmax(180px, 260px) minmax(0, 64ch);
+      gap: 12px 40px;
+      padding: 28px 0;
+      border-top: 1px solid var(--border);
+      align-items: start;
+    }}
+    .home-story h2 {{
+      margin: 0;
+      font-size: 18px;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      line-height: 1.3;
+      color: var(--text);
+    }}
+    .home-story-body {{
+      min-width: 0;
+    }}
+    .home-story-body p {{
+      margin: 0;
+      font-size: 15px;
+      line-height: 1.68;
+      color: var(--text-secondary);
+    }}
+    .home-story-body p + p {{ margin-top: 12px; }}
+    .home-disclaimer {{
+      font-size: 13.5px;
+      color: var(--text-muted);
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }}
+    .home-explanations {{
+      padding-top: 28px;
+      border-top: 1px solid var(--border);
+    }}
+    .home-section-kicker {{
+      margin: 0 0 6px;
+      font-size: 11.5px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+    }}
+    .home-section-title {{
+      margin: 0;
+      font-size: 20px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      color: var(--text);
     }}
     .home-method {{
-      padding: 16px;
-      border-top: 1px solid var(--border);
+      margin-top: 20px;
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-      gap: 14px 20px;
-      font-size: 12.5px;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 24px 40px;
+      font-size: 14px;
       color: var(--text-secondary);
-      line-height: 1.55;
+      line-height: 1.65;
     }}
-    .home-method strong {{ color: var(--text); font-weight: 600; }}
+    .home-method-item {{
+      min-width: 0;
+      max-width: 60ch;
+    }}
+    .home-method strong {{
+      display: block;
+      margin-bottom: 6px;
+      color: var(--text);
+      font-weight: 600;
+    }}
+    .home-method a {{
+      color: var(--accent);
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }}
     .home-method code {{
       font-family: var(--mono);
-      font-size: 11.5px;
+      font-size: 12px;
       color: var(--text);
       background: var(--surface-subtle);
       padding: 1px 5px;
@@ -1789,12 +1971,17 @@ def generate_site(
     }}
     @media (max-width: 960px) {{
       .stats {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
-      .charts-grid, .home-grid {{ grid-template-columns: minmax(0, 1fr); }}
+      #home-stats {{ gap: 20px 24px; }}
+      #home-stats .stat {{ padding: 0; border-left: none; }}
+      .charts-grid, .home-method {{ grid-template-columns: minmax(0, 1fr); }}
+      .home-story {{ grid-template-columns: minmax(0, 1fr); gap: 10px; }}
       .charts-stack {{ height: auto; }}
       .year-panel {{ flex: none; }}
       .year-svg {{ height: 200px; }}
     }}
     @media (max-width: 640px) {{
+      #view-home {{ gap: 36px; padding-top: 12px; }}
+      .home-hero {{ padding: 24px 0 12px; }}
       .nav-wrap {{
         top: 8px;
         padding: 8px 0 6px;
@@ -1831,9 +2018,12 @@ def generate_site(
     }}
     @media (max-width: 480px) {{
       .page-shell {{ padding: 0 10px 32px; }}
-      .home-hero {{ padding: 20px 16px; }}
-      .home-hero h1 {{ font-size: 20px; }}
       .stats {{ grid-template-columns: minmax(0, 1fr); }}
+      #home-stats {{ gap: 16px; }}
+      #home-stats .stat + .stat {{
+        border-top: 1px solid var(--border);
+        padding-top: 16px;
+      }}
       .cat-row {{
         grid-template-columns: minmax(0, 1fr) 52px 44px;
         gap: 4px 10px;
@@ -1900,15 +2090,19 @@ def generate_site(
 
     <main class="content" id="view-home">
       <section class="home-hero">
-        <p class="home-eyebrow">Marechal Cândido Rondon, PR</p>
-        <h1>Legislação de Marechal Cândido Rondon em linguagem clara</h1>
-        <p class="home-lead">
-          Pesquise as leis públicas da Câmara Municipal e consulte inconsistências objetivas
-          verificadas automaticamente nos textos oficiais.
-        </p>
-        <div class="home-actions">
-          <a class="btn-primary" id="home-cta-catalog" href="#catalogo" style="display:none">Explorar catálogo de leis</a>
-          <a class="btn-secondary" id="home-cta-audit" href="#auditoria">Ver auditoria</a>
+        <div class="home-hero-inner">
+          <p class="home-eyebrow">Marechal Cândido Rondon, PR</p>
+          <h1>Legislação de Marechal Cândido Rondon em linguagem clara</h1>
+          <div class="home-hero-lead-wrap">
+            <p class="home-lead">
+              Pesquise as leis públicas da Câmara Municipal e consulte inconsistências objetivas
+              verificadas automaticamente nos textos oficiais.
+            </p>
+          </div>
+          <div class="home-actions">
+            <a class="btn-primary" id="home-cta-audit" href="#auditoria">Ver auditoria</a>
+            <a class="btn-secondary" id="home-cta-catalog" href="#catalogo" style="display:none">Explorar catálogo de leis</a>
+          </div>
         </div>
         <svg class="hand-rule" aria-hidden="true" focusable="false" viewBox="0 0 240 8" preserveAspectRatio="none">
           <path d="M2 5 C48 2, 92 7, 138 4 C178 2, 208 6, 238 4" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" vector-effect="non-scaling-stroke" />
@@ -1917,7 +2111,7 @@ def generate_site(
 
       <section class="stats" id="home-stats" aria-label="Resumo do acervo"></section>
 
-      <section class="panel" id="home-legislature-panel" aria-labelledby="home-legislature-title" hidden>
+      <section class="home-legislature" id="home-legislature-panel" aria-labelledby="home-legislature-title" hidden>
         <div class="panel-head">
           <div class="legislature-head-title">
             <span class="panel-title" id="home-legislature-title">Achados por legislatura</span>
@@ -1962,53 +2156,56 @@ def generate_site(
         </div>
       </section>
 
-      <section class="home-grid">
-        <article class="home-card">
+      <section class="home-editorial" id="home-about" aria-label="Sobre o projeto">
+        <article class="home-story">
           <h2>O que este projeto faz</h2>
-          <p>
-            Coleta as leis públicas do SAPL da Câmara, extrai o texto para consulta aberta e confere
-            regras objetivas (datas impossíveis, artigos duplicados, somas orçamentárias erradas e
-            citações a leis revogadas). Usa o Lean 4 para verificar cada achado.
-          </p>
+          <div class="home-story-body">
+            <p>
+              Coleta as leis públicas do SAPL da Câmara, extrai o texto para consulta aberta e confere
+              regras objetivas (datas impossíveis, artigos duplicados, somas orçamentárias erradas e
+              citações a leis revogadas). Usa o Lean 4 para verificar cada achado.
+            </p>
+          </div>
         </article>
 
-        <article class="home-card">
+        <article class="home-story">
           <h2>O que é Lean?</h2>
-          <p>
-            Lean é um programa que confere demonstrações lógicas e matemáticas passo a passo, sem
-            aceitar atalhos. Aqui, cada inconsistência vira uma checagem automática que o Lean
-            valida sozinho a partir dos dados extraídos.
-          </p>
+          <div class="home-story-body">
+            <p>
+              Lean é um programa que confere demonstrações lógicas e matemáticas passo a passo, sem
+              aceitar atalhos. Aqui, cada inconsistência vira uma checagem automática que o Lean
+              valida sozinho a partir dos dados extraídos.
+            </p>
+          </div>
         </article>
 
-        <article class="home-card home-card-wide">
+        <article class="home-story">
           <h2>O que é um achado?</h2>
-          <p>
-            É uma inconsistência objetiva encontrada no texto ou no cadastro de uma lei, como citar
-            uma norma já revogada ou repetir o número de um artigo.
-          </p>
-          <p class="home-disclaimer">
-            Um achado não decide se uma lei é válida ou inválida e não substitui decisão judicial
-            nem parecer jurídico oficial.
-          </p>
+          <div class="home-story-body">
+            <p>
+              É uma inconsistência objetiva encontrada no texto ou no cadastro de uma lei, como citar
+              uma norma já revogada ou repetir o número de um artigo.
+            </p>
+            <p class="home-disclaimer">
+              Um achado não decide se uma lei é válida ou inválida e não substitui decisão judicial
+              nem parecer jurídico oficial.
+            </p>
+          </div>
         </article>
       </section>
 
-      <section class="panel" id="home-explanations">
-        <div class="panel-head">
-          <span class="panel-title">O que significa cada categoria</span>
-          <span class="panel-meta">LC 95/1998 · LC 107/2001</span>
-        </div>
-        <div class="panel-body glossary" id="glossary"></div>
+      <section class="home-explanations" id="home-explanations" aria-labelledby="home-method-title">
+        <p class="home-section-kicker">Metodologia</p>
+        <h2 class="home-section-title" id="home-method-title">Padrão legislativo e verificação formal</h2>
         <div class="home-method">
-          <div>
-            <strong>Padrão (LC 95/1998, LC 107/2001 e LexML URN):</strong>
+          <div class="home-method-item">
+            <strong>Padrão (LC 95/1998, LC 107/2001 e LexML URN)</strong>
             As Leis Complementares federais 95/1998 e 107/2001 definem como leis brasileiras devem
             ser escritas, numeradas e revogadas. Cada norma recebe um código padronizado
             (LexML URN) para organizar as referências.
           </div>
-          <div>
-            <strong>Proposição em Lean (<code>decide +kernel</code>):</strong>
+          <div class="home-method-item">
+            <strong>Proposição em Lean (<code>decide +kernel</code>)</strong>
             As proposições codificadas em Lean 4 usam <code>decide +kernel</code> sem etapas
             puladas (<code>0 sorry</code>): parte decodifica o trecho exato no kernel e as demais
             checam a regra sobre os valores extraídos do SAPL. Quando disponíveis no artefato, o
@@ -2016,6 +2213,15 @@ def generate_site(
             <a href="{REPO_URL}" target="_blank" rel="noopener">Ver provas em Lean 4.36</a>
           </div>
         </div>
+        <details class="glossary-disclosure" id="home-glossary-disclosure">
+          <summary class="glossary-summary">
+            <span class="glossary-summary-main">
+              <span class="glossary-summary-title">O que significa cada categoria</span>
+              <span class="glossary-summary-meta" id="glossary-count">LC 95/1998 · LC 107/2001</span>
+            </span>
+          </summary>
+          <div class="glossary" id="glossary"></div>
+        </details>
       </section>
     </main>
 
@@ -3399,14 +3605,27 @@ def generate_site(
     }}
 
     function renderGlossary() {{
+      const el = document.getElementById("glossary");
+      if (!el) return;
       const counts = {{}};
       for (const r of rows) counts[r.categoria] = (counts[r.categoria] || 0) + 1;
       const entries = Object.entries(counts).sort((a, b) => b[1] - a[1]);
-      document.getElementById("glossary").innerHTML = entries.map(([cat]) => `
+      const metaEl = document.getElementById("glossary-count");
+      if (metaEl) {{
+        metaEl.textContent = entries.length
+          ? `${{fmt(entries.length)}} ${{entries.length === 1 ? "categoria" : "categorias"}} · LC 95/1998 · LC 107/2001`
+          : "LC 95/1998 · LC 107/2001";
+      }}
+      if (!entries.length) {{
+        el.innerHTML = `<p class="glossary-empty">Nenhuma categoria registrada na auditoria atual.</p>`;
+        return;
+      }}
+      el.innerHTML = `<dl class="glossary-list">${{entries.map(([cat]) => `
         <div class="glossary-item">
-          <strong>${{esc(catLabel(cat))}}:</strong> ${{esc(catDesc(cat))}}
+          <dt class="glossary-term">${{esc(catLabel(cat))}}</dt>
+          <dd class="glossary-desc">${{esc(catDesc(cat))}}</dd>
         </div>
-      `).join("");
+      `).join("")}}</dl>`;
     }}
 
     function syncAuditQueryHash() {{
