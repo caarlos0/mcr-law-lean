@@ -2,10 +2,10 @@
   "normas_no_catalogo": 5543,
   "normas_com_texto": 5002,
   "normas_revogadas_detectadas": 170,
-  "total_achados": 1759,
+  "total_achados": 1754,
   "por_categoria": {
     "revogacao_duplicada": 1,
-    "salto_numeracao_inciso": 166,
+    "salto_numeracao_inciso": 162,
     "inciso_duplicado": 119,
     "alinea_duplicada": 15,
     "paragrafo_unico_numerado": 28,
@@ -19,14 +19,15 @@
     "salto_numeracao_paragrafo": 11,
     "numeral_extenso_divergente": 24,
     "paragrafo_duplicado": 3,
-    "remissao_norma_revogada": 107,
+    "remissao_norma_revogada": 106,
     "remissao_futura": 2,
     "data_impossivel": 1
   },
   "por_extracao": {
-    "nao_verificada": 1758,
-    "verificada_no_kernel": 1
+    "nao_verificada": 243,
+    "verificada_no_kernel": 1511
   },
+  "data_corte": 49860604,
   "revogadas": {
     "11394": "LO 5717/2026",
     "11064": "LO 5668/2026",
@@ -207,16 +208,483 @@
     "compatible_pairs": 0,
     "incompatible_pairs": 0
   },
+  "achados_por_legislatura": {
+    "versao": 1,
+    "fonte": {
+      "nome": "SAPL Câmara Municipal de Marechal Cândido Rondon",
+      "url": "https://sapl.marechalcandidorondon.pr.leg.br/api/parlamentares/legislatura/?format=json&page_size=30",
+      "capturado_em": "2026-12-11"
+    },
+    "fonte_prefeitos": {
+      "nome": "Prefeitura de Marechal Cândido Rondon (Galeria de Prefeitos)",
+      "url": "https://www.mcr.pr.gov.br/cidadao/pagina/prefeitos-de-marechal-candido-rondon",
+      "capturado_em": "2026-12-11"
+    },
+    "dados_ate": "2026-12-03",
+    "overrides_aplicados": [
+      {
+        "source_id": 11292,
+        "norma": "LO 5553/2024",
+        "data_catalogo": "2025-01-18",
+        "data_efetiva": "2024-12-18",
+        "motivo": "Cabeçalho e fecho do PDF oficial registram 18/12/2024, enquanto o catálogo SAPL registra 18/01/2025; ajuste aplicado apenas ao agrupamento por legislatura, mantendo o achado MCR-00069 inalterado.",
+        "url_norma": "https://sapl.marechalcandidorondon.pr.leg.br/norma/11292"
+      }
+    ],
+    "legislaturas": [
+      {
+        "numero": 16,
+        "rotulo": "16ª Legislatura",
+        "data_inicio": "2025-01-01",
+        "data_fim": "2028-12-31",
+        "prefeitos": [
+          "Adriano Backes"
+        ],
+        "em_andamento": true,
+        "normas_catalogo": 180,
+        "normas_com_texto": 178,
+        "normas_afetadas": 26,
+        "achados": 66,
+        "achados_por_100_normas": 36.7,
+        "por_categoria": {
+          "alinea_duplicada": 2,
+          "formatacao_artigo_lc95": 2,
+          "inciso_duplicado": 26,
+          "paragrafo_unico_numerado": 4,
+          "publicacao_anterior_sancao": 1,
+          "salto_numeracao_alinea": 2,
+          "salto_numeracao_artigo": 7,
+          "salto_numeracao_inciso": 22
+        },
+        "por_grau": {
+          "certo": 1,
+          "provavel": 65
+        }
+      },
+      {
+        "numero": 15,
+        "rotulo": "15ª Legislatura",
+        "data_inicio": "2021-01-01",
+        "data_fim": "2024-12-31",
+        "prefeitos": [
+          "Marcio Rauber"
+        ],
+        "em_andamento": false,
+        "normas_catalogo": 368,
+        "normas_com_texto": 363,
+        "normas_afetadas": 62,
+        "achados": 176,
+        "achados_por_100_normas": 47.8,
+        "por_categoria": {
+          "alinea_duplicada": 9,
+          "clausula_revogacao_generica": 5,
+          "formatacao_artigo_lc95": 11,
+          "inciso_duplicado": 37,
+          "numeracao_duplicada": 1,
+          "numeral_extenso_divergente": 3,
+          "paragrafo_unico_com_numerado": 6,
+          "paragrafo_unico_numerado": 8,
+          "publicacao_anterior_sancao": 4,
+          "salto_numeracao_alinea": 4,
+          "salto_numeracao_artigo": 27,
+          "salto_numeracao_inciso": 55,
+          "salto_numeracao_paragrafo": 6
+        },
+        "por_grau": {
+          "certo": 15,
+          "provavel": 161
+        }
+      },
+      {
+        "numero": 14,
+        "rotulo": "14ª Legislatura",
+        "data_inicio": "2017-01-01",
+        "data_fim": "2020-12-31",
+        "prefeitos": [
+          "Marcio Rauber"
+        ],
+        "em_andamento": false,
+        "normas_catalogo": 330,
+        "normas_com_texto": 323,
+        "normas_afetadas": 74,
+        "achados": 135,
+        "achados_por_100_normas": 40.9,
+        "por_categoria": {
+          "alinea_duplicada": 2,
+          "clausula_revogacao_generica": 30,
+          "formatacao_artigo_lc95": 3,
+          "inciso_duplicado": 29,
+          "numeracao_duplicada": 1,
+          "paragrafo_duplicado": 2,
+          "paragrafo_unico_com_numerado": 4,
+          "paragrafo_unico_numerado": 6,
+          "publicacao_anterior_sancao": 1,
+          "remissao_norma_revogada": 3,
+          "salto_numeracao_alinea": 2,
+          "salto_numeracao_artigo": 14,
+          "salto_numeracao_inciso": 36,
+          "salto_numeracao_paragrafo": 2
+        },
+        "por_grau": {
+          "certo": 35,
+          "provavel": 100
+        }
+      },
+      {
+        "numero": 13,
+        "rotulo": "13ª Legislatura",
+        "data_inicio": "2013-01-01",
+        "data_fim": "2016-12-31",
+        "prefeitos": [
+          "Moacir Froehlich"
+        ],
+        "em_andamento": false,
+        "normas_catalogo": 418,
+        "normas_com_texto": 413,
+        "normas_afetadas": 93,
+        "achados": 181,
+        "achados_por_100_normas": 43.3,
+        "por_categoria": {
+          "alinea_duplicada": 1,
+          "clausula_revogacao_generica": 42,
+          "formatacao_artigo_lc95": 18,
+          "inciso_duplicado": 24,
+          "numeracao_duplicada": 5,
+          "numeral_extenso_divergente": 5,
+          "paragrafo_duplicado": 1,
+          "paragrafo_unico_com_numerado": 4,
+          "paragrafo_unico_numerado": 7,
+          "publicacao_anterior_sancao": 5,
+          "remissao_norma_revogada": 12,
+          "revogacao_duplicada": 1,
+          "salto_numeracao_alinea": 4,
+          "salto_numeracao_artigo": 27,
+          "salto_numeracao_inciso": 22,
+          "salto_numeracao_paragrafo": 3
+        },
+        "por_grau": {
+          "certo": 52,
+          "provavel": 129
+        }
+      },
+      {
+        "numero": 12,
+        "rotulo": "12ª Legislatura",
+        "data_inicio": "2009-01-01",
+        "data_fim": "2012-12-31",
+        "prefeitos": [
+          "Moacir Froehlich"
+        ],
+        "em_andamento": false,
+        "normas_catalogo": 526,
+        "normas_com_texto": 217,
+        "normas_afetadas": 64,
+        "achados": 132,
+        "achados_por_100_normas": 25.1,
+        "por_categoria": {
+          "clausula_revogacao_generica": 14,
+          "formatacao_artigo_lc95": 72,
+          "inciso_duplicado": 2,
+          "numeracao_duplicada": 1,
+          "numeral_extenso_divergente": 2,
+          "paragrafo_unico_com_numerado": 2,
+          "paragrafo_unico_numerado": 2,
+          "remissao_norma_revogada": 15,
+          "salto_numeracao_alinea": 3,
+          "salto_numeracao_artigo": 6,
+          "salto_numeracao_inciso": 13
+        },
+        "por_grau": {
+          "certo": 16,
+          "provavel": 116
+        }
+      },
+      {
+        "numero": 11,
+        "rotulo": "11ª Legislatura",
+        "data_inicio": "2005-01-01",
+        "data_fim": "2008-12-31",
+        "prefeitos": [
+          "Edson Wasem"
+        ],
+        "em_andamento": false,
+        "normas_catalogo": 358,
+        "normas_com_texto": 358,
+        "normas_afetadas": 42,
+        "achados": 46,
+        "achados_por_100_normas": 12.8,
+        "por_categoria": {
+          "clausula_revogacao_generica": 29,
+          "formatacao_artigo_lc95": 1,
+          "numeracao_duplicada": 1,
+          "numeral_extenso_divergente": 2,
+          "paragrafo_unico_com_numerado": 3,
+          "remissao_norma_revogada": 5,
+          "salto_numeracao_artigo": 4,
+          "salto_numeracao_inciso": 1
+        },
+        "por_grau": {
+          "certo": 32,
+          "provavel": 14
+        }
+      },
+      {
+        "numero": 10,
+        "rotulo": "10ª Legislatura",
+        "data_inicio": "2001-01-01",
+        "data_fim": "2004-12-31",
+        "prefeitos": [
+          "Edson Wasem"
+        ],
+        "em_andamento": false,
+        "normas_catalogo": 301,
+        "normas_com_texto": 297,
+        "normas_afetadas": 239,
+        "achados": 730,
+        "achados_por_100_normas": 242.5,
+        "por_categoria": {
+          "alinea_duplicada": 1,
+          "clausula_revogacao_generica": 128,
+          "formatacao_artigo_lc95": 570,
+          "paragrafo_unico_com_numerado": 1,
+          "remissao_norma_revogada": 21,
+          "salto_numeracao_artigo": 4,
+          "salto_numeracao_inciso": 5
+        },
+        "por_grau": {
+          "certo": 129,
+          "provavel": 601
+        }
+      },
+      {
+        "numero": 9,
+        "rotulo": "9ª Legislatura",
+        "data_inicio": "1997-01-01",
+        "data_fim": "2000-12-31",
+        "prefeitos": [
+          "Aríston Limberger"
+        ],
+        "em_andamento": false,
+        "normas_catalogo": 210,
+        "normas_com_texto": 208,
+        "normas_afetadas": 31,
+        "achados": 227,
+        "achados_por_100_normas": 108.1,
+        "por_categoria": {
+          "formatacao_artigo_lc95": 209,
+          "inciso_duplicado": 1,
+          "numeracao_duplicada": 1,
+          "paragrafo_unico_numerado": 1,
+          "remissao_norma_revogada": 5,
+          "salto_numeracao_artigo": 2,
+          "salto_numeracao_inciso": 8
+        },
+        "por_grau": {
+          "provavel": 227
+        }
+      },
+      {
+        "numero": 8,
+        "rotulo": "8ª Legislatura",
+        "data_inicio": "1993-01-01",
+        "data_fim": "1996-12-31",
+        "prefeitos": [
+          "Ademir Bier"
+        ],
+        "em_andamento": false,
+        "normas_catalogo": 308,
+        "normas_com_texto": 307,
+        "normas_afetadas": 24,
+        "achados": 25,
+        "achados_por_100_normas": 8.1,
+        "por_categoria": {
+          "numeral_extenso_divergente": 7,
+          "remissao_futura": 2,
+          "remissao_norma_revogada": 16
+        },
+        "por_grau": {
+          "provavel": 25
+        }
+      },
+      {
+        "numero": 7,
+        "rotulo": "7ª Legislatura",
+        "data_inicio": "1989-01-01",
+        "data_fim": "1992-12-31",
+        "prefeitos": [
+          "Dieter Leonhard Seyboth"
+        ],
+        "em_andamento": false,
+        "normas_catalogo": 899,
+        "normas_com_texto": 848,
+        "normas_afetadas": 27,
+        "achados": 27,
+        "achados_por_100_normas": 3.0,
+        "por_categoria": {
+          "data_impossivel": 1,
+          "numeracao_duplicada": 1,
+          "numeral_extenso_divergente": 3,
+          "remissao_norma_revogada": 22
+        },
+        "por_grau": {
+          "certo": 1,
+          "provavel": 26
+        }
+      },
+      {
+        "numero": 6,
+        "rotulo": "6ª Legislatura",
+        "data_inicio": "1983-02-01",
+        "data_fim": "1988-12-31",
+        "prefeitos": [
+          "Verno Scherer",
+          "Dieter Leonhard Seyboth",
+          "Ilmar Priesnitz"
+        ],
+        "em_andamento": false,
+        "normas_catalogo": 415,
+        "normas_com_texto": 359,
+        "normas_afetadas": 5,
+        "achados": 6,
+        "achados_por_100_normas": 1.4,
+        "por_categoria": {
+          "remissao_norma_revogada": 6
+        },
+        "por_grau": {
+          "provavel": 6
+        }
+      },
+      {
+        "numero": 5,
+        "rotulo": "5ª Legislatura",
+        "data_inicio": "1977-01-31",
+        "data_fim": "1983-01-31",
+        "prefeitos": [
+          "Almiro Bauermann",
+          "Verno Scherer"
+        ],
+        "em_andamento": false,
+        "normas_catalogo": 190,
+        "normas_com_texto": 158,
+        "normas_afetadas": 0,
+        "achados": 0,
+        "achados_por_100_normas": 0.0,
+        "por_categoria": {},
+        "por_grau": {}
+      },
+      {
+        "numero": 4,
+        "rotulo": "4ª Legislatura",
+        "data_inicio": "1973-01-31",
+        "data_fim": "1977-01-30",
+        "prefeitos": [
+          "Almiro Bauermann"
+        ],
+        "em_andamento": false,
+        "normas_catalogo": 284,
+        "normas_com_texto": 248,
+        "normas_afetadas": 1,
+        "achados": 1,
+        "achados_por_100_normas": 0.4,
+        "por_categoria": {
+          "remissao_norma_revogada": 1
+        },
+        "por_grau": {
+          "provavel": 1
+        }
+      },
+      {
+        "numero": 3,
+        "rotulo": "3ª Legislatura",
+        "data_inicio": "1970-01-31",
+        "data_fim": "1973-01-30",
+        "prefeitos": [
+          "Werner Wanderer",
+          "Dealmo Selmiro Poersch",
+          "Almiro Bauermann"
+        ],
+        "em_andamento": false,
+        "normas_catalogo": 350,
+        "normas_com_texto": 324,
+        "normas_afetadas": 2,
+        "achados": 2,
+        "achados_por_100_normas": 0.6,
+        "por_categoria": {
+          "numeral_extenso_divergente": 2
+        },
+        "por_grau": {
+          "provavel": 2
+        }
+      },
+      {
+        "numero": 2,
+        "rotulo": "2ª Legislatura",
+        "data_inicio": "1965-12-02",
+        "data_fim": "1970-01-30",
+        "prefeitos": [
+          "Werner Wanderer"
+        ],
+        "em_andamento": false,
+        "normas_catalogo": 406,
+        "normas_com_texto": 401,
+        "normas_afetadas": 0,
+        "achados": 0,
+        "achados_por_100_normas": 0.0,
+        "por_categoria": {},
+        "por_grau": {}
+      },
+      {
+        "numero": 1,
+        "rotulo": "1ª Legislatura",
+        "data_inicio": "1961-12-02",
+        "data_fim": "1965-12-01",
+        "prefeitos": [
+          "Arlindo Alberto Lamb"
+        ],
+        "em_andamento": false,
+        "normas_catalogo": 0,
+        "normas_com_texto": 0,
+        "normas_afetadas": 0,
+        "achados": 0,
+        "achados_por_100_normas": null,
+        "por_categoria": {},
+        "por_grau": {}
+      }
+    ],
+    "periodo_nao_identificado": {
+      "rotulo": "Período não identificado",
+      "normas_catalogo": 0,
+      "normas_com_texto": 0,
+      "normas_afetadas": 0,
+      "achados": 0,
+      "achados_por_100_normas": null,
+      "por_categoria": {},
+      "por_grau": {}
+    },
+    "reconciliacao": {
+      "normas_catalogo_total": 5543,
+      "normas_com_texto_total": 5002,
+      "normas_afetadas_total": 690,
+      "achados_total": 1754,
+      "achados_nao_vinculados": 0
+    }
+  },
   "extracao": {
     "cached": 5002,
     "pdftotext": 0,
     "pypdf": 0,
     "ocr": 0,
     "reocr": 0,
+    "reocr_rejected": 0,
+    "ocr_error": 0,
+    "dry_run_accept": 0,
+    "dry_run_reject": 0,
     "placeholder": 100,
     "none": 0,
     "no_pdf": 227,
+    "no_pdf_sem_url": 26,
     "cached_none": 214,
+    "skip_download": true,
     "sem_url_pdf": 26
   },
   "normas_por_ano": {
