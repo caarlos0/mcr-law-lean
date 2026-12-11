@@ -62,6 +62,7 @@ The pipeline writes:
 - `resultados/achados.json` and `resultados/achados.csv`: findings with SAPL links, source snippets, and `evidencia` status
 - `resultados/faixas_multa.json`: machine-readable audit evidence for extracted fine ranges and checked pairs
 - `resultados/resumo.json`: coverage and counts by category
+- `resultados/quorum.json`: separate quorum verification report when `--quorum-config` is supplied (keeps unavailable records as `desconhecido` and malformed counts as `dadosInvalidos`)
 - `BrLaw/Achados/Mcr*.lean`: sharded `decide +kernel` proposition files (one theorem per finding)
 - `docs/index.html`: static data dashboard
 
@@ -90,6 +91,16 @@ The analyzer compares standalone numeric amounts against an immediately followin
 - **Exclusions:** Skips historic currencies (`Cr$`, `Cz$`, `NCz$`), dot-decimal BRL (e.g. `R$ 30.00`), malformed units, informal fractions (`um e meio`), ranges, signed values, and values with more than two decimal digits.
 - **OCR caveat:** Source texts may come from OCR; findings carry `grau = "provavel"` and should be confirmed against the official PDF.
 - **Kernel trust boundary:** Lean's `decide +kernel` proves the arithmetic inequality `(A : Nat) ≠ B` between the normalized integers. Extracting and parsing the Portuguese text into `A` and `B` runs in Python outside the Lean kernel.
+
+## Quorum verification
+
+`BrLaw/Quorum.lean` formalizes absolute-majority (`membros / 2 + 1`) and two-thirds (`(2 * membros + 2) / 3`) thresholds over total membership (`membros`), treating valid votes as `sim + nao` and abstentions as recorded ballots that do not reduce the denominator. General symbolic theorems over arbitrary `Nat` use stdlib `omega` (an intentional exception to the `decide +kernel` rule, which applies to concrete findings and examples).
+
+Quorum rules and total membership are supplied separately from SAPL vote records via `--quorum-config <path.json>`. Vote fetching from SAPL `sessao/registrovotacao/` is opt-in (`--fetch-votacoes`) and caches results offline in `data/mcr/votacoes.json`:
+
+```bash
+python3 -m scripts.run_mcr --tipos 2 --skip-fetch --skip-download --no-ocr --quorum-config quorum.json --fetch-votacoes
+```
 
 ## Fine-range verification
 

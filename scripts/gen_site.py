@@ -36,6 +36,11 @@ CATEGORY_META = {
         "high",
         "Lei de hierarquia menor tenta alterar ou revogar norma superior (como Lei Ordinária alterando Lei Complementar).",
     ),
+    "quorum_insuficiente": (
+        "Quórum insuficiente",
+        "high",
+        "Votação registrada como aprovada no SAPL com votos favoráveis abaixo do quórum exigido pela regra selecionada.",
+    ),
     "credito_adicional_soma_incorreta": (
         "Soma orçamentária",
         "high",

@@ -30,13 +30,21 @@ from scripts.extract_text import extract_pdf_text, is_placeholder_text, looks_li
 from scripts.gen_lean import generate_lean
 from scripts.gen_site import generate_site
 from scripts.parse_norma import ParsedNorma, parse_norma_text
+from scripts.quorum import (
+    evaluate_corpus_quorum,
+    load_quorum_config,
+    select_materia_ids_for_quorum,
+)
 from scripts.sources.sapl import (
     MCR_CONFIG,
     NormaMeta,
     download_pdf,
+    fetch_votacoes_materias,
     iter_normas,
     load_catalog,
+    load_votacoes_cache_data,
     save_catalog,
+    save_votacoes_cache,
 )
 
 
@@ -150,6 +158,7 @@ def emit_and_verify_outputs(
     *,
     verify_lean: bool = False,
     module_name: str = "Mcr",
+    quorum_report: dict | None = None,
     lean_builder: Callable[[Path], int] | None = None,
     generate_lean_fn: Callable[[Path, Path, str], int] | None = None,
     generate_site_fn: Callable[[Path, Path], int] | None = None,
@@ -163,7 +172,7 @@ def emit_and_verify_outputs(
     docs_index = repo_root / "docs" / "index.html"
 
     with _repo_publish_lock(repo_root):
-        write_results(achados, summary, out_dir)
+        write_results(achados, summary, out_dir, quorum_report=quorum_report)
         print("      Summary:", json.dumps(summary, ensure_ascii=False), flush=True)
 
         print("[4/5] Generating Lean 4 theorem candidates...", flush=True)
@@ -216,7 +225,7 @@ def emit_and_verify_outputs(
 
         for item in achados:
             item.evidencia = "kernel_verified"
-        write_results(achados, summary, out_dir)
+        write_results(achados, summary, out_dir, quorum_report=quorum_report)
         n_rows = gen_site(out_dir, docs_index)
         print(
             f"      Verified {n_theorems} encoded propositions with Lean 4 kernel; "
@@ -244,6 +253,21 @@ def main() -> None:
         "--verify-lean",
         action="store_true",
         help="Run `lake build` on generated modules and promote verified findings to kernel_verified.",
+    )
+    parser.add_argument(
+        "--quorum-config",
+        default=None,
+        help="Path to JSON file specifying quorum rules and house membership (separate from SAPL votes).",
+    )
+    parser.add_argument(
+        "--votacoes",
+        default=None,
+        help="Path to cached SAPL vote records JSON (default: data/mcr/votacoes.json).",
+    )
+    parser.add_argument(
+        "--fetch-votacoes",
+        action="store_true",
+        help="Opt-in: fetch SAPL sessao/registrovotacao/ records for matters selected by --quorum-config.",
     )
     args = parser.parse_args()
 
@@ -308,7 +332,31 @@ def main() -> None:
                 )
 
     print("[3/4] Analyzing corpus...", flush=True)
-    achados, summary = analyze_corpus(catalog, parsed_by_urn)
+    quorum_config = load_quorum_config(Path(args.quorum_config)) if args.quorum_config else None
+    votacoes_bundle: dict | None = None
+    quorum_report: dict | None = None
+    if quorum_config is not None:
+        votacoes_path = Path(args.votacoes) if args.votacoes else (data_dir / "votacoes.json")
+        if args.fetch_votacoes:
+            selected_materias = select_materia_ids_for_quorum(catalog, quorum_config)
+            print(
+                f"      Fetching SAPL vote records for {len(selected_materias)} selected matters...",
+                flush=True,
+            )
+            votacoes_bundle = fetch_votacoes_materias(MCR_CONFIG, selected_materias)
+            save_votacoes_cache(votacoes_bundle, votacoes_path)
+        else:
+            votacoes_bundle = load_votacoes_cache_data(votacoes_path)
+        quorum_report = evaluate_corpus_quorum(
+            catalog, quorum_config=quorum_config, votacoes=votacoes_bundle
+        )
+
+    achados, summary = analyze_corpus(
+        catalog,
+        parsed_by_urn,
+        quorum_config=quorum_config,
+        votacoes=votacoes_bundle,
+    )
     counts["sem_url_pdf"] = sum(1 for m in catalog if not m.url_pdf)
     summary["extracao"] = counts
     por_ano: dict[int, int] = {}
@@ -322,6 +370,7 @@ def main() -> None:
         out_dir,
         repo_root,
         verify_lean=args.verify_lean,
+        quorum_report=quorum_report,
     )
     if rc != 0:
         sys.exit(rc)

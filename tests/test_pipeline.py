@@ -466,6 +466,132 @@ Art. 2º Esta Lei entra em vigor na data de sua publicação.
                 "orcamento",
             )
 
+    def test_quorum_integration_findings_lean_and_site(self) -> None:
+        lc_fail_approved = NormaMeta(
+            urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:2024-04-12;151",
+            source_id=1501,
+            tipo_id=2,
+            tipo_sigla="LC",
+            tipo_descricao="Lei Complementar",
+            numero="151",
+            ano=2024,
+            data="2024-04-12",
+            data_publicacao="2024-04-13",
+            ementa="LC aprovada abaixo do quórum.",
+            url_norma="https://sapl.example.invalid/norma/1501",
+            url_pdf=None,
+            materia_id=9002,
+        )
+        lc_fail_rejected = NormaMeta(
+            urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:2024-04-15;152",
+            source_id=1502,
+            tipo_id=2,
+            tipo_sigla="LC",
+            tipo_descricao="Lei Complementar",
+            numero="152",
+            ano=2024,
+            data="2024-04-15",
+            data_publicacao="2024-04-16",
+            ementa="LC rejeitada abaixo do quórum (não deve gerar achado).",
+            url_norma="https://sapl.example.invalid/norma/1502",
+            url_pdf=None,
+            materia_id=9006,
+        )
+        lc_invalid = NormaMeta(
+            urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:2024-06-01;153",
+            source_id=1503,
+            tipo_id=2,
+            tipo_sigla="LC",
+            tipo_descricao="Lei Complementar",
+            numero="153",
+            ano=2024,
+            data="2024-06-01",
+            data_publicacao="2024-06-02",
+            ementa="LC com contagem inválida (não deve gerar achado).",
+            url_norma="https://sapl.example.invalid/norma/1503",
+            url_pdf=None,
+            materia_id=9004,
+        )
+        lc_missing = NormaMeta(
+            urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:2024-07-01;154",
+            source_id=1504,
+            tipo_id=2,
+            tipo_sigla="LC",
+            tipo_descricao="Lei Complementar",
+            numero="154",
+            ano=2024,
+            data="2024-07-01",
+            data_publicacao="2024-07-02",
+            ementa="LC sem registro de votação (desconhecido, não gera achado).",
+            url_norma="https://sapl.example.invalid/norma/1504",
+            url_pdf=None,
+            materia_id=9005,
+        )
+
+        quorum_config = {"membros": 13, "regras_por_tipo": {"LC": "maioriaAbsoluta"}}
+        votacoes = [
+            {
+                "id": 7002,
+                "materia": 9002,
+                "numero_votos_sim": 6,
+                "numero_votos_nao": 5,
+                "numero_votos_abstencoes": 1,
+                "resultado_nome": "Aprovado",
+                "resultado_natureza": "A",
+            },
+            {
+                "id": 7006,
+                "materia": 9006,
+                "numero_votos_sim": 4,
+                "numero_votos_nao": 8,
+                "numero_votos_abstencoes": 0,
+                "resultado_nome": "Rejeitado",
+                "resultado_natureza": "R",
+            },
+            {
+                "id": 7005,
+                "materia": 9004,
+                "numero_votos_sim": 8,
+                "numero_votos_nao": 4,
+                "numero_votos_abstencoes": 2,
+                "resultado_nome": "Aprovado",
+                "resultado_natureza": "A",
+            },
+        ]
+
+        achados, summary = analyze_corpus(
+            [lc_fail_approved, lc_fail_rejected, lc_invalid, lc_missing],
+            {},
+            quorum_config=quorum_config,
+            votacoes=votacoes,
+        )
+        quorum_achados = [a for a in achados if a.categoria == "quorum_insuficiente"]
+        self.assertEqual(len(quorum_achados), 1)
+        self.assertEqual(quorum_achados[0].norma_origem, "LC 151/2024")
+        self.assertEqual(summary["quorum"]["insuficiente"], 2)
+        self.assertEqual(summary["quorum"]["insuficiente_aprovado"], 1)
+        self.assertEqual(summary["quorum"]["dadosInvalidos"], 1)
+        self.assertEqual(summary["quorum"]["desconhecido"], 1)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out_dir = root / "resultados"
+            write_results(achados, summary, out_dir)
+            n = generate_lean(out_dir / "achados.json", root, module_name="Mcr")
+            self.assertEqual(n, 1)
+            lean_code = (root / "BrLaw" / "Achados" / "Mcr.lean").read_text(encoding="utf-8")
+            self.assertIn("import BrLaw.Quorum", lean_code)
+            self.assertIn(
+                "BrLaw.Quorum.avaliar .maioriaAbsoluta (some 13) (some ⟨6, 5, 1⟩) = .insuficiente := by decide +kernel",
+                lean_code,
+            )
+
+            site_rows = generate_site(out_dir, root / "docs" / "index.html")
+            self.assertEqual(site_rows, 1)
+            html = (root / "docs" / "index.html").read_text(encoding="utf-8")
+            self.assertIn("quorum_insuficiente", html)
+            self.assertIn("Quórum insuficiente", html)
+
     def _mk_meta(self, sid: int, data: str = "2024-06-15", ano: int = 2024) -> NormaMeta:
         return NormaMeta(
             urn=f"urn:lex:br;parana;marechal.candido.rondon:municipal:lei:{data};{sid}",
@@ -1250,6 +1376,7 @@ EXPECTED_CATEGORIES = {
     "publicacao_anterior_sancao",
     "clausula_revogacao_generica",
     "hierarquia_normativa",
+    "quorum_insuficiente",
     "paragrafo_unico_com_numerado",
     "credito_adicional_soma_incorreta",
     "numeral_extenso_divergente",
@@ -1290,6 +1417,7 @@ def _make_meta(
     *,
     data_publicacao: str | None = None,
     ementa: str | None = None,
+    materia_id: int | None = None,
 ) -> NormaMeta:
     tipo_id, tipo_desc = _TIPO_INFO[tipo_sigla]
     ano = int(data[:4])
@@ -1313,13 +1441,19 @@ def _make_meta(
         ementa=ementa or f"Ementa {tipo_sigla} {numero}/{ano}",
         url_norma=f"https://sapl.marechalcandidorondon.pr.leg.br/norma/{source_id}",
         url_pdf=None,
+        materia_id=materia_id,
     )
 
 
-def _run_fixture(entries: list[tuple[NormaMeta, str]]):
+def _run_fixture(
+    entries: list[tuple[NormaMeta, str]],
+    *,
+    quorum_config: dict | None = None,
+    votacoes: list[dict] | None = None,
+):
     catalog = [m for m, _ in entries]
     parsed = {m.urn: parse_norma_text(txt) for m, txt in entries}
-    return analyze_corpus(catalog, parsed)
+    return analyze_corpus(catalog, parsed, quorum_config=quorum_config, votacoes=votacoes)
 
 
 def _build_negative_control_cases() -> list[dict]:
@@ -2119,6 +2253,54 @@ def _build_negative_control_cases() -> list[dict]:
                 "payload_subset": {"lo1": 1000, "hi1": 2000, "lo2": 3000, "hi2": 6000},
             },
         },
+        {
+            "name": "quorum_insuficiente",
+            "categoria": "quorum_insuficiente",
+            "lean_token": "BrLaw.Quorum.avaliar .maioriaAbsoluta (some 13) (some ⟨6, 5, 1⟩) = .insuficiente",
+            "quorum_config": {"membros": 13, "regras_por_tipo": {"LC": "maioriaAbsoluta"}},
+            "votacoes_bad": [
+                {
+                    "id": 8101,
+                    "materia": 9801,
+                    "numero_votos_sim": 6,
+                    "numero_votos_nao": 5,
+                    "numero_votos_abstencoes": 1,
+                    "resultado_nome": "Aprovado",
+                    "resultado_natureza": "A",
+                }
+            ],
+            "votacoes_clean": [
+                [
+                    {
+                        "id": 8102,
+                        "materia": 9801,
+                        "numero_votos_sim": 7,
+                        "numero_votos_nao": 5,
+                        "numero_votos_abstencoes": 1,
+                        "resultado_nome": "Aprovado",
+                        "resultado_natureza": "A",
+                    }
+                ]
+            ],
+            "bad": [
+                (
+                    _make_meta(952, "LC", "952", "2024-06-01", data_publicacao="2024-06-02", materia_id=9801),
+                    "Art. 1º Disposição válida.\n",
+                )
+            ],
+            "clean": [
+                [
+                    (
+                        _make_meta(952, "LC", "952", "2024-06-01", data_publicacao="2024-06-02", materia_id=9801),
+                        "Art. 1º Disposição válida.\n",
+                    )
+                ]
+            ],
+            "expect": {
+                "norma_origem": "LC 952/2024",
+                "payload_subset": {"regra": "maioriaAbsoluta", "membros": 13, "sim": 6, "nao": 5, "abstencoes": 1},
+            },
+        },
     ]
 
 
@@ -2132,7 +2314,11 @@ class TestNegativeControlsAndEvidence(unittest.TestCase):
 
         for case in cases:
             with self.subTest(case=case["name"]):
-                achados, _ = _run_fixture(case["bad"])
+                achados, _ = _run_fixture(
+                    case["bad"],
+                    quorum_config=case.get("quorum_config"),
+                    votacoes=case.get("votacoes_bad"),
+                )
                 matched = [a for a in achados if a.categoria == case["categoria"]]
                 self.assertEqual(
                     len(matched),
@@ -2157,8 +2343,13 @@ class TestNegativeControlsAndEvidence(unittest.TestCase):
                 for k, v in exp.get("payload_subset", {}).items():
                     self.assertEqual(finding.payload.get(k), v)
 
+                votacoes_clean_list = case.get("votacoes_clean") or []
                 for clean_idx, clean_entries in enumerate(case["clean"]):
-                    clean_achados, _ = _run_fixture(clean_entries)
+                    clean_achados, _ = _run_fixture(
+                        clean_entries,
+                        quorum_config=case.get("quorum_config"),
+                        votacoes=votacoes_clean_list[clean_idx] if clean_idx < len(votacoes_clean_list) else None,
+                    )
                     clean_cats = [a.categoria for a in clean_achados]
                     self.assertNotIn(
                         case["categoria"],
@@ -2619,7 +2810,11 @@ class TestNegativeControlsAndEvidence(unittest.TestCase):
         cases = _build_negative_control_cases()
         items = []
         for idx, case in enumerate(cases, start=1):
-            achados, _ = _run_fixture(case["bad"])
+            achados, _ = _run_fixture(
+                case["bad"],
+                quorum_config=case.get("quorum_config"),
+                votacoes=case.get("votacoes_bad"),
+            )
             matched = [a for a in achados if a.categoria == case["categoria"]]
             self.assertEqual(len(matched), 1)
             finding = matched[0]
