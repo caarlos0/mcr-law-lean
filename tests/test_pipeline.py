@@ -2794,6 +2794,14 @@ III - terceiro.
                 '<a href="https://lean-lang.org/" target="_blank" rel="noopener noreferrer"><i>Lean 4</i></a>',
                 intro_html,
             )
+            lean_match = re.search(
+                r"<h2>O que é Lean\?</h2>(.*?)<h2>O que é um achado\?</h2>",
+                home_html,
+                re.S,
+            )
+            self.assertIsNotNone(lean_match)
+            lean_text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", lean_match.group(1))).strip()
+            self.assertIn("teoremas matemáticos", lean_text)
             self.assertIn("O que é um achado?", home_html)
             self.assertIn("não decide se uma lei é válida ou inválida", home_html)
             self.assertIn("não substitui decisão judicial", home_html)
