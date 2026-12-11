@@ -91,7 +91,7 @@ structure FonteTrecho where
 deriving Repr, DecidableEq
 
 def ehEspaco (c : Char) : Bool :=
-  c == ' ' || c == '\t' || c == '\n' || c == '\r'
+  c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == Char.ofNat 0xA0
 
 private def ehEspacoHorizontal (c : Char) : Bool :=
   c == ' ' || c == '\t' || c == Char.ofNat 0xA0
@@ -1568,12 +1568,11 @@ private def pularArtigoDefinido : List Tok → List Tok
 
 private def fimClausulaOperativa : List Tok → Bool
   | [.sym '.'] => true
-  | [.sym ';'] => true
   | _ => false
 
 /-- Decodifica estritamente uma cláusula operativa de revogação (norma integral ou artigo).
-    Exige pontuação terminal explícita (`.` ou `;`) para garantir que a cláusula não foi
-    truncada e falha fechado diante de prefixos (como negação) ou qualificadores posteriores. -/
+    Exige ponto final explícito (`.`) para garantir que a cláusula não foi truncada nem
+    seguida por ressalva após `;`, e falha fechado diante de prefixos ou qualificadores. -/
 def decodificarClausulaRevogacao (s : String) : Option EventoRevogacaoDecodificado :=
   let ts0 := tokenizarTexto s
   -- Primeiro tenta revogação de artigo específico

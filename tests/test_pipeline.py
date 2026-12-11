@@ -14332,27 +14332,52 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
         self.assertEqual(len(rem_unqual), 1)
         self.assertEqual(rem_unqual[0].extracao, "verificada_no_kernel")
 
-        # 7b. Negated repeal and blank-line / scan-limit truncated partial repeals fail closed
-        for label, rep_text, expect_prefix in (
-            ("negacao_inicio", "Não fica revogada a Lei nº 10/2010.\n", "Não "),
-            ("negacao_artigo", "Art. 1º Não fica revogada a Lei nº 10/2010.\n", "Não "),
+        # 7b. Negated, semicolon-ended, and scan-truncated repeal clauses fail closed
+        for label, rep_text, ref_text, expect_prefix in (
+            ("negacao_inicio", "Não fica revogada a Lei nº 10/2010.\n", "Art. 1º Aplica-se a Lei nº 10/2010.\n", "Não "),
+            (
+                "negacao_artigo",
+                "Art. 1º Não fica revogada a Lei nº 10/2010.\n",
+                "Art. 1º Aplica-se a Lei nº 10/2010.\n",
+                "Não ",
+            ),
+            (
+                "negacao_atras_401_espacos",
+                "Não" + (" " * 401) + "fica revogada a Lei nº 10/2010.\n",
+                "Art. 1º Aplica-se a Lei nº 10/2010.\n",
+                None,
+            ),
+            (
+                "ponto_e_virgula_ressalva",
+                "Art. 1º Fica revogada a Lei nº 10/2010; fica ressalvado o art. 2º da mesma lei.\n",
+                "Art. 1º Aplica-se o art. 2º da Lei nº 10/2010.\n",
+                None,
+            ),
             (
                 "linha_em_branco",
                 "Art. 1º Fica revogada a Lei nº 10/2010\n\napenas quanto aos benefícios fiscais.\n",
+                "Art. 1º Aplica-se a Lei nº 10/2010.\n",
                 None,
             ),
             (
                 "limite_400_chars",
                 "Art. 1º Fica revogada a Lei nº 10/2010" + (" " * 420) + "apenas quanto aos benefícios fiscais.\n",
+                "Art. 1º Aplica-se a Lei nº 10/2010.\n",
+                None,
+            ),
+            (
+                "espaco_unicode_nao_suportado",
+                "Art. 1º Fica revogada a Lei\u2003nº 10/2010.\n",
+                "Art. 1º Aplica-se a Lei nº 10/2010.\n",
                 None,
             ),
         ):
             with self.subTest(repeal_guard=label):
                 ach_guard, _ = _run_fixture(
                     [
-                        (lo_base, "Art. 1º Regra base.\n"),
+                        (lo_base, "Art. 1º Regra base.\nArt. 2º Regra ressalvada.\n"),
                         (lo_qual, rep_text),
-                        (lo_src, "Art. 1º Aplica-se a Lei nº 10/2010.\n"),
+                        (lo_src, ref_text),
                     ]
                 )
                 rem_guard = [a for a in ach_guard if a.categoria == "remissao_norma_revogada"]
@@ -14365,6 +14390,36 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
                         rev_evs_g[0].trecho_exato.startswith(expect_prefix),
                         rev_evs_g[0].trecho_exato,
                     )
+
+        # 7b2. Nonbreaking space (U+00A0) in repeal clause verifies identically in Python and Lean (P2)
+        ach_nbsp, _ = _run_fixture(
+            [
+                (lo_base, "Art. 1º Regra base.\n"),
+                (lo_qual, "Art. 1º Fica revogada a Lei\u00a0nº 10/2010.\n"),
+                (lo_src, "Art. 1º Aplica-se a Lei nº 10/2010.\n"),
+            ]
+        )
+        rem_nbsp = [a for a in ach_nbsp if a.categoria == "remissao_norma_revogada"]
+        self.assertEqual(len(rem_nbsp), 1)
+        self.assertEqual(rem_nbsp[0].extracao, "verificada_no_kernel")
+        rem_nbsp[0].id = "NBSP-00001"
+        rem_nbsp[0].teorema = "nbsp_repeal_witness"
+        nbsp_lean, nbsp_count = _render_module("NbspRepealCheck", [asdict(rem_nbsp[0])])
+        self.assertEqual(nbsp_count, 1)
+        self.assertIn("BrLaw.Evidencia.RemissaoNormaRevogadaConfere", nbsp_lean)
+        if os.environ.get("RUN_LEAN_FIXTURES") == "1":
+            lake = _require_lean_fixture_lake(self, "verify U+00A0 repeal witness under Lean kernel")
+            repo_root = Path(__file__).resolve().parent.parent
+            with tempfile.TemporaryDirectory() as tmp:
+                nbsp_file = Path(tmp) / "nbsp_repeal.lean"
+                nbsp_file.write_text(nbsp_lean, encoding="utf-8")
+                res_nbsp = subprocess.run(
+                    [lake, "env", "lean", str(nbsp_file)],
+                    cwd=repo_root,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(res_nbsp.returncode, 0, res_nbsp.stdout + "\n" + res_nbsp.stderr)
 
         # 7c. Configured DL quorum shortfall generates a valid Lean kernel witness (P2)
         dl_q = _make_meta(120, "DL", "12", "2024-05-10", materia_id=9920)

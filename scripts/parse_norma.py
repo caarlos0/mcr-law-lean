@@ -642,6 +642,7 @@ class ParsedRevogacao:
     artigo: int  # 0 = whole norm
     snippet: str
     span: TextSpan | None = None
+    clausula_inicio_provado: bool = True
 
 
 @dataclass
@@ -1195,17 +1196,22 @@ def _is_sentence_dot(text: str, pos: int) -> bool:
     return True
 
 
-def _find_operative_clause_start(text: str, match_start: int, max_scan: int = 400) -> int:
-    """Scan backward from a repeal verb to the start of its clause so negations/conditions are preserved."""
+def _find_operative_clause_start(text: str, match_start: int, max_scan: int = 400) -> tuple[int, bool]:
+    """Scan backward from a repeal verb to a proven clause start (period, heading, or start of text).
+
+    Returns ``(start_offset, boundary_proven)``. If ``max_scan`` is exhausted without reaching a
+    sentence period, a leading provision heading, or offset 0, ``boundary_proven`` is False so
+    downstream verification fails closed instead of clipping preceding negations or conditions.
+    """
     floor = max(0, match_start - max_scan)
     pos = match_start - 1
     while pos >= floor:
         ch = text[pos]
-        if ch == ";" or (ch == "." and _is_sentence_dot(text, pos)):
+        if ch == "." and _is_sentence_dot(text, pos):
             start = pos + 1
             while start < match_start and text[start].isspace():
                 start += 1
-            return start
+            return start, True
         if ch == "\n" or pos == floor:
             line_start = pos + 1 if ch == "\n" else pos
             if line_start == 0 or text[line_start - 1] == "\n":
@@ -1214,12 +1220,12 @@ def _find_operative_clause_start(text: str, match_start: int, max_scan: int = 40
                     start = line_start + m_head.end()
                     while start < match_start and text[start].isspace():
                         start += 1
-                    return start
+                    return start, True
         pos -= 1
     start = floor
     while start < match_start and text[start].isspace():
         start += 1
-    return start
+    return start, floor == 0
 
 
 def _extend_operative_clause_end(text: str, match_end: int, max_scan: int = 400) -> int:
@@ -1582,7 +1588,7 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
         ano = _norm_year(m.group(5), m.group(6))
         if ano is None:
             continue
-        clause_start = _find_operative_clause_start(body_text, m.start())
+        clause_start, clause_start_proven = _find_operative_clause_start(body_text, m.start())
         clause_end = _extend_operative_clause_end(body_text, m.end())
         repeal_spans.append((m.start(), m.end()))
         parsed.revogacoes.append(
@@ -1593,6 +1599,7 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
                 artigo=encode_artigo(int(m.group(1)), m.group(2)),
                 snippet=_snippet(body_text, clause_start, clause_end),
                 span=_make_span(text, line_starts, clause_start, clause_end),
+                clausula_inicio_provado=clause_start_proven,
             )
         )
 
@@ -1602,7 +1609,7 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
         ano = _norm_year(m.group(3), m.group(4))
         if ano is None:
             continue
-        clause_start = _find_operative_clause_start(body_text, m.start())
+        clause_start, clause_start_proven = _find_operative_clause_start(body_text, m.start())
         clause_end = _extend_operative_clause_end(body_text, m.end())
         repeal_spans.append((m.start(), m.end()))
         parsed.revogacoes.append(
@@ -1613,6 +1620,7 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
                 artigo=0,
                 snippet=_snippet(body_text, clause_start, clause_end),
                 span=_make_span(text, line_starts, clause_start, clause_end),
+                clausula_inicio_provado=clause_start_proven,
             )
         )
 

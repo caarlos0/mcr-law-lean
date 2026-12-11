@@ -108,12 +108,19 @@ def decode_written_date_strict(quote: str) -> tuple[int, int, int] | None:
 
 SUPPORTED_TIPO_SIGLA = frozenset(("LO", "LC", "LOM", "ELO", "DEC", "RES", "DL"))
 
-_STRICT_ART_HEAD_RE = re.compile(
-    r"^\s*art(?:igo)?\.?\s*(\d{1,4})(?:\s*[º°o])?(?:\s*-\s*([a-z]))?(?:[\.\s,;\-–—:]|$)",
-    re.IGNORECASE,
+# Whitespace class matching `BrLaw.Evidencia.ehEspaco` exactly.
+_LEAN_WS = r"[ \t\n\r\u00a0]"
+
+
+def _compile_lean_ws_re(pattern: str) -> re.Pattern[str]:
+    return re.compile(pattern.replace(r"\s", _LEAN_WS), re.IGNORECASE)
+
+
+_STRICT_ART_HEAD_RE = _compile_lean_ws_re(
+    r"^\s*art(?:igo)?\.?\s*(\d{1,4})(?:\s*[º°o])?(?:\s*-\s*([a-z]))?(?:[\. \t\n\r\u00a0,;\-–—:]|$)"
 )
 
-_STRICT_CITACAO_RE = re.compile(
+_STRICT_CITACAO_RE = _compile_lean_ws_re(
     r"^\s*"
     r"(?:(?:§\s*(?P<par1>\d{1,3})(?:\s*[º°o])?(?:\s*-\s*(?P<par1_suf>[A-Za-z]))?|"
     r"(?P<par1_u>par[áa]grafo\s+[úu]nico))\s*,?\s*d[oa]\s+)?"
@@ -125,22 +132,20 @@ _STRICT_CITACAO_RE = re.compile(
     r"(?:n[º°o\.]*\s*)?(?P<num>\d{1,5}(?:\.\d{3})?)"
     r"(?:\s*/\s*(?P<y_slash>\d{2,4})|"
     r"\s*,?\s*de\s+(?P<w_dia>\d{1,2})(?:\s*[º°])?\s+de\s+(?P<w_mes>[A-Za-zçÇáéíóúâêôãõ]+)\s+de\s+(?P<w_ano>\d{4}))"
-    r"\s*$",
-    re.IGNORECASE,
+    r"\s*$"
 )
 
-_STRICT_REVOGA_ARTIGO_RE = re.compile(
+_STRICT_REVOGA_ARTIGO_RE = _compile_lean_ws_re(
     r"^\s*(?:ficam?\s+revogad[ao]s?|revogam?-se|revogando-se|revoga)\s+"
     r"(?:(?:o|a)\s+)?art(?:igo)?\.?\s*(?P<art>\d{1,4})(?:\s*[º°o])?(?:\s*-\s*(?P<art_suf>[A-Za-z]))?\s*,?\s+"
     r"d[oa]\s+(?P<tipo>lei\s+complementar|lei\s+municipal|lei\s+ordin[áa]ria|lei)\s+"
     r"(?:n[º°o\.]*\s*)?(?P<num>\d{1,5}(?:\.\d{3})?)"
     r"(?:\s*/\s*(?P<y_slash>\d{2,4})|"
     r"\s*,?\s*de\s+(?P<w_dia>\d{1,2})(?:\s*[º°])?\s+de\s+(?P<w_mes>[A-Za-zçÇáéíóúâêôãõ]+)\s+de\s+(?P<w_ano>\d{4}))"
-    r"\s*[.;]\s*$",
-    re.IGNORECASE,
+    r"\s*\.\s*$"
 )
 
-_STRICT_REVOGA_NORMA_RE = re.compile(
+_STRICT_REVOGA_NORMA_RE = _compile_lean_ws_re(
     r"^\s*(?:ficam?\s+revogad[ao]s?|revogam?-se|revogando-se|revoga|"
     r"(?:revogadas?|revogando(?:-se)?)\s+as\s+disposi[çc][õo]es\s+em\s+contr[áa]rio\s*,?\s*(?:em\s+especial|especialmente))\s*"
     r"(?:,?\s*(?:na\s+[íi]ntegra|integralmente|em\s+seu\s+inteiro\s+teor|em\s+sua\s+totalidade|totalmente)\s*,?\s*)?"
@@ -148,8 +153,7 @@ _STRICT_REVOGA_NORMA_RE = re.compile(
     r"(?:n[º°o\.]*\s*)?(?P<num>\d{1,5}(?:\.\d{3})?)"
     r"(?:\s*/\s*(?P<y_slash>\d{2,4})|"
     r"\s*,?\s*de\s+(?P<w_dia>\d{1,2})(?:\s*[º°])?\s+de\s+(?P<w_mes>[A-Za-zçÇáéíóúâêôãõ]+)\s+de\s+(?P<w_ano>\d{4}))"
-    r"\s*[.;]\s*$",
-    re.IGNORECASE,
+    r"\s*\.\s*$"
 )
 
 
@@ -1702,10 +1706,9 @@ def analyze_corpus(
 
     # 1. Propagate explicit repeals across the corpus
     revogada_norma: dict[str, list[str]] = {}
-    revogada_norma_eventos: dict[str, list[tuple[int, NormaMeta, str, TextSpan | None]]] = {}
+    revogada_norma_eventos: dict[str, list[tuple[int, NormaMeta, str, TextSpan | None, bool]]] = {}
     revogado_artigo: dict[tuple[str, int], list[str]] = {}
-    revogado_artigo_eventos: dict[tuple[str, int], list[tuple[int, NormaMeta, TextSpan | None]]] = {}
-
+    revogado_artigo_eventos: dict[tuple[str, int], list[tuple[int, NormaMeta, TextSpan | None, bool]]] = {}
     for meta in catalog:
         parsed = parsed_by_urn.get(meta.urn)
         if not parsed:
@@ -1719,10 +1722,14 @@ def analyze_corpus(
                 continue
             if rev.artigo == 0:
                 revogada_norma.setdefault(target.urn, []).append(meta.urn)
-                revogada_norma_eventos.setdefault(target.urn, []).append((meta_date, meta, rev.snippet, rev.span))
+                revogada_norma_eventos.setdefault(target.urn, []).append(
+                    (meta_date, meta, rev.snippet, rev.span, rev.clausula_inicio_provado)
+                )
             else:
                 revogado_artigo.setdefault((target.urn, rev.artigo), []).append(meta.urn)
-                revogado_artigo_eventos.setdefault((target.urn, rev.artigo), []).append((meta_date, meta, rev.span))
+                revogado_artigo_eventos.setdefault((target.urn, rev.artigo), []).append(
+                    (meta_date, meta, rev.span, rev.clausula_inicio_provado)
+                )
 
     achados: list[Achado] = []
     seq = 0
@@ -1777,19 +1784,19 @@ def analyze_corpus(
 
     # 1b. Double repeals: a norm repealed in whole by two laws on strictly different dates
     for target_urn, events in revogada_norma_eventos.items():
-        by_repealer: dict[str, tuple[int, NormaMeta, str, TextSpan | None]] = {}
-        for ev_date, ev_meta, ev_snip, ev_span in events:
+        by_repealer: dict[str, tuple[int, NormaMeta, str, TextSpan | None, bool]] = {}
+        for ev_date, ev_meta, ev_snip, ev_span, ev_proven in events:
             if ev_date > 0 and ev_meta.urn not in by_repealer:
-                by_repealer[ev_meta.urn] = (ev_date, ev_meta, ev_snip, ev_span)
+                by_repealer[ev_meta.urn] = (ev_date, ev_meta, ev_snip, ev_span, ev_proven)
         ordered = sorted(by_repealer.values(), key=lambda x: (x[0], x[1].urn))
         if len(ordered) >= 2:
-            first_date, first_meta, _, first_span = ordered[0]
+            first_date, first_meta, _, first_span, first_proven = ordered[0]
             target_meta = next((m for m in catalog if m.urn == target_urn), None)
             if target_meta is None:
                 continue
             label_alvo = f"{target_meta.tipo_sigla} {target_meta.numero}/{target_meta.ano}"
             label_first = f"{first_meta.tipo_sigla} {first_meta.numero}/{first_meta.ano}"
-            for sec_date, sec_meta, sec_snip, sec_span in ordered[1:]:
+            for sec_date, sec_meta, sec_snip, sec_span, sec_proven in ordered[1:]:
                 if first_date < sec_date:
                     aid, thm = next_id("rev_dup")
                     label_sec = f"{sec_meta.tipo_sigla} {sec_meta.numero}/{sec_meta.ano}"
@@ -1800,8 +1807,10 @@ def analyze_corpus(
                         text_span_evidence(sec_meta, parsed_by_urn[sec_meta.urn], sec_span, "segunda_revogacao"),
                         *catalog_record_evidence(sec_meta, "cat_rev2"),
                     ]
-                    dec1 = decode_repeal_clause_strict(first_span.trecho_exato) if first_span else None
-                    dec2 = decode_repeal_clause_strict(sec_span.trecho_exato) if sec_span else None
+                    dec1 = (
+                        decode_repeal_clause_strict(first_span.trecho_exato) if (first_span and first_proven) else None
+                    )
+                    dec2 = decode_repeal_clause_strict(sec_span.trecho_exato) if (sec_span and sec_proven) else None
                     extracao_mode = "nao_verificada"
                     extracao_motivo = ""
                     if not (_is_unique_key(target_meta) and _is_unique_key(first_meta) and _is_unique_key(sec_meta)):
@@ -2995,8 +3004,8 @@ def analyze_corpus(
                 aid, thm = next_id("rem_norma_rev")
                 operative_evs = sorted(
                     (
-                        (ev_date, ev_meta, ev_span)
-                        for ev_date, ev_meta, _, ev_span in revogada_norma_eventos.get(target.urn, [])
+                        (ev_date, ev_meta, ev_span, ev_proven)
+                        for ev_date, ev_meta, _, ev_span, ev_proven in revogada_norma_eventos.get(target.urn, [])
                         if ev_meta.urn != meta.urn
                         and ev_meta.urn != target.urn
                         and ev_span is not None
@@ -3011,7 +3020,7 @@ def analyze_corpus(
                 rev_date_chosen = 0
 
                 if operative_evs:
-                    rev_date_chosen, rev_meta, rev_span = operative_evs[0]
+                    rev_date_chosen, rev_meta, rev_span, rev_proven = operative_evs[0]
                     evidencias.extend(catalog_record_evidence(meta, "cat_origem"))
                     evidencias.extend(catalog_record_evidence(target, "cat_alvo"))
                     evidencias.append(
@@ -3028,7 +3037,7 @@ def analyze_corpus(
                         else:
                             resultado_temporal = "quebrouEmVida"
                     dec_cit = decode_citation_strict(rem.span.trecho_exato) if rem.span else None
-                    dec_rev = decode_repeal_clause_strict(rev_span.trecho_exato)
+                    dec_rev = decode_repeal_clause_strict(rev_span.trecho_exato) if rev_proven else None
                     if not (_is_unique_key(target) and _is_unique_key(rev_meta)):
                         extracao_motivo = "chave_catalogo_ambigua"
                     elif not (
@@ -3182,8 +3191,10 @@ def analyze_corpus(
                 aid, thm = next_id("rem_art_rev")
                 operative_art_evs = sorted(
                     (
-                        (ev_date, ev_meta, ev_span)
-                        for ev_date, ev_meta, ev_span in revogado_artigo_eventos.get((target.urn, rem.artigo), [])
+                        (ev_date, ev_meta, ev_span, ev_proven)
+                        for ev_date, ev_meta, ev_span, ev_proven in revogado_artigo_eventos.get(
+                            (target.urn, rem.artigo), []
+                        )
                         if ev_meta.urn != meta.urn
                         and ev_meta.urn != target.urn
                         and ev_span is not None
@@ -3207,7 +3218,7 @@ def analyze_corpus(
                 rev_art_date = 0
 
                 if operative_art_evs:
-                    rev_art_date, rev_meta, rev_span = operative_art_evs[0]
+                    rev_art_date, rev_meta, rev_span, rev_proven = operative_art_evs[0]
                     evidencias.extend(catalog_record_evidence(meta, "cat_origem"))
                     evidencias.extend(catalog_record_evidence(target, "cat_alvo"))
                     evidencias.append(
@@ -3224,7 +3235,7 @@ def analyze_corpus(
                         else:
                             resultado_temporal = "quebrouEmVida"
                     dec_cit = decode_citation_strict(rem.span.trecho_exato) if rem.span else None
-                    dec_rev = decode_repeal_clause_strict(rev_span.trecho_exato)
+                    dec_rev = decode_repeal_clause_strict(rev_span.trecho_exato) if rev_proven else None
                     dec_art = (
                         decode_article_header_strict(target_art_head_span.trecho_exato)
                         if target_art_head_span is not None

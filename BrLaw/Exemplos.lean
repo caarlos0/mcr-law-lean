@@ -709,6 +709,13 @@ theorem exemplo_revogacao_qualificada_rejeitada :
 theorem exemplo_revogacao_sem_pontuacao_rejeitada :
     Evidencia.decodificarClausulaRevogacao "Fica revogada a Lei nº 10/2010" = none := by decide +kernel
 
+theorem exemplo_revogacao_ponto_e_virgula_rejeitada :
+    Evidencia.decodificarClausulaRevogacao "Fica revogada a Lei nº 10/2010;" = none := by decide +kernel
+
+theorem exemplo_revogacao_nbsp_confere :
+    Evidencia.decodificarClausulaRevogacao "Fica revogada a Lei\u00a0nº 10/2010." =
+      some ⟨⟨.lo, 10, 2010⟩, 0, none, .clausulaOperativa⟩ := by decide +kernel
+
 theorem exemplo_revogacao_negada_rejeitada :
     Evidencia.decodificarClausulaRevogacao "Não fica revogada a Lei nº 10/2010." = none := by decide +kernel
 
