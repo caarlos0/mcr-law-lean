@@ -3830,9 +3830,83 @@ const plain = v => JSON.parse(JSON.stringify(v));
             self.assertIsNotNone(glossary_list_css)
             self.assertNotIn("grid-template-columns", glossary_css.group(1))
             self.assertNotIn("grid-template-columns", glossary_list_css.group(1))
-            self.assertIn("max-width: 68ch;", glossary_css.group(1))
             self.assertIn("flex-direction: column;", glossary_list_css.group(1))
             self.assertIn("Nenhuma categoria registrada na auditoria atual.", html)
+
+            # Home sections use full .page-shell width without internal width caps
+            self.assertRegex(css, r"\.page-shell\s*\{[^}]*max-width:\s*1240px;")
+            home_story_css = re.search(r"\.home-story\s*\{([^}]*)\}", css)
+            home_method_css = re.search(r"\.home-method\s*\{([^}]*)\}", css)
+            self.assertIsNotNone(home_story_css)
+            self.assertIsNotNone(home_method_css)
+            self.assertRegex(
+                home_story_css.group(1),
+                r"grid-template-columns:\s*minmax\(0,\s*1fr\);",
+            )
+            self.assertRegex(
+                home_method_css.group(1),
+                r"grid-template-columns:\s*minmax\(0,\s*1fr\);",
+            )
+
+            def _iter_css_rules(sheet: str) -> list[tuple[str, str]]:
+                cleaned = re.sub(r"/\*.*?\*/", "", sheet, flags=re.S)
+                rules: list[tuple[str, str]] = []
+                idx = 0
+                n = len(cleaned)
+                while idx < n:
+                    brace = cleaned.find("{", idx)
+                    if brace == -1:
+                        break
+                    prelude = cleaned[idx:brace].strip()
+                    depth = 1
+                    pos = brace + 1
+                    while pos < n and depth > 0:
+                        if cleaned[pos] == "{":
+                            depth += 1
+                        elif cleaned[pos] == "}":
+                            depth -= 1
+                        pos += 1
+                    body = cleaned[brace + 1 : pos - 1]
+                    idx = pos
+                    if prelude.startswith("@media") or prelude.startswith("@supports"):
+                        rules.extend(_iter_css_rules(body))
+                    elif not prelude.startswith("@"):
+                        rules.append((prelude, body))
+                return rules
+
+            home_selector_re = re.compile(
+                r"(?:#view-home\b|[.#]home-[a-zA-Z0-9_-]*|[.#]glossary[a-zA-Z0-9_-]*|"
+                r"\.(?:content|stats|panel-head|panel-body|evidence-note|legislature-[a-zA-Z0-9_-]*)\b)"
+            )
+            excluded_selector_re = re.compile(
+                r"(?:\.page-shell\b|\.legislature-bar-fill\b|\.cat-bar-fill\b|\.bar-fill\b)"
+            )
+            ch_ex_re = re.compile(r"(?:^|[^a-zA-Z_-])\d+(?:\.\d+)?(?:ch|ex)\b", re.I)
+
+            for selector_list, body in _iter_css_rules(css):
+                selectors = [s.strip() for s in selector_list.split(",") if s.strip()]
+                matched = [
+                    s for s in selectors if home_selector_re.search(s) and not excluded_selector_re.search(s)
+                ]
+                if not matched:
+                    continue
+                for decl in body.split(";"):
+                    if ":" not in decl:
+                        continue
+                    prop, val = decl.split(":", 1)
+                    prop_name = prop.strip().lower()
+                    val_clean = re.sub(r"\s*!important\s*$", "", val.strip(), flags=re.I).lower()
+                    if prop_name in {"max-width", "max-inline-size"}:
+                        self.assertIn(
+                            val_clean,
+                            {"none", "100%"},
+                            f"Unexpected {prop_name}: {val.strip()} in {matched}",
+                        )
+                    elif prop_name in {"width", "inline-size", "grid-template-columns"}:
+                        self.assertIsNone(
+                            ch_ex_re.search(val_clean),
+                            f"Unexpected ch/ex cap in {prop_name}: {val.strip()} for {matched}",
+                        )
 
             # Consistent dropdown toolbars above tables in both Auditoria and Catálogo
             for el_id in ("audit-cat", "audit-sev", "audit-tipo", "audit-ano", "q", "law-tema", "law-tipo", "law-ano", "law-status", "law-q"):
