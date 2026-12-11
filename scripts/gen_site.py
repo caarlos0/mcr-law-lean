@@ -767,11 +767,11 @@ def generate_site(
 
       <div class="nav-group">
         <div class="nav-title">Visão</div>
-        <button class="nav-item active" id="tab-audit" type="button">
-          <span>Auditoria</span><span class="nav-count" id="tab-audit-count"></span>
-        </button>
         <button class="nav-item" id="tab-catalog" type="button" style="display:none">
           <span>Catálogo de leis</span><span class="nav-count" id="tab-catalog-count"></span>
+        </button>
+        <button class="nav-item active" id="tab-audit" type="button">
+          <span>Auditoria</span><span class="nav-count" id="tab-audit-count"></span>
         </button>
       </div>
 
