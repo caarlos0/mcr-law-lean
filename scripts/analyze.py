@@ -12,6 +12,7 @@ from scripts.parse_norma import ParsedArtigo, ParsedNorma
 from scripts.quorum import (
     RULE_LABELS,
     QuorumConfig,
+    eligible_approved_shortfall_rounds,
     evaluate_corpus_quorum,
     write_quorum_report,
 )
@@ -1082,20 +1083,11 @@ def analyze_corpus(
         )
         quorum_summary = quorum_report["resumo"]
         for entry in quorum_report["registros"]:
-            if entry.get("motivo") in ("coleta_incompleta", "turnos_nao_identificados"):
-                continue
             meta = by_urn.get(entry["urn"])
             if meta is None:
                 continue
             regra_label = RULE_LABELS.get(entry["regra"], str(entry["regra"]))
-            failing_rounds = [
-                t
-                for t in (entry.get("turnos") or [])
-                if t["status"] == "insuficiente" and t["aprovado_sapl"] is True
-            ]
-            if not failing_rounds and entry["status"] == "insuficiente" and entry["aprovado_sapl"] is True:
-                failing_rounds = [entry]
-            for rnd in failing_rounds:
+            for rnd in eligible_approved_shortfall_rounds(entry):
                 aid, thm = next_id("quorum")
                 payload = {
                     "regra": entry["regra"],

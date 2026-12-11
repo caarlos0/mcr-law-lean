@@ -491,6 +491,22 @@ def _evaluate_materia_votes(
 
     if len(round_items) == 1:
         rec, turno, ev, res_sapl, aprov_sapl, _ = round_items[0]
+        if required_rounds == 1:
+            if turno == "2_turno":
+                return (
+                    _vote_result(
+                        "desconhecido",
+                        "turnos_nao_identificados",
+                        regra=regra,
+                        membros=membros_val,
+                        limiar=limiar,
+                    ),
+                    None,
+                    "",
+                    None,
+                    turnos,
+                )
+            return ev, rec, res_sapl, aprov_sapl, turnos
         if required_rounds == 2:
             if turno is None:
                 return (
@@ -575,6 +591,24 @@ def _evaluate_materia_votes(
 
     rec, _, ev, res_sapl, aprov_sapl, _ = round_items[-1]
     return ev, rec, res_sapl, aprov_sapl, turnos
+
+
+def eligible_approved_shortfall_rounds(entry: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return independently evaluated passage rounds eligible for a confirmed shortfall finding."""
+    if entry.get("motivo") in ("coleta_incompleta", "turnos_nao_identificados"):
+        return []
+    required_rounds = entry.get("turnos_exigidos")
+    turnos = entry.get("turnos") or []
+    out: list[dict[str, Any]] = []
+    for rnd in turnos:
+        if rnd["status"] != "insuficiente" or rnd["aprovado_sapl"] is not True:
+            continue
+        if required_rounds == 2 and rnd.get("turno") not in ("1_turno", "2_turno"):
+            continue
+        out.append(rnd)
+    if not out and entry["status"] == "insuficiente" and entry["aprovado_sapl"] is True:
+        return [entry]
+    return out
 
 
 def evaluate_corpus_quorum(
@@ -665,39 +699,34 @@ def evaluate_corpus_quorum(
             votacao_id = vid if vid_ok else None
 
         status = ev["status"]
-        has_approved_shortfall = (status == "insuficiente" and aprovado_sapl is True) or (
-            ev["motivo"] not in ("coleta_incompleta", "turnos_nao_identificados")
-            and any(t["status"] == "insuficiente" and t["aprovado_sapl"] is True for t in turnos)
-        )
+        entry = {
+            "urn": meta.urn,
+            "norma": label,
+            "url_norma": meta.url_norma,
+            "materia_id": materia_id,
+            "regra": ev["regra"],
+            "membros": ev["membros"],
+            "limiar": ev["limiar"],
+            "turnos_exigidos": required_rounds,
+            "votacao_id": votacao_id,
+            "sim": ev["sim"],
+            "nao": ev["nao"],
+            "abstencoes": ev["abstencoes"],
+            "votos_validos": ev["votos_validos"],
+            "total_registrado": ev["total_registrado"],
+            "resultado_sapl": resultado_sapl,
+            "aprovado_sapl": aprovado_sapl,
+            "status": status,
+            "motivo": ev["motivo"],
+            "registros_na_materia": len(matter_votes),
+            "turnos": turnos,
+        }
         counts["total_avaliadas"] += 1
         counts[status] = counts.get(status, 0) + 1
-        if has_approved_shortfall:
+        if eligible_approved_shortfall_rounds(entry):
             counts["insuficiente_aprovado"] += 1
 
-        registros.append(
-            {
-                "urn": meta.urn,
-                "norma": label,
-                "url_norma": meta.url_norma,
-                "materia_id": materia_id,
-                "regra": ev["regra"],
-                "membros": ev["membros"],
-                "limiar": ev["limiar"],
-                "turnos_exigidos": required_rounds,
-                "votacao_id": votacao_id,
-                "sim": ev["sim"],
-                "nao": ev["nao"],
-                "abstencoes": ev["abstencoes"],
-                "votos_validos": ev["votos_validos"],
-                "total_registrado": ev["total_registrado"],
-                "resultado_sapl": resultado_sapl,
-                "aprovado_sapl": aprovado_sapl,
-                "status": status,
-                "motivo": ev["motivo"],
-                "registros_na_materia": len(matter_votes),
-                "turnos": turnos,
-            }
-        )
+        registros.append(entry)
 
     return {
         "resumo": counts,

@@ -407,6 +407,97 @@ class TestQuorumFixturesAndSaplCache(unittest.TestCase):
             achados, _ = analyze_corpus([elo], {}, quorum_config=cfg, votacoes=vote_1913)
             self.assertEqual([a for a in achados if a.categoria == "quorum_insuficiente"], [])
 
+    def test_explicit_one_round_override_and_contradictory_round_label_eligibility(self) -> None:
+        elo_override = NormaMeta(
+            urn="urn:lex:br;parana;marechal.candido.rondon:municipal:emenda.lei.organica:2024-10-01;30",
+            source_id=1901,
+            tipo_id=11,
+            tipo_sigla="ELO",
+            tipo_descricao="Emenda à Lei Orgânica",
+            numero="30",
+            ano=2024,
+            data="2024-10-01",
+            data_publicacao="2024-10-02",
+            ementa="ELO com override explícito de 1 turno e voto de 1º turno aprovado.",
+            url_norma="https://sapl.example.invalid/norma/1901",
+            url_pdf=None,
+            materia_id=9201,
+        )
+        vote_passing_1st = [
+            {
+                "id": 92011,
+                "materia": 9201,
+                "data_hora": "2024-09-25T19:00:00Z",
+                "numero_votos_sim": 9,
+                "numero_votos_nao": 4,
+                "numero_votos_abstencoes": 0,
+                "resultado_nome": "Aprovado em 1º turno",
+                "resultado_natureza": "A",
+            }
+        ]
+        cfg_one_round = {
+            "membros": 13,
+            "regras_por_tipo": {"ELO": "doisTercos"},
+            "turnos_por_tipo": {"ELO": 1},
+        }
+        report_one = evaluate_corpus_quorum(
+            [elo_override], quorum_config=cfg_one_round, votacoes=vote_passing_1st
+        )
+        self.assertEqual(report_one["registros"][0]["status"], "atingiu")
+        self.assertEqual(report_one["registros"][0]["turnos_exigidos"], 1)
+
+        # Two required rounds + contradictory "turno único" approved record below threshold:
+        # must stay desconhecido/turno_ausente with zero findings and zero insuficiente_aprovado.
+        cfg_two_rounds = {
+            "membros": 13,
+            "regras_por_tipo": {"ELO": "doisTercos"},
+            "turnos_por_tipo": {"ELO": 2},
+        }
+        vote_single_label = [
+            {
+                "id": 92012,
+                "materia": 9201,
+                "data_hora": "2024-09-26T19:00:00Z",
+                "numero_votos_sim": 8,
+                "numero_votos_nao": 5,
+                "numero_votos_abstencoes": 0,
+                "resultado_nome": "Aprovado em turno único",
+                "resultado_natureza": "A",
+            }
+        ]
+        report_contra = evaluate_corpus_quorum(
+            [elo_override], quorum_config=cfg_two_rounds, votacoes=vote_single_label
+        )
+        self.assertEqual(report_contra["registros"][0]["status"], "desconhecido")
+        self.assertEqual(report_contra["registros"][0]["motivo"], "turno_ausente")
+        self.assertEqual(report_contra["resumo"]["insuficiente_aprovado"], 0)
+        achados_contra, summary_contra = analyze_corpus(
+            [elo_override], {}, quorum_config=cfg_two_rounds, votacoes=vote_single_label
+        )
+        self.assertEqual([a for a in achados_contra if a.categoria == "quorum_insuficiente"], [])
+        self.assertEqual(summary_contra["quorum"]["insuficiente_aprovado"], 0)
+
+        # Contrast: identified 1º turno below threshold with missing 2º turno still emits a finding.
+        vote_failing_1st = [
+            {
+                "id": 92013,
+                "materia": 9201,
+                "data_hora": "2024-09-27T19:00:00Z",
+                "numero_votos_sim": 8,
+                "numero_votos_nao": 5,
+                "numero_votos_abstencoes": 0,
+                "resultado_nome": "Aprovado em 1º turno",
+                "resultado_natureza": "A",
+            }
+        ]
+        achados_1st, summary_1st = analyze_corpus(
+            [elo_override], {}, quorum_config=cfg_two_rounds, votacoes=vote_failing_1st
+        )
+        quorum_1st = [a for a in achados_1st if a.categoria == "quorum_insuficiente"]
+        self.assertEqual(len(quorum_1st), 1)
+        self.assertEqual(quorum_1st[0].payload["votacao_id"], 92013)
+        self.assertEqual(summary_1st["quorum"]["insuficiente_aprovado"], 1)
+
     def test_incomplete_paginated_fetch_stays_desconhecido_live_and_after_cache_reload(self) -> None:
         lc = NormaMeta(
             urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:2024-09-01;160",
