@@ -9075,23 +9075,25 @@ assert.ok(!full.getEl("legislature-meta").textContent.includes("Dados até"));
 // Audit renders all 16 legislatures in reverse chronological order (16 -> 1) plus unidentified bucket last (17 items total)
 const auditItems = [...auditChart.innerHTML.matchAll(/<li class="legislature-bar-item[^"]*">([\\s\\S]*?)<\\/li>/g)].map(m => m[1]);
 assert.equal(auditItems.length, 17, auditChart.innerHTML);
-// First bar: 16th legislature (2025-2028, Adriano Backes, Em andamento, count 1, 50.00% width, clickable link to #achados?leg=16)
-assert.ok(auditItems[0].includes('href="#achados?leg=16"'), auditItems[0]);
+// No-catalog fixture cannot reconcile row membership, so bars keep persisted aggregates visible without drill-down links
+assert.equal(full.getEl("audit-leg-field").hidden, true);
+// First bar: 16th legislature (2025-2028, Adriano Backes, Em andamento, count 1, 50.00% width, non-link without catalog)
+assert.ok(!auditItems[0].includes("href="), auditItems[0]);
 assert.ok(auditItems[0].includes("2025-2028"), auditItems[0]);
 assert.ok(auditItems[0].includes("Adriano Backes"), auditItems[0]);
 assert.ok(auditItems[0].includes("Em andamento"), auditItems[0]);
 assert.ok(auditItems[0].includes('<span class="legislature-bar-count">1</span>'), auditItems[0]);
 assert.ok(auditItems[0].includes('style="width:50.00%"'), auditItems[0]);
 assert.ok(auditItems[0].includes("Com texto extraído: 1 / 1 (100,0%)"), auditItems[0]);
-// Second bar: 15th legislature (2021-2024, Marcio Rauber, count 2, 100.00% width, clickable link to #achados?leg=15)
-assert.ok(auditItems[1].includes('href="#achados?leg=15"'), auditItems[1]);
+// Second bar: 15th legislature (2021-2024, Marcio Rauber, count 2, 100.00% width, non-link without catalog)
+assert.ok(!auditItems[1].includes("href="), auditItems[1]);
 assert.ok(auditItems[1].includes("2021-2024"), auditItems[1]);
 assert.ok(auditItems[1].includes("Marcio Rauber"), auditItems[1]);
 assert.ok(auditItems[1].includes('<span class="legislature-bar-count">2</span>'), auditItems[1]);
 assert.ok(auditItems[1].includes('style="width:100.00%"'), auditItems[1]);
 assert.ok(auditItems[1].includes("Com texto extraído: 4 / 4 (100,0%)"), auditItems[1]);
-// Third bar: 14th legislature (2017-2020, Marcio Rauber, count 1)
-assert.ok(auditItems[2].includes('href="#achados?leg=14"'), auditItems[2]);
+// Third bar: 14th legislature (2017-2020, Marcio Rauber, count 1, non-link without catalog)
+assert.ok(!auditItems[2].includes("href="), auditItems[2]);
 assert.ok(auditItems[2].includes("2017-2020"), auditItems[2]);
 // Last identified bar (index 15): 1st legislature (1961-1965), 0 findings -> non-link
 assert.ok(auditItems[15].includes("1961-1965"), auditItems[15]);
@@ -9933,7 +9935,7 @@ assert.deepEqual(reachedIds, ["MCR-2022-VALID"]);
             self.assertEqual(counts["no_pdf_sem_url"], 1)
             self.assertIs(counts["skip_download"], True)
 
-            def render_site(name: str, extracao: dict) -> Path:
+            def render_site(name: str, extracao: dict, *, site_data_dir: Path | None = data_dir) -> Path:
                 res_dir = root / f"res_{name}"
                 res_dir.mkdir(parents=True)
                 out_html = root / f"site_{name}" / "index.html"
@@ -9947,12 +9949,17 @@ assert.deepEqual(reachedIds, ["MCR-2022-VALID"]);
                 }
                 (res_dir / "achados.json").write_text("[]", encoding="utf-8")
                 (res_dir / "resumo.json").write_text(json.dumps(resumo), encoding="utf-8")
-                generate_site(res_dir, out_html, data_dir=data_dir)
+                generate_site(res_dir, out_html, data_dir=site_data_dir)
                 return out_html
 
             html_fresh = render_site("fresh", counts)
             legacy_counts = {k: v for k, v in counts.items() if k not in {"no_pdf_sem_url", "skip_download"}}
-            html_legacy_backfill = render_site("legacy", legacy_counts)
+            empty_data_dir = root / "empty_data"
+            empty_data_dir.mkdir(parents=True)
+            html_legacy_no_catalog = render_site("legacy_no_cat", legacy_counts, site_data_dir=empty_data_dir)
+            # Mutate local cache after analysis (delete cached txt for blank-URL law 3001)
+            (txt_dir / "3001.txt").unlink()
+            html_legacy_changed_cache = render_site("legacy_changed_cache", legacy_counts, site_data_dir=data_dir)
 
             probe = root / "probe_ext_cache.mjs"
             probe.write_text(
@@ -10033,13 +10040,23 @@ function renderExtractionHtml(htmlPath) {{
   return getEl("extraction-chart").innerHTML;
 }}
 
-for (const htmlPath of [{json.dumps(str(html_fresh))}, {json.dumps(str(html_legacy_backfill))}]) {{
-  const extHtml = renderExtractionHtml(htmlPath);
-  assert.doesNotMatch(extHtml, /inconsistente/i);
-  assert.doesNotMatch(extHtml, /PDF indisponível no SAPL/);
-  assert.match(extHtml, /Texto extraído<\/span>\s*<span class="donut-val">1<\/span>/);
-  assert.match(extHtml, /PDF ausente localmente<\/span>\s*<span class="donut-val">1<\/span>/);
-  assert.match(extHtml, /Sem link de PDF<\/span>\s*<span class="donut-val">1<\/span>/);
+// Persisted intersection splits no_pdf cleanly into 1 absent local PDF + 1 missing link
+const freshHtml = renderExtractionHtml({json.dumps(str(html_fresh))});
+assert.doesNotMatch(freshHtml, /inconsistente/i);
+assert.doesNotMatch(freshHtml, /PDF indisponível no SAPL/);
+assert.doesNotMatch(freshHtml, /Sem PDF disponível/);
+assert.match(freshHtml, /Texto extraído<\/span>\s*<span class="donut-val">1<\/span>/);
+assert.match(freshHtml, /PDF ausente localmente<\/span>\s*<span class="donut-val">1<\/span>/);
+assert.match(freshHtml, /Sem link de PDF<\/span>\s*<span class="donut-val">1<\/span>/);
+
+// Legacy artifacts without persisted no_pdf_sem_url (no catalog OR changed cache) keep no_pdf combined
+for (const htmlPath of [{json.dumps(str(html_legacy_no_catalog))}, {json.dumps(str(html_legacy_changed_cache))}]) {{
+  const legacyHtml = renderExtractionHtml(htmlPath);
+  assert.doesNotMatch(legacyHtml, /inconsistente/i);
+  assert.doesNotMatch(legacyHtml, /PDF indisponível no SAPL/);
+  assert.doesNotMatch(legacyHtml, /Sem link de PDF/);
+  assert.match(legacyHtml, /Texto extraído<\/span>\s*<span class="donut-val">1<\/span>/);
+  assert.match(legacyHtml, /Sem PDF disponível<\/span>\s*<span class="donut-val">2<\/span>/);
 }}
 """,
                 encoding="utf-8",

@@ -646,29 +646,6 @@ def generate_site(
     )
 
     resumo_embed = {k: v for k, v in resumo.items() if k != "revogadas"}
-    raw_ext = resumo_embed.get("extracao")
-    if (
-        isinstance(raw_ext, dict)
-        and "no_pdf_sem_url" not in raw_ext
-        and catalog_entries
-        and len(catalog_entries) == resumo_embed.get("normas_no_catalogo")
-    ):
-        txt_dir = data_dir / "txt"
-        pdf_dir = data_dir / "pdfs"
-        no_pdf_sem_url = 0
-        for entry in catalog_entries:
-            if entry.get("url_pdf"):
-                continue
-            sid = entry.get("source_id")
-            if sid is None or isinstance(sid, bool):
-                continue
-            sid_int = int(sid)
-            if sid_int in usable_text_ids:
-                continue
-            if (txt_dir / f"{sid_int}.txt").exists() or (pdf_dir / f"{sid_int}.pdf").exists():
-                continue
-            no_pdf_sem_url += 1
-        resumo_embed["extracao"] = {**raw_ext, "no_pdf_sem_url": no_pdf_sem_url}
     persisted_leg = resumo_embed.get("achados_por_legislatura")
     has_persisted_leg = (
         isinstance(persisted_leg, dict)
@@ -2815,6 +2792,12 @@ def generate_site(
     const validAuditCats = new Set();
     const validAuditTipos = new Set();
     const validAuditYears = new Set();
+    const rowCountByLeg = new Map();
+    for (const r of rows) {{
+      if (Number.isInteger(r.legislatura) && r.legislatura > 0) {{
+        rowCountByLeg.set(r.legislatura, (rowCountByLeg.get(r.legislatura) || 0) + 1);
+      }}
+    }}
     const validAuditLegs = new Set();
     const legislatureByNum = new Map();
     const legSource = resumo.achados_por_legislatura;
@@ -2822,8 +2805,12 @@ def generate_site(
       for (const item of legSource.legislaturas) {{
         const num = Number(item && item.numero);
         if (Number.isInteger(num) && num > 0) {{
-          validAuditLegs.add(num);
           legislatureByNum.set(num, item);
+          const aggCount = Number(item.achados || 0);
+          const matchedCount = rowCountByLeg.get(num) || 0;
+          if (matchedCount === aggCount && (aggCount > 0 || rowCountByLeg.size > 0)) {{
+            validAuditLegs.add(num);
+          }}
         }}
       }}
     }}
@@ -3350,8 +3337,10 @@ def generate_site(
       const legSel = document.getElementById("audit-leg");
       if (legField && legSel) {{
         const legData = resumo.achados_por_legislatura;
-        if (hasLegislatureData(legData)) {{
-          const sortedLegs = [...legData.legislaturas].sort((a, b) => Number(b.numero || 0) - Number(a.numero || 0));
+        if (hasLegislatureData(legData) && validAuditLegs.size > 0) {{
+          const sortedLegs = [...legData.legislaturas]
+            .filter(item => validAuditLegs.has(Number(item && item.numero)))
+            .sort((a, b) => Number(b.numero || 0) - Number(a.numero || 0));
           legSel.innerHTML =
             `<option value="0">Todas as legislaturas</option>` +
             sortedLegs.map(item => {{
@@ -3928,7 +3917,7 @@ def generate_site(
       const placeholder = Number(ext.placeholder || 0);
       const noPdf = Number(ext.no_pdf || 0);
       const hasNoPdfSemUrl = ext.no_pdf_sem_url !== undefined && ext.no_pdf_sem_url !== null;
-      const semUrl = hasNoPdfSemUrl ? Number(ext.no_pdf_sem_url) : Number(ext.sem_url_pdf || 0);
+      const semUrl = hasNoPdfSemUrl ? Number(ext.no_pdf_sem_url) : 0;
       const absentPdfLabel = ext.skip_download === false
         ? "PDF indisponível no SAPL"
         : "PDF ausente localmente";
@@ -3940,10 +3929,9 @@ def generate_site(
         !Number.isFinite(rawNone) || rawNone < 0 ||
         !Number.isFinite(placeholder) || placeholder < 0 ||
         !Number.isFinite(noPdf) || noPdf < 0 ||
-        !Number.isFinite(semUrl) || semUrl < 0 ||
-        noPdf < semUrl;
+        (hasNoPdfSemUrl && (!Number.isFinite(semUrl) || semUrl < 0 || noPdf < semUrl));
 
-      const downloadFalhou = hasInvalidParts ? 0 : (noPdf - semUrl);
+      const downloadFalhou = hasInvalidParts ? 0 : (hasNoPdfSemUrl ? (noPdf - semUrl) : noPdf);
       const knownSum = comTexto + semTexto + downloadFalhou + placeholder + semUrl;
       const overrunsTotal = knownSum > total;
 
@@ -3979,13 +3967,20 @@ def generate_site(
         return;
       }}
 
-      const slices = [
-        {{ label: "Texto extraído", value: comTexto, color: "var(--pos)" }},
-        {{ label: "PDF sem texto / ilegível", value: semTexto, color: "var(--neg)" }},
-        {{ label: absentPdfLabel, value: downloadFalhou, color: "var(--chart-4)" }},
-        {{ label: "Stub de migração", value: placeholder, color: "var(--chart-3)" }},
-        {{ label: "Sem link de PDF", value: semUrl, color: "var(--chart-muted)" }},
-      ];
+      const slices = hasNoPdfSemUrl
+        ? [
+            {{ label: "Texto extraído", value: comTexto, color: "var(--pos)" }},
+            {{ label: "PDF sem texto / ilegível", value: semTexto, color: "var(--neg)" }},
+            {{ label: absentPdfLabel, value: downloadFalhou, color: "var(--chart-4)" }},
+            {{ label: "Stub de migração", value: placeholder, color: "var(--chart-3)" }},
+            {{ label: "Sem link de PDF", value: semUrl, color: "var(--chart-muted)" }},
+          ]
+        : [
+            {{ label: "Texto extraído", value: comTexto, color: "var(--pos)" }},
+            {{ label: "PDF sem texto / ilegível", value: semTexto, color: "var(--neg)" }},
+            {{ label: "Sem PDF disponível", value: noPdf, color: "var(--chart-4)" }},
+            {{ label: "Stub de migração", value: placeholder, color: "var(--chart-3)" }},
+          ];
       const residual = total - knownSum;
       if (residual > 0) {{
         slices.push({{
@@ -4213,8 +4208,16 @@ def generate_site(
               <span>${{esc(affectedText)}}</span>
             </div>
           `;
-          if (!isUnid && count > 0 && Number.isInteger(Number(item.numero)) && Number(item.numero) > 0) {{
-            const href = buildFindingsHash({{ leg: Number(item.numero) }});
+          const legNum = Number(item.numero);
+          if (
+            !isUnid &&
+            count > 0 &&
+            Number.isInteger(legNum) &&
+            legNum > 0 &&
+            validAuditLegs.has(legNum) &&
+            rowCountByLeg.get(legNum) === count
+          ) {{
+            const href = buildFindingsHash({{ leg: legNum }});
             return `<li class="legislature-bar-item"><a class="legislature-bar-link" href="${{esc(href)}}">${{innerHtml}}</a></li>`;
           }}
           return `<li class="legislature-bar-item${{isUnid ? " is-unidentified" : ""}}">${{innerHtml}}</li>`;
