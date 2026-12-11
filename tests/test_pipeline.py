@@ -10457,10 +10457,12 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
             self.assertFalse((txt_dir / "13664.meta.json").exists())
             self.assertFalse((txt_dir / "13664.notext").exists())
 
-            # 4) Valid embedded pdftotext fallback is retained for this run without caching a failed OCR retry,
-            #    so a subsequent normal run after restoring OCR actually runs OCR and caches the result.
+            # 4) Ordinary bulk run with valid embedded pdftotext fallback + failed OCR retry persists the
+            #    evidence snapshot (so findings, laws.json, and docs/txt/<year>.json publish the passage)
+            #    while marking retry-pending provenance so the next OCR-enabled run retries OCR.
             embedded_text = (
-                "Art. 1º Fica autorizada a aquisição de suplemento de vitamina B12 para a rede municipal de saúde."
+                "GABINETE PreFetTO MuniGiPAL DE MARECHAL CÂNDIDO RONDON.\n"
+                "Art. 1º Fica autorizado o pagamento de R$ 100,00 (duzentos reais) para suplemento de vitamina B12.\n"
             )
             embedded_fallback_result = ExtractionResult(
                 text=embedded_text,
@@ -10481,32 +10483,46 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
                     ],
                 ),
             )
-            embedded_meta = NormaMeta(**catalog_rows[1])
-            fallback_report: list[dict[str, object]] = []
-            with mock.patch.object(
-                run_mcr, "extract_pdf_text_with_provenance", return_value=embedded_fallback_result
+            stderr_buf = io.StringIO()
+            stdout_buf = io.StringIO()
+            with (
+                mock.patch.object(
+                    run_mcr, "extract_pdf_text_with_provenance", return_value=embedded_fallback_result
+                ),
+                contextlib.redirect_stdout(stdout_buf),
+                contextlib.redirect_stderr(stderr_buf),
             ):
-                _urn, text, method = run_mcr._process_one(
-                    embedded_meta,
-                    pdf_dir,
-                    txt_dir,
-                    skip_download=True,
-                    ocr=True,
-                    ocr_max_pages=30,
-                    reocr_bad=False,
-                    report_out=fallback_report,
+                run_mcr.main(
+                    [
+                        "--skip-fetch",
+                        "--skip-download",
+                        "--ocr-engine",
+                        "tesseract",
+                        "--workers",
+                        "1",
+                    ],
+                    repo_root=root,
                 )
-            self.assertEqual(method, "pdftotext")
-            self.assertEqual(text, embedded_text)
-            self.assertFalse((txt_dir / "13664.txt").exists())
-            self.assertFalse((txt_dir / "13664.meta.json").exists())
-            self.assertFalse((txt_dir / "13664.notext").exists())
-            self.assertEqual(len(fallback_report), 1)
-            self.assertEqual(fallback_report[0]["action"], "engine_error")
+            self.assertIn("source_id=13664", stderr_buf.getvalue())
+            self.assertEqual((txt_dir / "13664.txt").read_text(encoding="utf-8"), embedded_text)
+            self.assertTrue((txt_dir / "13664.meta.json").exists())
+            laws_json = json.loads((root / "docs" / "laws.json").read_text(encoding="utf-8"))
+            law_13664 = next(row for row in laws_json if row["id"] == 13664)
+            self.assertEqual(law_13664["x"], 1)
+            year_txt = json.loads((root / "docs" / "txt" / "1972.json").read_text(encoding="utf-8"))
+            self.assertIn("R$ 100,00 (duzentos reais)", year_txt["13664"])
+            achados_json = json.loads((root / "resultados" / "achados.json").read_text(encoding="utf-8"))
+            self.assertTrue(
+                any(
+                    ev.get("snapshot") == "txt/13664.txt"
+                    for item in achados_json
+                    for ev in item.get("evidencias", [])
+                )
+            )
 
             restored_ocr_text = (
-                "Art. 1º Fica autorizada a aquisição de suplemento de vitamina B12 para a rede municipal de saúde.\n"
-                "Art. 2º Esta Lei entra em vigor na data de sua publicação."
+                "GABINETE PREFEITO MUNICIPAL DE MARECHAL CÂNDIDO RONDON.\n"
+                "Art. 1º Fica autorizado o pagamento de R$ 100,00 (cem reais) para suplemento de vitamina B12.\n"
             )
             restored_ocr_result = ExtractionResult(
                 text=restored_ocr_text,
@@ -10524,6 +10540,7 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
                     warnings=[],
                 ),
             )
+            embedded_meta = NormaMeta(**catalog_rows[1])
             with mock.patch.object(
                 run_mcr, "extract_pdf_text_with_provenance", return_value=restored_ocr_result
             ) as retry_extract_mock:
@@ -10540,7 +10557,22 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
             self.assertEqual(method, "ocr")
             self.assertEqual(text, restored_ocr_text)
             self.assertEqual((txt_dir / "13664.txt").read_text(encoding="utf-8"), restored_ocr_text)
-            self.assertTrue((txt_dir / "13664.meta.json").exists())
+
+            # 5) Once OCR succeeds and clears retry-pending provenance, a subsequent normal run uses cache
+            with mock.patch.object(
+                run_mcr, "extract_pdf_text_with_provenance", side_effect=AssertionError("should use cache")
+            ):
+                _urn, text, method = run_mcr._process_one(
+                    embedded_meta,
+                    pdf_dir,
+                    txt_dir,
+                    skip_download=True,
+                    ocr=True,
+                    ocr_max_pages=30,
+                    reocr_bad=False,
+                )
+            self.assertEqual(method, "cached")
+            self.assertEqual(text, restored_ocr_text)
 
 
 class TestTextQualityIndexAndUI(unittest.TestCase):

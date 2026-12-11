@@ -441,6 +441,30 @@ def ocr_engine_errors(provenance: ExtractionProvenance | None) -> list[str]:
     return errors
 
 
+def has_pending_ocr_retry(txt_path: Path) -> bool:
+    """Return True when a cached embedded-text snapshot came from a run whose OCR retry failed."""
+    meta_path = provenance_path_for(txt_path)
+    if not meta_path.exists():
+        return False
+    try:
+        data = json.loads(meta_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    if not isinstance(data, dict) or data.get("method") not in {"pdftotext", "pypdf"}:
+        return False
+    warnings = data.get("warnings")
+    if not isinstance(warnings, list):
+        return False
+    prov = ExtractionProvenance(
+        source_pdf_sha256=str(data.get("source_pdf_sha256") or ""),
+        method=str(data.get("method") or ""),
+        engine=str(data.get("engine") or ""),
+        engine_version=str(data["engine_version"]) if data.get("engine_version") is not None else None,
+        warnings=[str(w) for w in warnings],
+    )
+    return bool(ocr_engine_errors(prov))
+
+
 def should_replace_cached_text(
     existing_text: str,
     candidate_text: str | None,
