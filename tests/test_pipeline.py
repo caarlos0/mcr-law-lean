@@ -4416,8 +4416,10 @@ assert.match(getEl("tbody").innerHTML, /31 de novembro de 1989/);
 assert.match(getEl("tbody").innerHTML, /LO 2157\\/1989/);
 assert.doesNotMatch(getEl("tbody").innerHTML, /MCR-99999/);
 """
+            harness_path = root / "harness.js"
+            harness_path.write_text(harness, encoding="utf-8")
             res = subprocess.run(
-                [node, "-e", harness],
+                [node, str(harness_path)],
                 capture_output=True,
                 text=True,
                 check=False,
