@@ -1259,6 +1259,9 @@ inductive TipoNormaSigla where
   | lc
   | lom
   | elo
+  | dec
+  | res
+  | dl
 deriving Repr, DecidableEq
 
 def TipoNormaSigla.deString (s : String) : Option TipoNormaSigla :=
@@ -1267,6 +1270,9 @@ def TipoNormaSigla.deString (s : String) : Option TipoNormaSigla :=
   | "lc" | "lei complementar" => some .lc
   | "lom" | "lei organica" => some .lom
   | "elo" | "emenda a lei organica" => some .elo
+  | "dec" | "decreto" => some .dec
+  | "res" | "resolucao" => some .res
+  | "dl" | "decreto legislativo" => some .dl
   | _ => none
 
 def TipoNormaSigla.paraSigla : TipoNormaSigla → String
@@ -1274,6 +1280,9 @@ def TipoNormaSigla.paraSigla : TipoNormaSigla → String
   | .lc => "LC"
   | .lom => "LOM"
   | .elo => "ELO"
+  | .dec => "DEC"
+  | .res => "RES"
+  | .dl => "DL"
 
 /-- Chave normalizada de uma norma (`tipo_sigla`, `numero` como `Nat`, `ano`). -/
 structure ChaveNorma where
@@ -1558,13 +1567,13 @@ private def pularArtigoDefinido : List Tok → List Tok
   | ts => ts
 
 private def fimClausulaOperativa : List Tok → Bool
-  | [] => true
   | [.sym '.'] => true
   | [.sym ';'] => true
   | _ => false
 
 /-- Decodifica estritamente uma cláusula operativa de revogação (norma integral ou artigo).
-    Aceita apenas pontuação terminal opcional (`.` ou `;`) e falha fechado diante de qualificadores. -/
+    Exige pontuação terminal explícita (`.` ou `;`) para garantir que a cláusula não foi
+    truncada e falha fechado diante de prefixos (como negação) ou qualificadores posteriores. -/
 def decodificarClausulaRevogacao (s : String) : Option EventoRevogacaoDecodificado :=
   let ts0 := tokenizarTexto s
   -- Primeiro tenta revogação de artigo específico

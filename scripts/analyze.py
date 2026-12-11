@@ -136,7 +136,7 @@ _STRICT_REVOGA_ARTIGO_RE = re.compile(
     r"(?:n[º°o\.]*\s*)?(?P<num>\d{1,5}(?:\.\d{3})?)"
     r"(?:\s*/\s*(?P<y_slash>\d{2,4})|"
     r"\s*,?\s*de\s+(?P<w_dia>\d{1,2})(?:\s*[º°])?\s+de\s+(?P<w_mes>[A-Za-zçÇáéíóúâêôãõ]+)\s+de\s+(?P<w_ano>\d{4}))"
-    r"\s*[.;]?\s*$",
+    r"\s*[.;]\s*$",
     re.IGNORECASE,
 )
 
@@ -148,7 +148,7 @@ _STRICT_REVOGA_NORMA_RE = re.compile(
     r"(?:n[º°o\.]*\s*)?(?P<num>\d{1,5}(?:\.\d{3})?)"
     r"(?:\s*/\s*(?P<y_slash>\d{2,4})|"
     r"\s*,?\s*de\s+(?P<w_dia>\d{1,2})(?:\s*[º°])?\s+de\s+(?P<w_mes>[A-Za-zçÇáéíóúâêôãõ]+)\s+de\s+(?P<w_ano>\d{4}))"
-    r"\s*[.;]?\s*$",
+    r"\s*[.;]\s*$",
     re.IGNORECASE,
 )
 

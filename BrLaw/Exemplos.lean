@@ -502,11 +502,11 @@ theorem exemplo_citacao_rejeita_sobra :
     Evidencia.decodificarCitacao "Lei 3189/99 e outras disposições" = none := by decide +kernel
 
 theorem exemplo_revogacao_operativa_integral :
-    Evidencia.decodificarClausulaRevogacao "Fica revogada, na íntegra, a Lei nº 4.353/2011" =
+    Evidencia.decodificarClausulaRevogacao "Fica revogada, na íntegra, a Lei nº 4.353/2011." =
       some ⟨⟨.lo, 4353, 2011⟩, 0, none, .clausulaOperativa⟩ := by decide +kernel
 
 theorem exemplo_revogacao_operativa_artigo :
-    Evidencia.decodificarClausulaRevogacao "Fica revogado o art. 5º-A da Lei Complementar nº 12/2001" =
+    Evidencia.decodificarClausulaRevogacao "Fica revogado o art. 5º-A da Lei Complementar nº 12/2001." =
       some ⟨⟨.lc, 12, 2001⟩, 501, none, .clausulaOperativa⟩ := by decide +kernel
 
 theorem exemplo_revogacao_rejeita_beneficios_fiscais :
@@ -621,9 +621,9 @@ private def catRev2Ex : Evidencia.EvidenciaCatalogo :=
 private def evCitAlvo : Evidencia.FonteTrecho :=
   mkTxt "remissao_origem" "urn:orig:100" "sha_txt_100" "art. 5º da Lei nº 4.353, de 10 de maio de 2011" 100 10 56
 private def evRev1Alvo : Evidencia.FonteTrecho :=
-  mkTxt "revogacao_alvo" "urn:rev1:300" "sha_txt_300" "Fica revogada a Lei nº 4.353/2011" 300 10 43
+  mkTxt "revogacao_alvo" "urn:rev1:300" "sha_txt_300" "Fica revogada a Lei nº 4.353/2011." 300 10 44
 private def evRev2Alvo : Evidencia.FonteTrecho :=
-  mkTxt "segunda_revogacao" "urn:rev2:400" "sha_txt_400" "Revoga-se, na íntegra, a Lei nº 4.353/2011" 400 10 52
+  mkTxt "segunda_revogacao" "urn:rev2:400" "sha_txt_400" "Revoga-se, na íntegra, a Lei nº 4.353/2011." 400 10 53
 
 -- 1) remissao_norma_revogada (positivo + adulterações)
 theorem exemplo_remissao_norma_revogada_confere :
@@ -684,7 +684,7 @@ theorem exemplo_revogacao_duplicada_mesmo_emissor_rejeitada :
 private def evArt5Alvo : Evidencia.FonteTrecho :=
   mkTxt "artigo_alvo_revogado" "urn:alvo:200" "sha_txt_200" "Art. 5º" 200 100 107
 private def evRevArt5 : Evidencia.FonteTrecho :=
-  mkTxt "revogacao_artigo_alvo" "urn:rev1:300" "sha_txt_300" "Fica revogado o art. 5º da Lei nº 4.353/2011" 300 20 64
+  mkTxt "revogacao_artigo_alvo" "urn:rev1:300" "sha_txt_300" "Fica revogado o art. 5º da Lei nº 4.353/2011." 300 20 65
 
 theorem exemplo_remissao_artigo_revogado_confere :
     Evidencia.RemissaoArtigoRevogadoConfere
@@ -697,7 +697,7 @@ theorem exemplo_remissao_artigo_revogado_inline_rejeitado :
       { evRevArt5 with trechoExato := "(Revogado)" } catRev1Ex
       .sancaoCatalogo 20251231 500 0 .quebrouEmVida := by decide +kernel
 
--- 5) Controles de cláusula de revogação com pontuação terminal vs qualificador parcial
+-- 5) Controles de cláusula de revogação com pontuação terminal vs qualificador/negação/truncamento
 theorem exemplo_revogacao_clausula_com_ponto_confere :
     Evidencia.decodificarClausulaRevogacao "Fica revogada a Lei nº 10/2010." =
       some ⟨⟨.lo, 10, 2010⟩, 0, none, .clausulaOperativa⟩ := by decide +kernel
@@ -705,6 +705,12 @@ theorem exemplo_revogacao_clausula_com_ponto_confere :
 theorem exemplo_revogacao_qualificada_rejeitada :
     Evidencia.decodificarClausulaRevogacao
       "Fica revogada a Lei nº 10/2010 apenas quanto aos benefícios fiscais." = none := by decide +kernel
+
+theorem exemplo_revogacao_sem_pontuacao_rejeitada :
+    Evidencia.decodificarClausulaRevogacao "Fica revogada a Lei nº 10/2010" = none := by decide +kernel
+
+theorem exemplo_revogacao_negada_rejeitada :
+    Evidencia.decodificarClausulaRevogacao "Não fica revogada a Lei nº 10/2010." = none := by decide +kernel
 
 -- 6) quorum_insuficiente (positivo + precedência URN/label/tipo + controles negativos)
 private def catQuorumEx : Evidencia.EvidenciaCatalogo :=
@@ -773,6 +779,20 @@ theorem exemplo_quorum_evidencia_membros_zero_rejeitado :
 theorem exemplo_quorum_evidencia_limiar_adulterado_rejeitado :
     ¬ Quorum.QuorumInsuficienteConfere
       catQuorumEx evVoteOk evCfgOk .maioriaAbsoluta 13 8 6 5 1 9002 7002 := by decide +kernel
+
+private def catQuorumDlEx : Evidencia.EvidenciaCatalogo :=
+  mkCat "urn:dl:12" "DL" "12" "2024-05-10" 1502 2024 "sha_q1502" (mat? := some 9003)
+
+theorem exemplo_quorum_evidencia_dl_confere :
+    Quorum.QuorumInsuficienteConfere
+      catQuorumDlEx
+      { evVoteOk with
+          urn := "urn:dl:12", sourceId := 7003, snapshot := "votacoes.json?id=7003",
+          trechoExato := "{\"id\":7003,\"materia\":9003,\"numero_votos_abstencoes\":1,\"numero_votos_nao\":5,\"numero_votos_sim\":6,\"resultado_natureza\":\"A\",\"resultado_nome\":\"Aprovado\"}" }
+      { evCfgOk with
+          urn := "urn:dl:12", sourceId := 1502,
+          trechoExato := "{\"membros\":13,\"regras_por_tipo\":{\"DL\":\"maioriaAbsoluta\"}}" }
+      .maioriaAbsoluta 13 7 6 5 1 9003 7003 := by decide +kernel
 
 private def mkRecorte (papel trecho : String) : Evidencia.FonteTrecho :=
   { evidenciaDataExemplo with papel := papel, trechoExato := trecho }

@@ -1160,6 +1160,16 @@ def _extract_article_fine_ranges(
 
 
 _CLAUSE_ABBREVS = frozenset(("art", "arts", "n", "no", "nos", "inc", "par", "lc", "lo", "fl", "fls", "p"))
+_RE_LEADING_PROVISION_HEADING = re.compile(
+    r"^[ \t]*(?:"
+    r"art(?:igo)?\.?\s*\d{1,4}(?:\s*[º°o])?(?:\s*-\s*[A-Z])?\s*(?:[-–—.]\s*)?|"
+    r"§\s*\d{1,3}(?:\s*[º°o])?(?:\s*-\s*[A-Z])?\s*(?:[-–—.]\s*)?|"
+    r"par[áa]grafo\s+[úu]nico\s*(?:[-–—.:]\s*)?|"
+    r"[IVXLCDM]{1,10}(?:-[A-Z])?\s*(?:[-–—]|\.|(?:\)))\s*|"
+    r"[a-z](?:-[A-Z])?\)\s*"
+    r")",
+    re.IGNORECASE,
+)
 _RE_CLAUSE_BOUNDARY_LINE = re.compile(
     r"^[ \t]*(?:"
     r"art(?:igo)?\.?\s*\d|"
@@ -1173,6 +1183,45 @@ _RE_CLAUSE_BOUNDARY_LINE = re.compile(
 )
 
 
+def _is_sentence_dot(text: str, pos: int) -> bool:
+    """Return True if text[pos] == '.' is a sentence terminator rather than a thousands or abbrev dot."""
+    if pos + 1 < len(text) and text[pos + 1].isdigit():
+        return False
+    word_start = pos
+    while word_start > 0 and text[word_start - 1].isalpha():
+        word_start -= 1
+    if word_start < pos and text[word_start:pos].lower() in _CLAUSE_ABBREVS:
+        return False
+    return True
+
+
+def _find_operative_clause_start(text: str, match_start: int, max_scan: int = 400) -> int:
+    """Scan backward from a repeal verb to the start of its clause so negations/conditions are preserved."""
+    floor = max(0, match_start - max_scan)
+    pos = match_start - 1
+    while pos >= floor:
+        ch = text[pos]
+        if ch == ";" or (ch == "." and _is_sentence_dot(text, pos)):
+            start = pos + 1
+            while start < match_start and text[start].isspace():
+                start += 1
+            return start
+        if ch == "\n" or pos == floor:
+            line_start = pos + 1 if ch == "\n" else pos
+            if line_start == 0 or text[line_start - 1] == "\n":
+                m_head = _RE_LEADING_PROVISION_HEADING.match(text[line_start:match_start])
+                if m_head:
+                    start = line_start + m_head.end()
+                    while start < match_start and text[start].isspace():
+                        start += 1
+                    return start
+        pos -= 1
+    start = floor
+    while start < match_start and text[start].isspace():
+        start += 1
+    return start
+
+
 def _extend_operative_clause_end(text: str, match_end: int, max_scan: int = 400) -> int:
     """Extend a repeal match end to the end of its operative clause so qualifiers are never clipped."""
     limit = min(len(text), match_end + max_scan)
@@ -1181,16 +1230,7 @@ def _extend_operative_clause_end(text: str, match_end: int, max_scan: int = 400)
         ch = text[pos]
         if ch == ";":
             return pos + 1
-        if ch == ".":
-            if pos + 1 < len(text) and text[pos + 1].isdigit():
-                pos += 1
-                continue
-            word_start = pos
-            while word_start > match_end and text[word_start - 1].isalpha():
-                word_start -= 1
-            if word_start < pos and text[word_start:pos].lower() in _CLAUSE_ABBREVS:
-                pos += 1
-                continue
+        if ch == "." and _is_sentence_dot(text, pos):
             return pos + 1
         if ch == "\n":
             nxt = pos + 1
@@ -1542,6 +1582,7 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
         ano = _norm_year(m.group(5), m.group(6))
         if ano is None:
             continue
+        clause_start = _find_operative_clause_start(body_text, m.start())
         clause_end = _extend_operative_clause_end(body_text, m.end())
         repeal_spans.append((m.start(), m.end()))
         parsed.revogacoes.append(
@@ -1550,8 +1591,8 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
                 target_numero=_norm_num(m.group(4)),
                 target_ano=ano,
                 artigo=encode_artigo(int(m.group(1)), m.group(2)),
-                snippet=_snippet(body_text, m.start(), clause_end),
-                span=_make_span(text, line_starts, m.start(), clause_end),
+                snippet=_snippet(body_text, clause_start, clause_end),
+                span=_make_span(text, line_starts, clause_start, clause_end),
             )
         )
 
@@ -1561,6 +1602,7 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
         ano = _norm_year(m.group(3), m.group(4))
         if ano is None:
             continue
+        clause_start = _find_operative_clause_start(body_text, m.start())
         clause_end = _extend_operative_clause_end(body_text, m.end())
         repeal_spans.append((m.start(), m.end()))
         parsed.revogacoes.append(
@@ -1569,8 +1611,8 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
                 target_numero=_norm_num(m.group(2)),
                 target_ano=ano,
                 artigo=0,
-                snippet=_snippet(body_text, m.start(), clause_end),
-                span=_make_span(text, line_starts, m.start(), clause_end),
+                snippet=_snippet(body_text, clause_start, clause_end),
+                span=_make_span(text, line_starts, clause_start, clause_end),
             )
         )
 

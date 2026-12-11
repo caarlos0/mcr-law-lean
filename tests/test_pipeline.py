@@ -6815,6 +6815,7 @@ _TIPO_INFO = {
     "LC": (2, "Lei Complementar"),
     "LOM": (3, "Lei Orgânica"),
     "ELO": (11, "Emenda à Lei Orgânica"),
+    "DL": (12, "Decreto Legislativo"),
 }
 
 
@@ -14330,6 +14331,77 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
         rem_unqual = [a for a in ach_unqual if a.categoria == "remissao_norma_revogada"]
         self.assertEqual(len(rem_unqual), 1)
         self.assertEqual(rem_unqual[0].extracao, "verificada_no_kernel")
+
+        # 7b. Negated repeal and blank-line / scan-limit truncated partial repeals fail closed
+        for label, rep_text, expect_prefix in (
+            ("negacao_inicio", "Não fica revogada a Lei nº 10/2010.\n", "Não "),
+            ("negacao_artigo", "Art. 1º Não fica revogada a Lei nº 10/2010.\n", "Não "),
+            (
+                "linha_em_branco",
+                "Art. 1º Fica revogada a Lei nº 10/2010\n\napenas quanto aos benefícios fiscais.\n",
+                None,
+            ),
+            (
+                "limite_400_chars",
+                "Art. 1º Fica revogada a Lei nº 10/2010" + (" " * 420) + "apenas quanto aos benefícios fiscais.\n",
+                None,
+            ),
+        ):
+            with self.subTest(repeal_guard=label):
+                ach_guard, _ = _run_fixture(
+                    [
+                        (lo_base, "Art. 1º Regra base.\n"),
+                        (lo_qual, rep_text),
+                        (lo_src, "Art. 1º Aplica-se a Lei nº 10/2010.\n"),
+                    ]
+                )
+                rem_guard = [a for a in ach_guard if a.categoria == "remissao_norma_revogada"]
+                self.assertEqual(len(rem_guard), 1)
+                self.assertEqual(rem_guard[0].extracao, "nao_verificada")
+                if expect_prefix is not None:
+                    rev_evs_g = [e for e in rem_guard[0].evidencias if e.papel == "revogacao_alvo"]
+                    self.assertTrue(rev_evs_g)
+                    self.assertTrue(
+                        rev_evs_g[0].trecho_exato.startswith(expect_prefix),
+                        rev_evs_g[0].trecho_exato,
+                    )
+
+        # 7c. Configured DL quorum shortfall generates a valid Lean kernel witness (P2)
+        dl_q = _make_meta(120, "DL", "12", "2024-05-10", materia_id=9920)
+        dl_cfg = {"membros": 13, "regras_por_tipo": {"DL": "maioriaAbsoluta"}}
+        dl_vots = [
+            {
+                "id": 9921,
+                "materia": 9920,
+                "numero_votos_sim": 6,
+                "numero_votos_nao": 5,
+                "numero_votos_abstencoes": 1,
+                "resultado_nome": "Aprovado",
+                "resultado_natureza": "A",
+            }
+        ]
+        ach_dl, _ = analyze_corpus([dl_q], {}, quorum_config=dl_cfg, votacoes=dl_vots)
+        qa_dl = [a for a in ach_dl if a.categoria == "quorum_insuficiente"]
+        self.assertEqual(len(qa_dl), 1)
+        self.assertEqual(qa_dl[0].extracao, "verificada_no_kernel")
+        qa_dl[0].id = "DL-00001"
+        qa_dl[0].teorema = "dl_quorum_shortfall"
+        dl_lean, dl_count = _render_module("DlQuorumCheck", [asdict(qa_dl[0])])
+        self.assertEqual(dl_count, 1)
+        self.assertIn("BrLaw.Quorum.QuorumInsuficienteConfere", dl_lean)
+        if os.environ.get("RUN_LEAN_FIXTURES") == "1":
+            lake = _require_lean_fixture_lake(self, "verify DL quorum witness under Lean kernel")
+            repo_root = Path(__file__).resolve().parent.parent
+            with tempfile.TemporaryDirectory() as tmp:
+                dl_file = Path(tmp) / "dl_quorum.lean"
+                dl_file.write_text(dl_lean, encoding="utf-8")
+                res_dl = subprocess.run(
+                    [lake, "env", "lean", str(dl_file)],
+                    cwd=repo_root,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(res_dl.returncode, 0, res_dl.stdout + "\n" + res_dl.stderr)
 
         # 8. Uppercase final article (`ART. 4º`) must never be certified as missing in the kernel (P1 #2)
         lo_upper = _make_meta(110, "LO", "40", "2010-05-10")
