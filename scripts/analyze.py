@@ -298,6 +298,28 @@ def analyze_corpus(
         inteiros, frac = divmod(centesimos, 100)
         return f"{inteiros:_},{frac:02d}%".replace("_", ".")
 
+    def _fmt_fine(scaled: int, unit: str) -> str:
+        if unit == "BRL":
+            return _fmt_brl(scaled)
+        whole, frac = divmod(scaled, 100)
+        whole_str = f"{whole:_}".replace("_", ".")
+        if frac == 0:
+            return f"{whole_str} {unit}"
+        return f"{whole_str},{frac:02d} {unit}"
+
+    # Track explicit article-level amendments from non-repealed norms (superseded clauses)
+    alterado_artigo: set[tuple[str, int]] = set()
+    for meta in catalog:
+        if meta.urn in revogada_norma:
+            continue
+        parsed = parsed_by_urn.get(meta.urn)
+        if not parsed:
+            continue
+        for alt in parsed.artigos_alterados:
+            target = by_key.get(_norm_key(alt.target_tipo, alt.target_numero, alt.target_ano))
+            if target and target.urn != meta.urn:
+                alterado_artigo.add((target.urn, alt.artigo))
+
     # 1b. Double repeals: a norm repealed in whole by two laws on strictly different dates
     for target_urn, events in revogada_norma_eventos.items():
         by_repealer: dict[str, tuple[int, NormaMeta, str, TextSpan | None]] = {}
@@ -1397,6 +1419,262 @@ def analyze_corpus(
                     )
                 )
 
+    # 6. Fine-range ordering and high-confidence incompatibility checks
+    fine_audit_ranges: list[dict] = []
+    fine_audit_pairs: list[dict] = []
+    ordered_candidates: list[dict] = []
+    inverted_count = 0
+    ordered_count = 0
+
+    for meta in catalog:
+        parsed = parsed_by_urn.get(meta.urn)
+        if not parsed or not parsed.faixas_multa:
+            continue
+        label_origem = f"{meta.tipo_sigla} {meta.numero}/{meta.ano}"
+        norm_repealed = meta.urn in revogada_norma
+        norm_verifiable = not parsed.has_duplicate_scan
+
+        for fr in parsed.faixas_multa:
+            clause_repealed = norm_repealed or fr.revogado or (meta.urn, fr.artigo) in revogado_artigo
+            clause_superseded = (meta.urn, fr.artigo) in alterado_artigo
+            operative = (not clause_repealed) and (not clause_superseded) and norm_verifiable
+            ordered = fr.min_value <= fr.max_value
+
+            offense_key: tuple[str, int, int, int] | None = None
+            offense_key_str: str | None = None
+            if fr.offense_ref is not None:
+                ref = fr.offense_ref
+                if ref["scope"] == "self":
+                    offense_key = (meta.urn, ref["artigo"], ref["paragrafo"], ref["inciso"])
+                else:
+                    target = by_key.get(_norm_key(ref["target_tipo"], ref["target_numero"], ref["target_ano"]))
+                    target_id = (
+                        target.urn
+                        if target is not None
+                        else f"ext:{ref['target_tipo']}:{ref['target_numero']}/{ref['target_ano']}"
+                    )
+                    offense_key = (target_id, ref["artigo"], ref["paragrafo"], ref["inciso"])
+                offense_key_str = (
+                    f"{offense_key[0]}#art={offense_key[1]}&par={offense_key[2]}&inc={offense_key[3]}"
+                )
+
+            rec = {
+                "urn": meta.urn,
+                "norma": label_origem,
+                "url": meta.url_norma,
+                "artigo": fr.artigo,
+                "paragrafo": fr.paragrafo,
+                "inciso": fr.inciso,
+                "min_value": fr.min_value,
+                "max_value": fr.max_value,
+                "unit": fr.unit,
+                "raw_min": fr.raw_min,
+                "raw_max": fr.raw_max,
+                "raw_range": fr.raw_range,
+                "clause_start": fr.clause_start,
+                "clause_end": fr.clause_end,
+                "range_start": fr.range_start,
+                "range_end": fr.range_end,
+                "start_line": fr.start_line,
+                "end_line": fr.end_line,
+                "offense_key": offense_key_str,
+                "liable_party": fr.liable_party,
+                "qualifiers": list(fr.qualifiers),
+                "operative": operative,
+                "ordered": ordered,
+                "snippet": fr.snippet,
+            }
+            fine_audit_ranges.append(rec)
+
+            if not operative:
+                continue
+
+            fr_span = TextSpan(
+                inicio=fr.range_start,
+                fim=fr.range_end,
+                trecho_exato=fr.raw_range,
+                linha_inicio=fr.start_line,
+                linha_fim=fr.end_line,
+            )
+
+            if not ordered:
+                inverted_count += 1
+                aid, thm = next_id("multa_inv")
+                achados.append(
+                    Achado(
+                        id=aid,
+                        categoria="multa_faixa_invertida",
+                        grau="certo",
+                        urn_origem=meta.urn,
+                        norma_origem=label_origem,
+                        url_origem=meta.url_norma,
+                        urn_alvo=meta.urn,
+                        norma_alvo=label_origem,
+                        url_alvo=meta.url_norma,
+                        artigo=fr.artigo,
+                        paragrafo=fr.paragrafo,
+                        detalhe=(
+                            f"Faixa de multa invertida em {decode_artigo(fr.artigo)}: "
+                            f"mínimo ({_fmt_fine(fr.min_value, fr.unit)}) maior que máximo "
+                            f"({_fmt_fine(fr.max_value, fr.unit)})"
+                        ),
+                        trecho=fr.snippet,
+                        teorema=thm,
+                        payload={
+                            "min_value": fr.min_value,
+                            "max_value": fr.max_value,
+                            "unit": fr.unit,
+                            "raw_min": fr.raw_min,
+                            "raw_max": fr.raw_max,
+                            "clause_start": fr.clause_start,
+                            "clause_end": fr.clause_end,
+                            "range_start": fr.range_start,
+                            "range_end": fr.range_end,
+                            "start_line": fr.start_line,
+                            "end_line": fr.end_line,
+                            "inciso": fr.inciso,
+                        },
+                        evidencias=[text_span_evidence(meta, parsed, fr_span, "faixa_multa")],
+                    )
+                )
+                continue
+
+            ordered_count += 1
+            if offense_key is not None and fr.liable_party is not None:
+                ordered_candidates.append(
+                    {
+                        "rec": rec,
+                        "meta": meta,
+                        "parsed": parsed,
+                        "span": fr_span,
+                        "offense_key": offense_key,
+                        "match_key": (
+                            offense_key,
+                            fr.unit,
+                            fr.liable_party,
+                            tuple(sorted(set(fr.qualifiers))),
+                        ),
+                    }
+                )
+
+    grouped_candidates: dict[tuple, list[dict]] = {}
+    for cand in ordered_candidates:
+        grouped_candidates.setdefault(cand["match_key"], []).append(cand)
+
+    compatible_pairs = 0
+    incompatible_pairs = 0
+    for group in grouped_candidates.values():
+        if len(group) < 2:
+            continue
+        for i in range(len(group)):
+            for j in range(i + 1, len(group)):
+                r1 = group[i]["rec"]
+                r2 = group[j]["rec"]
+                clause_id1 = (r1["urn"], r1["artigo"], r1["paragrafo"], r1["inciso"], r1["clause_start"])
+                clause_id2 = (r2["urn"], r2["artigo"], r2["paragrafo"], r2["inciso"], r2["clause_start"])
+                if clause_id1 == clause_id2:
+                    continue
+                lo1, hi1 = r1["min_value"], r1["max_value"]
+                lo2, hi2 = r2["min_value"], r2["max_value"]
+                compatible = max(lo1, lo2) <= min(hi1, hi2)
+                pair_rec = {
+                    "urn1": r1["urn"],
+                    "norma1": r1["norma"],
+                    "artigo1": r1["artigo"],
+                    "paragrafo1": r1["paragrafo"],
+                    "inciso1": r1["inciso"],
+                    "lo1": lo1,
+                    "hi1": hi1,
+                    "range_start1": r1["range_start"],
+                    "range_end1": r1["range_end"],
+                    "start_line1": r1["start_line"],
+                    "end_line1": r1["end_line"],
+                    "urn2": r2["urn"],
+                    "norma2": r2["norma"],
+                    "artigo2": r2["artigo"],
+                    "paragrafo2": r2["paragrafo"],
+                    "inciso2": r2["inciso"],
+                    "lo2": lo2,
+                    "hi2": hi2,
+                    "range_start2": r2["range_start"],
+                    "range_end2": r2["range_end"],
+                    "start_line2": r2["start_line"],
+                    "end_line2": r2["end_line"],
+                    "unit": r1["unit"],
+                    "offense_key": r1["offense_key"],
+                    "liable_party": r1["liable_party"],
+                    "qualifiers": r1["qualifiers"],
+                    "compatible": compatible,
+                }
+                fine_audit_pairs.append(pair_rec)
+                if compatible:
+                    compatible_pairs += 1
+                else:
+                    incompatible_pairs += 1
+                    aid, thm = next_id("multa_inc")
+                    achados.append(
+                        Achado(
+                            id=aid,
+                            categoria="multa_faixas_incompativeis",
+                            grau="provavel",
+                            urn_origem=r1["urn"],
+                            norma_origem=r1["norma"],
+                            url_origem=r1["url"],
+                            urn_alvo=r2["urn"],
+                            norma_alvo=r2["norma"],
+                            url_alvo=r2["url"],
+                            artigo=r1["artigo"],
+                            paragrafo=r1["paragrafo"],
+                            detalhe=(
+                                f"Faixas de multa incompatíveis ({r1['unit']}, {r1['liable_party']}): "
+                                f"{r1['norma']} ({decode_artigo(r1['artigo'])}) fixa "
+                                f"{_fmt_fine(lo1, r1['unit'])} a {_fmt_fine(hi1, r1['unit'])}, "
+                                f"enquanto {r2['norma']} ({decode_artigo(r2['artigo'])}) fixa "
+                                f"{_fmt_fine(lo2, r2['unit'])} a {_fmt_fine(hi2, r2['unit'])}"
+                            ),
+                            trecho=f"{r1['snippet']} || {r2['snippet']}",
+                            teorema=thm,
+                            payload={
+                                "lo1": lo1,
+                                "hi1": hi1,
+                                "lo2": lo2,
+                                "hi2": hi2,
+                                "unit": r1["unit"],
+                                "offense_key": r1["offense_key"],
+                                "liable_party": r1["liable_party"],
+                                "qualifiers": r1["qualifiers"],
+                                "range1": {
+                                    "urn": r1["urn"],
+                                    "artigo": r1["artigo"],
+                                    "paragrafo": r1["paragrafo"],
+                                    "inciso": r1["inciso"],
+                                    "clause_start": r1["clause_start"],
+                                    "clause_end": r1["clause_end"],
+                                    "range_start": r1["range_start"],
+                                    "range_end": r1["range_end"],
+                                    "start_line": r1["start_line"],
+                                    "end_line": r1["end_line"],
+                                },
+                                "range2": {
+                                    "urn": r2["urn"],
+                                    "artigo": r2["artigo"],
+                                    "paragrafo": r2["paragrafo"],
+                                    "inciso": r2["inciso"],
+                                    "clause_start": r2["clause_start"],
+                                    "clause_end": r2["clause_end"],
+                                    "range_start": r2["range_start"],
+                                    "range_end": r2["range_end"],
+                                    "start_line": r2["start_line"],
+                                    "end_line": r2["end_line"],
+                                },
+                            },
+                            evidencias=[
+                                text_span_evidence(group[i]["meta"], group[i]["parsed"], group[i]["span"], "faixa_multa_1"),
+                                text_span_evidence(group[j]["meta"], group[j]["parsed"], group[j]["span"], "faixa_multa_2"),
+                            ],
+                        )
+                    )
+
     by_cat: dict[str, int] = {}
     by_extracao: dict[str, int] = {}
     for a in achados:
@@ -1418,6 +1696,17 @@ def analyze_corpus(
                 labels.append(f"{rm.tipo_sigla} {rm.numero}/{rm.ano}")
         revogadas_map[str(target_meta.source_id)] = ", ".join(dict.fromkeys(labels)) or "Revogada"
 
+    fine_audit = {
+        "total_ranges": len(fine_audit_ranges),
+        "ordered_ranges": ordered_count,
+        "inverted_ranges": inverted_count,
+        "checked_pairs": len(fine_audit_pairs),
+        "compatible_pairs": compatible_pairs,
+        "incompatible_pairs": incompatible_pairs,
+        "ranges": fine_audit_ranges,
+        "pairs": fine_audit_pairs,
+    }
+
     summary = {
         "normas_no_catalogo": len(catalog),
         "normas_com_texto": len(parsed_by_urn),
@@ -1426,6 +1715,7 @@ def analyze_corpus(
         "por_categoria": by_cat,
         "por_extracao": by_extracao,
         "revogadas": revogadas_map,
+        "faixas_multa": fine_audit,
     }
     return achados, summary
 
@@ -1436,8 +1726,18 @@ def write_results(achados: list[Achado], summary: dict, out_dir: Path) -> None:
         json.dumps([asdict(a) for a in achados], ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
+    summary_compact = dict(summary)
+    fine_audit = summary.get("faixas_multa")
+    if isinstance(fine_audit, dict):
+        (out_dir / "faixas_multa.json").write_text(
+            json.dumps(fine_audit, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        summary_compact["faixas_multa"] = {
+            k: v for k, v in fine_audit.items() if k not in ("ranges", "pairs")
+        }
     (out_dir / "resumo.json").write_text(
-        json.dumps(summary, ensure_ascii=False, indent=2),
+        json.dumps(summary_compact, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
     csv_fields = [
