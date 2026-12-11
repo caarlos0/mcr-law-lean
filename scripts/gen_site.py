@@ -410,7 +410,7 @@ REPO_URL = "https://github.com/caarlos0/mcr-law-lean"
 SAPL_URL = "https://sapl.marechalcandidorondon.pr.leg.br/"
 LEAN_URL = "https://lean-lang.org/"
 SITE_URL = "https://mcr.lean.caarlos0.dev/"
-SITE_TITLE = "Legislação Municipal: Marechal Cândido Rondon (PR)"
+SITE_TITLE = "Auditoria da legislação de Marechal Cândido Rondon"
 SITE_NAME = SITE_TITLE
 SITE_DESCRIPTION = (
     "Pesquise as leis públicas da Câmara Municipal de Marechal Cândido Rondon (PR) "
@@ -420,8 +420,8 @@ SITE_SOCIAL_IMAGE_URL = f"{SITE_URL}social-card.png"
 SITE_SOCIAL_IMAGE_WIDTH = 1200
 SITE_SOCIAL_IMAGE_HEIGHT = 630
 SITE_SOCIAL_IMAGE_ALT = (
-    "Painel de Legislação Municipal de Marechal Cândido Rondon (PR) com pesquisa "
-    "de leis públicas e auditoria automatizada dos textos oficiais."
+    "Auditoria da legislação de Marechal Cândido Rondon: pesquisa de leis públicas "
+    "da Câmara Municipal e verificação automatizada dos textos oficiais."
 )
 RE_THEOREM_DEF = re.compile(r"^theorem\s+(\S+)\s*:")
 

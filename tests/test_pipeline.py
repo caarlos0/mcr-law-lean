@@ -10778,8 +10778,13 @@ class TestSiteSocialMetaTags(unittest.TestCase):
             parser = _HeadParser()
             parser.feed(out_html.read_text(encoding="utf-8"))
 
+        expected_title = "Auditoria da legislação de Marechal Cândido Rondon"
+        self.assertEqual(SITE_TITLE, expected_title)
+        self.assertEqual(SITE_NAME, expected_title)
+        self.assertIn(expected_title, SITE_SOCIAL_IMAGE_ALT)
+
         self.assertEqual(parser.html_lang, "pt-BR")
-        self.assertEqual(parser.titles, [SITE_TITLE])
+        self.assertEqual(parser.titles, [expected_title])
 
         charset_metas = [m for m in parser.metas if "charset" in m]
         self.assertEqual(len(charset_metas), 1)
@@ -10821,9 +10826,9 @@ class TestSiteSocialMetaTags(unittest.TestCase):
 
         expected_og = {
             "og:type": "website",
-            "og:site_name": SITE_NAME,
+            "og:site_name": expected_title,
             "og:locale": "pt_BR",
-            "og:title": SITE_TITLE,
+            "og:title": expected_title,
             "og:description": SITE_DESCRIPTION,
             "og:url": SITE_URL,
             "og:image": SITE_SOCIAL_IMAGE_URL,
@@ -10839,7 +10844,7 @@ class TestSiteSocialMetaTags(unittest.TestCase):
 
         expected_twitter = {
             "twitter:card": "summary_large_image",
-            "twitter:title": SITE_TITLE,
+            "twitter:title": expected_title,
             "twitter:description": SITE_DESCRIPTION,
             "twitter:image": SITE_SOCIAL_IMAGE_URL,
             "twitter:image:alt": SITE_SOCIAL_IMAGE_ALT,
