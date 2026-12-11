@@ -11,7 +11,11 @@ from pathlib import Path
 
 from scripts.categorize import TOPIC_LABELS, categorize_law
 from scripts.extract_text import is_placeholder_text
-from scripts.legislaturas import compute_legislature_aggregates, resolve_origin_law_ids
+from scripts.legislaturas import (
+    backfill_legislature_mayors,
+    compute_legislature_aggregates,
+    resolve_origin_law_ids,
+)
 
 EVIDENCE_META = {
     "source_extracted": (
@@ -607,7 +611,9 @@ def generate_site(
         and isinstance(persisted_leg.get("legislaturas"), list)
         and len(persisted_leg["legislaturas"]) > 0
     )
-    if not has_persisted_leg and catalog_entries:
+    if has_persisted_leg:
+        resumo_embed["achados_por_legislatura"] = backfill_legislature_mayors(persisted_leg)
+    elif catalog_entries:
         resumo_embed["achados_por_legislatura"] = compute_legislature_aggregates(
             catalog_entries,
             achados,
@@ -925,38 +931,60 @@ def generate_site(
       gap: 4px 10px;
       min-width: 0;
     }}
-    .legislature-metric-toggle {{
-      display: inline-flex;
-      align-items: center;
-      gap: 2px;
-      padding: 2px;
-      border: 1px solid var(--border);
-      border-radius: var(--radius-control);
-      background: var(--surface-subtle);
-      max-width: 100%;
+    .legislature-chart {{
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
     }}
-    .metric-btn {{
-      border: 1px solid transparent;
-      background: transparent;
-      color: var(--text-secondary);
-      border-radius: calc(var(--radius-control) - 2px);
-      padding: 4px 10px;
-      font-size: 12px;
-      font-weight: 500;
-      cursor: pointer;
-      font-family: inherit;
-      white-space: nowrap;
-      transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+    .legislature-bar-item {{
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 6px 12px;
+      align-items: baseline;
     }}
-    .metric-btn:hover {{
-      color: var(--text);
-      background: var(--surface-hover);
+    .legislature-bar-head {{
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 4px 8px;
+      min-width: 0;
     }}
-    .metric-btn.active {{
-      background: var(--surface);
-      border-color: var(--border-strong);
-      color: var(--text);
+    .legislature-bar-term {{
+      font-size: 13px;
       font-weight: 600;
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }}
+    .legislature-bar-mayor {{
+      font-size: 12.5px;
+      color: var(--text-secondary);
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }}
+    .legislature-bar-count {{
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+      font-family: var(--sans);
+      font-variant-numeric: tabular-nums;
+      text-align: right;
+      white-space: nowrap;
+    }}
+    .legislature-bar-track {{
+      grid-column: 1 / -1;
+      height: 8px;
+      background: var(--surface-subtle);
+      border-radius: 4px;
+      overflow: hidden;
+    }}
+    .legislature-bar-fill {{
+      height: 100%;
+      background: var(--accent);
+      border-radius: 4px;
     }}
     .legislature-table-wrap {{
       overflow-x: auto;
@@ -970,13 +998,6 @@ def generate_site(
       min-width: 620px;
       border-collapse: collapse;
       table-layout: auto;
-    }}
-    .legislature-table-compact {{
-      min-width: 480px;
-    }}
-    .legislature-col-active {{
-      color: var(--text);
-      font-weight: 600;
     }}
     .legislature-table th,
     .legislature-table td {{
@@ -2159,16 +2180,6 @@ def generate_site(
       .legislature-foot {{
         padding: 10px 12px;
       }}
-      .legislature-metric-toggle {{
-        width: 100%;
-      }}
-      .metric-btn {{
-        flex: 1 1 0;
-        padding: 6px 8px;
-        font-size: 11.5px;
-        text-align: center;
-        white-space: normal;
-      }}
     }}
     @media (max-width: 360px) {{
       .nav-link {{
@@ -2236,38 +2247,12 @@ def generate_site(
             <span class="panel-title" id="home-legislature-title">Achados por legislatura</span>
             <span class="panel-meta" id="home-legislature-meta"></span>
           </div>
-          <div class="legislature-metric-toggle" role="group" aria-label="Ordenar ranking por">
-            <button
-              type="button"
-              class="metric-btn active"
-              id="home-legislature-metric-total"
-              data-metric="achados"
-              aria-pressed="true"
-            >Total de achados</button>
-            <button
-              type="button"
-              class="metric-btn"
-              id="home-legislature-metric-rate"
-              data-metric="taxa"
-              aria-pressed="false"
-            >Achados por 100 normas</button>
-          </div>
         </div>
         <div class="evidence-note">
           Achados da auditoria agrupados pela data da norma. Os números não indicam autoria nem responsabilidade. Uma mesma norma pode ter múltiplos achados.
         </div>
-        <div class="legislature-table-wrap" id="home-legislature-table-wrap" role="region" aria-label="Ranking de achados por legislatura" tabindex="0">
-          <table class="legislature-table legislature-table-compact" aria-label="Top 3 legislaturas por achados da auditoria">
-            <thead>
-              <tr>
-                <th scope="col">Legislatura</th>
-                <th scope="col" class="r" id="home-legislature-th-total" aria-sort="descending">Total de achados</th>
-                <th scope="col" class="r">Normas no catálogo</th>
-                <th scope="col" class="r" id="home-legislature-th-rate">Achados / 100 normas</th>
-              </tr>
-            </thead>
-            <tbody id="home-legislature-tbody"></tbody>
-          </table>
+        <div class="panel-body">
+          <ol class="legislature-chart" id="home-legislature-chart" aria-label="Top 3 legislaturas por total de achados"></ol>
         </div>
         <div class="legislature-foot">
           <div class="legislature-source" id="home-legislature-source"></div>
@@ -3539,12 +3524,32 @@ def generate_site(
     }}
 
     let legislatureExpanded = false;
-    let homeLegislatureMetric = "achados";
 
     function formatIsoDatePtBr(iso) {{
       if (typeof iso !== "string") return "";
       const m = /^(\d{{4}})-(\d{{2}})-(\d{{2}})$/.exec(iso.trim());
       return m ? `${{m[3]}}/${{m[2]}}/${{m[1]}}` : iso;
+    }}
+
+    function formatLegislatureYears(item) {{
+      const startMatch = typeof item.data_inicio === "string"
+        ? /^(\\d{{4}})-/.exec(item.data_inicio.trim())
+        : null;
+      const endMatch = typeof item.data_fim === "string"
+        ? /^(\\d{{4}})-/.exec(item.data_fim.trim())
+        : null;
+      if (startMatch && endMatch) {{
+        return `${{startMatch[1]}}-${{endMatch[1]}}`;
+      }}
+      return item.rotulo || `${{item.numero}}ª Legislatura`;
+    }}
+
+    function formatLegislatureMayors(item) {{
+      if (!item || !Array.isArray(item.prefeitos)) return "";
+      return item.prefeitos
+        .map(name => (typeof name === "string" ? name.trim() : ""))
+        .filter(Boolean)
+        .join(", ");
     }}
 
     function formatRatePer100(rate) {{
@@ -3574,19 +3579,8 @@ def generate_site(
       );
     }}
 
-    function rankLegislatures(legData, metric) {{
+    function rankLegislatures(legData) {{
       if (!hasLegislatureData(legData)) return [];
-      if (metric === "taxa") {{
-        return legData.legislaturas
-          .filter(item => {{
-            const rate = item && item.achados_por_100_normas;
-            return rate !== null && rate !== undefined && Number.isFinite(Number(rate));
-          }})
-          .sort((a, b) =>
-            (Number(b.achados_por_100_normas) - Number(a.achados_por_100_normas)) ||
-            (Number(b.numero || 0) - Number(a.numero || 0))
-          );
-      }}
       return [...legData.legislaturas].sort((a, b) =>
         (Number(b.achados || 0) - Number(a.achados || 0)) ||
         (Number(b.numero || 0) - Number(a.numero || 0))
@@ -3613,11 +3607,22 @@ def generate_site(
 
     function renderLegislatureSourceHtml(legData) {{
       const parts = [];
+      const sourceLinks = [];
       const fonte = legData.fonte || {{}};
       if (fonte.url) {{
-        parts.push(
-          `<span>Fonte: <a href="${{esc(fonte.url)}}" target="_blank" rel="noopener">SAPL (legislaturas oficiais)</a></span>`
+        sourceLinks.push(
+          `<a href="${{esc(fonte.url)}}" target="_blank" rel="noopener">SAPL (legislaturas oficiais)</a>`
         );
+      }}
+      const fontePrefeitos = legData.fonte_prefeitos || {{}};
+      if (fontePrefeitos.url) {{
+        sourceLinks.push(
+          `<a href="${{esc(fontePrefeitos.url)}}" target="_blank" rel="noopener">Prefeitura (galeria de prefeitos)</a>`
+        );
+      }}
+      if (sourceLinks.length) {{
+        const label = sourceLinks.length > 1 ? "Fontes" : "Fonte";
+        parts.push(`<span>${{label}}: ${{sourceLinks.join(" · ")}}</span>`);
       }}
       if (legData.dados_ate) {{
         parts.push(`<span>Dados até ${{esc(formatIsoDatePtBr(legData.dados_ate))}}</span>`);
@@ -3641,31 +3646,9 @@ def generate_site(
       }}
       panel.hidden = false;
 
-      const isRate = homeLegislatureMetric === "taxa";
-      const ranked = rankLegislatures(legData, homeLegislatureMetric);
+      const ranked = rankLegislatures(legData);
       const topRows = ranked.slice(0, 3);
-
-      const totalBtn = document.getElementById("home-legislature-metric-total");
-      const rateBtn = document.getElementById("home-legislature-metric-rate");
-      if (totalBtn) {{
-        totalBtn.classList.toggle("active", !isRate);
-        totalBtn.setAttribute("aria-pressed", !isRate ? "true" : "false");
-      }}
-      if (rateBtn) {{
-        rateBtn.classList.toggle("active", isRate);
-        rateBtn.setAttribute("aria-pressed", isRate ? "true" : "false");
-      }}
-
-      const totalTh = document.getElementById("home-legislature-th-total");
-      const rateTh = document.getElementById("home-legislature-th-rate");
-      if (totalTh) {{
-        if (!isRate) totalTh.setAttribute("aria-sort", "descending");
-        else totalTh.removeAttribute("aria-sort");
-      }}
-      if (rateTh) {{
-        if (isRate) rateTh.setAttribute("aria-sort", "descending");
-        else rateTh.removeAttribute("aria-sort");
-      }}
+      const maxCount = topRows.reduce((m, item) => Math.max(m, Number(item.achados || 0)), 0);
 
       const metaParts = [];
       if (legData.dados_ate) {{
@@ -3675,20 +3658,32 @@ def generate_site(
       const metaEl = document.getElementById("home-legislature-meta");
       if (metaEl) metaEl.textContent = metaParts.join(" · ");
 
-      const tbody = document.getElementById("home-legislature-tbody");
-      if (tbody) {{
-        if (!topRows.length) {{
-          tbody.innerHTML = `<tr><td colspan="4">Nenhuma legislatura com normas no catálogo para calcular a taxa.</td></tr>`;
-        }} else {{
-          tbody.innerHTML = topRows.map(item => `
-            <tr>
-              <td>${{renderLegislatureNameCell(item)}}</td>
-              <td class="r num${{!isRate ? " legislature-col-active" : ""}}">${{fmt(item.achados)}}</td>
-              <td class="r num">${{fmt(item.normas_catalogo)}}</td>
-              <td class="r num${{isRate ? " legislature-col-active" : ""}}">${{esc(formatRatePer100(item.achados_por_100_normas))}}</td>
-            </tr>
-          `).join("");
-        }}
+      const chartEl = document.getElementById("home-legislature-chart");
+      if (chartEl) {{
+        chartEl.innerHTML = topRows.map(item => {{
+          const count = Number(item.achados || 0);
+          const widthPct = maxCount > 0 && count > 0
+            ? ((count / maxCount) * 100).toFixed(2)
+            : "0";
+          const years = formatLegislatureYears(item);
+          const mayors = formatLegislatureMayors(item);
+          const badgeHtml = item.em_andamento
+            ? `<span class="badge muted">Em andamento</span>`
+            : "";
+          return `
+            <li class="legislature-bar-item">
+              <div class="legislature-bar-head">
+                <span class="legislature-bar-term">${{esc(years)}}</span>
+                ${{mayors ? `<span class="legislature-bar-mayor">${{esc(mayors)}}</span>` : ""}}
+                ${{badgeHtml}}
+              </div>
+              <span class="legislature-bar-count">${{fmt(count)}}</span>
+              <div class="legislature-bar-track" aria-hidden="true">
+                <div class="legislature-bar-fill" style="width:${{widthPct}}%"></div>
+              </div>
+            </li>
+          `;
+        }}).join("");
       }}
 
       const sourceEl = document.getElementById("home-legislature-source");
@@ -3707,7 +3702,7 @@ def generate_site(
       }}
       panel.hidden = false;
 
-      const ranked = rankLegislatures(legData, "achados");
+      const ranked = rankLegislatures(legData);
       const unid = legData.periodo_nao_identificado;
       const includeUnid = Boolean(
         unid && (Number(unid.normas_catalogo || 0) > 0 || Number(unid.achados || 0) > 0)
@@ -3960,22 +3955,6 @@ def generate_site(
     renderLegislatures();
     renderGlossary();
     render();
-    const homeMetricTotalBtn = document.getElementById("home-legislature-metric-total");
-    const homeMetricRateBtn = document.getElementById("home-legislature-metric-rate");
-    if (homeMetricTotalBtn) {{
-      homeMetricTotalBtn.addEventListener("click", () => {{
-        if (homeLegislatureMetric === "achados") return;
-        homeLegislatureMetric = "achados";
-        renderHomeLegislatures();
-      }});
-    }}
-    if (homeMetricRateBtn) {{
-      homeMetricRateBtn.addEventListener("click", () => {{
-        if (homeLegislatureMetric === "taxa") return;
-        homeLegislatureMetric = "taxa";
-        renderHomeLegislatures();
-      }});
-    }}
     const legislatureToggleBtn = document.getElementById("legislature-toggle");
     if (legislatureToggleBtn) {{
       legislatureToggleBtn.addEventListener("click", () => {{
