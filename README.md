@@ -57,9 +57,20 @@ The pipeline writes:
 - `BrLaw/Achados/Mcr001.lean`..`Mcr005.lean`: one `decide +kernel` theorem per finding (357 total)
 - `docs/index.html`: static data dashboard
 
+## Written-out numerals check
+
+The analyzer compares standalone numeric amounts against an immediately following flat parenthetical written in Brazilian Portuguese (`numeral_extenso_divergente`):
+
+- **Supported forms:**
+  - **BRL (`R$ ...`)** normalized to exact centavos (`Nat`): integer and comma-decimal BRL (`R$ 1.000,00`, `R$ 0,50`) paired with `real`/`reais`, `centavo`/`centavos`, centavos-only forms, scale commas, and explicit `de` after exact million multiples (e.g. `um milhão de reais`).
+  - **Percentages (`...%`)** normalized to hundredths of a percentage point (`Nat`): integer and 1–2 comma-decimal percentages paired with `por cento`, explicit `décimo(s)`/`centésimo(s)` (standalone or after `<cardinal> inteiro(s) e`), and `vírgula` followed by a single digit (tenths), a 10–99 cardinal (hundredths), or `zero <dígito>` (leading-zero hundredths).
+- **Exclusions:** Skips historic currencies (`Cr$`, `Cz$`, `NCz$`), dot-decimal BRL (e.g. `R$ 30.00`), malformed units, informal fractions (`um e meio`), ranges, signed values, and values with more than two decimal digits.
+- **OCR caveat:** Source texts may come from OCR; findings carry `grau = "provavel"` and should be confirmed against the official PDF.
+- **Kernel trust boundary:** Lean's `decide +kernel` proves the arithmetic inequality `(A : Nat) ≠ B` between the normalized integers. Extracting and parsing the Portuguese text into `A` and `B` runs in Python outside the Lean kernel.
+
 ## Quorum verification
 
-`BrLaw/Quorum.lean` formalizes absolute-majority (`membros / 2 + 1`) and two-thirds (`(2 * membros + 2) / 3`) thresholds over total membership (`membros`), treating valid votes as `sim + nao` and abstentions as recorded ballots that do not reduce the denominator.
+`BrLaw/Quorum.lean` formalizes absolute-majority (`membros / 2 + 1`) and two-thirds (`(2 * membros + 2) / 3`) thresholds over total membership (`membros`), treating valid votes as `sim + nao` and abstentions as recorded ballots that do not reduce the denominator. General symbolic theorems over arbitrary `Nat` use stdlib `omega` (an intentional exception to the `decide +kernel` rule, which applies to concrete findings and examples).
 
 Quorum rules and total membership are supplied separately from SAPL vote records via `--quorum-config <path.json>`. Vote fetching from SAPL `sessao/registrovotacao/` is opt-in (`--fetch-votacoes`) and caches results offline in `data/mcr/votacoes.json`:
 

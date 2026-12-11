@@ -150,6 +150,12 @@ def _render_module(mod: str, items: list[dict]) -> tuple[str, int]:
                 f"{payload['data_norma']} = true := by decide +kernel"
             )
             count += 1
+        elif cat == "numeral_extenso_divergente":
+            lines.append(
+                f"theorem {thm} : ({payload['numerico']} : Nat) ≠ "
+                f"{payload['por_extenso']} := by decide +kernel"
+            )
+            count += 1
         elif cat == "quorum_insuficiente":
             lines.append(
                 f"theorem {thm} : BrLaw.Quorum.avaliar .{payload['regra']} "
