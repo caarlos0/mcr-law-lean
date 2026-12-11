@@ -311,9 +311,9 @@ def main() -> None:
         "cached_none": 0,
     }
 
-    meta_by_urn = {meta.urn: meta for meta in catalog}
+    usable_text_source_ids: set[int] = set()
     with ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
-        futures = [
+        future_to_meta = {
             pool.submit(
                 _process_one,
                 meta,
@@ -323,18 +323,19 @@ def main() -> None:
                 use_ocr,
                 args.ocr_max_pages,
                 args.reocr_bad,
-            )
+            ): meta
             for meta in catalog
-        ]
+        }
         done = 0
-        for fut in as_completed(futures):
+        for fut in as_completed(future_to_meta):
+            meta = future_to_meta[fut]
             urn, text, method = fut.result()
             counts[method] = counts.get(method, 0) + 1
-            if text:
-                meta = meta_by_urn.get(urn)
+            if text and text.strip():
+                usable_text_source_ids.add(meta.source_id)
                 parsed_by_urn[urn] = parse_norma_text(
                     text,
-                    norma_data=meta.data if meta is not None else None,
+                    norma_data=meta.data,
                 )
             done += 1
             if done % 100 == 0 or done == len(catalog):
@@ -374,6 +375,7 @@ def main() -> None:
         votacoes=votacoes_bundle,
         quorum_config_source=quorum_config_source,
         votacoes_source=votacoes_source,
+        usable_text_source_ids=usable_text_source_ids,
     )
     counts["sem_url_pdf"] = sum(1 for m in catalog if not m.url_pdf)
     summary["extracao"] = counts
