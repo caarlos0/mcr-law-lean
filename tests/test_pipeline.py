@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import re
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -190,6 +193,24 @@ Art. 3º Esta lei entra em vigor na data de sua publicação.
             self.assertIn("law-data", html)
             self.assertIn("BrLaw/Achados/Mcr.lean#L", html)
             self.assertIn("remissao_norma_revogada", html)
+
+            node = shutil.which("node")
+            if node:
+                m = re.search(r"<script>\n(.*?)\n  </script>", html, re.S)
+                self.assertIsNotNone(m)
+                js_file = root / "dashboard.js"
+                js_file.write_text(m.group(1), encoding="utf-8")
+                res = subprocess.run([node, "--check", str(js_file)], capture_output=True, text=True)
+                self.assertEqual(res.returncode, 0, res.stderr)
+
+    def test_lean_files_have_no_sorry(self) -> None:
+        repo_root = Path(__file__).resolve().parent.parent
+        for lean_file in sorted((repo_root / "BrLaw").rglob("*.lean")):
+            content = lean_file.read_text(encoding="utf-8")
+            self.assertIsNone(
+                re.search(r"\bsorry\b", content),
+                f"Found `sorry` in {lean_file.relative_to(repo_root)}",
+            )
 
     def test_new_rules_hierarchy_structure_graph_budget_timeline(self) -> None:
         lc_base = NormaMeta(
