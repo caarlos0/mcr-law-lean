@@ -2024,16 +2024,16 @@ III - terceiro.
             self.assertIn("O que é um achado?", home_html)
             self.assertIn("não decide se uma lei é válida ou inválida", home_html)
             self.assertIn("não substitui decisão judicial", home_html)
-            self.assertIn('id="home-cta-catalog" href="#catalogo"', home_html)
-            self.assertIn('id="home-cta-audit" href="#auditoria"', home_html)
+            self.assertIn('class="btn-primary" id="home-cta-audit" href="#auditoria"', home_html)
+            self.assertIn('class="btn-secondary" id="home-cta-catalog" href="#catalogo"', home_html)
             self.assertNotIn("BrLaw", home_html)
 
-            # Compact legislature ranking panel sits after #home-stats and before explanatory cards
+            # Unboxed legislature ranking slot sits after #home-stats and before explanatory sections
             idx_home_stats = home_html.index('id="home-stats"')
             idx_home_leg = home_html.index('id="home-legislature-panel"')
-            idx_home_grid = home_html.index('<section class="home-grid">')
+            idx_home_about = home_html.index('id="home-about"')
             self.assertLess(idx_home_stats, idx_home_leg)
-            self.assertLess(idx_home_leg, idx_home_grid)
+            self.assertLess(idx_home_leg, idx_home_about)
             self.assertIn("Achados por legislatura", home_html)
             self.assertIn('role="group" aria-label="Ordenar ranking por"', home_html)
             self.assertIn("Total de achados", home_html)
@@ -2042,10 +2042,22 @@ III - terceiro.
             self.assertNotIn("↗", home_html)
             self.assertNotIn("→", home_html)
 
-            # Glossary and methodology live once inside Home, not in Audit footer
+            # Glossary lives once inside a closed-by-default <details> in #home-explanations, not in Audit
             self.assertEqual(html.count('id="glossary"'), 1)
             self.assertIn('id="glossary"', home_html)
-            self.assertIn("O que significa cada categoria", home_html)
+            explanations_match = re.search(
+                r'<section[^>]*id="home-explanations"[^>]*>(.*?)</section>',
+                home_html,
+                re.S,
+            )
+            self.assertIsNotNone(explanations_match)
+            explanations_html = explanations_match.group(1)
+            details_match = re.search(r"<details\b([^>]*)>(.*?)</details>", explanations_html, re.S)
+            self.assertIsNotNone(details_match)
+            self.assertNotRegex(details_match.group(1), r"\bopen\b")
+            self.assertIn("<summary", details_match.group(2))
+            self.assertIn("O que significa cada categoria", details_match.group(2))
+            self.assertIn('id="glossary"', details_match.group(2))
             self.assertIn("LC 95/1998", home_html)
             self.assertIn("LC 107/2001", home_html)
             self.assertIn("LexML URN", home_html)
@@ -2900,10 +2912,6 @@ assert.equal(getEl("modal-findings").hidden, true);
             self.assertIsNotNone(stats_css)
             self.assertIn("align-items: stretch;", stats_css.group(1))
 
-            home_grid_css = re.search(r"\.home-grid\s*\{([^}]*)\}", html)
-            self.assertIsNotNone(home_grid_css)
-            self.assertIn("align-items: stretch;", home_grid_css.group(1))
-
             media_960 = re.search(r"@media\s*\(max-width:\s*960px\)\s*\{(.*?)\n    \}", html, re.S)
             self.assertIsNotNone(media_960)
             self.assertRegex(
@@ -3413,10 +3421,35 @@ const plain = v => JSON.parse(JSON.stringify(v));
             self.assertRegex(css, r"\.evidence-item\s*\{[^}]*min-width:\s*0;")
             self.assertIn('<tr class="law-row" data-open-id=', html)
 
-            # Home KPI strip and always-visible explanations panel
+            # Editorial landing hero: unboxed, fluid headline, 44px CTAs, flattened Home stats
+            home_hero_css = re.search(r"\.home-hero\s*\{([^}]*)\}", css)
+            self.assertIsNotNone(home_hero_css)
+            self.assertNotIn("background:", home_hero_css.group(1))
+            self.assertNotIn("border:", home_hero_css.group(1))
+            self.assertNotIn("border-radius:", home_hero_css.group(1))
+            self.assertRegex(css, r"\.home-hero\s+h1\s*\{[^}]*font-size:\s*clamp\(")
+            self.assertRegex(css, r"\.btn-primary,\s*\.btn-secondary\s*\{[^}]*min-height:\s*44px;")
             self.assertIn('id="home-stats"', html)
-            self.assertIn('<section class="panel" id="home-explanations">', html)
-            self.assertNotIn('<details class="home-details"', html)
+            home_stat_css = re.search(r"#home-stats\s+\.stat\s*\{([^}]*)\}", css)
+            self.assertIsNotNone(home_stat_css)
+            self.assertIn("background: transparent;", home_stat_css.group(1))
+            self.assertIn("border: none;", home_stat_css.group(1))
+            self.assertIn("border-radius: 0;", home_stat_css.group(1))
+
+            # Unboxed Home legislature slot and explanations with closed-by-default 1-column glossary
+            self.assertIn('<section class="home-legislature" id="home-legislature-panel"', html)
+            self.assertIn('<section class="home-explanations" id="home-explanations"', html)
+            self.assertNotIn('<section class="home-grid">', html)
+            self.assertIn('<details class="glossary-disclosure" id="home-glossary-disclosure">', html)
+            glossary_css = re.search(r"\.glossary\s*\{([^}]*)\}", css)
+            glossary_list_css = re.search(r"\.glossary-list\s*\{([^}]*)\}", css)
+            self.assertIsNotNone(glossary_css)
+            self.assertIsNotNone(glossary_list_css)
+            self.assertNotIn("grid-template-columns", glossary_css.group(1))
+            self.assertNotIn("grid-template-columns", glossary_list_css.group(1))
+            self.assertIn("max-width: 68ch;", glossary_css.group(1))
+            self.assertIn("flex-direction: column;", glossary_list_css.group(1))
+            self.assertIn("Nenhuma categoria registrada na auditoria atual.", html)
 
             # Consistent dropdown toolbars above tables in both Auditoria and Catálogo
             for el_id in ("audit-cat", "audit-sev", "audit-tipo", "audit-ano", "q", "law-tema", "law-tipo", "law-ano", "law-status", "law-q"):
@@ -7328,12 +7361,12 @@ class TestLegislatureRankings(unittest.TestCase):
             self.assertLess(leg_idx, findings_idx)
             self.assertEqual(len(re.findall(r'class="nav-link(?:\s|")', html)), 3)
 
-            # Home panel placement: between #home-stats and .home-grid
+            # Home panel placement: between #home-stats and #home-about
             home_stats_idx = html.index('id="home-stats"')
             home_leg_idx = html.index('id="home-legislature-panel"')
-            home_grid_idx = html.index('<section class="home-grid">')
+            home_about_idx = html.index('id="home-about"')
             self.assertLess(home_stats_idx, home_leg_idx)
-            self.assertLess(home_leg_idx, home_grid_idx)
+            self.assertLess(home_leg_idx, home_about_idx)
 
             # Copy, a11y, mobile CSS, flat hairline style (no box-shadow), no arrow glyphs in links
             self.assertIn(
