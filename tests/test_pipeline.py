@@ -1773,6 +1773,41 @@ class TestFineRangeConflicts(unittest.TestCase):
         self.assertEqual([r["operative"] for r in ranges], [True, False])
         self.assertEqual(summary["faixas_multa"]["inverted_ranges"], 1)
 
+    def test_wrapped_alinea_reference_does_not_hide_parent_repeal(self) -> None:
+        lc_art = self._meta(214, "LC", "214", 2020, "2020-05-10")
+        text_art = (
+            "Art. 1º Conforme disposto na alínea\n"
+            "a) do inciso II desta Lei. (Revogado).\n"
+            "I - Multa de 80 a 30 UFM.\n"
+        )
+        parsed_art = parse_norma_text(text_art)
+        self.assertTrue(parsed_art.artigos[0].revogado)
+        self.assertTrue(parsed_art.artigo_ocorrencias[0].revogado)
+        self.assertEqual(len(parsed_art.faixas_multa), 1)
+        self.assertTrue(parsed_art.faixas_multa[0].revogado)
+
+        achados_art, summary_art = analyze_corpus([lc_art], {lc_art.urn: parsed_art})
+        self.assertEqual([a for a in achados_art if a.categoria == "multa_faixa_invertida"], [])
+        self.assertEqual(summary_art["faixas_multa"]["inverted_ranges"], 0)
+        self.assertEqual([r["operative"] for r in summary_art["faixas_multa"]["ranges"]], [False])
+
+        lc_inc = self._meta(215, "LC", "215", 2020, "2020-05-10")
+        text_inc = (
+            "Art. 1º Das penalidades:\n"
+            "I - Conforme disposto na alínea\n"
+            "a) do inciso II desta Lei. (Revogado).\n"
+            "b) Multa de 80 a 30 UFM.\n"
+        )
+        parsed_inc = parse_norma_text(text_inc)
+        self.assertFalse(parsed_inc.artigos[0].revogado)
+        self.assertEqual(len(parsed_inc.faixas_multa), 1)
+        self.assertTrue(parsed_inc.faixas_multa[0].revogado)
+
+        achados_inc, summary_inc = analyze_corpus([lc_inc], {lc_inc.urn: parsed_inc})
+        self.assertEqual([a for a in achados_inc if a.categoria == "multa_faixa_invertida"], [])
+        self.assertEqual(summary_inc["faixas_multa"]["inverted_ranges"], 0)
+        self.assertEqual([r["operative"] for r in summary_inc["faixas_multa"]["ranges"]], [False])
+
 
 if __name__ == "__main__":
     unittest.main()
