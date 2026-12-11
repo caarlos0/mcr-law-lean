@@ -5999,7 +5999,9 @@ def generate_site(
         pdfLink.style.display = "";
       }}
       if (law.f > 0) {{
-        achadosLink.href = auditLawHref(law.id);
+        achadosLink.href = !fromCatalog
+          ? buildFindingsHash({{ lawId: law.id, sort: state.sort, dir: state.dir }})
+          : auditLawHref(law.id);
         achadosLink.textContent = `Ver achados (${{fmt(law.f)}})`;
         achadosLink.style.display = "";
       }}

@@ -11629,8 +11629,18 @@ function makeDom(initialHash = "#achados") {{
         return {{
           ok: true,
           status: 200,
-          json: async () => [],
+          json: async () => [
+            {{ id: 901, t: "LO", n: "10", y: 2021, d: "2021-06-15", e: "LO 10/2021", c: "outros", r: false, f: 2, x: 1, u: "https://example.org/norma/901" }},
+          ],
           text: async () => "[]",
+        }};
+      }}
+      if (s.endsWith(".json")) {{
+        return {{
+          ok: true,
+          status: 200,
+          json: async () => ({{ "901": {json.dumps(sample_txt)} }}),
+          text: async () => JSON.stringify({{ "901": {json.dumps(sample_txt)} }}),
         }};
       }}
       return {{
@@ -11867,9 +11877,23 @@ assert.equal(ov.getEl("page-info").textContent, "Página 2 / 2");
 ov.locationObj.hash = "#achados?sort=ano&dir=asc&norma=901&achado=MCR-10";
 assert.equal(ov.getEl("law-modal").open, true);
 assert.equal(ov.getEl("page-info").textContent, "Página 2 / 2");
+await new Promise(resolve => setTimeout(resolve, 0));
+assert.equal(ov.getEl("modal-achados").href, "#achados?lei=901&sort=ano&dir=asc");
 ov.getEl("law-modal").close();
 assert.equal(ov.locationObj.hash, "#achados?sort=ano&dir=asc");
 assert.equal(ov.getEl("page-info").textContent, "Página 2 / 2");
+
+// Following the modal "Ver achados" CTA from Achados retains active sort/dir and filtered order.
+const modalCtaHref = ov.getEl("modal-achados").href;
+ov.locationObj.hash = modalCtaHref;
+assert.equal(ov.locationObj.hash, "#achados?lei=901&sort=ano&dir=asc");
+assert.equal(ov.getEl("audit-sort").value, "ano:asc");
+assert.deepEqual(ov.renderedKeys(), ["MCR-2", "MCR-10"]);
+
+// Opening the same law modal from Catálogo keeps its "Ver achados" CTA at default sort (no sort/dir).
+await vm.runInContext("openLawModal(901, {{ fromCatalog: true }})", ov.ctx);
+assert.equal(ov.getEl("modal-achados").href, "#achados?lei=901");
+ov.getEl("law-modal").close();
 
 // Stale trecho strips only trecho/rev and keeps sort/dir + filters.
 const stale = makeDom("#achados?sev=high&sort=norma&dir=desc&trecho=MCR-10:0&rev=deadbeef");
