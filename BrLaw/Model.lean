@@ -140,8 +140,14 @@ def saltos : List Desig → List (Desig × Desig)
 
 /-- `true` se `dups` é não vazia e toda designação em `dups` ocorre mais de uma vez em `seq`. -/
 def todosDuplicados (seq dups : List Desig) : Bool :=
-  let encontrados := duplicados seq
-  !dups.isEmpty && dups.all (fun d => encontrados.contains d)
+  let rec apareceDuasVezes (alvo : Desig) (viuUm : Bool) : List Desig → Bool
+    | [] => false
+    | x :: xs =>
+      if x == alvo then
+        if viuUm then true else apareceDuasVezes alvo true xs
+      else
+        apareceDuasVezes alvo viuUm xs
+  !dups.isEmpty && dups.all (fun d => apareceDuasVezes d false seq)
 
 /-- `true` se `(anterior, posterior)` ocorre como salto consecutivo em `seq`. -/
 def temSalto (seq : List Desig) (anterior posterior : Desig) : Bool :=
