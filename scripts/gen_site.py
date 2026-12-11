@@ -453,6 +453,115 @@ def _css_theme_vars(mode: str, indent: str = "      ") -> str:
     return "\n".join(lines)
 
 
+PIPELINE_STAGES: tuple[tuple[str, str, str, str], ...] = (
+    ("01", "SAPL", "PDFs e metadados", "da Câmara Municipal"),
+    ("02", "Extração de texto", "Texto do PDF ou OCR", "quando necessário"),
+    ("03", "Parser estrutural", "Artigos, referências", "e datas"),
+    ("04", "Regras e evidências", "Checagens objetivas", "com trechos e hashes"),
+    ("05", "Kernel do Lean 4", "Prova da proposição", "quando habilitada"),
+    ("06", "Painel público", "Achados, fontes", "e status da verificação"),
+)
+
+
+def _load_pipeline_desktop_svg() -> str:
+    svg_path = Path(__file__).resolve().parents[1] / "docs" / "pipeline-infographic.svg"
+    svg = svg_path.read_text(encoding="utf-8").strip()
+    svg = re.sub(r"^\s*<\?xml[^>]*\?>\s*", "", svg)
+    svg = re.sub(r"\s*<style>.*?</style>", "", svg, count=1, flags=re.S)
+    return re.sub(
+        r"<svg\b",
+        '<svg class="home-pipeline-svg home-pipeline-svg-desktop"',
+        svg,
+        count=1,
+    )
+
+
+def _render_pipeline_mobile_svg() -> str:
+    ys = (16, 144, 272, 400, 528, 656)
+    x = 34
+    nodes: list[str] = []
+    labels: list[str] = []
+    for (num, title, line1, line2), y in zip(PIPELINE_STAGES, ys):
+        nodes.append(
+            f'    <rect class="pl-card" x="{x}" y="{y}" width="292" height="80" rx="12" />\n'
+            f'    <rect class="pl-chip" x="{x + 16}" y="{y + 10}" width="28" height="22" rx="6" />'
+        )
+        labels.append(
+            f'    <text class="pl-chip-num" x="{x + 30}" y="{y + 26}" text-anchor="middle">{html_escape(num)}</text>\n'
+            f'    <text class="pl-title" x="{x + 52}" y="{y + 26}">{html_escape(title)}</text>\n'
+            f'    <text class="pl-detail" x="{x + 16}" y="{y + 49}">\n'
+            f'      <tspan x="{x + 16}" y="{y + 49}">{html_escape(line1)}</tspan>\n'
+            f'      <tspan x="{x + 16}" y="{y + 68}">{html_escape(line2)}</tspan>\n'
+            f"    </text>"
+        )
+    nodes_svg = "\n".join(nodes)
+    labels_svg = "\n".join(labels)
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg"\n'
+        '     class="home-pipeline-svg home-pipeline-svg-mobile"\n'
+        '     viewBox="0 0 360 764"\n'
+        '     width="360"\n'
+        '     height="764"\n'
+        '     role="img"\n'
+        '     aria-labelledby="pipeline-mobile-title pipeline-mobile-desc"\n'
+        '     data-figure="pipeline-infographic-mobile">\n'
+        '  <title id="pipeline-mobile-title">Pipeline em seis etapas do SAPL ao painel público</title>\n'
+        '  <desc id="pipeline-mobile-desc">Fluxo vertical em seis etapas: 01 SAPL (PDFs e metadados da Câmara Municipal), 02 Extração de texto (texto do PDF ou OCR quando necessário), 03 Parser estrutural (artigos, referências e datas), 04 Regras e evidências (checagens objetivas com trechos e hashes), 05 Kernel do Lean 4 (prova da proposição quando habilitada) e 06 Painel público (achados, fontes e status da verificação). Uma linha tracejada à esquerda leva metadados do SAPL direto às regras e outra à direita leva achados estruturais direto ao painel sem verificação no Lean.</desc>\n'
+        "  <defs>\n"
+        '    <marker id="pl-mobile-arrow" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse">\n'
+        '      <path class="pl-arrow" d="M0 0 L8 4 L0 8 Z" />\n'
+        "    </marker>\n"
+        "  </defs>\n"
+        '  <g data-layer="background">\n'
+        '    <rect class="pl-bg" x="0" y="0" width="360" height="764" />\n'
+        "  </g>\n"
+        '  <g data-layer="connectors">\n'
+        '    <path class="pl-edge" d="M180 96 V139" marker-end="url(#pl-mobile-arrow)" />\n'
+        '    <path class="pl-edge" d="M180 224 V267" marker-end="url(#pl-mobile-arrow)" />\n'
+        '    <path class="pl-edge" d="M180 352 V395" marker-end="url(#pl-mobile-arrow)" />\n'
+        '    <path class="pl-edge" d="M180 480 V523" marker-end="url(#pl-mobile-arrow)" />\n'
+        '    <path class="pl-edge" d="M180 608 V651" marker-end="url(#pl-mobile-arrow)" />\n'
+        '    <path class="pl-edge pl-edge-bypass" d="M34 56 H14 V440 H29" marker-end="url(#pl-mobile-arrow)" />\n'
+        '    <path class="pl-edge pl-edge-bypass" d="M326 440 H346 V696 H331" marker-end="url(#pl-mobile-arrow)" />\n'
+        "  </g>\n"
+        '  <g data-layer="nodes">\n'
+        f"{nodes_svg}\n"
+        "  </g>\n"
+        '  <g data-layer="labels">\n'
+        f"{labels_svg}\n"
+        "  </g>\n"
+        "</svg>"
+    )
+
+
+def _pipeline_example_audit_href(rows: list[dict]) -> str:
+    for row in rows:
+        if row.get("categoria") != "data_impossivel":
+            continue
+        origin_id = row.get("origin_law_id")
+        is_target_law = (
+            origin_id == 12952
+            or "/norma/12952" in str(row.get("url_origem", ""))
+            or row.get("norma_origem") == "LO 2157/1989"
+        )
+        if not is_target_law:
+            continue
+        has_quote = "31 de novembro de 1989" in str(row.get("trecho", "")) or any(
+            isinstance(ev, dict) and ev.get("trecho_exato") == "31 de novembro de 1989"
+            for ev in (row.get("evidencias") or [])
+        )
+        if not has_quote:
+            continue
+        if isinstance(origin_id, int) and origin_id > 0:
+            return f"#auditoria?lei={origin_id}&categoria=data_impossivel"
+        tipo = str(row.get("tipo") or "")
+        ano = row.get("ano")
+        if tipo and isinstance(ano, int) and ano > 0:
+            return f"#auditoria?categoria=data_impossivel&tipo={tipo}&ano={ano}"
+        return "#auditoria?categoria=data_impossivel"
+    return "#auditoria"
+
+
 def _index_lean_theorems(repo_root: Path) -> dict[str, str]:
     achados_dir = repo_root / "BrLaw" / "Achados"
     if not achados_dir.is_dir():
@@ -679,6 +788,9 @@ def generate_site(
     light_vars = _css_theme_vars("light", "      ")
     dark_media_vars = _css_theme_vars("dark", "        ")
     theme_color_light, theme_color_dark = THEME_TOKENS["--bg"]
+    pipeline_desktop_svg = _load_pipeline_desktop_svg()
+    pipeline_mobile_svg = _render_pipeline_mobile_svg()
+    pipeline_example_audit_href = html_escape(_pipeline_example_audit_href(rows), quote=True)
 
     site_title_html = html_escape(SITE_TITLE, quote=True)
     site_name_html = html_escape(SITE_NAME, quote=True)
@@ -2241,6 +2353,149 @@ def generate_site(
       font-size: 13.5px;
       color: var(--text-muted);
     }}
+    .home-pipeline {{
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      min-width: 0;
+    }}
+    .home-pipeline-panel {{
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-panel);
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      min-width: 0;
+      container-type: inline-size;
+      container-name: home-pipeline;
+    }}
+    .home-pipeline-figure {{
+      margin: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-width: 0;
+    }}
+    .home-pipeline-svg {{
+      display: block;
+      width: 100%;
+      height: auto;
+      border-radius: var(--radius-control);
+    }}
+    .home-pipeline-svg-desktop {{
+      display: none;
+    }}
+    .home-pipeline-svg-mobile {{
+      display: block;
+    }}
+    @container home-pipeline (min-width: 700px) {{
+      .home-pipeline-svg-desktop {{
+        display: block;
+      }}
+      .home-pipeline-svg-mobile {{
+        display: none;
+      }}
+    }}
+    .pl-bg {{
+      fill: var(--bg);
+    }}
+    .pl-card {{
+      fill: var(--surface);
+      stroke: var(--border-strong);
+      stroke-width: 1.5;
+    }}
+    .pl-chip {{
+      fill: var(--accent-soft);
+    }}
+    .pl-chip-num {{
+      fill: var(--accent);
+      font-family: var(--sans);
+      font-size: 14px;
+      font-weight: 600;
+    }}
+    .pl-title {{
+      fill: var(--text);
+      font-family: var(--sans);
+      font-size: 18px;
+      font-weight: 600;
+    }}
+    .pl-detail {{
+      fill: var(--text-secondary);
+      font-family: var(--sans);
+      font-size: 16px;
+      font-weight: 400;
+    }}
+    .pl-edge {{
+      fill: none;
+      stroke: var(--accent);
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }}
+    .pl-edge-bypass {{
+      stroke-dasharray: 6 4;
+    }}
+    .pl-arrow {{
+      fill: var(--accent);
+    }}
+    .pl-bypass-label {{
+      fill: var(--accent);
+      font-family: var(--sans);
+      font-size: 13px;
+      font-weight: 600;
+    }}
+    .home-pipeline-caption {{
+      margin: 0;
+      font-size: 13.5px;
+      line-height: 1.55;
+      color: var(--text-secondary);
+    }}
+    .home-pipeline-caveat {{
+      margin: 0;
+      font-size: 14px;
+      line-height: 1.6;
+      color: var(--text-secondary);
+    }}
+    .home-pipeline-example {{
+      background: var(--surface-subtle);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-control);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 14px;
+      line-height: 1.55;
+    }}
+    .home-pipeline-example p {{
+      margin: 0;
+      overflow-wrap: break-word;
+    }}
+    .home-pipeline-example code {{
+      font-family: var(--mono);
+      font-size: 13px;
+      color: var(--text);
+      background: var(--surface);
+      padding: 1px 5px;
+      border-radius: 4px;
+      overflow-wrap: anywhere;
+    }}
+    .home-pipeline-links {{
+      margin-top: 6px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px 20px;
+    }}
+    .home-pipeline-links a {{
+      color: var(--accent);
+      font-size: 13.5px;
+      font-weight: 500;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }}
     .home-explanations {{
       padding-top: 0;
     }}
@@ -2320,6 +2575,9 @@ def generate_site(
       .home-editorial,
       .home-method-item {{
         padding: 16px;
+      }}
+      .home-pipeline-panel {{
+        padding: 12px;
       }}
       .nav-wrap {{
         top: 8px;
@@ -2469,6 +2727,32 @@ def generate_site(
             </p>
           </div>
         </article>
+      </section>
+
+      <section class="home-pipeline" id="home-pipeline" aria-labelledby="home-pipeline-title">
+        <h2 class="home-section-title" id="home-pipeline-title">Como o pipeline funciona</h2>
+        <div class="home-pipeline-panel">
+          <figure class="home-pipeline-figure">
+            {pipeline_desktop_svg}
+            {pipeline_mobile_svg}
+            <figcaption class="home-pipeline-caption">
+              As linhas tracejadas mostram caminhos sem extração de PDF ou sem verificação no Lean.
+            </figcaption>
+          </figure>
+          <p class="home-pipeline-caveat">
+            O Lean verifica a proposição codificada. A conferência do <abbr title="Portable Document Format">PDF</abbr>,
+            do <abbr title="Reconhecimento Óptico de Caracteres">OCR</abbr> e dos metadados exige consulta à fonte.
+          </p>
+          <div class="home-pipeline-example">
+            <p><strong>Exemplo real</strong> · LO 2157/1989 · linha 145 do texto extraído</p>
+            <p>Trecho: <code>31 de novembro de 1989</code></p>
+            <p>Proposição: novembro não tem dia 31.</p>
+            <div class="home-pipeline-links">
+              <a href="https://sapl.marechalcandidorondon.pr.leg.br/norma/12952" target="_blank" rel="noopener noreferrer">Consultar norma no SAPL</a>
+              <a id="home-pipeline-audit-link" href="{pipeline_example_audit_href}">Ver achados na auditoria</a>
+            </div>
+          </div>
+        </div>
       </section>
 
       <section class="home-explanations" id="home-explanations" aria-labelledby="home-method-title">
@@ -2673,7 +2957,7 @@ def generate_site(
               <col style="width:108px" />
               <col />
               <col style="width:105px" />
-              <col style="width:88px" />
+              <col style="width:112px" />
             </colgroup>
             <thead>
               <tr>
