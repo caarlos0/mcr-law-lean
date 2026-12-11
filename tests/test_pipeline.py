@@ -3554,6 +3554,27 @@ for (const badHash of [
             self.assertNotIn("white-space: nowrap", donut_label_css.group(1))
             self.assertNotIn("text-overflow: ellipsis", donut_label_css.group(1))
 
+            # Extraction donut places legend beside ring (row 1, col 2) and detail below both (row 2)
+            donut_wrap_css = re.search(r"\.donut-wrap\s*\{([^}]*)\}", html)
+            self.assertIsNotNone(donut_wrap_css)
+            self.assertIn("grid-column: 1;", donut_wrap_css.group(1))
+            self.assertIn("grid-row: 1;", donut_wrap_css.group(1))
+
+            donut_legend_css = re.search(r"\n    \.donut-legend\s*\{([^}]*)\}", html)
+            self.assertIsNotNone(donut_legend_css)
+            self.assertIn("grid-column: 2;", donut_legend_css.group(1))
+            self.assertIn("grid-row: 1;", donut_legend_css.group(1))
+
+            donut_detail_css = re.search(r"\n    \.donut-detail\s*\{([^}]*)\}", html)
+            self.assertIsNotNone(donut_detail_css)
+            self.assertIn("grid-column: 1 / -1;", donut_detail_css.group(1))
+            self.assertIn("grid-row: 2;", donut_detail_css.group(1))
+
+            media_640 = re.search(r"@media\s*\(max-width:\s*640px\)\s*\{(.*?)\n    \}", html, re.S)
+            self.assertIsNotNone(media_640)
+            self.assertIn("grid-column: 1;", media_640.group(1))
+            self.assertIn("grid-row: auto;", media_640.group(1))
+
     def test_combined_year_chart_behavior(self) -> None:
         node = shutil.which("node")
         if not node:
@@ -10378,7 +10399,7 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
   assert.equal(catRows.length, 6);
   assert.equal(catDetail.classList.contains("is-empty"), true);
 
-  // Segment -> legend row activation
+  // Segment -> legend row activation, then slice-to-hole mouseleave without focus clears to placeholder
   const seg0 = catSegs[0];
   const row0 = catRows[0];
   seg0.dispatchEvent("mouseenter");
@@ -10388,24 +10409,40 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
   assert.equal(catDetail.getAttribute("data-active-key"), "remissao_norma_revogada");
   assert.match(catDetail.innerHTML, /Norma revogada/);
   assert.match(catDetail.innerHTML, /30,0%/);
+  seg0.dispatchEvent("mouseleave");
+  assert.equal(catFigure.classList.contains("has-active"), false);
+  assert.equal(seg0.classList.contains("is-active"), false);
+  assert.equal(row0.classList.contains("is-active"), false);
+  assert.equal(catDetail.classList.contains("is-empty"), true);
+  assert.equal(catDetail.getAttribute("data-active-key"), null);
 
-  // Legend row -> segment activation
+  // Legend row -> segment activation, then row mouseleave clears to placeholder
   const seg5 = catSegs[5];
   const row5 = catRows[5];
   row5.dispatchEvent("mouseenter");
-  assert.equal(seg0.classList.contains("is-active"), false);
-  assert.equal(row0.classList.contains("is-active"), false);
   assert.equal(seg5.classList.contains("is-active"), true);
   assert.equal(row5.classList.contains("is-active"), true);
   assert.equal(catDetail.getAttribute("data-active-key"), "vigencia_inconsistente");
   assert.match(catDetail.innerHTML, /vigencia_inconsistente/);
   assert.match(catDetail.innerHTML, /10,0%/);
+  row5.dispatchEvent("mouseleave");
+  assert.equal(catFigure.classList.contains("has-active"), false);
+  assert.equal(catDetail.classList.contains("is-empty"), true);
 
-  // Focus on row1, hover row5, then mouseleave restores focused row1
+  // Focus on row1, hover slice5, then slice-to-hole mouseleave restores focused row1 without leaving figure
   const seg1 = catSegs[1];
   const row1 = catRows[1];
   row1.dispatchEvent("focus");
   assert.equal(catDetail.getAttribute("data-active-key"), "data_impossivel");
+  seg5.dispatchEvent("mouseenter");
+  assert.equal(catDetail.getAttribute("data-active-key"), "vigencia_inconsistente");
+  seg5.dispatchEvent("mouseleave");
+  assert.equal(catDetail.getAttribute("data-active-key"), "data_impossivel");
+  assert.equal(seg1.classList.contains("is-active"), true);
+  assert.equal(row1.classList.contains("is-active"), true);
+  assert.equal(seg5.classList.contains("is-active"), false);
+
+  // Figure mouseleave also restores focused row1
   row5.dispatchEvent("mouseenter");
   assert.equal(catDetail.getAttribute("data-active-key"), "vigencia_inconsistente");
   catFigure.dispatchEvent("mouseleave");
@@ -10451,6 +10488,13 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
   assert.equal(extRows[1].classList.contains("is-active"), true);
   assert.match(extDetail.innerHTML, /PDF sem texto \/ ilegível/);
   assert.match(extDetail.innerHTML, /12,0%/);
+  // Slice-to-hole mouseleave on extraction donut restores focused row
+  extSegs[0].dispatchEvent("mouseenter");
+  assert.match(extDetail.innerHTML, /Texto extraído/);
+  extSegs[0].dispatchEvent("mouseleave");
+  assert.equal(extSegs[1].classList.contains("is-active"), true);
+  assert.equal(extRows[1].classList.contains("is-active"), true);
+  assert.match(extDetail.innerHTML, /PDF sem texto \/ ilegível/);
 
   // Rerender resets previous donut state cleanly
   app.evalExpr("renderCatChart()");

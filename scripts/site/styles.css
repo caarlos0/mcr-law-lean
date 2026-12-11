@@ -514,6 +514,8 @@
       gap: 14px 20px;
     }
     .donut-wrap {
+      grid-column: 1;
+      grid-row: 1;
       position: relative;
       width: 152px;
       height: 152px;
@@ -565,6 +567,7 @@
     }
     .donut-detail {
       grid-column: 1 / -1;
+      grid-row: 2;
       min-height: 64px;
       padding: 10px 12px;
       border-radius: var(--radius-panel);
@@ -613,6 +616,8 @@
       white-space: nowrap;
     }
     .donut-legend {
+      grid-column: 2;
+      grid-row: 1;
       list-style: none;
       margin: 0;
       padding: 0;
@@ -623,10 +628,12 @@
     }
     .donut-figure--stacked .donut-detail {
       grid-column: 2;
+      grid-row: 1;
       min-width: 0;
     }
     .donut-figure--stacked .donut-legend {
       grid-column: 1 / -1;
+      grid-row: 2;
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 4px 10px;
@@ -2015,9 +2022,13 @@
       .donut-layout {
         grid-template-columns: minmax(0, 1fr);
       }
+      .donut-wrap,
+      .donut-detail,
+      .donut-legend,
       .donut-figure--stacked .donut-detail,
       .donut-figure--stacked .donut-legend {
         grid-column: 1;
+        grid-row: auto;
       }
       .donut-figure--stacked .donut-legend {
         grid-template-columns: minmax(0, 1fr);

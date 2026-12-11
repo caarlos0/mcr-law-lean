@@ -964,6 +964,13 @@
         }
       }
 
+      function clearHoverFor(k) {
+        if (hoveredKey === k) {
+          hoveredKey = null;
+          setActive(focusedKey !== null && !dismissedByEscape ? focusedKey : null);
+        }
+      }
+
       for (const seg of segments) {
         const k = seg.getAttribute("data-donut-key");
         if (k === null) continue;
@@ -971,6 +978,9 @@
           hoveredKey = k;
           dismissedByEscape = false;
           setActive(k);
+        });
+        seg.addEventListener("mouseleave", () => {
+          clearHoverFor(k);
         });
       }
 
@@ -981,6 +991,9 @@
           hoveredKey = k;
           dismissedByEscape = false;
           setActive(k);
+        });
+        rowEl.addEventListener("mouseleave", () => {
+          clearHoverFor(k);
         });
         rowEl.addEventListener("focus", () => {
           focusedKey = k;
