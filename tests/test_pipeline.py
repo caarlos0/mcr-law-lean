@@ -12,10 +12,21 @@ from pathlib import Path
 
 from scripts.analyze import analyze_corpus, write_results
 from scripts.categorize import categorize_law
-from scripts.desig import decode_artigo, decode_paragrafo, encode_artigo, encode_inciso, encode_paragrafo
-from scripts.extract_text import is_placeholder_text, looks_like_bad_ocr
+from scripts.desig import (
+    decode_alinea,
+    decode_artigo,
+    decode_inciso,
+    decode_paragrafo,
+    encode_alinea,
+    encode_artigo,
+    encode_inciso,
+    encode_paragrafo,
+    is_canonical_roman,
+    roman_to_int,
+)
+from scripts.extract_text import has_ocr_noise, is_placeholder_text, looks_like_bad_ocr
 from scripts.gen_lean import generate_lean
-from scripts.gen_site import _fnv1a32, generate_catalog_assets, generate_site
+from scripts.gen_site import CATEGORY_META, _fnv1a32, generate_catalog_assets, generate_site
 from scripts.parse_norma import parse_norma_text
 from scripts.sources.sapl import NormaMeta
 from scripts.urn import build_urn
@@ -44,6 +55,19 @@ class TestUrnAndDesig(unittest.TestCase):
         self.assertEqual(encode_paragrafo(2, "B"), 202)
         self.assertEqual(decode_paragrafo(202), "§ 2º-B")
         self.assertEqual(encode_inciso("XIV"), 1400)
+        self.assertEqual(decode_inciso(1400), "XIV")
+        self.assertEqual(encode_inciso("II", "A"), 201)
+        self.assertEqual(decode_inciso(201), "II-A")
+        self.assertTrue(is_canonical_roman("XIV"))
+        self.assertFalse(is_canonical_roman("IIII"))
+        self.assertFalse(is_canonical_roman("IIV"))
+        self.assertIsNone(roman_to_int("IIII"))
+        self.assertIsNone(encode_inciso("IIV"))
+        self.assertEqual(encode_alinea("a"), 100)
+        self.assertEqual(encode_alinea("z"), 2600)
+        self.assertEqual(decode_alinea(100), "a)")
+        self.assertEqual(decode_alinea(2600), "z)")
+        self.assertIsNone(encode_alinea("ab"))
 
     def test_bad_ocr_quality_gate(self) -> None:
         self.assertTrue(looks_like_bad_ocr("Art. 1º Em fun¢do do cargo de diretor municipal.\nArt. 2º Revoga."))
@@ -428,6 +452,243 @@ Art. 2º Esta Lei entra em vigor na data de sua publicação.
                 categorize_law("Altera dispositivos da Lei 100/2020.", "Art. 1º Fica aberto crédito adicional suplementar no orçamento."),
                 "orcamento",
             )
+
+    def _mk_meta(self, sid: int, data: str = "2024-06-15", ano: int = 2024) -> NormaMeta:
+        return NormaMeta(
+            urn=f"urn:lex:br;parana;marechal.candido.rondon:municipal:lei:{data};{sid}",
+            source_id=sid,
+            tipo_id=1,
+            tipo_sigla="LO",
+            tipo_descricao="Lei Ordinária",
+            numero=str(sid),
+            ano=ano,
+            data=data,
+            data_publicacao=data,
+            ementa=f"Norma sintética {sid}",
+            url_norma=f"https://example.org/norma/{sid}",
+            url_pdf=None,
+        )
+
+    def test_lc95_article_formatting(self) -> None:
+        cases = [
+            (
+                "valid_transition_and_suffixes",
+                "Art. 1º Um.\nArt. 8° Oito.\nArt. 9º Nove.\nArt. 9º-A Nove A.\nArt. 10. Dez.\nArt. 10-A. Dez A.\n",
+                "2024-06-15",
+                [],
+            ),
+            (
+                "invalid_art9_and_art10_and_prefix",
+                "Artigo 1º Um.\nArt. 9. Nove sem ordinal.\nArt. 9-A. Nove A sem ordinal.\nArt. 10º Dez com ordinal.\nArt. 10º-A Dez A com ordinal.\n",
+                "2024-06-15",
+                [
+                    (1, False, True),
+                    (9, True, False),
+                    (9, True, False),
+                    (10, True, True),
+                    (10, True, True),
+                ],
+            ),
+            (
+                "suspect_ocr_o_skipped",
+                "Art. 1o Um OCR.\nArt. 9o Nove OCR.\nArt. 10o Dez OCR.\nArt. 11 O. Cento e dez OCR.\n",
+                "2024-06-15",
+                [],
+            ),
+            (
+                "pre_lc95_skipped",
+                "Artigo 1º Um.\nArt. 9. Nove.\nArt. 10º Dez.\n",
+                "1995-05-10",
+                [],
+            ),
+        ]
+        for name, text, data, expected in cases:
+            with self.subTest(name=name):
+                meta = self._mk_meta(700, data=data, ano=int(data[:4]))
+                achados, _ = analyze_corpus([meta], {meta.urn: parse_norma_text(text)})
+                fmts = [
+                    (a.payload["numero"], a.payload["usa_prefixo_art"], a.payload["usa_ordinal"])
+                    for a in achados
+                    if a.categoria == "formatacao_artigo_lc95"
+                ]
+                self.assertEqual(fmts, expected)
+
+    def test_lc95_article_gaps_vetoed_suffixes_and_duplicates(self) -> None:
+        cases = [
+            (
+                "gap_detected",
+                "Art. 1º Um.\nArt. 2º Dois.\nArt. 4º Quatro.\n",
+                [(200, 400)],
+            ),
+            (
+                "vetoed_slot_no_gap",
+                "Art. 1º Um.\nArt. 2º (Vetado).\nArt. 3º Três.\n",
+                [],
+            ),
+            (
+                "suffix_insertion_no_gap",
+                "Art. 1º Um.\nArt. 2º Dois.\nArt. 2º-A Dois A.\nArt. 3º Três.\n",
+                [],
+            ),
+            (
+                "ocr_placeholder_and_ellipsis_suppress_gap",
+                "Art. 1º Um.\n...\nArt. 4º Quatro.\n",
+                [],
+            ),
+            (
+                "ocr_noise_suppressed_while_clean_gap_kept",
+                "Art. 1º Um.\nArt. r Dois corrompido.\nArt. 3º Três.\n",
+                [],
+            ),
+            (
+                "consolidated_history_suppresses_gap",
+                "Art. 1º Um. (Redação dada pela Lei nº 100/2020)\nArt. 3º Três.\n",
+                [],
+            ),
+        ]
+        for name, text, expected_gaps in cases:
+            with self.subTest(name=name):
+                meta = self._mk_meta(710)
+                achados, _ = analyze_corpus([meta], {meta.urn: parse_norma_text(text)})
+                gaps = [
+                    (a.payload["anterior"], a.payload["posterior"])
+                    for a in achados
+                    if a.categoria == "salto_numeracao_artigo"
+                ]
+                self.assertEqual(gaps, expected_gaps)
+
+        # Split OCR noise from absence: clean gap must NOT be treated as OCR noise
+        clean_gap = "Art. 1º Um.\nArt. 2º Dois.\nArt. 3º Três.\nArt. 5º Cinco.\n"
+        self.assertFalse(has_ocr_noise(clean_gap))
+        self.assertTrue(looks_like_bad_ocr(clean_gap))
+
+    def test_lc95_lone_numbered_paragraph(self) -> None:
+        cases = [
+            (
+                "lone_par1_flagged",
+                "Art. 1º Caput.\n§ 1º Único parágrafo numerado.\nArt. 2º Vigência.\n",
+                [100],
+            ),
+            (
+                "paragrafo_unico_ok",
+                "Art. 1º Caput.\nParágrafo único. Correto.\nArt. 2º Vigência.\n",
+                [],
+            ),
+            (
+                "surviving_par2_with_par1_revoked_ok",
+                "Art. 1º Caput.\n§ 1º (Revogado).\n§ 2º Sobrevivente.\nArt. 2º Vigência.\n",
+                [],
+            ),
+            (
+                "two_active_paragraphs_ok",
+                "Art. 1º Caput.\n§ 1º Primeiro.\n§ 2º Segundo.\n",
+                [],
+            ),
+        ]
+        for name, text, expected_arts in cases:
+            with self.subTest(name=name):
+                meta = self._mk_meta(720)
+                achados, _ = analyze_corpus([meta], {meta.urn: parse_norma_text(text)})
+                lone = [a.artigo for a in achados if a.categoria == "paragrafo_unico_numerado"]
+                self.assertEqual(lone, expected_arts)
+
+    def test_lc95_child_scopes_paragraphs_incisos_alineas_and_orphans(self) -> None:
+        # Distinct parents reuse labels without colliding; orphan alíneas do not attach to prior inciso;
+        # duplicate article occurrences stay separate; noncanonical Roman incisos rejected.
+        text = """
+Art. 1º Primeiro artigo:
+I - inciso um;
+a) alínea a;
+b) alínea b;
+b) alínea b duplicada;
+d) alínea d com salto;
+II - inciso dois;
+II - inciso dois duplicado;
+IV - inciso quatro com salto.
+§ 1º Primeiro parágrafo:
+a) alínea órfã antes de inciso não deve anexar ao inciso IV do caput;
+I - inciso um do parágrafo;
+II-A - inciso dois A (sufixo não gera salto);
+III - inciso três do parágrafo.
+§ 1º Primeiro parágrafo duplicado.
+§ 3º Terceiro parágrafo com salto.
+Art. 2º Primeiro Art. 2º:
+I - inciso um;
+II - inciso dois.
+Art. 2º Segundo Art. 2º (não mesclar filhos com o primeiro):
+I - inciso um do segundo Art. 2º;
+II - inciso dois do segundo Art. 2º.
+Art. 3º Inciso romano não canônico:
+I - primeiro;
+IIII - inválido;
+III - terceiro.
+"""
+        meta = self._mk_meta(730)
+        parsed = parse_norma_text(text)
+
+        # Verify orphan alínea did NOT attach to Art. 1º caput inciso IV
+        art1_occ = parsed.artigo_ocorrencias[0]
+        self.assertEqual(art1_occ.incisos[-1].desig, 400)
+        self.assertEqual(art1_occ.incisos[-1].alineas, [])
+
+        # Verify Art. 3º rejected IIII and flagged unparsed inciso
+        art3_occ = parsed.artigo_ocorrencias[-1]
+        self.assertEqual([i.desig for i in art3_occ.incisos], [100, 300])
+        self.assertTrue(art3_occ.has_unparsed_inciso)
+
+        achados, summary = analyze_corpus([meta], {meta.urn: parsed})
+        by_cat: dict[str, list] = {}
+        for a in achados:
+            by_cat.setdefault(a.categoria, []).append(a)
+
+        self.assertIn("numeracao_duplicada", by_cat)
+        self.assertEqual(len(by_cat.get("paragrafo_duplicado", [])), 1)
+        self.assertEqual(len(by_cat.get("salto_numeracao_paragrafo", [])), 1)
+        # Only Art. 1º caput has duplicate/gap incisos; Art. 1º § 1º (I, II-A, III), Art. 2º occurrences,
+        # and Art. 3º (unparsed IIII) must not produce false findings.
+        self.assertEqual(len(by_cat.get("inciso_duplicado", [])), 1)
+        self.assertEqual(len(by_cat.get("salto_numeracao_inciso", [])), 1)
+        self.assertEqual(len(by_cat.get("alinea_duplicada", [])), 1)
+        self.assertEqual(len(by_cat.get("salto_numeracao_alinea", [])), 1)
+
+        # End-to-end JSON -> Lean -> dashboard verification for all new categories
+        full_text = text + "\nArt. 4. Artigo 4 sem ordinal.\n§ 1º Único parágrafo numerado.\nArt. 6º Salto de artigo.\n"
+        meta_full = self._mk_meta(731)
+        achados_full, summary_full = analyze_corpus([meta_full], {meta_full.urn: parse_norma_text(full_text)})
+        expected_new_cats = {
+            "formatacao_artigo_lc95",
+            "salto_numeracao_artigo",
+            "paragrafo_unico_numerado",
+            "paragrafo_duplicado",
+            "salto_numeracao_paragrafo",
+            "inciso_duplicado",
+            "salto_numeracao_inciso",
+            "alinea_duplicada",
+            "salto_numeracao_alinea",
+        }
+        found_cats = {a.categoria for a in achados_full}
+        self.assertTrue(expected_new_cats.issubset(found_cats), f"Missing: {expected_new_cats - found_cats}")
+        for cat in expected_new_cats:
+            self.assertIn(cat, CATEGORY_META)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out_dir = root / "resultados"
+            write_results(achados_full, summary_full, out_dir)
+            n = generate_lean(out_dir / "achados.json", root, module_name="Mcr")
+            self.assertEqual(n, len(achados_full))
+            lean_code = (root / "BrLaw" / "Achados" / "Mcr.lean").read_text(encoding="utf-8")
+            self.assertIn("BrLaw.Regras.formatacaoArtigoLC95Valida", lean_code)
+            self.assertIn("BrLaw.Regras.paragrafoNumeradoIsolado", lean_code)
+            self.assertIn("BrLaw.duplicados", lean_code)
+            self.assertIn("BrLaw.saltos", lean_code)
+            self.assertEqual(lean_code.count(":= by decide +kernel"), len(achados_full))
+
+            site_rows = generate_site(out_dir, root / "docs" / "index.html")
+            self.assertEqual(site_rows, len(achados_full))
+            html = (root / "docs" / "index.html").read_text(encoding="utf-8")
+            for cat in expected_new_cats:
+                self.assertIn(cat, html)
 
 
 if __name__ == "__main__":

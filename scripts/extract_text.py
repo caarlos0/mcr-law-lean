@@ -60,9 +60,9 @@ def is_placeholder_text(text: str) -> bool:
     return False
 
 
-def looks_like_bad_ocr(text: str) -> bool:
-    """Detect low-quality embedded OCR layers shipped inside SAPL PDFs."""
-    if not text or len(text.strip()) < 40:
+def has_ocr_noise(text: str) -> bool:
+    """Detect OCR corruption signals independent of missing-article absence checks."""
+    if not text:
         return True
     if "¢" in text:
         return True
@@ -74,6 +74,15 @@ def looks_like_bad_ocr(text: str) -> bool:
         ratio = noisy / len(lines)
         if (len(lines) >= 15 and ratio >= 0.18) or ratio >= 0.25:
             return True
+    return False
+
+
+def looks_like_bad_ocr(text: str) -> bool:
+    """Detect low-quality embedded OCR layers shipped inside SAPL PDFs."""
+    if not text or len(text.strip()) < 40:
+        return True
+    if has_ocr_noise(text):
+        return True
     nums = sorted({int(m.group(1)) for m in RE_BASE_ART.finditer(text) if 1 <= int(m.group(1)) <= 200})
     if len(nums) >= 4:
         max_n = nums[-1]

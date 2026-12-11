@@ -6,7 +6,14 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
-from scripts.desig import encode_artigo, encode_paragrafo
+from scripts.desig import (
+    encode_alinea,
+    encode_artigo,
+    encode_inciso,
+    encode_paragrafo,
+    is_canonical_roman,
+)
+from scripts.extract_text import RE_BAD_ART_HEAD, has_ocr_noise
 
 MONTHS_PT = {
     "janeiro": 1,
@@ -26,7 +33,7 @@ MONTHS_PT = {
 # Article heading at line start: "Art. 1º", "Art. 14-A.", "Artigo 10.", or OCR "Art. 11 O." / "Art. 24,"
 # Suffix letters must be attached without spaces ("14-A"), never "18 - O Conselho".
 RE_ARTIGO_HEAD = re.compile(
-    r"(?m)^\s*Art(?:igo)?\.?\s*(\d{1,4})(?:\s+O(?=\.))?(?:\s*[º°o])?(?:-([A-Z])(?![A-Za-zÀ-ÖØ-öø-ÿ]))?[\.,\s\-–—]"
+    r"(?m)^\s*(Art(?:igo)?\.?)\s*(\d{1,4})(?:(\s+O)(?=\.))?(?:\s*([º°])|([oO])(?![A-Za-zÀ-ÖØ-öø-ÿ]))?(?:-([A-Z])(?![A-Za-zÀ-ÖØ-öø-ÿ]))?([\.,\s\-–—])"
 )
 
 # Inline citation starting a table/page header line, e.g. "Art. 2º, Par. 1º, Alínea I da Lei 4.320/64"
@@ -66,8 +73,22 @@ RE_CONSOLIDATED_HISTORY = re.compile(
 
 # Paragraph heading at line start: "§ 1º", "§ 2º-A", "Parágrafo único."
 RE_PARAGRAFO_HEAD = re.compile(
-    r"(?im)^\s*(?:(Par[áa]grafo\s+[úu]nico)|§\s*(\d{1,3})(?:\s*[º°o])?(?:\s*-\s*([A-Z]))?)\b"
+    r"(?im)^\s*(?:(Par[áa]grafo\s+[úu]nico)|§\s*(\d{1,3})(?:\s*[º°o])?(?:-([A-Z])(?![A-Za-zÀ-ÖØ-öø-ÿ]))?)\b"
 )
+RE_BAD_PAR_HEAD = re.compile(r"(?m)^\s*§\s*[a-zA-Z]\b")
+
+# Inciso heading at line start: uppercase Roman numeral ("I -", "II-A -", "IV.", "V)")
+RE_INCISO_HEAD = re.compile(
+    r"(?m)^[ \t]*([IVXLCDM]{1,10})(?:-([A-Z])(?![A-Za-zÀ-ÖØ-öø-ÿ]))?[ \t]*(?:[-–—]|\.|(?:\)))(?=\s|$)"
+)
+
+# Alínea heading at line start: lowercase letter a..z followed by ")" ("a) ", "b-A) ")
+RE_ALINEA_HEAD = re.compile(
+    r"(?m)^[ \t]*([a-z])(?:-([A-Z])(?![A-Za-zÀ-ÖØ-öø-ÿ]))?\)(?=\s|$)"
+)
+
+# Truncation / ellipses / omissis markers that indicate incomplete extracted structure
+RE_TRUNCATION = re.compile(r"(?:\.{3,}|…|\bomissis\b|\bileg[íi]vel\b)", re.IGNORECASE)
 
 # Explicit inline repeal marker on an article or paragraph
 RE_REVOGADO_INLINE = re.compile(r"\(\s*(?:revogad[oa]|vetad[oa]|suprimid[oa])\b", re.IGNORECASE)
@@ -199,6 +220,65 @@ def _snippet(text: str, start: int, end: int, radius: int = 80) -> str:
 
 
 @dataclass
+class ParsedAlinea:
+    desig: int
+    raw_head: str
+    snippet: str
+    revogado: bool = False
+    parent_artigo: int = 0
+    parent_paragrafo: int = 0
+    parent_inciso: int = 0
+
+
+@dataclass
+class ParsedInciso:
+    desig: int
+    raw_head: str
+    snippet: str
+    revogado: bool = False
+    parent_artigo: int = 0
+    parent_paragrafo: int = 0
+    alineas: list[ParsedAlinea] = field(default_factory=list)
+    has_unparsed_alinea: bool = False
+    has_truncation: bool = False
+    has_ocr_noise: bool = False
+
+
+@dataclass
+class ParsedParagrafo:
+    desig: int
+    raw_head: str
+    snippet: str
+    revogado: bool = False
+    parent_artigo: int = 0
+    incisos: list[ParsedInciso] = field(default_factory=list)
+    has_unparsed_inciso: bool = False
+    has_truncation: bool = False
+    has_ocr_noise: bool = False
+
+
+@dataclass
+class ParsedArtigoOccurrence:
+    desig: int
+    raw_head: str
+    prefix: str
+    numero: int
+    sufixo: str | None
+    usa_prefixo_art: bool
+    usa_ordinal: bool
+    suspect_ocr: bool
+    revogado: bool
+    snippet: str
+    paragrafos: list[ParsedParagrafo] = field(default_factory=list)
+    incisos: list[ParsedInciso] = field(default_factory=list)
+    has_unparsed_paragrafo: bool = False
+    has_unparsed_inciso: bool = False
+    has_truncation: bool = False
+    has_ocr_noise: bool = False
+    has_amendment_block: bool = False
+
+
+@dataclass
 class ParsedArtigo:
     desig: int
     revogado: bool = False
@@ -260,6 +340,7 @@ class ParsedCredito:
 class ParsedNorma:
     artigos: list[ParsedArtigo] = field(default_factory=list)
     artigos_ordem: list[int] = field(default_factory=list)
+    artigo_ocorrencias: list[ParsedArtigoOccurrence] = field(default_factory=list)
     remissoes: list[ParsedRemissao] = field(default_factory=list)
     revogacoes: list[ParsedRevogacao] = field(default_factory=list)
     alteracoes: list[ParsedAlteracao] = field(default_factory=list)
@@ -272,6 +353,9 @@ class ParsedNorma:
     has_consolidated_history: bool = False
     has_duplicate_scan: bool = False
     has_closing_clause: bool = False
+    has_ocr_noise: bool = False
+    has_unparsed_artigo: bool = False
+    has_truncation: bool = False
 
 
 def parse_norma_text(text: str) -> ParsedNorma:
@@ -291,6 +375,9 @@ def parse_norma_text(text: str) -> ParsedNorma:
     # 1. Articles and paragraphs (stop at signature block so attached Estatutos/Protocolos are not merged)
     sig_match = RE_SIGNATURE_END.search(body_text)
     articles_text = body_text[: sig_match.start()] if sig_match else body_text
+    parsed.has_ocr_noise = has_ocr_noise(articles_text)
+    parsed.has_unparsed_artigo = bool(RE_BAD_ART_HEAD.search(articles_text))
+    parsed.has_truncation = bool(RE_TRUNCATION.search(articles_text))
     parsed.has_duplicate_scan = (
         len(RE_ENACTING_FORMULA.findall(articles_text)) >= 2
         or len(RE_VIGOR_CLAUSE.findall(articles_text)) >= 2
@@ -326,11 +413,14 @@ def parse_norma_text(text: str) -> ParsedNorma:
         if RE_PLURAL_REDACAO.search(body):
             in_plural_amend = True
 
-        raw_match = m.group(0)
-        num = int(m.group(1))
-        if re.search(r"\d+\s+O\.", raw_match):
+        head_prefix = m.group(1)
+        num = int(m.group(2))
+        ocr_o = m.group(3)
+        ord_sym = m.group(4)
+        ascii_o = m.group(5)
+        suf = m.group(6)
+        if ocr_o:
             num = num * 10
-        suf = m.group(2)
         desig = encode_artigo(num, suf)
         parsed.artigos_ordem.append(desig)
         head_window = body[:180]
@@ -342,29 +432,166 @@ def parse_norma_text(text: str) -> ParsedNorma:
             seen_artigos[desig] = art
             parsed.artigos.append(art)
 
-        # Truncate before "seguinte redação:" so paragraphs of quoted amended articles are not attributed here
+        # Truncate before "seguinte redação:" so children of quoted amended articles are not attributed here
         red_m = RE_SEGUINTE_REDACAO.search(body)
         own_body = body[: red_m.start()] if red_m else body
-        for pm in RE_PARAGRAFO_HEAD.finditer(own_body):
-            p_line_start = own_body.rfind("\n", 0, pm.start()) + 1
-            p_prefix = own_body[p_line_start : pm.start()]
-            if '"' in p_prefix or "“" in p_prefix:
+        art_occ = ParsedArtigoOccurrence(
+            desig=desig,
+            raw_head=m.group(0).strip(),
+            prefix=head_prefix,
+            numero=num,
+            sufixo=suf,
+            usa_prefixo_art=not head_prefix.lower().startswith("artigo"),
+            usa_ordinal=bool(ord_sym),
+            suspect_ocr=bool(ocr_o or ascii_o),
+            revogado=revogado,
+            snippet=_snippet(articles_text, m.start(), min(len(articles_text), m.start() + 120), radius=20),
+            has_ocr_noise=has_ocr_noise(own_body),
+            has_amendment_block=bool(red_m),
+        )
+        parsed.artigo_ocorrencias.append(art_occ)
+
+        # Scan child headings in document order while resetting child scopes on parent transitions
+        head_len = m.end() - m.start()
+        child_events: list[tuple[int, str, re.Match[str]]] = []
+        for pm in RE_PARAGRAFO_HEAD.finditer(own_body, head_len):
+            child_events.append((pm.start(), "paragrafo", pm))
+        for bm in RE_BAD_PAR_HEAD.finditer(own_body, head_len):
+            child_events.append((bm.start(), "bad_paragrafo", bm))
+        for im in RE_INCISO_HEAD.finditer(own_body, head_len):
+            child_events.append((im.start(), "inciso", im))
+        for am in RE_ALINEA_HEAD.finditer(own_body, head_len):
+            child_events.append((am.start(), "alinea", am))
+        child_events.sort(key=lambda ev: ev[0])
+
+        caput_end = child_events[0][0] if child_events else len(own_body)
+        if RE_TRUNCATION.search(own_body[head_len:caput_end]):
+            art_occ.has_truncation = True
+
+        current_par: ParsedParagrafo | None = None
+        current_inc: ParsedInciso | None = None
+
+        for ev_idx, (ev_start, ev_kind, cm) in enumerate(child_events):
+            c_line_start = own_body.rfind("\n", 0, ev_start) + 1
+            c_prefix = own_body[c_line_start:ev_start]
+            if '"' in c_prefix or "“" in c_prefix:
                 continue
-            p_prev_line = own_body[max(0, p_line_start - 40) : p_line_start].rstrip()
-            if re.search(r"\b(?:do|da|no|na|ao|pelo|pela|o|a|e|,)\s*$", p_prev_line, re.IGNORECASE):
-                continue
-            if pm.group(1):
-                p_after = own_body[pm.end() : pm.end() + 16].lstrip()
-                if re.match(r"^(?:d[oa]s?|dest[ea]s?)\b", p_after, re.IGNORECASE):
+            c_prev_line = own_body[max(0, c_line_start - 40) : c_line_start].rstrip()
+            if ev_kind in ("paragrafo", "bad_paragrafo"):
+                if re.search(r"\b(?:do|da|no|na|ao|pelo|pela|o|a|e|,)\s*$", c_prev_line, re.IGNORECASE):
                     continue
-                pdesig = encode_paragrafo(unico=True)
             else:
-                pdesig = encode_paragrafo(int(pm.group(2)), pm.group(3))
-            if pdesig not in art.paragrafos:
-                art.paragrafos.append(pdesig)
-            p_win = own_body[pm.start() : pm.start() + 140]
-            if RE_REVOGADO_INLINE.search(p_win) and pdesig not in art.paragrafos_revogados:
-                art.paragrafos_revogados.append(pdesig)
+                if re.search(r"\b(?:do|da|no|na|ao|pelo|pela|inciso|al[íi]nea)\s*$", c_prev_line, re.IGNORECASE):
+                    continue
+
+            ev_end = child_events[ev_idx + 1][0] if ev_idx + 1 < len(child_events) else len(own_body)
+            ev_body = own_body[ev_start:ev_end]
+            ev_trunc = bool(RE_TRUNCATION.search(ev_body))
+            ev_rev = bool(RE_REVOGADO_INLINE.search(ev_body[:140]))
+            ev_snip = _snippet(own_body, ev_start, min(len(own_body), ev_start + 120), radius=20)
+
+            if ev_kind == "bad_paragrafo":
+                art_occ.has_unparsed_paragrafo = True
+                current_par = None
+                current_inc = None
+                continue
+
+            if ev_kind == "paragrafo":
+                if cm.group(1):
+                    p_after = own_body[cm.end() : cm.end() + 16].lstrip()
+                    if re.match(r"^(?:d[oa]s?|dest[ea]s?)\b", p_after, re.IGNORECASE):
+                        continue
+                    pdesig = encode_paragrafo(unico=True)
+                else:
+                    pdesig = encode_paragrafo(int(cm.group(2)), cm.group(3))
+
+                if pdesig not in art.paragrafos:
+                    art.paragrafos.append(pdesig)
+                if ev_rev and pdesig not in art.paragrafos_revogados:
+                    art.paragrafos_revogados.append(pdesig)
+
+                par_occ = ParsedParagrafo(
+                    desig=pdesig,
+                    raw_head=cm.group(0).strip(),
+                    snippet=ev_snip,
+                    revogado=ev_rev,
+                    parent_artigo=desig,
+                    has_truncation=ev_trunc,
+                    has_ocr_noise=has_ocr_noise(ev_body),
+                )
+                art_occ.paragrafos.append(par_occ)
+                if ev_trunc:
+                    art_occ.has_truncation = True
+                current_par = par_occ
+                current_inc = None
+                continue
+
+            if ev_kind == "inciso":
+                parent_scope = current_par if current_par is not None else art_occ
+                roman_raw = cm.group(1)
+                if not is_canonical_roman(roman_raw):
+                    parent_scope.has_unparsed_inciso = True
+                    current_inc = None
+                    continue
+                idesig = encode_inciso(roman_raw, cm.group(2))
+                if idesig is None:
+                    parent_scope.has_unparsed_inciso = True
+                    current_inc = None
+                    continue
+                inc_occ = ParsedInciso(
+                    desig=idesig,
+                    raw_head=cm.group(0).strip(),
+                    snippet=ev_snip,
+                    revogado=ev_rev,
+                    parent_artigo=desig,
+                    parent_paragrafo=current_par.desig if current_par is not None else 0,
+                    has_truncation=ev_trunc,
+                    has_ocr_noise=has_ocr_noise(ev_body),
+                )
+                parent_scope.incisos.append(inc_occ)
+                if ev_trunc:
+                    parent_scope.has_truncation = True
+                current_inc = inc_occ
+                continue
+
+            if ev_kind == "alinea":
+                if current_inc is None:
+                    # Never attach orphan alíneas to a prior inciso
+                    continue
+                adesig = encode_alinea(cm.group(1), cm.group(2))
+                if adesig is None:
+                    current_inc.has_unparsed_alinea = True
+                    continue
+                current_inc.alineas.append(
+                    ParsedAlinea(
+                        desig=adesig,
+                        raw_head=cm.group(0).strip(),
+                        snippet=ev_snip,
+                        revogado=ev_rev,
+                        parent_artigo=desig,
+                        parent_paragrafo=current_par.desig if current_par is not None else 0,
+                        parent_inciso=current_inc.desig,
+                    )
+                )
+                if ev_trunc:
+                    current_inc.has_truncation = True
+
+    # Flag OCR ordinal-to-digit misreads on article occurrences (e.g. "Art. 1º" -> "Art. 10" before "Art. 2º")
+    occs = parsed.artigo_ocorrencias
+    for idx, occ in enumerate(occs):
+        if occ.suspect_ocr or (occ.desig % 100) != 0:
+            continue
+        n = occ.numero
+        prev_n = occs[idx - 1].numero if idx > 0 else 0
+        next_n = occs[idx + 1].numero if idx + 1 < len(occs) else 0
+        if n >= 10 and (n % 10) in (0, 2, 8, 9):
+            base = n // 10
+            if (prev_n and base == prev_n + 1) or (next_n and base == next_n - 1):
+                occ.suspect_ocr = True
+            elif idx == 0 and base in (1, 4) and next_n and next_n <= 5:
+                occ.suspect_ocr = True
+        if prev_n > 0 and next_n == prev_n + 2 and n != prev_n + 1:
+            occ.suspect_ocr = True
 
     # 2. Explicit repeals (article-level first, then norm-level)
     repeal_spans: list[tuple[int, int]] = []

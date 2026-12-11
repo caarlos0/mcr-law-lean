@@ -149,6 +149,42 @@ def _render_module(mod: str, items: list[dict]) -> tuple[str, int]:
                 f"{payload['data_norma']} = true := by decide +kernel"
             )
             count += 1
+        elif cat == "formatacao_artigo_lc95":
+            pref = "true" if payload["usa_prefixo_art"] else "false"
+            ordi = "true" if payload["usa_ordinal"] else "false"
+            lines.append(
+                f"theorem {thm} : BrLaw.Regras.formatacaoArtigoLC95Valida "
+                f"{payload['numero']} {pref} {ordi} = false := by decide +kernel"
+            )
+            count += 1
+        elif cat == "paragrafo_unico_numerado":
+            ativos = ", ".join(str(x) for x in payload["ativos"])
+            revs = ", ".join(str(x) for x in payload["revogados"])
+            lines.append(
+                f"theorem {thm} : BrLaw.Regras.paragrafoNumeradoIsolado "
+                f"[{ativos}] [{revs}] = true := by decide +kernel"
+            )
+            count += 1
+        elif cat in ("paragrafo_duplicado", "inciso_duplicado", "alinea_duplicada"):
+            xs = ", ".join(str(x) for x in payload["sequencia"])
+            dup0 = payload["duplicados"][0]
+            lines.append(
+                f"theorem {thm} : (BrLaw.duplicados [{xs}]).contains {dup0} = true := by decide +kernel"
+            )
+            count += 1
+        elif cat in (
+            "salto_numeracao_artigo",
+            "salto_numeracao_paragrafo",
+            "salto_numeracao_inciso",
+            "salto_numeracao_alinea",
+        ):
+            xs = ", ".join(str(x) for x in payload["sequencia"])
+            ant = payload["anterior"]
+            post = payload["posterior"]
+            lines.append(
+                f"theorem {thm} : (BrLaw.saltos [{xs}]).contains ({ant}, {post}) = true := by decide +kernel"
+            )
+            count += 1
 
         lines.append("")
 

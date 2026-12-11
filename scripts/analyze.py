@@ -7,9 +7,11 @@ import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from scripts.desig import decode_artigo
+from scripts.desig import decode_alinea, decode_artigo, decode_inciso, decode_paragrafo
 from scripts.parse_norma import ParsedArtigo, ParsedNorma
 from scripts.sources.sapl import NormaMeta
+
+LC95_EFFECTIVE_DATE = 19980528
 
 
 @dataclass
@@ -60,6 +62,41 @@ def _iso_to_int(iso: str | None) -> int | None:
 def _norm_key(tipo_sigla: str, numero: str, ano: int) -> tuple[str, str, int]:
     clean_num = numero.replace(".", "").lstrip("0") or "0"
     return (tipo_sigla.upper(), clean_num, ano)
+
+
+def _find_dups(seq: list[int]) -> list[int]:
+    seen: set[int] = set()
+    dups: list[int] = []
+    for d in seq:
+        if d in seen and d not in dups:
+            dups.append(d)
+        seen.add(d)
+    return dups
+
+
+def _find_bounded_gaps(seq: list[int], max_step: int = 10) -> list[tuple[int, int]]:
+    if len(seq) < 2 or (seq[0] // 100) != 1:
+        return []
+    gaps: list[tuple[int, int]] = []
+    for i in range(len(seq) - 1):
+        a, b = seq[i], seq[i + 1]
+        na, nb = a // 100, b // 100
+        prev_n = (seq[i - 1] // 100) if i > 0 else 0
+        next_n = (seq[i + 2] // 100) if i + 2 < len(seq) else 0
+        if (prev_n and na < prev_n) or (next_n and next_n < nb):
+            continue
+        if na >= 1 and nb > na + 1 and (nb - na) <= max_step:
+            gaps.append((a, b))
+    return gaps
+
+
+def _scope_label(art_desig: int, par_desig: int = 0, inc_desig: int = 0) -> str:
+    parts = [decode_artigo(art_desig)]
+    if par_desig:
+        parts.append(decode_paragrafo(par_desig))
+    if inc_desig:
+        parts.append(f"inciso {decode_inciso(inc_desig)}")
+    return ", ".join(parts)
 
 
 def analyze_corpus(
@@ -391,6 +428,338 @@ def analyze_corpus(
                     payload={"artigos_ordem": ordem_for_lean, "duplicados": dups},
                 )
             )
+
+        # 2b. Expanded LC 95/1998 numbering & formatting checks (post-LC 95 norms with known date, confidence-gated)
+        post_lc95 = data_sancao_int is not None and data_sancao_int >= LC95_EFFECTIVE_DATE
+        clean_lc95_norm = (
+            post_lc95
+            and not parsed.has_consolidated_history
+            and not parsed.has_duplicate_scan
+            and not parsed.has_ocr_noise
+        )
+        if clean_lc95_norm:
+            occs = parsed.artigo_ocorrencias
+
+            # 2b.1 Article ordinal/cardinal formatting and Art. prefix (LC 95/1998, art. 10, I)
+            seen_fmt: set[tuple[int, bool, bool]] = set()
+            for occ in occs:
+                if occ.suspect_ocr or occ.has_ocr_noise or occ.numero == 0:
+                    continue
+                valid_fmt = occ.usa_prefixo_art and (
+                    (occ.numero <= 9 and occ.usa_ordinal) or (occ.numero >= 10 and not occ.usa_ordinal)
+                )
+                if valid_fmt:
+                    continue
+                fmt_key = (occ.desig, occ.usa_prefixo_art, occ.usa_ordinal)
+                if fmt_key in seen_fmt:
+                    continue
+                seen_fmt.add(fmt_key)
+                if not occ.usa_prefixo_art:
+                    detalhe_fmt = (
+                        f"{occ.raw_head}: LC 95/1998, art. 10, I prevê a abreviatura 'Art.' "
+                        f"em vez de '{occ.prefix}'"
+                    )
+                elif occ.numero <= 9:
+                    detalhe_fmt = (
+                        f"{occ.raw_head}: LC 95/1998, art. 10, I prevê numeração ordinal até o 9º"
+                    )
+                else:
+                    detalhe_fmt = (
+                        f"{occ.raw_head}: LC 95/1998, art. 10, I prevê numeração cardinal a partir do 10"
+                    )
+                aid, thm = next_id("fmt_art")
+                achados.append(
+                    Achado(
+                        id=aid,
+                        categoria="formatacao_artigo_lc95",
+                        grau="provavel",
+                        urn_origem=meta.urn,
+                        norma_origem=label_origem,
+                        url_origem=meta.url_norma,
+                        urn_alvo=meta.urn,
+                        norma_alvo=label_origem,
+                        url_alvo=meta.url_norma,
+                        artigo=occ.desig,
+                        paragrafo=0,
+                        detalhe=detalhe_fmt,
+                        trecho=occ.snippet,
+                        teorema=thm,
+                        payload={
+                            "numero": occ.numero,
+                            "usa_prefixo_art": occ.usa_prefixo_art,
+                            "usa_ordinal": occ.usa_ordinal,
+                        },
+                    )
+                )
+
+            # 2b.2 Bounded forward article gaps (adjacent increasing base pairs with trusted endpoints)
+            if (
+                not parsed.has_unparsed_artigo
+                and not parsed.has_truncation
+                and not parsed.anexos_opacos
+                and len(occs) >= 2
+                and occs[0].numero == 1
+                and not occs[0].suspect_ocr
+            ):
+                art_seq = [o.desig for o in occs]
+                for i in range(len(occs) - 1):
+                    a_occ, b_occ = occs[i], occs[i + 1]
+                    if (
+                        a_occ.suspect_ocr
+                        or b_occ.suspect_ocr
+                        or a_occ.has_truncation
+                        or a_occ.has_amendment_block
+                        or a_occ.has_ocr_noise
+                        or b_occ.has_ocr_noise
+                    ):
+                        continue
+                    na, nb = a_occ.desig // 100, b_occ.desig // 100
+                    prev_n = (occs[i - 1].desig // 100) if i > 0 else 0
+                    next_n = (occs[i + 2].desig // 100) if i + 2 < len(occs) else 0
+                    if (prev_n and na < prev_n) or (next_n and next_n < nb):
+                        continue
+                    if na >= 1 and nb > na + 1 and (nb - na) <= 20:
+                        aid, thm = next_id("salto_art")
+                        achados.append(
+                            Achado(
+                                id=aid,
+                                categoria="salto_numeracao_artigo",
+                                grau="provavel",
+                                urn_origem=meta.urn,
+                                norma_origem=label_origem,
+                                url_origem=meta.url_norma,
+                                urn_alvo=meta.urn,
+                                norma_alvo=label_origem,
+                                url_alvo=meta.url_norma,
+                                artigo=b_occ.desig,
+                                paragrafo=0,
+                                detalhe=(
+                                    f"Salto na numeração de artigos: {decode_artigo(a_occ.desig)} "
+                                    f"seguido de {decode_artigo(b_occ.desig)}"
+                                ),
+                                trecho=b_occ.snippet,
+                                teorema=thm,
+                                payload={
+                                    "sequencia": art_seq,
+                                    "anterior": a_occ.desig,
+                                    "posterior": b_occ.desig,
+                                },
+                            )
+                        )
+
+            # 2b.3 Per-occurrence child checks: lone § 1º, paragraph/inciso/alínea duplicates & gaps
+            for occ in occs:
+                if occ.has_ocr_noise or occ.has_amendment_block:
+                    continue
+
+                # Lone numbered paragraph (LC 95/1998, art. 10, II)
+                if not occ.revogado and not occ.has_unparsed_paragrafo and not occ.has_truncation:
+                    ativos = [p.desig for p in occ.paragrafos if not p.revogado]
+                    revogados = [p.desig for p in occ.paragrafos if p.revogado]
+                    if not revogados and (1 not in ativos) and ativos == [100]:
+                        aid, thm = next_id("par_isolado")
+                        achados.append(
+                            Achado(
+                                id=aid,
+                                categoria="paragrafo_unico_numerado",
+                                grau="provavel",
+                                urn_origem=meta.urn,
+                                norma_origem=label_origem,
+                                url_origem=meta.url_norma,
+                                urn_alvo=meta.urn,
+                                norma_alvo=label_origem,
+                                url_alvo=meta.url_norma,
+                                artigo=occ.desig,
+                                paragrafo=100,
+                                detalhe=(
+                                    f"{decode_artigo(occ.desig)} possui apenas § 1º; "
+                                    f"LC 95/1998, art. 10, II prevê 'Parágrafo único'"
+                                ),
+                                trecho=occ.paragrafos[0].snippet,
+                                teorema=thm,
+                                payload={"ativos": ativos, "revogados": revogados},
+                            )
+                        )
+
+                # Sibling paragraph duplicates & gaps (numbered paragraphs only; include revoked slots)
+                num_pars = [p.desig for p in occ.paragrafos if p.desig >= 100]
+                par_dups = _find_dups(num_pars)
+                if par_dups:
+                    aid, thm = next_id("par_dup")
+                    achados.append(
+                        Achado(
+                            id=aid,
+                            categoria="paragrafo_duplicado",
+                            grau="provavel",
+                            urn_origem=meta.urn,
+                            norma_origem=label_origem,
+                            url_origem=meta.url_norma,
+                            urn_alvo=meta.urn,
+                            norma_alvo=label_origem,
+                            url_alvo=meta.url_norma,
+                            artigo=occ.desig,
+                            paragrafo=par_dups[0],
+                            detalhe=(
+                                f"Parágrafo duplicado em {decode_artigo(occ.desig)}: "
+                                f"{', '.join(decode_paragrafo(d) for d in par_dups)}"
+                            ),
+                            trecho=occ.snippet,
+                            teorema=thm,
+                            payload={"sequencia": num_pars, "duplicados": par_dups},
+                        )
+                    )
+
+                if not occ.has_unparsed_paragrafo and not occ.has_truncation and not parsed.has_truncation:
+                    for a, b in _find_bounded_gaps(num_pars, max_step=10):
+                        aid, thm = next_id("salto_par")
+                        achados.append(
+                            Achado(
+                                id=aid,
+                                categoria="salto_numeracao_paragrafo",
+                                grau="provavel",
+                                urn_origem=meta.urn,
+                                norma_origem=label_origem,
+                                url_origem=meta.url_norma,
+                                urn_alvo=meta.urn,
+                                norma_alvo=label_origem,
+                                url_alvo=meta.url_norma,
+                                artigo=occ.desig,
+                                paragrafo=b,
+                                detalhe=(
+                                    f"Salto na numeração de parágrafos em {decode_artigo(occ.desig)}: "
+                                    f"{decode_paragrafo(a)} seguido de {decode_paragrafo(b)}"
+                                ),
+                                trecho=occ.snippet,
+                                teorema=thm,
+                                payload={"sequencia": num_pars, "anterior": a, "posterior": b},
+                            )
+                        )
+
+                # Inciso scopes: article caput + each paragraph separately
+                inciso_scopes = [
+                    (0, occ.incisos, occ.has_unparsed_inciso, occ.has_truncation, occ.has_ocr_noise, occ.snippet)
+                ]
+                for par in occ.paragrafos:
+                    inciso_scopes.append(
+                        (par.desig, par.incisos, par.has_unparsed_inciso, par.has_truncation, par.has_ocr_noise, par.snippet)
+                    )
+
+                for par_desig, scope_incs, scope_unparsed, scope_trunc, scope_ocr, scope_snip in inciso_scopes:
+                    if scope_ocr:
+                        continue
+                    inc_seq = [inc.desig for inc in scope_incs]
+                    scope_str = _scope_label(occ.desig, par_desig)
+
+                    inc_dups = _find_dups(inc_seq)
+                    if inc_dups:
+                        aid, thm = next_id("inc_dup")
+                        achados.append(
+                            Achado(
+                                id=aid,
+                                categoria="inciso_duplicado",
+                                grau="provavel",
+                                urn_origem=meta.urn,
+                                norma_origem=label_origem,
+                                url_origem=meta.url_norma,
+                                urn_alvo=meta.urn,
+                                norma_alvo=label_origem,
+                                url_alvo=meta.url_norma,
+                                artigo=occ.desig,
+                                paragrafo=par_desig,
+                                detalhe=(
+                                    f"Inciso duplicado em {scope_str}: "
+                                    f"{', '.join(decode_inciso(d) for d in inc_dups)}"
+                                ),
+                                trecho=scope_snip,
+                                teorema=thm,
+                                payload={"sequencia": inc_seq, "duplicados": inc_dups},
+                            )
+                        )
+
+                    if not scope_unparsed and not scope_trunc and not parsed.has_truncation:
+                        for a, b in _find_bounded_gaps(inc_seq, max_step=10):
+                            aid, thm = next_id("salto_inc")
+                            achados.append(
+                                Achado(
+                                    id=aid,
+                                    categoria="salto_numeracao_inciso",
+                                    grau="provavel",
+                                    urn_origem=meta.urn,
+                                    norma_origem=label_origem,
+                                    url_origem=meta.url_norma,
+                                    urn_alvo=meta.urn,
+                                    norma_alvo=label_origem,
+                                    url_alvo=meta.url_norma,
+                                    artigo=occ.desig,
+                                    paragrafo=par_desig,
+                                    detalhe=(
+                                        f"Salto na numeração de incisos em {scope_str}: "
+                                        f"{decode_inciso(a)} seguido de {decode_inciso(b)}"
+                                    ),
+                                    trecho=scope_snip,
+                                    teorema=thm,
+                                    payload={"sequencia": inc_seq, "anterior": a, "posterior": b},
+                                )
+                            )
+
+                    # Alínea scopes: each inciso separately
+                    for inc in scope_incs:
+                        if inc.has_ocr_noise:
+                            continue
+                        ali_seq = [al.desig for al in inc.alineas]
+                        inc_scope_str = _scope_label(occ.desig, par_desig, inc.desig)
+
+                        ali_dups = _find_dups(ali_seq)
+                        if ali_dups:
+                            aid, thm = next_id("ali_dup")
+                            achados.append(
+                                Achado(
+                                    id=aid,
+                                    categoria="alinea_duplicada",
+                                    grau="provavel",
+                                    urn_origem=meta.urn,
+                                    norma_origem=label_origem,
+                                    url_origem=meta.url_norma,
+                                    urn_alvo=meta.urn,
+                                    norma_alvo=label_origem,
+                                    url_alvo=meta.url_norma,
+                                    artigo=occ.desig,
+                                    paragrafo=par_desig,
+                                    detalhe=(
+                                        f"Alínea duplicada em {inc_scope_str}: "
+                                        f"{', '.join(decode_alinea(d) for d in ali_dups)}"
+                                    ),
+                                    trecho=inc.snippet,
+                                    teorema=thm,
+                                    payload={"sequencia": ali_seq, "duplicados": ali_dups},
+                                )
+                            )
+
+                        if not inc.has_unparsed_alinea and not inc.has_truncation and not parsed.has_truncation:
+                            for a, b in _find_bounded_gaps(ali_seq, max_step=10):
+                                aid, thm = next_id("salto_ali")
+                                achados.append(
+                                    Achado(
+                                        id=aid,
+                                        categoria="salto_numeracao_alinea",
+                                        grau="provavel",
+                                        urn_origem=meta.urn,
+                                        norma_origem=label_origem,
+                                        url_origem=meta.url_norma,
+                                        urn_alvo=meta.urn,
+                                        norma_alvo=label_origem,
+                                        url_alvo=meta.url_norma,
+                                        artigo=occ.desig,
+                                        paragrafo=par_desig,
+                                        detalhe=(
+                                            f"Salto na numeração de alíneas em {inc_scope_str}: "
+                                            f"{decode_alinea(a)} seguida de {decode_alinea(b)}"
+                                        ),
+                                        trecho=inc.snippet,
+                                        teorema=thm,
+                                        payload={"sequencia": ali_seq, "anterior": a, "posterior": b},
+                                    )
+                                )
 
         # 3. Impossible calendar dates & expired deadlines at publication
         pub_int = _iso_to_int(meta.data_publicacao or meta.data)

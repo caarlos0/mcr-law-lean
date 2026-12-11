@@ -39,6 +39,18 @@ def podeAlterar (origem alvo : Hierarquia) : Bool :=
 def conflitoParagrafoUnico (ps : List Desig) : Bool :=
   ps.contains 1 && ps.any (fun p => p ≥ 100)
 
+/-- LC 95/1998, art. 10, I: artigos usam abreviatura `Art.`, ordinal até o 9º e cardinal a partir do 10. -/
+def formatacaoArtigoLC95Valida (numero : Nat) (usaPrefixoArt : Bool) (usaOrdinal : Bool) : Bool :=
+  if !usaPrefixoArt then false
+  else if numero == 0 then false
+  else if numero ≤ 9 then usaOrdinal
+  else !usaOrdinal
+
+/-- LC 95/1998, art. 10, II: artigo com um único parágrafo ativo e sem outros parágrafos numerados
+(inclusive revogados/vetados) deve usar `Parágrafo único` em vez de `§ 1º`. -/
+def paragrafoNumeradoIsolado (ativos : List Desig) (revogados : List Desig) : Bool :=
+  revogados.isEmpty && !ativos.contains 1 && ativos == [100]
+
 /-- Revogação duplicada: a mesma norma sofre segunda revogação integral em data posterior. -/
 def revogacaoDuplicada (primeira segunda : Dia) : Bool :=
   primeira != 0 && segunda != 0 && primeira < segunda
@@ -66,6 +78,15 @@ example : podeAlterar .leiOrdinaria .leiComplementar = false := by decide
 example : podeAlterar .leiComplementar .leiOrdinaria = true := by decide
 example : conflitoParagrafoUnico [1, 100, 200] = true := by decide
 example : conflitoParagrafoUnico [100, 200] = false := by decide
+example : formatacaoArtigoLC95Valida 9 true true = true := by decide
+example : formatacaoArtigoLC95Valida 10 true false = true := by decide
+example : formatacaoArtigoLC95Valida 9 true false = false := by decide
+example : formatacaoArtigoLC95Valida 10 true true = false := by decide
+example : formatacaoArtigoLC95Valida 1 false true = false := by decide
+example : paragrafoNumeradoIsolado [100] [] = true := by decide
+example : paragrafoNumeradoIsolado [1] [] = false := by decide
+example : paragrafoNumeradoIsolado [200] [100] = false := by decide
+example : paragrafoNumeradoIsolado [100, 200] [] = false := by decide
 example : revogacaoDuplicada 20100510 20150801 = true := by decide
 example : remissaoFutura 20100510 20150801 = true := by decide
 example : somaConfere 100000 [40000, 50000] = false := by decide
