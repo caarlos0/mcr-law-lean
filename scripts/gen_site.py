@@ -2572,7 +2572,7 @@ def generate_site(
               <col style="width:108px" />
               <col />
               <col style="width:105px" />
-              <col style="width:88px" />
+              <col style="width:112px" />
             </colgroup>
             <thead>
               <tr>
