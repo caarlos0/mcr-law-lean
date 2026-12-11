@@ -815,7 +815,6 @@ def analyze_corpus(
         citing_repealed = meta.urn in revogada_norma
 
         # 2. Duplicate article numbering (skip consolidated texts, double-scanned PDFs, and OCR misreads)
-        seen: set[int] = set()
         dups: list[int] = []
         mono_ordem_spans: list[tuple[int, TextSpan]] = []
         if not parsed.has_consolidated_history and not parsed.has_duplicate_scan:
@@ -850,12 +849,11 @@ def analyze_corpus(
                 mono_ordem_spans.append((desig, sp))
             mono_ordem = [d for d, _ in mono_ordem_spans]
             all_desigs = set(parsed.artigos_ordem)
-            for desig in mono_ordem:
-                n = desig // 100
-                if desig in seen and desig not in dups:
-                    if n <= 1 or ((n - 1) * 100) in all_desigs:
-                        dups.append(desig)
-                seen.add(desig)
+            dups = [
+                desig
+                for desig in _find_dups(mono_ordem)
+                if (desig // 100) <= 1 or (((desig // 100) - 1) * 100) in all_desigs
+            ]
             ordem_for_lean = mono_ordem
         else:
             ordem_for_lean = parsed.artigos_ordem

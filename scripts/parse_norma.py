@@ -459,19 +459,13 @@ def _norm_year(y1: str | None, y2: str | None) -> int | None:
     return val
 
 
-def _brl_to_centavos(val: str) -> int:
-    if "," in val:
-        reais_s, cents_s = val.split(",", 1)
-        return int(reais_s.replace(".", "")) * 100 + int(cents_s)
-    return int(val.replace(".", "")) * 100
-
-
-def _pct_to_centesimos(val: str) -> int:
-    if "," in val:
-        whole_s, frac_s = val.split(",", 1)
-        frac = int(frac_s) * 10 if len(frac_s) == 1 else int(frac_s)
-        return int(whole_s.replace(".", "")) * 100 + frac
-    return int(val.replace(".", "")) * 100
+def _ptbr_to_scaled_int(val: str) -> int:
+    whole, _, frac = val.partition(",")
+    int_part = int(whole.replace(".", ""))
+    if not frac:
+        return int_part * 100
+    frac_part = int(frac) * 10 if len(frac) == 1 else int(frac)
+    return int_part * 100 + frac_part
 
 
 def _snippet(text: str, start: int, end: int, radius: int = 80) -> str:
@@ -741,18 +735,10 @@ class ParsedNorma:
 
 def _parse_scaled_amount(raw: str) -> int | None:
     """Parse a pt-BR number into a scaled integer (2 decimal places), rejecting malformed tokens."""
-    m = _VALID_SCALED_NUM.fullmatch(raw.strip())
-    if not m:
+    cleaned = raw.strip()
+    if not _VALID_SCALED_NUM.fullmatch(cleaned):
         return None
-    whole, _, frac = raw.strip().partition(",")
-    int_part = int(whole.replace(".", ""))
-    if not frac:
-        frac_part = 0
-    elif len(frac) == 1:
-        frac_part = int(frac) * 10
-    else:
-        frac_part = int(frac)
-    return int_part * 100 + frac_part
+    return _ptbr_to_scaled_int(cleaned)
 
 
 def _normalize_fine_unit(raw: str | None) -> str | None:
@@ -1562,7 +1548,7 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
 
     # 8. Budget credit arithmetic (Lei 4.320/1964, art. 43): leaf dotações vs declared total
     for cm in RE_CREDITO_HEAD.finditer(body_text):
-        declarado = _brl_to_centavos(cm.group(1))
+        declarado = _ptbr_to_scaled_int(cm.group(1))
         if declarado <= 0:
             continue
         # Restrict block to next article heading (or 6000 chars)
@@ -1571,7 +1557,7 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
         block = body_text[cm.end() : block_end]
         # Require a matching TOTAL line so we know the full table was extracted cleanly
         tm = RE_TOTAL_LINE.search(block)
-        if not tm or _brl_to_centavos(tm.group(1)) != declarado:
+        if not tm or _ptbr_to_scaled_int(tm.group(1)) != declarado:
             continue
         table = block[: tm.start()]
         leaves = list(RE_DOTACAO_LEAF.finditer(table))
@@ -1585,7 +1571,7 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
             if len(vals) != 1:
                 clean_block = False
                 break
-            parcelas.append(_brl_to_centavos(vals[0]))
+            parcelas.append(_ptbr_to_scaled_int(vals[0]))
             parcela_spans.append(_make_span(text, line_starts, cm.end() + lm.start(), cm.end() + lm.end()))
         if clean_block and len(parcelas) >= 2:
             parsed.creditos_orcamentarios.append(
@@ -1613,7 +1599,7 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
             reais_s, cents_s = dot_amount.split(".", 1)
             numerico = int(reais_s) * 100 + int(cents_s)
         else:
-            numerico = _brl_to_centavos(m.group("br_amount"))
+            numerico = _ptbr_to_scaled_int(m.group("br_amount"))
         resolved = _resolve_currency(raw_currency, norma_date)
         if resolved is None:
             continue
@@ -1656,7 +1642,7 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
                 m.start(),
                 ParsedNumeralPair(
                     unidade="centesimos_percentuais",
-                    numerico=_pct_to_centesimos(m.group(1)),
+                    numerico=_ptbr_to_scaled_int(m.group(1)),
                     por_extenso=extenso,
                     par_original=" ".join(m.group(0).split()),
                     snippet=_snippet(articles_text, m.start(), m.end()),

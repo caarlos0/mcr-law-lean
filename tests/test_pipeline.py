@@ -41,7 +41,15 @@ from scripts.desig import (
 )
 from scripts.extract_text import has_ocr_noise, is_placeholder_text, looks_like_bad_ocr
 from scripts.gen_lean import _render_module, generate_lean
-from scripts.gen_site import CATEGORY_META, EVIDENCE_META, _fnv1a32, generate_catalog_assets, generate_site
+from scripts.gen_site import (
+    CATEGORY_META,
+    EVIDENCE_META,
+    _compact_evidence,
+    _evidence_snapshot_fingerprint,
+    _fnv1a32,
+    generate_catalog_assets,
+    generate_site,
+)
 from scripts.parse_norma import parse_norma_text
 from scripts.run_mcr import emit_and_verify_outputs
 from scripts.sources.sapl import NormaMeta, save_catalog, save_votacoes_cache
@@ -249,12 +257,40 @@ Art. 3º Esta lei entra em vigor na data de sua publicação.
 
             node = shutil.which("node")
             if node:
-                m = re.search(r"<script>\n(.*?)\n  </script>", html, re.S)
-                self.assertIsNotNone(m)
-                js_file = root / "dashboard.js"
-                js_file.write_text(m.group(1), encoding="utf-8")
-                res = subprocess.run([node, "--check", str(js_file)], capture_output=True, text=True)
-                self.assertEqual(res.returncode, 0, res.stderr)
+                theme_m = re.search(r'<script id="theme-init">\n(.*?)\n  </script>', html, re.S)
+                self.assertIsNotNone(theme_m)
+                app_m = re.search(r"<script>\n(.*?)\n  </script>", html, re.S)
+                self.assertIsNotNone(app_m)
+                for name, script_src in (("theme-init.js", theme_m.group(1)), ("dashboard.js", app_m.group(1))):
+                    js_file = root / name
+                    js_file.write_text(script_src, encoding="utf-8")
+                    res = subprocess.run([node, "--check", str(js_file)], capture_output=True, text=True)
+                    self.assertEqual(res.returncode, 0, res.stderr)
+
+    def test_evidence_snapshot_fingerprint_ignores_invalid_or_missing_source_ids(self) -> None:
+        valid_ev = {
+            "tipo_fonte": "texto_extraido",
+            "source_id": 42,
+            "sha256": "abc123",
+            "inicio": 10,
+            "fim": 25,
+        }
+        invalid_evs = [
+            {"tipo_fonte": "texto_extraido", "source_id": True, "sha256": "x", "inicio": 1, "fim": 2},
+            {"tipo_fonte": "texto_extraido", "source_id": 0, "sha256": "x", "inicio": 1, "fim": 2},
+            {"tipo_fonte": "texto_extraido", "source_id": -5, "sha256": "x", "inicio": 1, "fim": 2},
+            {"tipo_fonte": "texto_extraido", "source_id": "42", "sha256": "x", "inicio": 1, "fim": 2},
+            {"tipo_fonte": "texto_extraido", "sha256": "x", "inicio": 1, "fim": 2},
+            {"tipo_fonte": "catalogo_sapl", "source_id": 42, "sha256": "x", "inicio": 1, "fim": 2},
+        ]
+        row_only_valid = [{"id": "MCR-1", "evidencias": _compact_evidence([valid_ev])}]
+        row_with_invalids = [{"id": "MCR-1", "evidencias": _compact_evidence([valid_ev, *invalid_evs])}]
+        self.assertEqual(
+            _evidence_snapshot_fingerprint(row_with_invalids),
+            _evidence_snapshot_fingerprint(row_only_valid),
+        )
+        expected = hashlib.sha256(b"MCR-1|0|42|abc123|10|25\n").hexdigest()[:12]
+        self.assertEqual(_evidence_snapshot_fingerprint(row_only_valid), expected)
 
     def test_lean_files_have_no_sorry(self) -> None:
         repo_root = Path(__file__).resolve().parent.parent
@@ -1296,15 +1332,6 @@ III - terceiro.
             self.assertIn("parseAuditLawId", html)
             self.assertIn("applyHashRoute", html)
 
-            node = shutil.which("node")
-            if node:
-                m = re.search(r"<script>\n(.*?)\n  </script>", html, re.S)
-                self.assertIsNotNone(m)
-                js_file = root / "dashboard.js"
-                js_file.write_text(m.group(1), encoding="utf-8")
-                res = subprocess.run([node, "--check", str(js_file)], capture_output=True, text=True)
-                self.assertEqual(res.returncode, 0, res.stderr)
-
     def test_evidence_spans_hashes_and_catalog_pointers(self) -> None:
         lc_base = NormaMeta(
             urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:2010-05-10;10",
@@ -1777,15 +1804,6 @@ III - terceiro.
             self.assertIn('base === "inicio"', html)
             self.assertIn('base === "catalogo"', html)
             self.assertIn('if (activeView === "home") return;', html)
-
-            node = shutil.which("node")
-            if node:
-                m = re.search(r"<script>\n(.*?)\n  </script>", html, re.S)
-                self.assertIsNotNone(m)
-                js_file = root / "dashboard.js"
-                js_file.write_text(m.group(1), encoding="utf-8")
-                res = subprocess.run([node, "--check", str(js_file)], capture_output=True, text=True)
-                self.assertEqual(res.returncode, 0, res.stderr)
 
     def test_back_from_catalog_closes_law_modal(self) -> None:
         node = shutil.which("node")
@@ -2646,15 +2664,6 @@ assert.equal(getEl("modal-findings").hidden, true);
             media_480 = re.search(r"@media\s*\(max-width:\s*480px\)\s*\{(.*?)\n    \}", html, re.S)
             self.assertIsNotNone(media_480)
             self.assertIn("grid-column: 1 / -1; grid-row: 2;", media_480.group(1))
-
-            node = shutil.which("node")
-            if node:
-                m = re.search(r"<script>\n(.*?)\n  </script>", html, re.S)
-                self.assertIsNotNone(m)
-                js_file = root / "dashboard.js"
-                js_file.write_text(m.group(1), encoding="utf-8")
-                res = subprocess.run([node, "--check", str(js_file)], capture_output=True, text=True)
-                self.assertEqual(res.returncode, 0, res.stderr)
 
     def test_combined_year_chart_behavior(self) -> None:
         node = shutil.which("node")
@@ -4734,15 +4743,6 @@ class TestNegativeControlsAndEvidence(unittest.TestCase):
             for _, f in union_findings:
                 self.assertEqual(rows_by_id[f.id]["evidencia"], "structurally_checked")
                 self.assertIn("BrLaw/Achados/Mcr.lean#L", rows_by_id[f.id]["url_prova"])
-
-            node = shutil.which("node")
-            if node:
-                m = re.search(r"<script>\n(.*?)\n  </script>", html, re.S)
-                self.assertIsNotNone(m)
-                js_file = root / "dashboard.js"
-                js_file.write_text(m.group(1), encoding="utf-8")
-                res = subprocess.run([node, "--check", str(js_file)], capture_output=True, text=True)
-                self.assertEqual(res.returncode, 0, res.stderr)
 
     def test_gen_lean_rejects_unknown_category_and_duplicate_theorem(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
