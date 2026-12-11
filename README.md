@@ -4,6 +4,16 @@ Lean 4 formal verification for the municipal laws of Marechal Cândido Rondon (P
 
 Adapts the approach of [`dg996/dvns-law`](https://github.com/dg996/dvns-law) and [`lexifina/lean-us-law`](https://github.com/lexifina/lean-us-law).
 
+## From PDFs to auditable findings
+
+![Six stages from SAPL PDFs and metadata to public findings: extract text or use OCR, parse, check objective rules with evidence, and optionally verify encoded propositions in Lean.](docs/pipeline-infographic.png)
+
+[Editable SVG](docs/pipeline-infographic.svg)
+
+Dashed lines mark two direct paths: catalog metadata checks that do not require PDF text extraction, and structural findings published to the dashboard without running the Lean 4 kernel gate (`task analyze -- --verify-lean` promotes rows to `kernel_verified` only after `lake build` succeeds on the exact generated modules).
+
+Real example from the cached text snapshot of LO 2157/1989 ([SAPL record 12952](https://sapl.marechalcandidorondon.pr.leg.br/norma/12952), line 145): the extracted quote `31 de novembro de 1989` feeds a `DataExtraidaConfere` proposition where Lean checks both that the cached quote decodes to `(31, 11, 1989)` (`decodificarDataExtenso`) and that November has no day 31 (`dataValida 31 11 1989 = false`). Neither check authenticates the official PDF, OCR output, or SAPL metadata; confirming those still requires inspecting the source. See [Source evidence and proof scope](#source-evidence-and-proof-scope).
+
 ## Requirements
 
 - [elan](https://github.com/leanprover/elan) (Lean 4.36.0, stdlib only)

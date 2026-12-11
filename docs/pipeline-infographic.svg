@@ -1,0 +1,146 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+     viewBox="0 0 960 348"
+     width="960"
+     height="348"
+     role="img"
+     aria-labelledby="pipeline-desktop-title pipeline-desktop-desc"
+     data-figure="pipeline-infographic">
+  <title id="pipeline-desktop-title">Pipeline em seis etapas do SAPL ao painel público</title>
+  <desc id="pipeline-desktop-desc">Fluxo em seis etapas: 01 SAPL (PDFs e metadados da Câmara Municipal), 02 Extração de texto (texto do PDF ou OCR quando necessário), 03 Parser estrutural (artigos, referências e datas), 04 Regras e evidências (checagens objetivas com trechos e hashes), 05 Kernel do Lean 4 (prova da proposição quando habilitada) e 06 Painel público (achados, fontes e status da verificação). Duas linhas tracejadas mostram caminhos diretos: metadados do SAPL direto às regras e saída estrutural de regras direto ao painel sem verificação no Lean.</desc>
+  <style>
+    .pl-bg {
+      fill: #FCF9F3;
+    }
+    .pl-card {
+      fill: #FFFCF6;
+      stroke: #816E5E;
+      stroke-width: 1.5;
+    }
+    .pl-chip {
+      fill: #F1D9CE;
+    }
+    .pl-chip-num {
+      fill: #853F2E;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+      font-size: 14px;
+      font-weight: 600;
+    }
+    .pl-title {
+      fill: #24211C;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+      font-size: 18px;
+      font-weight: 600;
+    }
+    .pl-detail {
+      fill: #51483D;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+      font-size: 16px;
+      font-weight: 400;
+    }
+    .pl-edge {
+      fill: none;
+      stroke: #853F2E;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .pl-edge-bypass {
+      stroke-dasharray: 6 4;
+    }
+    .pl-arrow {
+      fill: #853F2E;
+    }
+    .pl-bypass-label {
+      fill: #853F2E;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+      font-size: 13px;
+      font-weight: 600;
+    }
+  </style>
+  <defs>
+    <marker id="pl-desktop-arrow" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+      <path class="pl-arrow" d="M0 0 L8 4 L0 8 Z" />
+    </marker>
+  </defs>
+
+  <g data-layer="background">
+    <rect class="pl-bg" x="0" y="0" width="960" height="348" />
+  </g>
+
+  <g data-layer="connectors">
+    <path class="pl-edge" d="M304 72 H339" marker-end="url(#pl-desktop-arrow)" />
+    <path class="pl-edge" d="M616 72 H651" marker-end="url(#pl-desktop-arrow)" />
+    <path class="pl-edge" d="M792 112 V185" marker-end="url(#pl-desktop-arrow)" />
+    <path class="pl-edge" d="M656 230 H621" marker-end="url(#pl-desktop-arrow)" />
+    <path class="pl-edge" d="M344 230 H309" marker-end="url(#pl-desktop-arrow)" />
+    <path class="pl-edge pl-edge-bypass" d="M168 112 V146 H782 V185" marker-end="url(#pl-desktop-arrow)" />
+    <path class="pl-edge pl-edge-bypass" d="M792 270 V306 H168 V275" marker-end="url(#pl-desktop-arrow)" />
+  </g>
+
+  <g data-layer="nodes">
+    <rect class="pl-card" x="32" y="32" width="272" height="80" rx="12" />
+    <rect class="pl-chip" x="48" y="42" width="28" height="22" rx="6" />
+
+    <rect class="pl-card" x="344" y="32" width="272" height="80" rx="12" />
+    <rect class="pl-chip" x="360" y="42" width="28" height="22" rx="6" />
+
+    <rect class="pl-card" x="656" y="32" width="272" height="80" rx="12" />
+    <rect class="pl-chip" x="672" y="42" width="28" height="22" rx="6" />
+
+    <rect class="pl-card" x="656" y="190" width="272" height="80" rx="12" />
+    <rect class="pl-chip" x="672" y="200" width="28" height="22" rx="6" />
+
+    <rect class="pl-card" x="344" y="190" width="272" height="80" rx="12" />
+    <rect class="pl-chip" x="360" y="200" width="28" height="22" rx="6" />
+
+    <rect class="pl-card" x="32" y="190" width="272" height="80" rx="12" />
+    <rect class="pl-chip" x="48" y="200" width="28" height="22" rx="6" />
+  </g>
+
+  <g data-layer="labels">
+    <text class="pl-chip-num" x="62" y="58" text-anchor="middle">01</text>
+    <text class="pl-title" x="84" y="58">SAPL</text>
+    <text class="pl-detail" x="48" y="81">
+      <tspan x="48" y="81">PDFs e metadados</tspan>
+      <tspan x="48" y="100">da Câmara Municipal</tspan>
+    </text>
+
+    <text class="pl-chip-num" x="374" y="58" text-anchor="middle">02</text>
+    <text class="pl-title" x="396" y="58">Extração de texto</text>
+    <text class="pl-detail" x="360" y="81">
+      <tspan x="360" y="81">Texto do PDF ou OCR</tspan>
+      <tspan x="360" y="100">quando necessário</tspan>
+    </text>
+
+    <text class="pl-chip-num" x="686" y="58" text-anchor="middle">03</text>
+    <text class="pl-title" x="708" y="58">Parser estrutural</text>
+    <text class="pl-detail" x="672" y="81">
+      <tspan x="672" y="81">Artigos, referências</tspan>
+      <tspan x="672" y="100">e datas</tspan>
+    </text>
+
+    <text class="pl-chip-num" x="686" y="216" text-anchor="middle">04</text>
+    <text class="pl-title" x="708" y="216">Regras e evidências</text>
+    <text class="pl-detail" x="672" y="239">
+      <tspan x="672" y="239">Checagens objetivas</tspan>
+      <tspan x="672" y="258">com trechos e hashes</tspan>
+    </text>
+
+    <text class="pl-chip-num" x="374" y="216" text-anchor="middle">05</text>
+    <text class="pl-title" x="396" y="216">Kernel do Lean 4</text>
+    <text class="pl-detail" x="360" y="239">
+      <tspan x="360" y="239">Prova da proposição</tspan>
+      <tspan x="360" y="258">quando habilitada</tspan>
+    </text>
+
+    <text class="pl-chip-num" x="62" y="216" text-anchor="middle">06</text>
+    <text class="pl-title" x="84" y="216">Painel público</text>
+    <text class="pl-detail" x="48" y="239">
+      <tspan x="48" y="239">Achados, fontes</tspan>
+      <tspan x="48" y="258">e status da verificação</tspan>
+    </text>
+
+    <text class="pl-bypass-label" x="182" y="138">Metadados direto às regras</text>
+    <text class="pl-bypass-label" x="380" y="331">Sem verificação no Lean</text>
+  </g>
+</svg>

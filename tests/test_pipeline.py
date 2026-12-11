@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 from dataclasses import asdict
 import hashlib
+from html import unescape as html_unescape
 from html.parser import HTMLParser
 import json
 import os
@@ -2083,8 +2084,87 @@ III - terceiro.
             idx_home_stats = home_html.index('id="home-stats"')
             idx_home_leg = home_html.index('id="home-legislature-panel"')
             idx_home_about = home_html.index('id="home-about"')
+            idx_home_pipeline = home_html.index('id="home-pipeline"')
+            idx_home_explanations = home_html.index('id="home-explanations"')
             self.assertLess(idx_home_stats, idx_home_leg)
             self.assertLess(idx_home_leg, idx_home_about)
+            self.assertLess(idx_home_about, idx_home_pipeline)
+            self.assertLess(idx_home_pipeline, idx_home_explanations)
+            self.assertEqual(home_html.count('id="home-pipeline"'), 1)
+
+            pipeline_match = re.search(
+                r'<section class="home-pipeline" id="home-pipeline"[^>]*>(.*?)</section>',
+                home_html,
+                re.S,
+            )
+            self.assertIsNotNone(pipeline_match)
+            pipeline_html = pipeline_match.group(1)
+            self.assertIn("Como o pipeline funciona", pipeline_html)
+            self.assertIn("As linhas tracejadas mostram caminhos sem extração de PDF ou sem verificação no Lean.", pipeline_html)
+            self.assertIn("O Lean verifica a proposição codificada.", pipeline_html)
+            self.assertIn("LO 2157/1989", pipeline_html)
+            self.assertIn("linha 145 do texto extraído", pipeline_html)
+            self.assertIn("31 de novembro de 1989", pipeline_html)
+            self.assertIn("novembro não tem dia 31.", pipeline_html)
+            self.assertIn(
+                '<a href="https://sapl.marechalcandidorondon.pr.leg.br/norma/12952" target="_blank" rel="noopener noreferrer">Consultar norma no SAPL</a>',
+                pipeline_html,
+            )
+            self.assertIn(
+                '<a id="home-pipeline-audit-link" href="#auditoria">Ver achados na auditoria</a>',
+                pipeline_html,
+            )
+            self.assertNotIn("kernel_verified", pipeline_html)
+            self.assertNotIn("verificada pelo Lean", pipeline_html)
+            decoded_pipeline = html_unescape(pipeline_html)
+            self.assertNotIn("\u2192", pipeline_html)
+            self.assertNotIn("\u2197", pipeline_html)
+            self.assertNotIn("\u2192", decoded_pipeline)
+            self.assertNotIn("\u2197", decoded_pipeline)
+
+            svg_ns = {"svg": "http://www.w3.org/2000/svg"}
+            pipeline_svgs = re.findall(r"<svg\b[^>]*>.*?</svg>", pipeline_html, re.S)
+            self.assertEqual(len(pipeline_svgs), 2)
+            expected_titles = [
+                "SAPL",
+                "Extração de texto",
+                "Parser estrutural",
+                "Regras e evidências",
+                "Kernel do Lean 4",
+                "Painel público",
+            ]
+            seen_ids: set[str] = set()
+            for svg_raw in pipeline_svgs:
+                self.assertNotRegex(svg_raw, r"(?:fill|stroke)\s*=\s*['\"]#")
+                self.assertNotIn("<style", svg_raw)
+                root_el = ET.fromstring(svg_raw)
+                self.assertEqual(root_el.attrib.get("role"), "img")
+                labelled_by = (root_el.attrib.get("aria-labelledby") or "").split()
+                self.assertEqual(len(labelled_by), 2)
+                local_ids = {
+                    el.attrib["id"]
+                    for el in root_el.iter()
+                    if "id" in el.attrib
+                }
+                for ref_id in labelled_by:
+                    self.assertIn(ref_id, local_ids)
+                    self.assertNotIn(ref_id, seen_ids)
+                    seen_ids.add(ref_id)
+                marker_ids = {
+                    el.attrib["id"]
+                    for el in root_el.findall(".//svg:marker", svg_ns)
+                    if "id" in el.attrib
+                }
+                self.assertTrue(marker_ids)
+                for path_el in root_el.findall(".//svg:path[@marker-end]", svg_ns):
+                    m_ref = re.fullmatch(r"url\(#([^)]+)\)", path_el.attrib["marker-end"])
+                    self.assertIsNotNone(m_ref)
+                    self.assertIn(m_ref.group(1), marker_ids)
+                titles = [
+                    "".join(el.itertext()).strip()
+                    for el in root_el.findall(".//svg:text[@class='pl-title']", svg_ns)
+                ]
+                self.assertEqual(titles, expected_titles)
             self.assertIn('<h2 class="panel-title" id="home-legislature-title">Achados por legislatura</h2>', home_html)
             self.assertIn('id="home-legislature-chart"', home_html)
             self.assertNotIn('id="home-legislature-metric-total"', home_html)
@@ -4017,6 +4097,334 @@ const plain = v => JSON.parse(JSON.stringify(v));
             # Combined year chart preserves hatch pattern and secondary token for colorblind safety
             self.assertIn('id="laws-hatch"', html)
             self.assertIn("var(--chart-secondary)", html)
+
+            # Pipeline SVG classes use existing theme tokens and container-query responsive switching
+            self.assertRegex(css, r"@container\s+home-pipeline\s*\(min-width:\s*700px\)")
+            for pl_selector, expected_var in (
+                (r"\.pl-bg", "var(--bg)"),
+                (r"\.pl-card", "var(--surface)"),
+                (r"\.pl-chip", "var(--accent-soft)"),
+                (r"\.pl-chip-num", "var(--accent)"),
+                (r"\.pl-title", "var(--text)"),
+                (r"\.pl-detail", "var(--text-secondary)"),
+                (r"\.pl-edge", "var(--accent)"),
+                (r"\.pl-arrow", "var(--accent)"),
+                (r"\.pl-bypass-label", "var(--accent)"),
+            ):
+                pl_match = re.search(rf"{pl_selector}\s*\{{([^}}]*)\}}", css)
+                self.assertIsNotNone(pl_match, f"Missing CSS rule for {pl_selector}")
+                self.assertIn(expected_var, pl_match.group(1))
+                self.assertNotRegex(pl_match.group(1), r"#[0-9a-fA-F]{3,8}")
+
+    def test_readme_pipeline_assets(self) -> None:
+        repo_root = Path(__file__).resolve().parents[1]
+        svg_path = repo_root / "docs" / "pipeline-infographic.svg"
+        png_path = repo_root / "docs" / "pipeline-infographic.png"
+        readme_path = repo_root / "README.md"
+
+        self.assertTrue(svg_path.is_file(), f"Missing {svg_path}")
+        self.assertTrue(png_path.is_file(), f"Missing {png_path}")
+
+        svg_ns = {"svg": "http://www.w3.org/2000/svg"}
+        svg_root = ET.fromstring(svg_path.read_text(encoding="utf-8"))
+        self.assertEqual(svg_root.attrib.get("viewBox"), "0 0 960 348")
+        title_el = svg_root.find("svg:title", svg_ns)
+        desc_el = svg_root.find("svg:desc", svg_ns)
+        self.assertIsNotNone(title_el)
+        self.assertIsNotNone(desc_el)
+        self.assertTrue((title_el.text or "").strip())
+        self.assertTrue((desc_el.text or "").strip())
+
+        def _extract_stages(el: ET.Element) -> list[tuple[str, list[str]]]:
+            titles = [
+                "".join(t.itertext()).strip()
+                for t in el.findall(".//svg:text[@class='pl-title']", svg_ns)
+            ]
+            details = [
+                ["".join(sp.itertext()).strip() for sp in d.findall("svg:tspan", svg_ns)]
+                for d in el.findall(".//svg:text[@class='pl-detail']", svg_ns)
+            ]
+            self.assertEqual(len(titles), 6)
+            self.assertEqual(len(details), 6)
+            return list(zip(titles, details))
+
+        standalone_stages = _extract_stages(svg_root)
+        from scripts.gen_site import _load_pipeline_desktop_svg, _render_pipeline_mobile_svg
+
+        desktop_stages = _extract_stages(ET.fromstring(_load_pipeline_desktop_svg()))
+        mobile_stages = _extract_stages(ET.fromstring(_render_pipeline_mobile_svg()))
+        self.assertEqual(desktop_stages, standalone_stages)
+        self.assertEqual(mobile_stages, standalone_stages)
+
+        png_bytes = png_path.read_bytes()
+        self.assertEqual(png_bytes[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertEqual(png_bytes[12:16], b"IHDR")
+        width, height = struct.unpack(">II", png_bytes[16:24])
+        self.assertEqual((width, height), (1920, 696))
+
+        readme = readme_path.read_text(encoding="utf-8")
+        img_match = re.search(r"!\[([^\]]+)\]\((docs/pipeline-infographic\.png)\)", readme)
+        self.assertIsNotNone(img_match)
+        self.assertGreaterEqual(len(img_match.group(1).strip()), 30)
+        self.assertIn("(docs/pipeline-infographic.svg)", readme)
+        self.assertIn("(#source-evidence-and-proof-scope)", readme)
+        self.assertIn("DataExtraidaConfere", readme)
+        self.assertIn("decodificarDataExtenso", readme)
+        self.assertIn("dataValida 31 11 1989 = false", readme)
+
+    def test_home_pipeline_example_audit_link_clears_stale_search(self) -> None:
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            res_dir = root / "resultados"
+            res_dir.mkdir(parents=True)
+            docs_dir = root / "docs"
+
+            achados = [
+                {
+                    "id": "MCR-00001",
+                    "categoria": "remissao_norma_revogada",
+                    "grau": "certo",
+                    "urn_origem": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-01-10;100",
+                    "norma_origem": "LO 100/2020",
+                    "url_origem": "https://sapl.marechalcandidorondon.pr.leg.br/norma/1001",
+                    "norma_alvo": "LO 10/2010",
+                    "url_alvo": "https://sapl.marechalcandidorondon.pr.leg.br/norma/10",
+                    "detalhe": "Cita norma revogada",
+                    "trecho": "Art. 1º Aplica-se a Lei 10/2010.",
+                    "teorema": "thm_1",
+                },
+                {
+                    "id": "MCR-01607",
+                    "categoria": "data_impossivel",
+                    "grau": "certo",
+                    "urn_origem": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:1989-11-30;2157",
+                    "norma_origem": "LO 2157/1989",
+                    "url_origem": "https://sapl.marechalcandidorondon.pr.leg.br/norma/12952",
+                    "norma_alvo": "LO 2157/1989",
+                    "url_alvo": "https://sapl.marechalcandidorondon.pr.leg.br/norma/12952",
+                    "detalhe": "Data inexistente: 31/11/1989",
+                    "trecho": "em 31 de novembro de 1989.",
+                    "teorema": "data_imp_01607",
+                    "evidencias": [
+                        {
+                            "papel": "data_citada",
+                            "tipo_fonte": "texto_extraido",
+                            "source_id": 12952,
+                            "url": "https://sapl.marechalcandidorondon.pr.leg.br/norma/12952",
+                            "snapshot": "txt/12952.txt",
+                            "sha256": "ece34b8a1f07fc07c98a832c16310745df4607b73d51728624e18c6ff6f3a201",
+                            "trecho_exato": "31 de novembro de 1989",
+                            "inicio": 5651,
+                            "fim": 5673,
+                            "linha_inicio": 145,
+                            "linha_fim": 145,
+                        }
+                    ],
+                },
+            ]
+            resumo = {
+                "normas_no_catalogo": 2,
+                "normas_com_texto": 2,
+                "normas_revogadas_detectadas": 1,
+                "total_achados": 2,
+                "revogadas": {},
+            }
+            (res_dir / "achados.json").write_text(json.dumps(achados), encoding="utf-8")
+            (res_dir / "resumo.json").write_text(json.dumps(resumo), encoding="utf-8")
+            data_dir = root / "data" / "mcr"
+            data_dir.mkdir(parents=True)
+            catalog = [
+                {
+                    "source_id": 12952,
+                    "urn": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:1989-11-30;2157",
+                    "tipo_sigla": "LO",
+                    "numero": "2157",
+                    "ano": 1989,
+                    "data": "1989-11-30",
+                    "ementa": "Lei Ordinária 2157/1989.",
+                    "url_norma": "https://sapl.marechalcandidorondon.pr.leg.br/norma/12952",
+                    "url_pdf": "https://sapl.marechalcandidorondon.pr.leg.br/norma/12952.pdf",
+                }
+            ]
+            (data_dir / "catalog.json").write_text(json.dumps(catalog), encoding="utf-8")
+
+            no_cat_html = docs_dir / "no-cat.html"
+            generate_site(res_dir, no_cat_html, data_dir=root / "missing-data")
+            self.assertIn(
+                '<a id="home-pipeline-audit-link" href="#auditoria?categoria=data_impossivel&amp;tipo=LO&amp;ano=1989">Ver achados na auditoria</a>',
+                no_cat_html.read_text(encoding="utf-8"),
+            )
+
+            out_html = docs_dir / "index.html"
+            generate_site(res_dir, out_html, data_dir=data_dir)
+            html = out_html.read_text(encoding="utf-8")
+
+            link_match = re.search(
+                r'<a id="home-pipeline-audit-link" href="([^"]+)">Ver achados na auditoria</a>',
+                html,
+            )
+            self.assertIsNotNone(link_match)
+            scoped_href = link_match.group(1)
+            self.assertEqual(scoped_href, "#auditoria?lei=12952&amp;categoria=data_impossivel")
+            scoped_hash = html_unescape(scoped_href)
+
+            data_match = re.search(
+                r'<script id="law-data" type="application/json">(.*?)</script>',
+                html,
+                re.S,
+            )
+            self.assertIsNotNone(data_match)
+            law_data_json = data_match.group(1)
+
+            script_match = re.search(r"<script>(.*)</script>", html, re.S)
+            self.assertIsNotNone(script_match)
+            js_code = script_match.group(1)
+
+            harness = f"""
+const assert = require("assert");
+const vm = require("vm");
+
+class FakeEl {{
+  constructor(id, tag = "DIV") {{
+    this.id = id;
+    this.tagName = tag;
+    this.style = {{}};
+    this.dataset = {{}};
+    this.attributes = new Map();
+    this.listeners = new Map();
+    this.children = [];
+    this.value = "";
+    this.textContent = "";
+    this.innerHTML = "";
+    this.hidden = false;
+    this.open = false;
+    this.classList = {{
+      _set: new Set(),
+      add(...xs) {{ xs.forEach(x => this._set.add(x)); }},
+      remove(...xs) {{ xs.forEach(x => this._set.delete(x)); }},
+      toggle(x, f) {{ if (f === undefined ? !this._set.has(x) : f) this._set.add(x); else this._set.delete(x); }},
+      contains(x) {{ return this._set.has(x); }},
+    }};
+  }}
+  addEventListener(type, fn) {{
+    if (!this.listeners.has(type)) this.listeners.set(type, []);
+    this.listeners.get(type).push(fn);
+  }}
+  dispatchEvent(type, ev = {{}}) {{
+    const event = Object.assign({{ target: this, currentTarget: this, preventDefault() {{}} }}, ev);
+    for (const fn of this.listeners.get(type) || []) fn(event);
+  }}
+  setAttribute(k, v) {{ this.attributes.set(k, String(v)); }}
+  getAttribute(k) {{ return this.attributes.has(k) ? this.attributes.get(k) : null; }}
+  removeAttribute(k) {{ this.attributes.delete(k); }}
+  querySelector() {{ return null; }}
+  querySelectorAll() {{ return []; }}
+  appendChild(c) {{ this.children.push(c); return c; }}
+  scrollIntoView() {{}}
+  focus() {{}}
+  close() {{ this.open = false; }}
+  showModal() {{ this.open = true; }}
+}}
+
+const els = new Map();
+function getEl(id, tag = "DIV") {{
+  if (!els.has(id)) els.set(id, new FakeEl(id, tag));
+  return els.get(id);
+}}
+for (const id of ["q", "law-q"]) getEl(id, "INPUT");
+getEl("law-data", "SCRIPT").textContent = {json.dumps(law_data_json)};
+for (const id of ["audit-cat", "audit-sev", "audit-tipo", "audit-ano", "law-tema", "law-tipo", "law-ano", "law-status", "law-sort"]) getEl(id, "SELECT");
+for (const id of ["law-modal"]) getEl(id, "DIALOG");
+
+const winListeners = new Map();
+const docListeners = new Map();
+const loc = {{ hash: "#auditoria" }};
+const sandbox = {{
+  console,
+  URLSearchParams,
+  Map,
+  Set,
+  Number,
+  String,
+  Array,
+  Object,
+  Math,
+  Date,
+  RegExp,
+  JSON,
+  Promise,
+  setTimeout,
+  clearTimeout,
+  requestAnimationFrame: fn => fn(0),
+  location: loc,
+  history: {{
+    replaceState(_s, _t, u) {{ if (typeof u === "string" && u.startsWith("#")) loc.hash = u; }},
+    pushState(_s, _t, u) {{ if (typeof u === "string" && u.startsWith("#")) loc.hash = u; }},
+  }},
+  window: {{
+    addEventListener(type, fn) {{
+      if (!winListeners.has(type)) winListeners.set(type, []);
+      winListeners.get(type).push(fn);
+    }},
+    dispatchEvent(type) {{
+      for (const fn of winListeners.get(type) || []) fn({{}});
+    }},
+    matchMedia: () => ({{ matches: false, addEventListener() {{}} }}),
+    scrollTo() {{}},
+    innerWidth: 1200,
+  }},
+  document: {{
+    getElementById(id) {{ return getEl(id); }},
+    querySelector() {{ return null; }},
+    querySelectorAll() {{ return []; }},
+    createElement(tag) {{ return new FakeEl("", tag.toUpperCase()); }},
+    addEventListener(type, fn) {{
+      if (!docListeners.has(type)) docListeners.set(type, []);
+      docListeners.get(type).push(fn);
+    }},
+    activeElement: null,
+  }},
+}};
+sandbox.globalThis = sandbox;
+vm.createContext(sandbox);
+vm.runInContext({json.dumps(js_code)}, sandbox);
+
+// 1. Enter a nonmatching search in Audit -> 0 findings
+const qEl = getEl("q");
+qEl.value = "termo-sem-correspondencia-xyz";
+qEl.dispatchEvent("input", {{ target: qEl }});
+assert.equal(getEl("match-count").textContent, "0 / 2");
+assert.doesNotMatch(getEl("tbody").innerHTML, /31 de novembro de 1989/);
+
+// 2. Return to Home
+loc.hash = "#inicio";
+sandbox.window.dispatchEvent("hashchange");
+assert.equal(getEl("view-home").style.display, "");
+assert.equal(getEl("view-audit").style.display, "none");
+
+// 3. Follow the pipeline example's scoped Audit link
+loc.hash = {json.dumps(scoped_hash)};
+sandbox.window.dispatchEvent("hashchange");
+assert.equal(getEl("view-audit").style.display, "");
+assert.equal(qEl.value, "");
+assert.equal(getEl("match-count").textContent, "1 / 2");
+assert.match(getEl("tbody").innerHTML, /31 de novembro de 1989/);
+assert.match(getEl("tbody").innerHTML, /LO 2157\\/1989/);
+assert.doesNotMatch(getEl("tbody").innerHTML, /MCR-99999/);
+"""
+            harness_path = root / "harness.js"
+            harness_path.write_text(harness, encoding="utf-8")
+            res = subprocess.run(
+                [node, str(harness_path)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, f"Node harness failed:\n{res.stderr}\n{res.stdout}")
 
     def test_auditoria_dropdown_filters_theme_skeleton_and_countup(self) -> None:
         node = shutil.which("node")
