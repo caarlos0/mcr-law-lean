@@ -180,10 +180,13 @@ def main() -> None:
 
     print("[3/4] Analyzing corpus...", flush=True)
     quorum_config = load_quorum_config(Path(args.quorum_config)) if args.quorum_config else None
+    quorum_config_source = Path(args.quorum_config).name if args.quorum_config else None
+    votacoes_source: str | None = None
     votacoes_bundle: dict | None = None
     quorum_report: dict | None = None
     if quorum_config is not None:
         votacoes_path = Path(args.votacoes) if args.votacoes else (data_dir / "votacoes.json")
+        votacoes_source = votacoes_path.name
         if args.fetch_votacoes:
             selected_materias = select_materia_ids_for_quorum(catalog, quorum_config)
             print(
@@ -203,6 +206,8 @@ def main() -> None:
         parsed_by_urn,
         quorum_config=quorum_config,
         votacoes=votacoes_bundle,
+        quorum_config_source=quorum_config_source,
+        votacoes_source=votacoes_source,
     )
     counts["sem_url_pdf"] = sum(1 for m in catalog if not m.url_pdf)
     summary["extracao"] = counts

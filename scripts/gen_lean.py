@@ -64,6 +64,10 @@ def _tipo_fonte_lean(tipo_fonte: str) -> str:
         return ".textoExtraido"
     if tipo_fonte == "catalogo_sapl":
         return ".catalogoSapl"
+    if tipo_fonte == "votacao_sapl":
+        return ".votacaoSapl"
+    if tipo_fonte == "config_quorum":
+        return ".configQuorum"
     raise ValueError(f"Unsupported tipo_fonte: {tipo_fonte!r}")
 
 
@@ -324,26 +328,20 @@ def generate_lean(
 ) -> int:
     """Generate BrLaw/Achados/<module_name>[NNN].lean and update BrLaw/Achados.lean."""
     achados = json.loads(achados_path.read_text(encoding="utf-8"))
-    out_dir = repo_root / "BrLaw" / "Achados"
-    out_dir.mkdir(parents=True, exist_ok=True)
 
-    for old in out_dir.glob(f"{module_name}*.lean"):
-        old.unlink()
-
-    modules: list[str] = []
+    # Render and validate all modules in memory before mutating any generated files.
+    rendered_modules: list[tuple[str, str]] = []
     total = 0
 
     if len(achados) <= shard_size:
         content, n = _render_module(module_name, achados)
-        (out_dir / f"{module_name}.lean").write_text(content, encoding="utf-8")
-        modules.append(module_name)
+        rendered_modules.append((module_name, content))
         total += n
     else:
         for idx in range(0, len(achados), shard_size):
             shard_mod = f"{module_name}{(idx // shard_size) + 1:03d}"
             content, n = _render_module(shard_mod, achados[idx : idx + shard_size])
-            (out_dir / f"{shard_mod}.lean").write_text(content, encoding="utf-8")
-            modules.append(shard_mod)
+            rendered_modules.append((shard_mod, content))
             total += n
 
     faixas_path = achados_path.parent / "faixas_multa.json"
@@ -352,9 +350,9 @@ def generate_lean(
         witness_mod = f"{module_name}Faixas"
         witness_content, witness_n = _render_fine_witnesses(witness_mod, fine_audit)
         if witness_n > 0:
-            (out_dir / f"{witness_mod}.lean").write_text(witness_content, encoding="utf-8")
-            modules.append(witness_mod)
+            rendered_modules.append((witness_mod, witness_content))
 
+    modules = [mod for mod, _ in rendered_modules]
     root_lines = [
         "import BrLaw.Model",
         "import BrLaw.Texto",
@@ -366,7 +364,16 @@ def generate_lean(
     for mod in modules:
         root_lines.append(f"import BrLaw.Achados.{mod}")
     root_lines.append("")
+    root_content = "\n".join(root_lines)
+
+    out_dir = repo_root / "BrLaw" / "Achados"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for old in out_dir.glob(f"{module_name}*.lean"):
+        old.unlink()
+
+    for mod, content in rendered_modules:
+        (out_dir / f"{mod}.lean").write_text(content, encoding="utf-8")
 
     root_file = repo_root / "BrLaw" / "Achados.lean"
-    root_file.write_text("\n".join(root_lines), encoding="utf-8")
+    root_file.write_text(root_content, encoding="utf-8")
     return total

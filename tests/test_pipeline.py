@@ -11,7 +11,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.analyze import analyze_corpus, canonical_catalog_record, resolve_catalog_evidence, write_results
+from scripts.analyze import (
+    analyze_corpus,
+    canonical_catalog_record,
+    resolve_catalog_evidence,
+    resolve_vote_evidence,
+    write_results,
+)
 from scripts.categorize import categorize_law
 from scripts.desig import (
     decode_alinea,
@@ -29,7 +35,7 @@ from scripts.extract_text import has_ocr_noise, is_placeholder_text, looks_like_
 from scripts.gen_lean import generate_lean
 from scripts.gen_site import CATEGORY_META, _fnv1a32, generate_catalog_assets, generate_site
 from scripts.parse_norma import parse_norma_text
-from scripts.sources.sapl import NormaMeta, save_catalog
+from scripts.sources.sapl import NormaMeta, save_catalog, save_votacoes_cache
 from scripts.urn import build_urn
 
 
@@ -567,20 +573,65 @@ Art. 2º Esta Lei entra em vigor na data de sua publicação.
         )
         quorum_achados = [a for a in achados if a.categoria == "quorum_insuficiente"]
         self.assertEqual(len(quorum_achados), 1)
-        self.assertEqual(quorum_achados[0].norma_origem, "LC 151/2024")
+        qa = quorum_achados[0]
+        self.assertEqual(qa.norma_origem, "LC 151/2024")
         self.assertEqual(summary["quorum"]["insuficiente"], 2)
         self.assertEqual(summary["quorum"]["insuficiente_aprovado"], 1)
         self.assertEqual(summary["quorum"]["dadosInvalidos"], 1)
         self.assertEqual(summary["quorum"]["desconhecido"], 1)
 
+        ev_by_papel = {ev.papel: ev for ev in qa.evidencias}
+        self.assertEqual(set(ev_by_papel.keys()), {"norma_quorum", "votacao_sapl", "config_quorum"})
+        vote_ev = ev_by_papel["votacao_sapl"]
+        cfg_ev = ev_by_papel["config_quorum"]
+        self.assertEqual(vote_ev.tipo_fonte, "votacao_sapl")
+        self.assertEqual(vote_ev.snapshot, "votacoes.json?id=7002")
+        self.assertEqual(cfg_ev.tipo_fonte, "config_quorum")
+        self.assertEqual(cfg_ev.snapshot, "quorum_config.json")
+        cfg_parsed = json.loads(cfg_ev.trecho_exato)
+        self.assertEqual(cfg_parsed["membros"], 13)
+        self.assertEqual(cfg_parsed["regras_por_tipo"]["LC"], "maioriaAbsoluta")
+
+        # Changing the vote counts must change the cited vote evidence and its hash.
+        votacoes_alt = json.loads(json.dumps(votacoes))
+        votacoes_alt[0]["numero_votos_sim"] = 5
+        votacoes_alt[0]["numero_votos_nao"] = 6
+        achados_alt, _ = analyze_corpus(
+            [lc_fail_approved],
+            {},
+            quorum_config=quorum_config,
+            votacoes=votacoes_alt,
+        )
+        vote_ev_alt = next(
+            ev
+            for a in achados_alt
+            if a.categoria == "quorum_insuficiente"
+            for ev in a.evidencias
+            if ev.papel == "votacao_sapl"
+        )
+        self.assertNotEqual(vote_ev.sha256, vote_ev_alt.sha256)
+        self.assertNotEqual(vote_ev.trecho_exato, vote_ev_alt.trecho_exato)
+
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
+            votacoes_path = root / "votacoes.json"
+            save_votacoes_cache(votacoes, votacoes_path)
+            resolved_json, resolved_rec = resolve_vote_evidence(votacoes_path, vote_ev)
+            self.assertEqual(resolved_json, vote_ev.trecho_exato)
+            self.assertEqual(resolved_rec["id"], 7002)
+            self.assertEqual(resolved_rec["numero_votos_sim"], qa.payload["sim"])
+            self.assertEqual(resolved_rec["numero_votos_nao"], qa.payload["nao"])
+            self.assertEqual(resolved_rec["numero_votos_abstencoes"], qa.payload["abstencoes"])
+
             out_dir = root / "resultados"
             write_results(achados, summary, out_dir)
             n = generate_lean(out_dir / "achados.json", root, module_name="Mcr")
             self.assertEqual(n, 1)
             lean_code = (root / "BrLaw" / "Achados" / "Mcr.lean").read_text(encoding="utf-8")
             self.assertIn("import BrLaw.Quorum", lean_code)
+            self.assertIn("tipoFonte := .votacaoSapl", lean_code)
+            self.assertIn("tipoFonte := .configQuorum", lean_code)
+            self.assertIn("votacoes.json?id=7002", lean_code)
             self.assertIn(
                 "(BrLaw.Quorum.avaliar .maioriaAbsoluta (some 13) (some ⟨6, 5, 1⟩) = .insuficiente) := by decide +kernel",
                 lean_code,
@@ -1362,8 +1413,41 @@ III - terceiro.
             n = generate_lean(achados_path, root, module_name="Valid")
             self.assertEqual(n, 1)
             valid_lean = root / "BrLaw" / "Achados" / "Valid.lean"
+            valid_root = root / "BrLaw" / "Achados.lean"
             valid_code = valid_lean.read_text(encoding="utf-8")
+            valid_root_code = valid_root.read_text(encoding="utf-8")
             self.assertIn("BrLaw.Evidencia.DataExtraidaConfere", valid_code)
+
+            # Rejecting a tampered regeneration into the same module_name preserves prior files intact.
+            with self.assertRaises(ValueError):
+                generate_lean(tampered_path, root, module_name="Valid")
+            self.assertTrue(valid_lean.exists())
+            self.assertEqual(valid_lean.read_text(encoding="utf-8"), valid_code)
+            self.assertEqual(valid_root.read_text(encoding="utf-8"), valid_root_code)
+
+            # Rejecting a bad later shard preserves all prior shards and Achados.lean intact.
+            two_valid = [json.loads(json.dumps(raw_items[0])), json.loads(json.dumps(raw_items[0]))]
+            two_valid[1]["id"] = "MCR-00002"
+            two_valid[1]["teorema"] = "thm_data_2"
+            two_valid_path = out_dir / "two_valid.json"
+            two_valid_path.write_text(json.dumps(two_valid), encoding="utf-8")
+            self.assertEqual(generate_lean(two_valid_path, root, module_name="Shard", shard_size=1), 2)
+            shard1 = root / "BrLaw" / "Achados" / "Shard001.lean"
+            shard2 = root / "BrLaw" / "Achados" / "Shard002.lean"
+            prior_shard1 = shard1.read_text(encoding="utf-8")
+            prior_shard2 = shard2.read_text(encoding="utf-8")
+            prior_root = valid_root.read_text(encoding="utf-8")
+
+            two_bad = json.loads(json.dumps(two_valid))
+            two_bad[1]["payload"]["dia"] = 30
+            two_bad[1]["payload"]["mes"] = 2
+            two_bad_path = out_dir / "two_bad.json"
+            two_bad_path.write_text(json.dumps(two_bad), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                generate_lean(two_bad_path, root, module_name="Shard", shard_size=1)
+            self.assertEqual(shard1.read_text(encoding="utf-8"), prior_shard1)
+            self.assertEqual(shard2.read_text(encoding="utf-8"), prior_shard2)
+            self.assertEqual(valid_root.read_text(encoding="utf-8"), prior_root)
 
             lake = shutil.which("lake")
             if lake:

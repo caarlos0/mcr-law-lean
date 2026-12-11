@@ -182,6 +182,111 @@ def resolve_catalog_evidence(
     return canonical, cur
 
 
+def vote_record_evidence(
+    meta: NormaMeta,
+    vote_record: dict,
+    *,
+    papel: str = "votacao_sapl",
+    votacoes_source: str = "votacoes.json",
+) -> EvidenciaFonte:
+    """Create exact canonical JSON evidence for a SAPL vote record in `votacoes.json`."""
+    canonical = json.dumps(vote_record, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    raw_id = vote_record.get("id")
+    if isinstance(raw_id, int) and not isinstance(raw_id, bool) and raw_id > 0:
+        locator = f"{votacoes_source}?id={raw_id}"
+        source_id = raw_id
+    else:
+        raw_mid = vote_record["materia"] if "materia" in vote_record else vote_record.get("materia_id")
+        locator = f"{votacoes_source}?materia={raw_mid}"
+        source_id = meta.source_id
+    return EvidenciaFonte(
+        papel=papel,
+        tipo_fonte="votacao_sapl",
+        urn=meta.urn,
+        source_id=source_id,
+        url=meta.url_norma,
+        snapshot=locator,
+        sha256=digest,
+        trecho_exato=canonical,
+        inicio=0,
+        fim=len(canonical),
+        linha_inicio=1,
+        linha_fim=1,
+        ponteiro_json="",
+    )
+
+
+def resolve_vote_evidence(
+    votacoes_path: Path,
+    ev: EvidenciaFonte | dict,
+) -> tuple[str, dict]:
+    """Resolve a `votacao_sapl` evidence locator (`<file>?id=<vote_id>`) against `votacoes.json`."""
+    ev_dict = asdict(ev) if isinstance(ev, EvidenciaFonte) else ev
+    snapshot = str(ev_dict.get("snapshot", ""))
+    if "?id=" not in snapshot:
+        raise ValueError(f"Unsupported vote snapshot locator: {snapshot!r}")
+    vote_id_str = snapshot.rsplit("?id=", 1)[1]
+    if not vote_id_str.isdigit():
+        raise ValueError(f"Invalid vote id in snapshot locator: {snapshot!r}")
+    vote_id = int(vote_id_str)
+
+    raw = json.loads(votacoes_path.read_text(encoding="utf-8"))
+    if isinstance(raw, list):
+        records = raw
+    elif isinstance(raw, dict) and isinstance(raw.get("records"), list):
+        records = raw["records"]
+    else:
+        raise ValueError(f"Expected JSON list or {{'records': [...]}} in {votacoes_path}")
+
+    matches = [rec for rec in records if isinstance(rec, dict) and rec.get("id") == vote_id]
+    if len(matches) != 1:
+        raise KeyError(f"Expected 1 vote record with id={vote_id} in {votacoes_path}, found {len(matches)}")
+    record = matches[0]
+
+    canonical = json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    if digest != ev_dict["sha256"]:
+        raise ValueError(f"Vote SHA-256 mismatch for id={vote_id}: {digest} != {ev_dict['sha256']}")
+
+    inicio = int(ev_dict["inicio"])
+    fim = int(ev_dict["fim"])
+    if canonical[inicio:fim] != ev_dict["trecho_exato"]:
+        raise ValueError(
+            f"Vote slice mismatch for id={vote_id}: "
+            f"{canonical[inicio:fim]!r} != {ev_dict['trecho_exato']!r}"
+        )
+    return canonical, record
+
+
+def quorum_config_evidence(
+    meta: NormaMeta,
+    config: QuorumConfig | dict,
+    *,
+    papel: str = "config_quorum",
+    config_source: str = "quorum_config.json",
+) -> EvidenciaFonte:
+    """Create canonical JSON evidence identifying the quorum rule/membership configuration."""
+    raw_cfg = asdict(config) if isinstance(config, QuorumConfig) else dict(config)
+    canonical = json.dumps(raw_cfg, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    return EvidenciaFonte(
+        papel=papel,
+        tipo_fonte="config_quorum",
+        urn=meta.urn,
+        source_id=meta.source_id,
+        url="",
+        snapshot=config_source,
+        sha256=digest,
+        trecho_exato=canonical,
+        inicio=0,
+        fim=len(canonical),
+        linha_inicio=1,
+        linha_fim=1,
+        ponteiro_json="",
+    )
+
+
 def text_span_evidence(
     meta: NormaMeta,
     parsed: ParsedNorma,
@@ -305,6 +410,8 @@ def analyze_corpus(
     quorum_config: QuorumConfig | dict | None = None,
     votacoes: list[dict] | dict | None = None,
     incomplete_materia_ids: list[int] | set[int] | None = None,
+    quorum_config_source: str | None = None,
+    votacoes_source: str | None = None,
 ) -> tuple[list[Achado], dict]:
     """Analyze parsed norms and return (findings, summary)."""
     by_key: dict[tuple[str, str, int], NormaMeta] = {}
@@ -1492,6 +1599,19 @@ def analyze_corpus(
             incomplete_materia_ids=incomplete_materia_ids,
         )
         quorum_summary = quorum_report["resumo"]
+        raw_vote_records: list[dict] = (
+            [r for r in (votacoes.get("records") or []) if isinstance(r, dict)]
+            if isinstance(votacoes, dict)
+            else ([r for r in votacoes if isinstance(r, dict)] if isinstance(votacoes, list) else [])
+        )
+        vote_by_id: dict[int, dict] = {}
+        for rec in raw_vote_records:
+            vid = rec.get("id")
+            if isinstance(vid, int) and not isinstance(vid, bool) and vid > 0:
+                vote_by_id[vid] = rec
+        votacoes_label = votacoes_source or "votacoes.json"
+        config_label = quorum_config_source or "quorum_config.json"
+
         for entry in quorum_report["registros"]:
             meta = by_urn.get(entry["urn"])
             if meta is None:
@@ -1511,6 +1631,34 @@ def analyze_corpus(
                 }
                 if rnd.get("turno"):
                     payload["turno"] = rnd["turno"]
+                quorum_evidencias = [catalog_field_evidence(meta, "urn", "norma_quorum")]
+                vote_rec = vote_by_id.get(rnd["votacao_id"]) if rnd.get("votacao_id") is not None else None
+                if vote_rec is None:
+                    for rec in raw_vote_records:
+                        raw_mid = rec["materia"] if "materia" in rec else rec.get("materia_id")
+                        rec_sim = rec["numero_votos_sim"] if "numero_votos_sim" in rec else rec.get("sim")
+                        rec_nao = rec["numero_votos_nao"] if "numero_votos_nao" in rec else rec.get("nao")
+                        rec_abs = (
+                            rec["numero_votos_abstencoes"]
+                            if "numero_votos_abstencoes" in rec
+                            else rec.get("abstencoes")
+                        )
+                        if (
+                            raw_mid == entry["materia_id"]
+                            and rec_sim == rnd["sim"]
+                            and rec_nao == rnd["nao"]
+                            and (rec_abs if rec_abs is not None else 0) == rnd["abstencoes"]
+                        ):
+                            vote_rec = rec
+                            break
+                if vote_rec is not None:
+                    quorum_evidencias.append(
+                        vote_record_evidence(meta, vote_rec, votacoes_source=votacoes_label)
+                    )
+                if quorum_config is not None:
+                    quorum_evidencias.append(
+                        quorum_config_evidence(meta, quorum_config, config_source=config_label)
+                    )
                 achados.append(
                     Achado(
                         id=aid,
@@ -1535,7 +1683,7 @@ def analyze_corpus(
                         ),
                         teorema=thm,
                         payload=payload,
-                        evidencias=[catalog_field_evidence(meta, "urn", "norma_quorum")],
+                        evidencias=quorum_evidencias,
                     )
                 )
 

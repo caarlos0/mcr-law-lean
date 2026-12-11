@@ -1454,7 +1454,7 @@ def generate_site(
       const parts = [];
       if (ev.papel) parts.push(ev.papel);
       if (ev.snapshot) parts.push(ev.snapshot);
-      if (ev.tipo_fonte === "catalogo_sapl" && ev.ponteiro_json) {{
+      if (ev.tipo_fonte !== "texto_extraido" && ev.ponteiro_json) {{
         parts.push(`json:${{ev.ponteiro_json}}`);
       }} else {{
         const ln = ev.linha_inicio === ev.linha_fim

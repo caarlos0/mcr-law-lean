@@ -21,6 +21,8 @@ namespace BrLaw.Evidencia
 inductive TipoFonte where
   | textoExtraido
   | catalogoSapl
+  | votacaoSapl
+  | configQuorum
 deriving Repr, DecidableEq
 
 /-- Nível de verificação da ligação entre o trecho-fonte e os dados usados na regra. -/
