@@ -21,6 +21,11 @@ CATEGORY_META = {
         "high",
         "Total declarado de crédito adicional não bate com a soma das dotações listadas na lei.",
     ),
+    "numeral_extenso_divergente": (
+        "Numeral por extenso",
+        "high",
+        "Valor numérico (em reais ou percentual) diverge do valor escrito por extenso entre parênteses.",
+    ),
     "remissao_artigo_inexistente": (
         "Artigo inexistente",
         "high",
