@@ -1163,14 +1163,8 @@ def _extract_article_fine_ranges(
 _CLAUSE_ABBREVS = frozenset(
     ("art", "arts", "n", "no", "nos", "inc", "par", "lc", "lo", "fl", "fls", "p", "etc", "obs", "ex", "cf", "nro", "num")
 )
-_RE_LEADING_PROVISION_HEADING = re.compile(
-    r"^[ \t]*(?:"
-    r"art(?:igo)?\.?\s*\d{1,4}(?:\s*[º°o])?(?:\s*-\s*[A-Z])?\s*(?:[-–—.]\s*)?|"
-    r"§\s*\d{1,3}(?:\s*[º°o])?(?:\s*-\s*[A-Z])?\s*(?:[-–—.]\s*)?|"
-    r"par[áa]grafo\s+[úu]nico\s*(?:[-–—.:]\s*)?|"
-    r"[IVXLCDM]{1,10}(?:-[A-Z])?\s*(?:[-–—]|\.|(?:\)))\s*|"
-    r"[a-z](?:-[A-Z])?\)\s*"
-    r")",
+_RE_LEADING_ARTICLE_HEADING = re.compile(
+    r"^[ \t]*art(?:igo)?\.?\s*\d{1,4}(?:\s*[º°o])?(?:\s*-\s*[A-Z])?\s*(?:[-–—.]\s*)?",
     re.IGNORECASE,
 )
 _RE_CLAUSE_BOUNDARY_LINE = re.compile(
@@ -1203,30 +1197,41 @@ _CLOSING_QUOTES = frozenset(('"', "”", "»", "’", "'"))
 
 def _inside_unclosed_quote(text: str, pos: int) -> bool:
     """Return True if offset ``pos`` falls inside an unclosed quotation in ``text[:pos]``."""
-    curly_depth = 0
-    guillemet_depth = 0
-    straight_open = False
-    for ch in text[:pos]:
+    curly_double = 0
+    curly_single = 0
+    guillemet = 0
+    straight_double = False
+    straight_single = False
+    prefix = text[:pos]
+    for i, ch in enumerate(prefix):
         if ch == "“":
-            curly_depth += 1
+            curly_double += 1
         elif ch == "”":
-            curly_depth = max(0, curly_depth - 1)
+            curly_double = max(0, curly_double - 1)
+        elif ch == "‘":
+            curly_single += 1
+        elif ch == "’":
+            if not (i > 0 and i + 1 < len(prefix) and prefix[i - 1].isalpha() and prefix[i + 1].isalpha()):
+                curly_single = max(0, curly_single - 1)
         elif ch == "«":
-            guillemet_depth += 1
+            guillemet += 1
         elif ch == "»":
-            guillemet_depth = max(0, guillemet_depth - 1)
+            guillemet = max(0, guillemet - 1)
         elif ch == '"':
-            straight_open = not straight_open
-    return curly_depth > 0 or guillemet_depth > 0 or straight_open
+            straight_double = not straight_double
+        elif ch == "'":
+            if not (i > 0 and i + 1 < len(prefix) and prefix[i - 1].isalpha() and prefix[i + 1].isalpha()):
+                straight_single = not straight_single
+    return curly_double > 0 or curly_single > 0 or guillemet > 0 or straight_double or straight_single
 
 
 def _find_operative_clause_start(text: str, match_start: int, max_scan: int = 400) -> tuple[int, bool]:
-    """Scan backward from a repeal verb to an unquoted operative provision heading at line start.
+    """Scan backward from a repeal verb to an unquoted top-level ``Art.`` heading at line start.
 
-    Returns ``(start_offset, boundary_proven)``. Only an explicit provision heading (``Art.``,
-    ``§``, ``Parágrafo único``, inciso, alínea) outside any open quotation proves an operative
-    start; bare sentence periods or unheaded prose fail closed (``boundary_proven=False``) so
-    quoted text, rejected proposals, and preceding conditions are never clipped.
+    Returns ``(start_offset, boundary_proven)``. Only a top-level article heading outside any open
+    quotation proves an independent operative start; child provisions (``§``, ``Parágrafo único``,
+    incisos, alíneas), bare sentence periods, and unheaded prose fail closed so governing parent
+    conditions, quoted proposals, and preceding negations are never clipped.
     """
     floor = max(0, match_start - max_scan)
     pos = match_start - 1
@@ -1235,7 +1240,7 @@ def _find_operative_clause_start(text: str, match_start: int, max_scan: int = 40
         if ch == "\n" or pos == floor:
             line_start = pos + 1 if ch == "\n" else pos
             if line_start == 0 or text[line_start - 1] == "\n":
-                m_head = _RE_LEADING_PROVISION_HEADING.match(text[line_start:match_start])
+                m_head = _RE_LEADING_ARTICLE_HEADING.match(text[line_start:match_start])
                 if m_head:
                     start = line_start + m_head.end()
                     while start < match_start and text[start].isspace():

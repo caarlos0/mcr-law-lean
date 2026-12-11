@@ -14378,6 +14378,30 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
                 None,
             ),
             (
+                "proposta_rejeitada_aspas_simples_multilinha",
+                "Art. 1º Fica rejeitada a seguinte proposta:\n‘A medida produz efeitos imediatos.\nArt. 2º Fica revogada a Lei nº 10/2010.\nArt. 3º Outra disposição.’\n",
+                "Art. 1º Aplica-se a Lei nº 10/2010.\n",
+                None,
+            ),
+            (
+                "proposta_rejeitada_aspas_simples_retas",
+                "Art. 1º Fica rejeitada a seguinte proposta:\n'A medida produz efeitos imediatos.\nArt. 2º Fica revogada a Lei nº 10/2010.\nArt. 3º Outra disposição.'\n",
+                "Art. 1º Aplica-se a Lei nº 10/2010.\n",
+                None,
+            ),
+            (
+                "inciso_condicional_caput",
+                "Art. 1º Se for constatada fraude, aplicam-se as seguintes medidas:\nI - Fica revogada a Lei nº 10/2010.\n",
+                "Art. 1º Aplica-se a Lei nº 10/2010.\n",
+                "Se for constatada fraude",
+            ),
+            (
+                "paragrafo_condicional_caput",
+                "Art. 1º Se for constatada fraude, aplicam-se as seguintes medidas:\n§ 1º Fica revogada a Lei nº 10/2010.\n",
+                "Art. 1º Aplica-se a Lei nº 10/2010.\n",
+                "Se for constatada fraude",
+            ),
+            (
                 "abreviacao_condicional_etc",
                 "Em caso de fraude, omissão etc. fica revogada a Lei nº 10/2010.\n",
                 "Art. 1º Aplica-se a Lei nº 10/2010.\n",
