@@ -2251,7 +2251,7 @@ function makeNode(tagName, id = "") {{
     close() {{
       if (!node.open) return;
       node.open = false;
-      node.dispatchEvent("close");
+      setTimeout(() => node.dispatchEvent("close"), 0);
     }},
   }};
   return node;
@@ -2395,24 +2395,61 @@ assert.ok(overlapMark.classList.contains("law-mark-search"));
 const adjMark = marks.find(m => (m.getAttribute("data-finding-ids") || "") === "MCR-00001,MCR-00002");
 assert.equal(adjMark.textContent, " e sobreposta.");
 
-// Jump list has 4 verified spans on law 101 (MCR-00001:0, :1, :2 and MCR-00002:0)
+// Jump list has 4 verified spans wrapped in <li><button type="button"> without overriding button role
 const jumpItems = getEl("modal-jump-list").children;
 assert.equal(jumpItems.length, 4);
-assert.equal(jumpItems[0].getAttribute("aria-current"), "true");
+const jumpButtons = jumpItems.map(li => {{
+  assert.equal(li.tagName, "LI");
+  assert.equal(li.children.length, 1);
+  const btn = li.children[0];
+  assert.equal(btn.tagName, "BUTTON");
+  assert.equal(btn.type, "button");
+  assert.equal(btn.getAttribute("role"), null);
+  assert.ok(btn.textContent.trim().length > 0, "jump button must have accessible name text");
+  return btn;
+}});
+assert.equal(jumpButtons[0].getAttribute("aria-current"), "true");
+// Activating another jump button selects and focuses its passage mark
+jumpButtons[1].dispatchEvent("click");
+assert.equal(jumpButtons[1].getAttribute("aria-current"), "true");
+assert.equal(jumpButtons[0].getAttribute("aria-current"), null);
+const secondMark = marks.find(m => (m.getAttribute("data-evidence-keys") || "").split(",").includes("MCR-00001:1"));
+assert.equal(doc.activeElement, secondMark);
 
-// 3. Cross-law evidence route direct load, close without auto-reopen, and Back
-const opener = makeNode("A", "fake-opener");
-doc.activeElement = opener;
-fireHash(`#auditoria?trecho=MCR-00001:3&rev={fp}`);
-// Wait for async modal render
+// 3. Cross-law passage route while a law modal is ALREADY open and new digest is pending:
+// queued close event from outgoing modal must not cancel the new request or rewrite the new hash.
+let releaseRouteDigest;
+delayDigestGate = new Promise(r => {{ releaseRouteDigest = r; }});
+const passageHash = `#auditoria?trecho=MCR-00001:3&rev={fp}`;
+fireHash(passageHash);
+// Let the queued close event from the outgoing modal fire while the new digest is still pending
+await new Promise(r => setTimeout(r, 20));
+assert.equal(getEl("law-modal").open, true);
+assert.equal(locationObj.hash, passageHash, "queued close must not rewrite the new passage URL");
+releaseRouteDigest();
 await new Promise(r => setTimeout(r, 25));
 assert.equal(getEl("law-modal").open, true);
+assert.equal(locationObj.hash, passageHash);
 assert.equal(body.textContent, {json.dumps(text_102)});
 const crossMarks = body.children.filter(c => c.nodeType === 1 && c.tagName === "MARK");
 assert.equal(crossMarks.length, 1);
 assert.equal(crossMarks[0].textContent, "<img src=x onerror=alert(1)> texto alvo.");
 assert.equal(crossMarks[0].getAttribute("data-evidence-keys"), "MCR-00001:3");
+assert.ok(crossMarks[0].classList.contains("is-selected"));
+// Close modal manually -> queued close cleans hash back to #auditoria
 getEl("law-modal").close();
+await new Promise(r => setTimeout(r, 15));
+assert.equal(getEl("law-modal").open, false);
+assert.equal(locationObj.hash, "#auditoria");
+
+// Opening from a closed modal restores focus to the opener on close
+const opener = makeNode("A", "fake-opener");
+doc.activeElement = opener;
+fireHash(passageHash);
+await new Promise(r => setTimeout(r, 25));
+assert.equal(getEl("law-modal").open, true);
+getEl("law-modal").close();
+await new Promise(r => setTimeout(r, 15));
 assert.equal(getEl("law-modal").open, false);
 assert.equal(locationObj.hash, "#auditoria");
 assert.equal(opener.focusCalls, 1);

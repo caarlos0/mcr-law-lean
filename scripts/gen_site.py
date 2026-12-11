@@ -1389,6 +1389,9 @@ def generate_site(
       display: flex;
       flex-wrap: wrap;
       gap: 6px;
+      margin: 0;
+      padding: 0;
+      list-style: none;
       max-height: 112px;
       overflow-y: auto;
     }}
@@ -1971,7 +1974,7 @@ def generate_site(
         <span class="modal-findings-title" id="modal-findings-title"></span>
         <span class="modal-status" id="modal-status" role="status" aria-live="polite"></span>
       </div>
-      <div class="modal-jump-list" id="modal-jump-list" role="list" aria-label="Trechos de achados nesta norma"></div>
+      <ul class="modal-jump-list" id="modal-jump-list" aria-label="Trechos de achados nesta norma"></ul>
     </div>
     <div class="modal-body" id="modal-body" aria-busy="false">Carregando...</div>
   </dialog>
@@ -3585,7 +3588,7 @@ def generate_site(
 
     let modalReqSeq = 0;
     let modalOpener = null;
-    let closingModalFromRoute = false;
+    let pendingRouteCloses = 0;
     let modalFirstMarkByKey = new Map();
     let modalMarksByKey = new Map();
     let modalJumpButtonsByKey = new Map();
@@ -3714,10 +3717,10 @@ def generate_site(
 
       for (const entry of verifiedEntries) {{
         modalEntriesByKey.set(entry.key, entry);
+        const item = document.createElement("li");
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "jump-item";
-        btn.setAttribute("role", "listitem");
         btn.setAttribute("data-evidence-key", entry.key);
         const idSpan = document.createElement("span");
         idSpan.className = "jump-id";
@@ -3732,7 +3735,8 @@ def generate_site(
         btn.appendChild(metaSpan);
         btn.addEventListener("click", () => selectEvidencePassage(entry.key, {{ focusMark: true }}));
         modalJumpButtonsByKey.set(entry.key, btn);
-        list.appendChild(btn);
+        item.appendChild(btn);
+        list.appendChild(item);
       }}
       box.hidden = false;
     }}
@@ -3951,9 +3955,12 @@ def generate_site(
     function setView(view) {{
       const modal = document.getElementById("law-modal");
       if (modal && modal.open) {{
-        closingModalFromRoute = true;
+        modalReqSeq++;
+        resetModalFindings();
+        const body = document.getElementById("modal-body");
+        if (body) body.setAttribute("aria-busy", "false");
+        pendingRouteCloses++;
         modal.close();
-        closingModalFromRoute = false;
       }}
       cancelCountUps();
       activeView = view;
@@ -4154,11 +4161,15 @@ def generate_site(
       document.getElementById("law-modal").close();
     }});
     document.getElementById("law-modal").addEventListener("close", () => {{
-      modalReqSeq++;
-      resetModalFindings();
-      const body = document.getElementById("modal-body");
-      if (body) body.setAttribute("aria-busy", "false");
-      if (!closingModalFromRoute) {{
+      const modal = document.getElementById("law-modal");
+      const fromRoute = pendingRouteCloses > 0;
+      if (fromRoute) pendingRouteCloses--;
+      if (modal && modal.open) return;
+      if (!fromRoute) {{
+        modalReqSeq++;
+        resetModalFindings();
+        const body = document.getElementById("modal-body");
+        if (body) body.setAttribute("aria-busy", "false");
         const hash = String(location.hash || "");
         if (hash.startsWith("#auditoria?") && new URLSearchParams(hash.slice("#auditoria?".length)).has("trecho")) {{
           const cleaned = buildAuditHash({{
