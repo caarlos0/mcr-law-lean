@@ -110,6 +110,70 @@ def _require_lean_fixture_lake(tc: unittest.TestCase, reason: str) -> str:
     return lake
 
 
+def _resolve_site_asset_path(out_html: Path, url: str) -> tuple[Path, str]:
+    m = re.fullmatch(r"\./([^?#]+)\?v=([0-9a-f]{8})", url)
+    if not m:
+        raise AssertionError(f"Expected relative versioned URL './<path>?v=<8hex>', got {url!r}")
+    return out_html.parent / m.group(1), m.group(2)
+
+
+def _parse_data_js_payload(data_js: str) -> dict:
+    m = re.fullmatch(
+        r"globalThis\.MCR_SITE_DATA\s*=\s*JSON\.parse\((.+)\);\s*",
+        data_js,
+        re.S,
+    )
+    if not m:
+        raise AssertionError(f"Unexpected data.js format: {data_js[:120]!r}")
+    return json.loads(json.loads(m.group(1)))
+
+
+def _load_generated_site(out_html: Path) -> dict:
+    html = out_html.read_text(encoding="utf-8")
+    css_m = re.search(r'<link\s+rel="stylesheet"\s+href="([^"]+)"\s*/?>', html)
+    if not css_m:
+        raise AssertionError("Missing stylesheet link in generated HTML")
+    assets_m = re.search(
+        r'<script\s+id="site-assets"\s+type="application/json">(.*?)</script>',
+        html,
+        re.S,
+    )
+    if not assets_m:
+        raise AssertionError("Missing site-assets JSON script in generated HTML")
+    script_srcs = re.findall(r'<script\s+src="([^"]+)"></script>', html)
+    if len(script_srcs) != 2:
+        raise AssertionError(f"Expected 2 external classic scripts (data.js, app.js), got {script_srcs!r}")
+    css_url = css_m.group(1)
+    data_url, app_url = script_srcs
+
+    css_path, css_hash = _resolve_site_asset_path(out_html, css_url)
+    data_path, data_hash = _resolve_site_asset_path(out_html, data_url)
+    app_path, app_hash = _resolve_site_asset_path(out_html, app_url)
+
+    styles_css = css_path.read_text(encoding="utf-8")
+    data_js = data_path.read_text(encoding="utf-8")
+    app_js = app_path.read_text(encoding="utf-8")
+    asset_urls_raw = assets_m.group(1)
+    return {
+        "html": html,
+        "styles_css": styles_css,
+        "data_js": data_js,
+        "app_js": app_js,
+        "payload": _parse_data_js_payload(data_js),
+        "asset_urls": json.loads(asset_urls_raw),
+        "asset_urls_raw": asset_urls_raw,
+        "styles_url": css_url,
+        "data_url": data_url,
+        "app_url": app_url,
+        "styles_path": css_path,
+        "data_path": data_path,
+        "app_path": app_path,
+        "styles_hash": css_hash,
+        "data_hash": data_hash,
+        "app_hash": app_hash,
+    }
+
+
 class TestUrnAndDesig(unittest.TestCase):
     def test_urn_municipal_estadual_federal(self) -> None:
         self.assertEqual(
@@ -291,23 +355,21 @@ Art. 3º Esta lei entra em vigor na data de sua publicação.
             self.assertNotIn("BrLaw.Evidencia.RemissaoArtigoInexistenteConfere", lean_code)
             self.assertIn("RegraSobreDadosExtraidos", lean_code)
 
-            site_rows = generate_site(out_dir, root / "docs" / "index.html")
+            out_html = root / "docs" / "index.html"
+            site_rows = generate_site(out_dir, out_html)
             self.assertEqual(site_rows, len(achados))
-            html = (root / "docs" / "index.html").read_text(encoding="utf-8")
-            self.assertIn("law-data", html)
-            self.assertIn("BrLaw/Achados/Mcr.lean#L", html)
-            self.assertIn("remissao_norma_revogada", html)
-            self.assertIn("verificada_no_kernel", html)
-            self.assertIn("evidence-quote", html)
+            site = _load_generated_site(out_html)
+            self.assertNotIn("law-data", site["html"])
+            self.assertIn("BrLaw/Achados/Mcr.lean#L", site["data_js"])
+            self.assertIn("remissao_norma_revogada", site["data_js"])
+            self.assertIn("verificada_no_kernel", site["data_js"])
+            self.assertIn("evidence-quote", site["app_js"])
 
             node = shutil.which("node")
             if node:
-                app_m = re.search(r"<script>\n(.*?)\n  </script>", html, re.S)
-                self.assertIsNotNone(app_m)
-                js_file = root / "dashboard.js"
-                js_file.write_text(app_m.group(1), encoding="utf-8")
-                res = subprocess.run([node, "--check", str(js_file)], capture_output=True, text=True)
-                self.assertEqual(res.returncode, 0, res.stderr)
+                for js_path in (site["data_path"], site["app_path"]):
+                    res = subprocess.run([node, "--check", str(js_path)], capture_output=True, text=True)
+                    self.assertEqual(res.returncode, 0, res.stderr)
 
     def test_evidence_snapshot_fingerprint_ignores_invalid_or_missing_source_ids(self) -> None:
         valid_ev = {
@@ -704,12 +766,8 @@ Art. 2º Esta Lei entra em vigor na data de sua publicação.
             self.assertEqual(hashlib.sha256(txt_2020["201"].encode("utf-8")).hexdigest(), expected_sha)
             self.assertEqual(txt_2020["201"][start:end], target_slice)
 
-            html = out_html.read_text(encoding="utf-8")
-            data_match = re.search(
-                r'<script id="law-data" type="application/json">(.*?)</script>', html, re.S
-            )
-            self.assertIsNotNone(data_match)
-            payload = json.loads(data_match.group(1))
+            site = _load_generated_site(out_html)
+            payload = site["payload"]
             self.assertRegex(payload.get("evidence_fingerprint", ""), r"^[0-9a-f]{12}$")
 
             evs = payload["rows"][0]["evidencias"]
@@ -897,11 +955,12 @@ Art. 2º Esta Lei entra em vigor na data de sua publicação.
                 lean_code,
             )
 
-            site_rows = generate_site(out_dir, root / "docs" / "index.html")
+            out_html = root / "docs" / "index.html"
+            site_rows = generate_site(out_dir, out_html)
             self.assertEqual(site_rows, 1)
-            html = (root / "docs" / "index.html").read_text(encoding="utf-8")
-            self.assertIn("quorum_insuficiente", html)
-            self.assertIn("Quórum insuficiente", html)
+            site = _load_generated_site(out_html)
+            self.assertIn("quorum_insuficiente", site["payload"]["categories"])
+            self.assertEqual(site["payload"]["categories"]["quorum_insuficiente"][0], "Quórum insuficiente")
 
     def _mk_meta(self, sid: int, data: str = "2024-06-15", ano: int = 2024) -> NormaMeta:
         return NormaMeta(
@@ -1232,11 +1291,12 @@ III - terceiro.
                     f"Wrapped heading escaped Lean comment: {line!r}",
                 )
 
-            site_rows = generate_site(out_dir, root / "docs" / "index.html")
+            out_html = root / "docs" / "index.html"
+            site_rows = generate_site(out_dir, out_html)
             self.assertEqual(site_rows, len(achados_full))
-            html = (root / "docs" / "index.html").read_text(encoding="utf-8")
+            site = _load_generated_site(out_html)
             for cat in expected_new_cats:
-                self.assertIn(cat, html)
+                self.assertIn(cat, site["payload"]["categories"])
 
     def test_lc95_spaced_paragraph_suffix(self) -> None:
         text = (
@@ -1653,14 +1713,9 @@ III - terceiro.
             count = generate_site(res_dir, out_html, data_dir=data_dir)
             self.assertEqual(count, len(achados))
 
-            html = out_html.read_text(encoding="utf-8")
-            data_match = re.search(
-                r'<script id="law-data" type="application/json">(.*?)</script>',
-                html,
-                re.S,
-            )
-            self.assertIsNotNone(data_match)
-            payload = json.loads(data_match.group(1))
+            site = _load_generated_site(out_html)
+            html = site["html"]
+            payload = site["payload"]
             rows_by_id = {r["id"]: r for r in payload["rows"]}
             self.assertEqual(rows_by_id["MCR-00001"]["origin_law_id"], 1001)
             self.assertEqual(rows_by_id["MCR-00002"]["origin_law_id"], 1001)
@@ -1678,9 +1733,9 @@ III - terceiro.
 
             self.assertIn('id="modal-achados"', html)
             self.assertIn('id="audit-findings-panel"', html)
-            self.assertIn("auditLawHref", html)
-            self.assertIn("parseFindingsParams", html)
-            self.assertIn("applyHashRoute", html)
+            self.assertIn("auditLawHref", site["app_js"])
+            self.assertIn("parseFindingsParams", site["app_js"])
+            self.assertIn("applyHashRoute", site["app_js"])
 
     def test_evidence_spans_hashes_and_catalog_pointers(self) -> None:
         lc_base = NormaMeta(
@@ -2857,7 +2912,8 @@ III - terceiro.
 
             out_html = docs_dir / "index.html"
             generate_site(res_dir, out_html, data_dir=root / "missing-data")
-            html = out_html.read_text(encoding="utf-8")
+            site = _load_generated_site(out_html)
+            html = site["html"]
 
             # Primary nav order: Início, Auditoria, Achados, Catálogo
             idx_home = html.index('id="tab-home"')
@@ -2944,7 +3000,7 @@ III - terceiro.
                 findings_html,
             )
             self.assertIn('<option value="ELO">Emenda à Lei Orgânica (ELO)</option>', html)
-            self.assertIn('ELO: "Emenda à Lei Orgânica"', html)
+            self.assertIn('ELO: "Emenda à Lei Orgânica"', site["app_js"])
             self.assertIn('class="btn-primary" id="home-cta-findings" href="#achados"', home_html)
             self.assertIn('class="btn-secondary" id="home-cta-catalog" href="#catalogo"', home_html)
             self.assertNotIn("BrLaw", home_html)
@@ -3097,12 +3153,12 @@ III - terceiro.
             self.assertNotIn("decide +kernel", foot_html)
 
             # Routing and search/shortcut guards
-            self.assertIn("parseHashRoute", html)
-            self.assertIn("navigateHash", html)
-            self.assertIn('base === "inicio"', html)
-            self.assertIn('base === "achados"', html)
-            self.assertIn('base === "catalogo"', html)
-            self.assertIn('if (activeView !== "findings" && activeView !== "catalog") return;', html)
+            self.assertIn("parseHashRoute", site["app_js"])
+            self.assertIn("navigateHash", site["app_js"])
+            self.assertIn('base === "inicio"', site["app_js"])
+            self.assertIn('base === "achados"', site["app_js"])
+            self.assertIn('base === "catalogo"', site["app_js"])
+            self.assertIn('if (activeView !== "findings" && activeView !== "catalog") return;', site["app_js"])
 
     def test_back_from_catalog_closes_law_modal(self) -> None:
         node = shutil.which("node")
@@ -3148,14 +3204,7 @@ III - terceiro.
 
             out_html = docs_dir / "index.html"
             generate_site(res_dir, out_html, data_dir=data_dir)
-            html = out_html.read_text(encoding="utf-8")
-
-            data_match = re.search(
-                r'<script id="law-data" type="application/json">(.*?)</script>', html, re.S
-            )
-            script_match = re.search(r"<script>\n(.*?)\n  </script>", html, re.S)
-            self.assertIsNotNone(data_match)
-            self.assertIsNotNone(script_match)
+            site = _load_generated_site(out_html)
 
             laws_json = (docs_dir / "laws.json").read_text(encoding="utf-8")
             txt_2020_json = (docs_dir / "txt" / "2020.json").read_text(encoding="utf-8")
@@ -3217,7 +3266,7 @@ function getEl(id) {{
   return elements.get(id);
 }}
 
-getEl("law-data").textContent = {json.dumps(data_match.group(1))};
+getEl("site-assets").textContent = {json.dumps(site["asset_urls_raw"])};
 
 const winListeners = new Map();
 const docListeners = new Map();
@@ -3244,17 +3293,19 @@ const sandbox = {{
     }},
   }},
   fetch: async (url) => {{
-    if (url === "laws.json") {{
+    if (url === {json.dumps(site["asset_urls"]["laws"])}) {{
       return {{ ok: true, json: async () => JSON.parse({json.dumps(laws_json)}) }};
     }}
-    if (url === "txt/2020.json") {{
+    if (url === {json.dumps(site["asset_urls"]["txt"]["2020"])}) {{
       return {{ ok: true, json: async () => JSON.parse({json.dumps(txt_2020_json)}) }};
     }}
     return {{ ok: false, status: 404, json: async () => ({{}}) }};
   }},
 }};
 
-vm.runInNewContext({json.dumps(script_match.group(1))}, sandbox);
+const ctx = vm.createContext(sandbox);
+vm.runInContext({json.dumps(site["data_js"])}, ctx);
+vm.runInContext({json.dumps(site["app_js"])}, ctx);
 
 function fireHash(nextHash) {{
   locationObj.hash = nextHash;
@@ -3719,18 +3770,12 @@ assert.equal(getEl("law-modal").open, false);
 
             out_html = docs_dir / "index.html"
             generate_site(res_dir, out_html, data_dir=data_dir)
-            html = out_html.read_text(encoding="utf-8")
+            site = _load_generated_site(out_html)
+            html = site["html"]
             self.assertNotIn("↗", html)
             self.assertNotIn("→", html)
 
-            data_match = re.search(
-                r'<script id="law-data" type="application/json">(.*?)</script>', html, re.S
-            )
-            script_match = re.search(r"<script>\n(.*?)\n  </script>", html, re.S)
-            self.assertIsNotNone(data_match)
-            self.assertIsNotNone(script_match)
-
-            payload = json.loads(data_match.group(1))
+            payload = site["payload"]
             rows_by_id = {row["id"]: row for row in payload["rows"]}
             # Exact-URL fallback resolves link IDs without altering origin_law_id filters/counts
             self.assertIsNone(rows_by_id["MCR-00065"]["origin_law_id"])
@@ -3846,7 +3891,7 @@ function getEl(id) {{
   if (!elements.has(id)) elements.set(id, makeNode("DIV", id));
   return elements.get(id);
 }}
-getEl("law-data").textContent = {json.dumps(data_match.group(1))};
+getEl("site-assets").textContent = {json.dumps(site["asset_urls_raw"])};
 
 const winListeners = new Map();
 const docListeners = new Map();
@@ -3909,10 +3954,10 @@ const sandbox = {{
   }},
   fetch: async (url) => {{
     fetchLog.push(url);
-    if (url === "laws.json") {{
+    if (url === {json.dumps(site["asset_urls"]["laws"])}) {{
       return {{ ok: true, json: async () => JSON.parse({json.dumps(laws_json)}) }};
     }}
-    if (url === "txt/2020.json") {{
+    if (url === {json.dumps(site["asset_urls"]["txt"]["2020"])}) {{
       if (delay2020Gate) {{
         const gate = delay2020Gate;
         delay2020Gate = null;
@@ -3920,10 +3965,10 @@ const sandbox = {{
       }}
       return {{ ok: true, json: async () => JSON.parse({json.dumps(txt_2020_json)}) }};
     }}
-    if (url === "txt/2021.json") {{
+    if (url === {json.dumps(site["asset_urls"]["txt"]["2021"])}) {{
       return {{ ok: true, json: async () => JSON.parse({json.dumps(txt_2021_json)}) }};
     }}
-    if (url === "txt/2022.json") {{
+    if (url === {json.dumps(site["asset_urls"]["txt"]["2022"])}) {{
       if (failNext2022) {{
         failNext2022 = false;
         return {{ ok: false, status: 503, json: async () => ({{}}) }};
@@ -3935,7 +3980,8 @@ const sandbox = {{
 }};
 
 const ctx = vm.createContext(sandbox);
-vm.runInContext({json.dumps(script_match.group(1))}, ctx);
+vm.runInContext({json.dumps(site["data_js"])}, ctx);
+vm.runInContext({json.dumps(site["app_js"])}, ctx);
 
 function fireHash(nextHash) {{
   locationObj.hash = nextHash;
@@ -4267,7 +4313,9 @@ for (const badHash of [
 
             out_html = root / "index.html"
             generate_site(res_dir, out_html)
-            html = out_html.read_text(encoding="utf-8")
+            site = _load_generated_site(out_html)
+            html = site["html"]
+            styles_css = site["styles_css"]
 
             self.assertEqual(html.count('<section class="charts-grid">'), 1)
             self.assertNotIn('<section class="grid-2">', html)
@@ -4304,7 +4352,7 @@ for (const badHash of [
             shell_end_pos = html.find('id="law-modal"')
             self.assertTrue(0 < audit_match.end() < tooltip_pos < shell_end_pos)
 
-            grid_css = re.search(r"\.charts-grid\s*\{([^}]*)\}", html)
+            grid_css = re.search(r"\.charts-grid\s*\{([^}]*)\}", styles_css)
             self.assertIsNotNone(grid_css)
             self.assertIn("align-items: start;", grid_css.group(1))
             self.assertNotIn("align-items: stretch;", grid_css.group(1))
@@ -4323,11 +4371,11 @@ for (const badHash of [
 
             dark_block_m = re.search(
                 r"@media\s*\(prefers-color-scheme:\s*dark\)\s*\{\s*:root\s*\{([^}]*)\}",
-                html,
+                styles_css,
                 re.S,
             )
             self.assertIsNotNone(dark_block_m)
-            light_block_m = re.search(r":root\s*\{([^}]*)\}", html, re.S)
+            light_block_m = re.search(r":root\s*\{([^}]*)\}", styles_css, re.S)
             self.assertIsNotNone(light_block_m)
             light_css = light_block_m.group(1)
             dark_css = dark_block_m.group(1)
@@ -4345,40 +4393,40 @@ for (const badHash of [
                 self.assertGreaterEqual(contrast_ratio(dm.group(1), dark_bg), 3.0, f"dark track --cat-{idx}")
                 self.assertGreaterEqual(contrast_ratio(dm.group(1), dark_panel), 3.0, f"dark panel --cat-{idx}")
 
-            stats_css = re.search(r"\.stats\s*\{([^}]*)\}", html)
+            stats_css = re.search(r"\.stats\s*\{([^}]*)\}", styles_css)
             self.assertIsNotNone(stats_css)
             self.assertIn("align-items: stretch;", stats_css.group(1))
 
-            media_960 = re.search(r"@media\s*\(max-width:\s*960px\)\s*\{(.*?)\n    \}", html, re.S)
+            media_960 = re.search(r"@media\s*\(max-width:\s*960px\)\s*\{(.*?)\n    \}", styles_css, re.S)
             self.assertIsNotNone(media_960)
             self.assertRegex(
                 media_960.group(1),
                 r"\.charts-grid[^{]*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\);",
             )
 
-            donut_label_css = re.search(r"\.donut-label\s*\{([^}]*)\}", html)
+            donut_label_css = re.search(r"\.donut-label\s*\{([^}]*)\}", styles_css)
             self.assertIsNotNone(donut_label_css)
             self.assertIn("overflow-wrap: anywhere;", donut_label_css.group(1))
             self.assertNotIn("white-space: nowrap", donut_label_css.group(1))
             self.assertNotIn("text-overflow: ellipsis", donut_label_css.group(1))
 
             # Extraction donut places legend beside ring (row 1, col 2) and detail below both (row 2)
-            donut_wrap_css = re.search(r"\.donut-wrap\s*\{([^}]*)\}", html)
+            donut_wrap_css = re.search(r"\.donut-wrap\s*\{([^}]*)\}", styles_css)
             self.assertIsNotNone(donut_wrap_css)
             self.assertIn("grid-column: 1;", donut_wrap_css.group(1))
             self.assertIn("grid-row: 1;", donut_wrap_css.group(1))
 
-            donut_legend_css = re.search(r"\n    \.donut-legend\s*\{([^}]*)\}", html)
+            donut_legend_css = re.search(r"\n    \.donut-legend\s*\{([^}]*)\}", styles_css)
             self.assertIsNotNone(donut_legend_css)
             self.assertIn("grid-column: 2;", donut_legend_css.group(1))
             self.assertIn("grid-row: 1;", donut_legend_css.group(1))
 
-            donut_detail_css = re.search(r"\n    \.donut-detail\s*\{([^}]*)\}", html)
+            donut_detail_css = re.search(r"\n    \.donut-detail\s*\{([^}]*)\}", styles_css)
             self.assertIsNotNone(donut_detail_css)
             self.assertIn("grid-column: 1 / -1;", donut_detail_css.group(1))
             self.assertIn("grid-row: 2;", donut_detail_css.group(1))
 
-            media_640 = re.search(r"@media\s*\(max-width:\s*640px\)\s*\{(.*?)\n    \}", html, re.S)
+            media_640 = re.search(r"@media\s*\(max-width:\s*640px\)\s*\{(.*?)\n    \}", styles_css, re.S)
             self.assertIsNotNone(media_640)
             self.assertIn("grid-column: 1;", media_640.group(1))
             self.assertIn("grid-row: auto;", media_640.group(1))
@@ -4463,14 +4511,7 @@ for (const badHash of [
 
             out_html = root / "index.html"
             generate_site(res_dir, out_html)
-            html = out_html.read_text(encoding="utf-8")
-
-            data_match = re.search(
-                r'<script id="law-data" type="application/json">(.*?)</script>', html, re.S
-            )
-            script_match = re.search(r"<script>\n(.*?)\n  </script>", html, re.S)
-            self.assertIsNotNone(data_match)
-            self.assertIsNotNone(script_match)
+            site = _load_generated_site(out_html)
 
             harness = root / "test_year_chart.mjs"
             harness.write_text(
@@ -4595,8 +4636,6 @@ function runDashboard(payloadObj) {{
     return elements.get(id);
   }}
 
-  getEl("law-data").textContent = JSON.stringify(payloadObj);
-
   const winListeners = new Map();
   const docListeners = new Map();
   const locationObj = {{ hash: "#auditoria" }};
@@ -4633,12 +4672,13 @@ function runDashboard(payloadObj) {{
   }};
 
   const ctx = vm.createContext(sandbox);
-  vm.runInContext({json.dumps(script_match.group(1))}, ctx);
+  vm.runInContext(`globalThis.MCR_SITE_DATA = JSON.parse(${{JSON.stringify(JSON.stringify(payloadObj))}});`, ctx);
+  vm.runInContext({json.dumps(site["app_js"])}, ctx);
   const getAno = () => vm.runInContext("state.ano", ctx);
   return {{ sandbox, getEl, getAno, getFocused: () => focusedEl }};
 }}
 
-const basePayload = JSON.parse({json.dumps(data_match.group(1))});
+const basePayload = {json.dumps(site["payload"])};
 const plain = v => JSON.parse(JSON.stringify(v));
 
 // 1. Sorted numeric union of positive years, absent entries are 0, filters do not alter series
@@ -4815,11 +4855,9 @@ const plain = v => JSON.parse(JSON.stringify(v));
 
             out_html = docs_dir / "index.html"
             generate_site(res_dir, out_html, data_dir=data_dir)
-            html = out_html.read_text(encoding="utf-8")
-
-            style_match = re.search(r"<style>(.*?)</style>", html, re.S)
-            self.assertIsNotNone(style_match)
-            css = style_match.group(1)
+            site = _load_generated_site(out_html)
+            html = site["html"]
+            css = site["styles_css"]
 
             # Organic handcrafted constraints: zero shadows, <=2 font families, subtle paper texture
             self.assertNotIn("box-shadow", css)
@@ -4877,7 +4915,7 @@ const plain = v => JSON.parse(JSON.stringify(v));
             )
             self.assertNotRegex(css, r"\.evidence-list\s*\{[^}]*auto-fit")
             self.assertRegex(css, r"\.evidence-item\s*\{[^}]*min-width:\s*0;")
-            self.assertIn('<tr class="law-row" data-open-id=', html)
+            self.assertIn('<tr class="law-row" data-open-id=', site["app_js"])
 
             # Editorial landing hero: unboxed, fluid headline, 44px CTAs, card-backed Home stats
             home_hero_css = re.search(r"\.home-hero\s*\{([^}]*)\}", css)
@@ -4942,7 +4980,7 @@ const plain = v => JSON.parse(JSON.stringify(v));
             self.assertNotIn("grid-template-columns", glossary_css.group(1))
             self.assertNotIn("grid-template-columns", glossary_list_css.group(1))
             self.assertIn("flex-direction: column;", glossary_list_css.group(1))
-            self.assertIn("Nenhuma categoria registrada na auditoria atual.", html)
+            self.assertIn("Nenhuma categoria registrada na auditoria atual.", site["app_js"])
 
             # Home sections use full .page-shell width without internal width caps
             self.assertRegex(css, r"\.page-shell\s*\{[^}]*max-width:\s*1240px;")
@@ -5033,8 +5071,8 @@ const plain = v => JSON.parse(JSON.stringify(v));
             self.assertLess(html.index('id="law-tema"'), html.index('id="law-tbody"'))
 
             # Combined year chart preserves hatch pattern and secondary token for colorblind safety
-            self.assertIn('id="laws-hatch"', html)
-            self.assertIn("var(--chart-secondary)", html)
+            self.assertIn('id="laws-hatch"', site["app_js"])
+            self.assertIn("var(--chart-secondary)", site["app_js"])
 
             # Pipeline SVG classes use existing theme tokens and container-query responsive switching
             self.assertRegex(css, r"@container\s+home-pipeline\s*\(min-width:\s*700px\)")
@@ -5218,7 +5256,8 @@ const plain = v => JSON.parse(JSON.stringify(v));
 
             out_html = docs_dir / "index.html"
             generate_site(res_dir, out_html, data_dir=data_dir)
-            html = out_html.read_text(encoding="utf-8")
+            site = _load_generated_site(out_html)
+            html = site["html"]
 
             link_match = re.search(
                 r'<a id="home-pipeline-audit-link" href="([^"]+)">Ver achados na auditoria</a>',
@@ -5229,17 +5268,8 @@ const plain = v => JSON.parse(JSON.stringify(v));
             self.assertEqual(scoped_href, "#achados?lei=12952&amp;categoria=data_impossivel")
             scoped_hash = html_unescape(scoped_href)
 
-            data_match = re.search(
-                r'<script id="law-data" type="application/json">(.*?)</script>',
-                html,
-                re.S,
-            )
-            self.assertIsNotNone(data_match)
-            law_data_json = data_match.group(1)
-
-            script_match = re.search(r"<script>(.*)</script>", html, re.S)
-            self.assertIsNotNone(script_match)
-            js_code = script_match.group(1)
+            data_js = site["data_js"]
+            js_code = site["app_js"]
 
             harness = f"""
 const assert = require("assert");
@@ -5293,7 +5323,7 @@ function getEl(id, tag = "DIV") {{
   return els.get(id);
 }}
 for (const id of ["q", "law-q"]) getEl(id, "INPUT");
-getEl("law-data", "SCRIPT").textContent = {json.dumps(law_data_json)};
+getEl("site-assets", "SCRIPT").textContent = {json.dumps(site["asset_urls_raw"])};
 for (const id of ["audit-cat", "audit-sev", "audit-tipo", "audit-ano", "law-tema", "law-tipo", "law-ano", "law-status", "law-sort"]) getEl(id, "SELECT");
 for (const id of ["law-modal"]) getEl(id, "DIALOG");
 
@@ -5348,6 +5378,7 @@ const sandbox = {{
 }};
 sandbox.globalThis = sandbox;
 vm.createContext(sandbox);
+vm.runInContext({json.dumps(data_js)}, sandbox);
 vm.runInContext({json.dumps(js_code)}, sandbox);
 
 // 1. Enter a nonmatching search in Audit -> 0 findings
@@ -5428,14 +5459,7 @@ assert.doesNotMatch(getEl("tbody").innerHTML, /MCR-99999/);
 
             out_html = docs_dir / "index.html"
             generate_site(res_dir, out_html, data_dir=root / "missing-data")
-            html = out_html.read_text(encoding="utf-8")
-
-            data_match = re.search(
-                r'<script id="law-data" type="application/json">(.*?)</script>', html, re.S
-            )
-            script_match = re.search(r"<script>\n(.*?)\n  </script>", html, re.S)
-            self.assertIsNotNone(data_match)
-            self.assertIsNotNone(script_match)
+            site = _load_generated_site(out_html)
 
             harness = root / "test_redesign_behavior.mjs"
             harness.write_text(
@@ -5443,9 +5467,14 @@ assert.doesNotMatch(getEl("tbody").innerHTML, /MCR-99999/);
 import assert from "node:assert/strict";
 import vm from "node:vm";
 
-const basePayload = JSON.parse({json.dumps(data_match.group(1))});
+const basePayload = {json.dumps(site["payload"])};
 basePayload.catalog_count = 2;
 basePayload.rows[0].origin_law_id = 1001;
+const fakeAssets = {{
+  laws: "./laws.json?v=00000000",
+  search: Object.fromEntries(Array.from({{ length: 64 }}, (_, i) => [i.toString(16).padStart(2, "0"), `./search/${{i.toString(16).padStart(2, "0")}}.json?v=00000000`])),
+  txt: {{}},
+}};
 
 function runApp(opts = {{}}) {{
   const payloadObj = structuredClone(opts.payload || basePayload);
@@ -5561,7 +5590,7 @@ function runApp(opts = {{}}) {{
     return elements.get(id);
   }}
 
-  getEl("law-data").textContent = JSON.stringify(payloadObj);
+  getEl("site-assets").textContent = JSON.stringify(fakeAssets);
 
   const winListeners = new Map();
   const docListeners = new Map();
@@ -5635,7 +5664,8 @@ function runApp(opts = {{}}) {{
   }};
 
   const ctx = vm.createContext(sandbox);
-  vm.runInContext({json.dumps(script_match.group(1))}, ctx);
+  vm.runInContext(`globalThis.MCR_SITE_DATA = JSON.parse(${{JSON.stringify(JSON.stringify(payloadObj))}});`, ctx);
+  vm.runInContext({json.dumps(site["app_js"])}, ctx);
   return {{
     sandbox,
     ctx,
@@ -5849,7 +5879,7 @@ function runApp(opts = {{}}) {{
   assert.match(app.getEl("law-tbody").innerHTML, /skeleton-row/);
 
   // Resolve laws.json
-  assert.equal(pendingFetches[0].url, "laws.json");
+  assert.equal(pendingFetches[0].url, fakeAssets.laws);
   pendingFetches[0].resolve({{
     ok: true,
     json: async () => ([
@@ -5924,7 +5954,7 @@ function runApp(opts = {{}}) {{
     u: `https://example.org/${{idx + 1}}`,
   }}));
   const fetchMock = async url => {{
-    if (url === "laws.json") return {{ ok: true, json: async () => laws25 }};
+    if (url === fakeAssets.laws) return {{ ok: true, json: async () => laws25 }};
     throw new Error(`unexpected fetch: ${{url}}`);
   }};
   const app = runApp({{ hash: "#catalogo", fetch: fetchMock }});
@@ -6044,7 +6074,8 @@ function runApp(opts = {{}}) {{
 
             out_html = docs_dir / "index.html"
             generate_site(res_dir, out_html, data_dir=data_dir)
-            html = out_html.read_text(encoding="utf-8")
+            site = _load_generated_site(out_html)
+            html = site["html"]
 
             # Markup & accessibility checks
             self.assertIn('<label for="law-sort">Ordenar por</label>', html)
@@ -6073,21 +6104,16 @@ function runApp(opts = {{}}) {{
             self.assertNotIn("↗", html)
             self.assertNotIn("→", html)
 
-            data_match = re.search(
-                r'<script id="law-data" type="application/json">(.*?)</script>', html, re.S
-            )
-            script_match = re.search(r"<script>\n(.*?)\n  </script>", html, re.S)
-            self.assertIsNotNone(data_match)
-            self.assertIsNotNone(script_match)
-
             harness = root / "test_catalog_sort.mjs"
             harness.write_text(
                 f"""
 import assert from "node:assert/strict";
 import vm from "node:vm";
 
-const basePayload = JSON.parse({json.dumps(data_match.group(1))});
-const scriptSrc = {json.dumps(script_match.group(1))};
+const dataSrc = {json.dumps(site["data_js"])};
+const scriptSrc = {json.dumps(site["app_js"])};
+const assetUrls = {json.dumps(site["asset_urls"])};
+const assetUrlsRaw = {json.dumps(site["asset_urls_raw"])};
 
 // 12 rows (>10) with generator-like order where highest achados (id 12) and newest date (id 11) sit on page 2.
 const fixtureLaws = [
@@ -6174,7 +6200,7 @@ function runApp(opts = {{}}) {{
     return elements.get(id);
   }}
 
-  getEl("law-data").textContent = JSON.stringify(structuredClone(basePayload));
+  getEl("site-assets").textContent = assetUrlsRaw;
   const locationObj = {{ hash: opts.hash ?? "#catalogo" }};
 
   const sandbox = {{
@@ -6214,6 +6240,7 @@ function runApp(opts = {{}}) {{
   }};
 
   const ctx = vm.createContext(sandbox);
+  vm.runInContext(dataSrc, ctx);
   vm.runInContext(scriptSrc, ctx);
 
   function fireHashChange() {{
@@ -6254,7 +6281,7 @@ function runApp(opts = {{}}) {{
   const app = runApp({{
     hash: "#catalogo",
     fetch: async url => {{
-      if (url === "laws.json") {{
+      if (url === assetUrls.laws) {{
         lawsFetchCount++;
         return {{ ok: true, json: async () => structuredClone(fixtureLaws) }};
       }}
@@ -6369,7 +6396,7 @@ function runApp(opts = {{}}) {{
   const app = runApp({{
     hash: "#catalogo?foo=bar&sort=achados&dir=desc",
     fetch: url => {{
-      if (url === "laws.json") {{
+      if (url === assetUrls.laws) {{
         return new Promise(r => {{ resolveLaws = r; }});
       }}
       throw new Error(`unexpected fetch: ${{url}}`);
@@ -6428,11 +6455,11 @@ function runApp(opts = {{}}) {{
   const app = runApp({{
     hash: "#catalogo",
     fetch: url => {{
-      if (url === "laws.json") {{
+      if (url === assetUrls.laws) {{
         lawsFetchCount++;
         return Promise.resolve({{ ok: true, json: async () => structuredClone(fixtureLaws) }});
       }}
-      if (url.startsWith("search/")) {{
+      if (url.startsWith("./search/")) {{
         return new Promise(r => {{ resolveShard = r; }});
       }}
       throw new Error(`unexpected fetch: ${{url}}`);
@@ -6470,7 +6497,7 @@ function runApp(opts = {{}}) {{
   const app = runApp({{
     hash: "#catalogo?sort=achados&dir=desc",
     fetch: async url => {{
-      if (url === "laws.json") {{
+      if (url === assetUrls.laws) {{
         attempt++;
         if (attempt === 1) throw new Error("network down");
         return {{ ok: true, json: async () => structuredClone(fixtureLaws) }};
@@ -6526,11 +6553,12 @@ function runApp(opts = {{}}) {{
 
             out_html = docs_dir / "index.html"
             generate_site(res_dir, out_html, data_dir=data_dir)
-            html = out_html.read_text(encoding="utf-8")
+            site = _load_generated_site(out_html)
+            html = site["html"]
 
-            self.assertIn(".table-scroll { overflow-x: auto; }", html)
-            self.assertIn("min-width: 760px;", html)
-            self.assertIn("table-layout: fixed;", html)
+            self.assertIn(".table-scroll { overflow-x: auto; }", site["styles_css"])
+            self.assertIn("min-width: 760px;", site["styles_css"])
+            self.assertIn("table-layout: fixed;", site["styles_css"])
 
             colgroup_match = re.search(
                 r'<div class="table-scroll" id="catalog-results"[^>]*>\s*<table>\s*<colgroup>(.*?)</colgroup>',
@@ -6604,7 +6632,8 @@ function runApp(opts = {{}}) {{
 
             out_html = docs_dir / "index.html"
             generate_site(res_dir, out_html, data_dir=data_dir)
-            html = out_html.read_text(encoding="utf-8")
+            site = _load_generated_site(out_html)
+            html = site["html"]
 
             # Exact anchor labels without ↗ and consistent rel="noopener noreferrer"
             self.assertIn(
@@ -6652,9 +6681,7 @@ function runApp(opts = {{}}) {{
             self.assertNotIn("→", html)
 
             # Scoped CSS removes link underline/hover color for Catálogo NORMA anchor while preserving :focus-visible
-            style_match = re.search(r"<style>(.*?)</style>", html, re.S)
-            self.assertIsNotNone(style_match)
-            css = style_match.group(1)
+            css = site["styles_css"]
             self.assertRegex(
                 css,
                 r":focus-visible\s*\{[^}]*outline:\s*2px solid var\(--accent\);",
@@ -6671,13 +6698,6 @@ function runApp(opts = {{}}) {{
             self.assertIn("color: inherit;", catalog_rule_body)
             self.assertIn("text-decoration: none;", catalog_rule_body)
             self.assertIn("transition: none;", catalog_rule_body)
-
-            data_match = re.search(
-                r'<script id="law-data" type="application/json">(.*?)</script>', html, re.S
-            )
-            script_match = re.search(r"<script>\n(.*?)\n  </script>", html, re.S)
-            self.assertIsNotNone(data_match)
-            self.assertIsNotNone(script_match)
 
             laws_json = (docs_dir / "laws.json").read_text(encoding="utf-8")
             txt_2020_json = (docs_dir / "txt" / "2020.json").read_text(encoding="utf-8")
@@ -6740,7 +6760,7 @@ function getEl(id) {{
   return elements.get(id);
 }}
 
-getEl("law-data").textContent = {json.dumps(data_match.group(1))};
+getEl("site-assets").textContent = {json.dumps(site["asset_urls_raw"])};
 
 const locationObj = {{ hash: "#achados" }};
 const sandbox = {{
@@ -6760,10 +6780,10 @@ const sandbox = {{
     getSelection() {{ return ""; }},
   }},
   fetch: async (url) => {{
-    if (url === "laws.json") {{
+    if (url === {json.dumps(site["asset_urls"]["laws"])}) {{
       return {{ ok: true, json: async () => JSON.parse({json.dumps(laws_json)}) }};
     }}
-    if (url === "txt/2020.json") {{
+    if (url === {json.dumps(site["asset_urls"]["txt"]["2020"])}) {{
       return {{ ok: true, json: async () => JSON.parse({json.dumps(txt_2020_json)}) }};
     }}
     return {{ ok: false, status: 404, json: async () => ({{}}) }};
@@ -6771,7 +6791,8 @@ const sandbox = {{
 }};
 
 const ctx = vm.createContext(sandbox);
-vm.runInContext({json.dumps(script_match.group(1))}, ctx);
+vm.runInContext({json.dumps(site["data_js"])}, ctx);
+vm.runInContext({json.dumps(site["app_js"])}, ctx);
 
 // 1. Audit origin/target separator has no → and uses modal hash link for cataloged origin while keeping external link for unresolved target
 const auditHtml = getEl("tbody").innerHTML;
@@ -7941,20 +7962,15 @@ class TestNegativeControlsAndEvidence(unittest.TestCase):
             out_html = root / "docs" / "index.html"
             n_site = generate_site(out_dir, out_html)
             self.assertEqual(n_site, len(all_achados))
-            html = out_html.read_text(encoding="utf-8")
+            site = _load_generated_site(out_html)
+            html = site["html"]
             self.assertNotIn("Achados verificados", html)
             self.assertNotIn("Teoremas verificados", html)
             self.assertNotIn("Ver proposição em Lean", html)
-            self.assertIn("Evidência não registrada", html)
-            self.assertIn("ev-badge", html)
+            self.assertIn("Evidência não registrada", json.dumps(site["payload"], ensure_ascii=False))
+            self.assertIn("ev-badge", site["styles_css"])
 
-            data_match = re.search(
-                r'<script id="law-data" type="application/json">(.*?)</script>',
-                html,
-                re.S,
-            )
-            self.assertIsNotNone(data_match)
-            payload = json.loads(data_match.group(1))
+            payload = site["payload"]
             self.assertEqual(set(payload["evidence"].keys()), set(EVIDENCIA_VALUES))
             rows_by_id = {r["id"]: r for r in payload["rows"]}
             for _, f in union_findings:
@@ -8149,10 +8165,9 @@ class TestNegativeControlsAndEvidence(unittest.TestCase):
 
             out_html = root / "docs" / "index.html"
             generate_site(res_dir, out_html)
-            html = out_html.read_text(encoding="utf-8")
-            payload = json.loads(
-                re.search(r'<script id="law-data" type="application/json">(.*?)</script>', html, re.S).group(1)
-            )
+            site = _load_generated_site(out_html)
+            html = site["html"]
+            payload = site["payload"]
             by_id = {r["id"]: r["evidencia"] for r in payload["rows"]}
             self.assertEqual(
                 by_id,
@@ -8184,8 +8199,6 @@ class TestNegativeControlsAndEvidence(unittest.TestCase):
 
             node = shutil.which("node")
             if node:
-                app_scripts = re.findall(r"<script>(.*?)</script>", html, re.S)
-                self.assertTrue(app_scripts)
                 probe = root / "probe_evidencia.mjs"
                 probe.write_text(
                     f"""
@@ -8216,7 +8229,7 @@ function getEl(id) {{
   }}
   return elements.get(id);
 }}
-getEl("law-data").textContent = {json.dumps(json.dumps(payload))};
+getEl("site-assets").textContent = {json.dumps(site["asset_urls_raw"])};
 const sandbox = {{
   console,
   URLSearchParams,
@@ -8237,7 +8250,9 @@ const sandbox = {{
   setTimeout,
   clearTimeout,
 }};
-vm.runInNewContext({json.dumps(app_scripts[-1])}, sandbox);
+const ctx = vm.createContext(sandbox);
+vm.runInContext({json.dumps(site["data_js"])}, ctx);
+vm.runInContext({json.dumps(site["app_js"])}, ctx);
 const cards = [...getEl("tbody").innerHTML.matchAll(/<article class="finding-card">([\\s\\S]*?)<\\/article>/g)].map(m => m[1]);
 const byCardId = Object.fromEntries(cards.map(c => [c.match(/finding-id num">([^<]+)</)[1], c]));
 
@@ -8286,7 +8301,7 @@ assert.match(byCardId["MCR-00009"], /Extração verificada no kernel/);
                 ):
                     m = re.search(
                         rf"function {fn_name}\([^)]*\)\s*\{{.*?\n    \}}|function {fn_name}\([^)]*\)\s*\{{[^\n]*\}}",
-                        html,
+                        site["app_js"],
                         re.S,
                     )
                     self.assertIsNotNone(m, f"Missing JS helper {fn_name}")
@@ -8577,10 +8592,7 @@ assert.match(byCardId["MCR-00009"], /Extração verificada no kernel/);
         text = "Art. 1º O relatório será entregue até 31 de abril de 2024.\n"
 
         def _extract_embedded_data(html_path: Path) -> dict:
-            html = html_path.read_text(encoding="utf-8")
-            m = re.search(r'<script id="law-data" type="application/json">(.*?)</script>', html, re.S)
-            self.assertIsNotNone(m)
-            return json.loads(m.group(1))
+            return _load_generated_site(html_path)["payload"]
 
         def _extract_embedded_rows(html_path: Path) -> list[dict]:
             return _extract_embedded_data(html_path)["rows"]
@@ -8589,11 +8601,12 @@ assert.match(byCardId["MCR-00009"], /Extração verificada no kernel/);
             node = shutil.which("node")
             if not node:
                 return None
-            html = html_path.read_text(encoding="utf-8")
-            data = _extract_embedded_data(html_path)
+            site = _load_generated_site(html_path)
+            app_js = site["app_js"]
+            data = site["payload"]
             snippets = []
             for fn_name in ("evMeta", "evLabel", "evClass", "extracaoClass", "extracaoLabel", "extracaoDesc"):
-                m = re.search(rf"function {fn_name}\([^)]*\)\s*\{{.*?\n    \}}|function {fn_name}\([^)]*\)\s*\{{[^\n]*\}}", html, re.S)
+                m = re.search(rf"function {fn_name}\([^)]*\)\s*\{{.*?\n    \}}|function {fn_name}\([^)]*\)\s*\{{[^\n]*\}}", app_js, re.S)
                 self.assertIsNotNone(m, f"Missing JS helper {fn_name} in generated dashboard")
                 snippets.append(m.group(0))
             probe_js = (
@@ -8852,11 +8865,7 @@ assert.match(byCardId["MCR-00009"], /Extração verificada no kernel/);
             self.assertEqual(len(csv_rows), 1)
             self.assertEqual(csv_rows[0]["evidencia"], "kernel_verified")
 
-            html = (root / "docs" / "index.html").read_text(encoding="utf-8")
-            m = re.search(r'<script id="law-data" type="application/json">(.*?)</script>', html, re.S)
-            self.assertIsNotNone(m)
-            assert m is not None
-            embedded_rows = json.loads(m.group(1))["rows"]
+            embedded_rows = _load_generated_site(root / "docs" / "index.html")["payload"]["rows"]
             self.assertEqual(len(embedded_rows), 1)
             self.assertEqual(embedded_rows[0]["evidencia"], "kernel_verified")
 
@@ -9050,9 +9059,10 @@ class TestFineRangeConflicts(unittest.TestCase):
             site_rows = generate_site(out_dir, root / "docs" / "index.html")
             # Dashboard findings stay problem-only
             self.assertEqual(site_rows, len(achados))
-            html = (root / "docs" / "index.html").read_text(encoding="utf-8")
-            self.assertIn("multa_faixa_invertida", html)
-            self.assertIn("multa_faixas_incompativeis", html)
+            site = _load_generated_site(root / "docs" / "index.html")
+            payload_text = json.dumps(site["payload"], ensure_ascii=False)
+            self.assertIn("multa_faixa_invertida", payload_text)
+            self.assertIn("multa_faixas_incompativeis", payload_text)
 
     def test_charging_basis_qualifiers_not_collapsed(self) -> None:
         lc_animal = self._meta(200, "LC", "200", 2020, "2020-05-10")
@@ -9311,10 +9321,11 @@ class TestCatalogDateNumeralsAndDashboard(unittest.TestCase):
             out_dir = root / "resultados"
             write_results(achados, summary, out_dir)
             generate_site(out_dir, root / "docs" / "index.html")
-            html = (root / "docs" / "index.html").read_text(encoding="utf-8")
-            self.assertIn("valor monetário ou percentual", html)
-            self.assertIn("CR$ 200.000,00", html)
-            self.assertIn("Cr$ 200.000,00", html)
+            site = _load_generated_site(root / "docs" / "index.html")
+            payload_text = json.dumps(site["payload"], ensure_ascii=False)
+            self.assertIn("valor monetário ou percentual", payload_text)
+            self.assertIn("CR$ 200.000,00", payload_text)
+            self.assertIn("Cr$ 200.000,00", payload_text)
 
     def test_auditoria_severity_filter_kpi_link_and_hash_routing(self) -> None:
         node = shutil.which("node")
@@ -9413,22 +9424,18 @@ class TestCatalogDateNumeralsAndDashboard(unittest.TestCase):
 
             out_html = docs_dir / "index.html"
             generate_site(res_dir, out_html, data_dir=data_dir)
-            html = out_html.read_text(encoding="utf-8")
+            site = _load_generated_site(out_html)
+            html = site["html"]
 
             # Verify labeled #audit-sev select beside #audit-cat in #audit-controls
             self.assertIn('<label for="audit-sev">Severidade</label>', html)
             self.assertIn('<select id="audit-sev">', html)
             self.assertIn('<option value="">Todas as severidades</option>', html)
-            self.assertNotIn(".stat-sub", html)
-            self.assertNotIn("achadosSummarySub", html)
+            self.assertNotIn(".stat-sub", site["styles_css"])
+            self.assertNotIn("achadosSummarySub", site["app_js"])
 
-            # Extract embedded payload and script
-            m_data = re.search(r'<script id="law-data" type="application/json">(.*?)</script>', html, re.S)
-            self.assertIsNotNone(m_data)
-            payload_json = m_data.group(1)
-            scripts = re.findall(r"<script>(.*?)</script>", html, re.S)
-            self.assertTrue(scripts)
-            app_js = scripts[-1]
+            payload_json = json.dumps(site["payload"], ensure_ascii=False)
+            app_js = site["app_js"]
 
             # Also generate a 0-critical site to verify passive span when highCount == 0
             res_zero = root / "resultados_zero"
@@ -9439,10 +9446,7 @@ class TestCatalogDateNumeralsAndDashboard(unittest.TestCase):
             (res_zero / "resumo.json").write_text(json.dumps(zero_resumo), encoding="utf-8")
             out_zero = root / "docs_zero" / "index.html"
             generate_site(res_zero, out_zero, data_dir=data_dir)
-            html_zero = out_zero.read_text(encoding="utf-8")
-            m_zero_data = re.search(r'<script id="law-data" type="application/json">(.*?)</script>', html_zero, re.S)
-            self.assertIsNotNone(m_zero_data)
-            zero_payload_json = m_zero_data.group(1)
+            zero_payload_json = json.dumps(_load_generated_site(out_zero)["payload"], ensure_ascii=False)
 
             harness = root / "sev_harness.mjs"
             harness.write_text(
@@ -9554,7 +9558,7 @@ function runApp(opts = {{}}) {{
     return elements.get(id);
   }}
 
-  getEl("law-data").textContent = opts.payload ?? PAYLOAD;
+  getEl("site-assets").textContent = {json.dumps(site["asset_urls_raw"])};
 
   const winListeners = new Map();
   const docListeners = new Map();
@@ -9562,6 +9566,7 @@ function runApp(opts = {{}}) {{
   const sandbox = {{
     console,
     URLSearchParams,
+    MCR_SITE_DATA: JSON.parse(opts.payload ?? PAYLOAD),
     performance: {{ now: () => 1000 }},
     setTimeout(fn) {{ return 1; }},
     clearTimeout() {{}},
@@ -10308,7 +10313,9 @@ class TestLegislatureRankings(unittest.TestCase):
             docs_dir = root / "docs"
             write_results(achados, summary, out_dir)
             generate_site(out_dir, docs_dir / "index.html")
-            html = (docs_dir / "index.html").read_text(encoding="utf-8")
+            site = _load_generated_site(docs_dir / "index.html")
+            html = site["html"]
+            styles_css = site["styles_css"]
 
             # Persisted in resumo.json
             persisted_resumo = json.loads((out_dir / "resumo.json").read_text(encoding="utf-8"))
@@ -10360,15 +10367,15 @@ class TestLegislatureRankings(unittest.TestCase):
             self.assertIn('id="legislature-chart"', html)
             self.assertNotIn('id="legislature-toggle"', html)
             self.assertNotIn('class="legislature-table"', html)
-            self.assertIn(".legislature-chart", html)
-            self.assertIn(".legislature-bar-link", html)
-            self.assertIn(".legislature-bar-meta", html)
-            self.assertRegex(html, r"#legislature-panel\[hidden\],\s*#home-legislature-panel\[hidden\]\s*\{\s*display:\s*none;\s*\}")
-            self.assertNotIn("box-shadow", html)
-            self.assertIn('target="_blank" rel="noopener noreferrer">SAPL (legislaturas oficiais)</a>', html)
-            self.assertIn('target="_blank" rel="noopener noreferrer">Prefeitura (galeria de prefeitos)</a>', html)
-            self.assertNotIn("SAPL (legislaturas oficiais) ↗", html)
-            self.assertNotIn("Prefeitura (galeria de prefeitos) ↗", html)
+            self.assertIn(".legislature-chart", styles_css)
+            self.assertIn(".legislature-bar-link", styles_css)
+            self.assertIn(".legislature-bar-meta", styles_css)
+            self.assertRegex(styles_css, r"#legislature-panel\[hidden\],\s*#home-legislature-panel\[hidden\]\s*\{\s*display:\s*none;\s*\}")
+            self.assertNotIn("box-shadow", styles_css)
+            self.assertIn('target="_blank" rel="noopener noreferrer">SAPL (legislaturas oficiais)</a>', site["app_js"])
+            self.assertIn('target="_blank" rel="noopener noreferrer">Prefeitura (galeria de prefeitos)</a>', site["app_js"])
+            self.assertNotIn("SAPL (legislaturas oficiais) ↗", site["app_js"])
+            self.assertNotIn("Prefeitura (galeria de prefeitos) ↗", site["app_js"])
             self.assertIn('id="home-legislature-audit-link" href="#auditoria">Ver detalhes na auditoria</a>', html)
 
             # Legacy resumo.json without achados_por_legislatura and WITHOUT catalog stays hidden
@@ -10383,13 +10390,7 @@ class TestLegislatureRankings(unittest.TestCase):
             (legacy_out / "resumo.json").write_text(json.dumps(legacy_resumo), encoding="utf-8")
             legacy_html_path = root / "docs_legacy" / "index.html"
             generate_site(legacy_out, legacy_html_path)
-            legacy_data_match = re.search(
-                r'<script id="law-data" type="application/json">(.*?)</script>',
-                legacy_html_path.read_text(encoding="utf-8"),
-                re.S,
-            )
-            self.assertIsNotNone(legacy_data_match)
-            legacy_embedded = json.loads(legacy_data_match.group(1))
+            legacy_embedded = _load_generated_site(legacy_html_path)["payload"]
             self.assertNotIn("achados_por_legislatura", legacy_embedded["resumo"])
 
             # Legacy resumo.json without achados_por_legislatura WITH catalog computes exact parity
@@ -10421,13 +10422,7 @@ class TestLegislatureRankings(unittest.TestCase):
                     )
             fallback_html_path = root / "docs_fallback" / "index.html"
             generate_site(legacy_out, fallback_html_path, data_dir=fallback_data_dir)
-            fallback_data_match = re.search(
-                r'<script id="law-data" type="application/json">(.*?)</script>',
-                fallback_html_path.read_text(encoding="utf-8"),
-                re.S,
-            )
-            self.assertIsNotNone(fallback_data_match)
-            fallback_embedded = json.loads(fallback_data_match.group(1))
+            fallback_embedded = _load_generated_site(fallback_html_path)["payload"]
             self.assertEqual(
                 fallback_embedded["resumo"].get("achados_por_legislatura"),
                 persisted_resumo["achados_por_legislatura"],
@@ -10459,13 +10454,7 @@ class TestLegislatureRankings(unittest.TestCase):
             )
             conflict_html_path = root / "docs_conflict" / "index.html"
             generate_site(out_dir, conflict_html_path, data_dir=conflict_data_dir)
-            conflict_data_match = re.search(
-                r'<script id="law-data" type="application/json">(.*?)</script>',
-                conflict_html_path.read_text(encoding="utf-8"),
-                re.S,
-            )
-            self.assertIsNotNone(conflict_data_match)
-            conflict_embedded = json.loads(conflict_data_match.group(1))
+            conflict_embedded = _load_generated_site(conflict_html_path)["payload"]
             self.assertEqual(
                 conflict_embedded["resumo"].get("achados_por_legislatura"),
                 persisted_resumo["achados_por_legislatura"],
@@ -10490,13 +10479,7 @@ class TestLegislatureRankings(unittest.TestCase):
             )
             old_persisted_html_path = root / "docs_old_persisted" / "index.html"
             generate_site(old_persisted_out, old_persisted_html_path, data_dir=conflict_data_dir)
-            old_persisted_match = re.search(
-                r'<script id="law-data" type="application/json">(.*?)</script>',
-                old_persisted_html_path.read_text(encoding="utf-8"),
-                re.S,
-            )
-            self.assertIsNotNone(old_persisted_match)
-            old_persisted_embedded = json.loads(old_persisted_match.group(1))
+            old_persisted_embedded = _load_generated_site(old_persisted_html_path)["payload"]
             old_embedded_leg = old_persisted_embedded["resumo"]["achados_por_legislatura"]
             self.assertEqual(
                 old_embedded_leg["fonte_prefeitos"]["url"],
@@ -10531,16 +10514,20 @@ class TestLegislatureRankings(unittest.TestCase):
                     f"""
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import path from "node:path";
 import vm from "node:vm";
 
 function runDashboard(htmlPath) {{
   const html = fs.readFileSync(htmlPath, "utf8");
-  const dataMatch = html.match(/<script id="law-data" type="application\/json">([\\s\\S]*?)<\\/script>/);
-  assert.ok(dataMatch, "missing law-data script");
-  const dataJson = dataMatch[1];
-  const appScripts = [...html.matchAll(/<script>([\\s\\S]*?)<\\/script>/g)].map(m => m[1]);
-  assert.ok(appScripts.length >= 1, "missing app script");
-  const appJs = appScripts[appScripts.length - 1];
+  const baseDir = path.dirname(htmlPath);
+  const assetsMatch = html.match(/<script id="site-assets" type="application\\/json">([\\s\\S]*?)<\\/script>/);
+  assert.ok(assetsMatch, "missing site-assets script");
+  const dataSrcMatch = html.match(/<script src="([^"]*assets\\/data\\.js[^"]*)"><\\/script>/);
+  const appSrcMatch = html.match(/<script src="([^"]*assets\\/app\\.js[^"]*)"><\\/script>/);
+  assert.ok(dataSrcMatch, "missing data.js script");
+  assert.ok(appSrcMatch, "missing app.js script");
+  const dataJs = fs.readFileSync(path.join(baseDir, dataSrcMatch[1].split("?")[0]), "utf8");
+  const appJs = fs.readFileSync(path.join(baseDir, appSrcMatch[1].split("?")[0]), "utf8");
   const elements = new Map();
   function getEl(id) {{
     if (!elements.has(id)) {{
@@ -10573,7 +10560,7 @@ function runDashboard(htmlPath) {{
     URLSearchParams,
     document: {{
       getElementById(id) {{
-        if (id === "law-data") return {{ textContent: dataJson }};
+        if (id === "site-assets") return {{ textContent: assetsMatch[1] }};
         return getEl(id);
       }},
       querySelectorAll() {{ return []; }},
@@ -10592,7 +10579,9 @@ function runDashboard(htmlPath) {{
     setTimeout,
     clearTimeout,
   }};
-  vm.runInNewContext(appJs, sandbox);
+  const ctx = vm.createContext(sandbox);
+  vm.runInContext(dataJs, ctx);
+  vm.runInContext(appJs, ctx);
   return {{ getEl, html }};
 }}
 
@@ -10986,15 +10975,20 @@ assert.ok(fallbackAuditItems[1].includes("Marcio Rauber"), fallbackAuditItems[1]
                 rf"""
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import path from "node:path";
 import vm from "node:vm";
 
 function runDashboard(htmlPath, initialHash = "#auditoria") {{
   const html = fs.readFileSync(htmlPath, "utf8");
-  const dataMatch = html.match(/<script id="law-data" type="application\/json">([\s\S]*?)<\/script>/);
-  assert.ok(dataMatch, "embedded law-data missing");
-  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
-  assert.ok(scripts.length >= 1, "app script missing");
-  const appJs = scripts[scripts.length - 1][1];
+  const baseDir = path.dirname(htmlPath);
+  const assetsMatch = html.match(/<script id="site-assets" type="application\/json">([\s\S]*?)<\/script>/);
+  assert.ok(assetsMatch, "embedded site-assets missing");
+  const dataSrcMatch = html.match(/<script src="([^"]*assets\/data\.js[^"]*)"><\/script>/);
+  const appSrcMatch = html.match(/<script src="([^"]*assets\/app\.js[^"]*)"><\/script>/);
+  assert.ok(dataSrcMatch, "data.js script missing");
+  assert.ok(appSrcMatch, "app.js script missing");
+  const dataJs = fs.readFileSync(path.join(baseDir, dataSrcMatch[1].split("?")[0]), "utf8");
+  const appJs = fs.readFileSync(path.join(baseDir, appSrcMatch[1].split("?")[0]), "utf8");
 
   const elements = new Map();
   const winListeners = new Map();
@@ -11101,7 +11095,7 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
     return elements.get(id);
   }}
 
-  getEl("law-data").textContent = dataMatch[1];
+  getEl("site-assets").textContent = assetsMatch[1];
 
   const sandbox = {{
     console,
@@ -11163,6 +11157,7 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
   }};
   sandbox.globalThis = sandbox;
   const ctx = vm.createContext(sandbox);
+  vm.runInContext(dataJs, ctx);
   vm.runInContext(appJs, ctx);
   return {{
     getEl,
@@ -11576,13 +11571,20 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
                 rf"""
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import path from "node:path";
 import vm from "node:vm";
 
-const html = fs.readFileSync({json.dumps(str(out_html))}, "utf8");
-const dataMatch = html.match(/<script id="law-data" type="application\/json">([\s\S]*?)<\/script>/);
-assert.ok(dataMatch);
-const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
-const appJs = scripts[scripts.length - 1][1];
+const htmlPath = {json.dumps(str(out_html))};
+const html = fs.readFileSync(htmlPath, "utf8");
+const baseDir = path.dirname(htmlPath);
+const assetsMatch = html.match(/<script id="site-assets" type="application\/json">([\s\S]*?)<\/script>/);
+assert.ok(assetsMatch);
+const dataSrcMatch = html.match(/<script src="([^"]*assets\/data\.js[^"]*)"><\/script>/);
+const appSrcMatch = html.match(/<script src="([^"]*assets\/app\.js[^"]*)"><\/script>/);
+assert.ok(dataSrcMatch);
+assert.ok(appSrcMatch);
+const dataJs = fs.readFileSync(path.join(baseDir, dataSrcMatch[1].split("?")[0]), "utf8");
+const appJs = fs.readFileSync(path.join(baseDir, appSrcMatch[1].split("?")[0]), "utf8");
 
 const elements = new Map();
 function makeEl(id) {{
@@ -11622,7 +11624,7 @@ function getEl(id) {{
   if (!elements.has(id)) elements.set(id, makeEl(id));
   return elements.get(id);
 }}
-getEl("law-data").textContent = dataMatch[1];
+getEl("site-assets").textContent = assetsMatch[1];
 
 const winListeners = new Map();
 const locationObj = {{ hash: "#auditoria", pathname: "/index.html", search: "" }};
@@ -11661,6 +11663,7 @@ sandbox.window.location = locationObj;
 sandbox.window.history = sandbox.history;
 sandbox.globalThis = sandbox;
 const ctx = vm.createContext(sandbox);
+vm.runInContext(dataJs, ctx);
 vm.runInContext(appJs, ctx);
 
 // Chart aggregate has 1 in 15ª Legislatura and 2 in Período não identificado
@@ -11790,14 +11793,20 @@ assert.deepEqual(reachedIds, ["MCR-2022-VALID"]);
                 rf"""
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import path from "node:path";
 import vm from "node:vm";
 
 function renderExtractionHtml(htmlPath) {{
   const html = fs.readFileSync(htmlPath, "utf8");
-  const dataMatch = html.match(/<script id="law-data" type="application\/json">([\s\S]*?)<\/script>/);
-  assert.ok(dataMatch);
-  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
-  const appJs = scripts[scripts.length - 1][1];
+  const baseDir = path.dirname(htmlPath);
+  const assetsMatch = html.match(/<script id="site-assets" type="application\/json">([\s\S]*?)<\/script>/);
+  assert.ok(assetsMatch);
+  const dataSrcMatch = html.match(/<script src="([^"]*assets\/data\.js[^"]*)"><\/script>/);
+  const appSrcMatch = html.match(/<script src="([^"]*assets\/app\.js[^"]*)"><\/script>/);
+  assert.ok(dataSrcMatch);
+  assert.ok(appSrcMatch);
+  const dataJs = fs.readFileSync(path.join(baseDir, dataSrcMatch[1].split("?")[0]), "utf8");
+  const appJs = fs.readFileSync(path.join(baseDir, appSrcMatch[1].split("?")[0]), "utf8");
   const elements = new Map();
   function makeEl(id) {{
     let _html = "";
@@ -11836,7 +11845,7 @@ function renderExtractionHtml(htmlPath) {{
     if (!elements.has(id)) elements.set(id, makeEl(id));
     return elements.get(id);
   }}
-  getEl("law-data").textContent = dataMatch[1];
+  getEl("site-assets").textContent = assetsMatch[1];
   const locationObj = {{ hash: "#auditoria", pathname: "/index.html", search: "" }};
   const sandbox = {{
     console,
@@ -11860,7 +11869,9 @@ function renderExtractionHtml(htmlPath) {{
   sandbox.window.location = locationObj;
   sandbox.window.history = sandbox.history;
   sandbox.globalThis = sandbox;
-  vm.runInContext(appJs, vm.createContext(sandbox));
+  const ctx = vm.createContext(sandbox);
+  vm.runInContext(dataJs, ctx);
+  vm.runInContext(appJs, ctx);
   return getEl("extraction-chart").innerHTML;
 }}
 
@@ -13334,22 +13345,14 @@ class TestTextQualityIndexAndUI(unittest.TestCase):
             self.assertIsNone(by_id[9999]["q"]["b"])
             self.assertEqual(by_id[9999]["q"]["r"], ["placeholder"])
 
-            html = out_html.read_text(encoding="utf-8")
+            site = _load_generated_site(out_html)
+            html = site["html"]
             self.assertNotIn("→", html)
             self.assertNotIn("↗", html)
             self.assertIn('id="law-qualidade"', html)
             self.assertIn('id="modal-quality"', html)
 
-            data_match = re.search(
-                r'<script id="law-data" type="application/json">(.*?)</script>',
-                html,
-                re.S,
-            )
-            script_match = re.search(r"<script>\n(.*?)\n  </script>", html, re.S)
-            self.assertIsNotNone(data_match)
-            self.assertIsNotNone(script_match)
-
-            embedded = json.loads(data_match.group(1).replace("<\\/", "</"))
+            embedded = site["payload"]
             self.assertIn("13663", embedded["low_quality_sources"])
             self.assertNotIn("11401", embedded["low_quality_sources"])
             self.assertNotIn("15507", embedded["low_quality_sources"])
@@ -13415,7 +13418,7 @@ function getEl(id) {{
   return elements.get(id);
 }}
 
-getEl("law-data").textContent = {json.dumps(data_match.group(1))};
+getEl("site-assets").textContent = {json.dumps(site["asset_urls_raw"])};
 
 const locationObj = {{ hash: "#auditoria" }};
 const sandbox = {{
@@ -13435,13 +13438,13 @@ const sandbox = {{
     getSelection() {{ return ""; }},
   }},
   fetch: async (url) => {{
-    if (url === "laws.json") {{
+    if (url === {json.dumps(site["asset_urls"]["laws"])}) {{
       return {{ ok: true, json: async () => JSON.parse({json.dumps(laws_json)}) }};
     }}
-    if (url === "txt/1972.json") {{
+    if (url === {json.dumps(site["asset_urls"]["txt"]["1972"])}) {{
       return {{ ok: true, json: async () => JSON.parse({json.dumps(txt_1972)}) }};
     }}
-    if (url === "txt/2004.json") {{
+    if (url === {json.dumps(site["asset_urls"]["txt"]["2004"])}) {{
       return {{ ok: true, json: async () => JSON.parse({json.dumps(txt_2004)}) }};
     }}
     return {{ ok: false, status: 404, json: async () => ({{}}) }};
@@ -13449,14 +13452,15 @@ const sandbox = {{
 }};
 
 const ctx = vm.createContext(sandbox);
-vm.runInContext({json.dumps(script_match.group(1))}, ctx);
+vm.runInContext({json.dumps(site["data_js"])}, ctx);
+vm.runInContext({json.dumps(site["app_js"])}, ctx);
 
 // 1. Findings view:
 // - MCR-01620 (texto_extraido on 13663) shows low-quality OCR warning + official PDF/SAPL links
 // - MCR-00060 (metadata-only catalogo_sapl on low-quality 11401) must NOT show OCR warning
 // - MCR-00099 (legacy without evidencias on low-quality 13663) keeps origin fallback warning
 // - MCR-00001 (clean 15507) does not show OCR warning
-const embeddedData = JSON.parse(getEl("law-data").textContent);
+const embeddedData = sandbox.MCR_SITE_DATA;
 assert.equal("11401" in (embeddedData.low_quality_sources || {{}}), false);
 assert.equal("13663" in (embeddedData.low_quality_sources || {{}}), true);
 
@@ -13797,13 +13801,20 @@ assert.match(modalQualityEmpty.innerHTML, /Sem texto/);
                 rf"""
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import path from "node:path";
 import vm from "node:vm";
 
-const html = fs.readFileSync({json.dumps(str(out_html))}, "utf8");
-const dataMatch = html.match(/<script id="law-data" type="application\/json">([\s\S]*?)<\/script>/);
-assert.ok(dataMatch);
-const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
-const appJs = scripts[scripts.length - 1][1];
+const htmlPath = {json.dumps(str(out_html))};
+const html = fs.readFileSync(htmlPath, "utf8");
+const baseDir = path.dirname(htmlPath);
+const assetsMatch = html.match(/<script id="site-assets" type="application\/json">([\s\S]*?)<\/script>/);
+assert.ok(assetsMatch);
+const dataSrcMatch = html.match(/<script src="([^"]*assets\/data\.js[^"]*)"><\/script>/);
+const appSrcMatch = html.match(/<script src="([^"]*assets\/app\.js[^"]*)"><\/script>/);
+assert.ok(dataSrcMatch);
+assert.ok(appSrcMatch);
+const dataJs = fs.readFileSync(path.join(baseDir, dataSrcMatch[1].split("?")[0]), "utf8");
+const appJs = fs.readFileSync(path.join(baseDir, appSrcMatch[1].split("?")[0]), "utf8");
 
 function makeDom(initialHash = "#achados") {{
   const elements = new Map();
@@ -13914,7 +13925,7 @@ function makeDom(initialHash = "#achados") {{
     if (!elements.has(id)) elements.set(id, makeEl(id));
     return elements.get(id);
   }}
-  getEl("law-data").textContent = dataMatch[1];
+  getEl("site-assets").textContent = assetsMatch[1];
 
   const sandbox = {{
     console,
@@ -13941,7 +13952,7 @@ function makeDom(initialHash = "#achados") {{
       addEventListener() {{}},
     }},
     fetch: async (url) => {{
-      const s = String(url || "");
+      const s = String(url || "").split("?")[0];
       if (s.endsWith("laws.json")) {{
         return {{
           ok: true,
@@ -13972,6 +13983,7 @@ function makeDom(initialHash = "#achados") {{
   sandbox.window.history = historyObj;
   sandbox.globalThis = sandbox;
   const ctx = vm.createContext(sandbox);
+  vm.runInContext(dataJs, ctx);
   vm.runInContext(appJs, ctx);
 
   function renderedKeys() {{
@@ -14746,6 +14758,289 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
                     bad_file.write_text(negated, encoding="utf-8")
                     neg_ok = subprocess.run([lake, "env", "lean", str(bad_file)], cwd=repo_root, capture_output=True, text=True)
                     self.assertEqual(neg_ok.returncode, 0, f"Expected kernel to prove ¬(tampered {name}):\n{neg_ok.stdout}\n{neg_ok.stderr}")
+
+
+class TestSiteStaticAssetSplit(unittest.TestCase):
+    """Focused tests for split static site assets, content hashing, and startup checks."""
+
+    @staticmethod
+    def _write_minimal_results(res_dir: Path, achados: list[dict], resumo: dict | None = None) -> None:
+        res_dir.mkdir(parents=True, exist_ok=True)
+        (res_dir / "achados.json").write_text(json.dumps(achados, ensure_ascii=False), encoding="utf-8")
+        resumo_obj = resumo or {
+            "normas_no_catalogo": 1,
+            "normas_com_texto": 1,
+            "normas_revogadas_detectadas": 0,
+            "total_achados": len(achados),
+            "revogadas": {},
+        }
+        (res_dir / "resumo.json").write_text(json.dumps(resumo_obj, ensure_ascii=False), encoding="utf-8")
+
+    @staticmethod
+    def _write_minimal_catalog(data_dir: Path, text: str = "Art. 1º Tributo municipal anual.\n") -> None:
+        (data_dir / "txt").mkdir(parents=True, exist_ok=True)
+        catalog = [
+            {
+                "source_id": 101,
+                "urn": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-01-10;100",
+                "tipo_sigla": "LO",
+                "numero": "100",
+                "ano": 2020,
+                "data": "2020-01-10",
+                "ementa": "Dispõe sobre tributos municipais.",
+                "assunto": "tributos",
+                "url_norma": "https://example.org/norma/101",
+                "url_pdf": "https://example.org/norma/101.pdf",
+            }
+        ]
+        (data_dir / "catalog.json").write_text(json.dumps(catalog, ensure_ascii=False), encoding="utf-8")
+        (data_dir / "txt" / "101.txt").write_text(text, encoding="utf-8")
+
+    @staticmethod
+    def _url_hash(url: str) -> str:
+        m = re.search(r"\?v=([0-9a-f]{8})$", url)
+        assert m is not None, f"missing ?v=<8hex> in {url!r}"
+        return m.group(1)
+
+    def test_static_asset_urls_hashes_determinism_and_independent_invalidation(self) -> None:
+        import scripts.gen_site as gen_site_mod
+
+        achado_v1 = [
+            {
+                "id": "MCR-00001",
+                "categoria": "data_impossivel",
+                "grau": "certo",
+                "urn_origem": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-01-10;100",
+                "norma_origem": "LO 100/2020",
+                "url_origem": "https://example.org/norma/101",
+                "detalhe": "Data impossível 31/04/2020",
+                "trecho": "Art. 1º Prazo até 31 de abril de 2020.",
+                "teorema": "thm_1",
+            }
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            res_dir = root / "resultados"
+            data_dir = root / "data"
+            docs_a = root / "docs_a"
+            docs_b = root / "docs_b"
+            self._write_minimal_results(res_dir, achado_v1)
+            self._write_minimal_catalog(data_dir)
+
+            count_a = generate_site(res_dir, docs_a / "index.html", data_dir=data_dir)
+            count_b = generate_site(res_dir, docs_b / "index.html", data_dir=data_dir)
+            self.assertEqual(count_a, 1)
+            self.assertEqual(count_b, 1)
+
+            site_a = _load_generated_site(docs_a / "index.html")
+            site_b = _load_generated_site(docs_b / "index.html")
+
+            # Deterministic HTML and URLs across repeated runs
+            self.assertEqual(site_a["html"], site_b["html"])
+            self.assertEqual(site_a["asset_urls"], site_b["asset_urls"])
+
+            # Shell structure: external stylesheet in <head>, ordered classic scripts at end of <body>, no inline payloads
+            html = site_a["html"]
+            self.assertNotIn("<style>", html)
+            self.assertNotIn('<script id="law-data"', html)
+            self.assertIsNone(re.search(r"<script(?:\s+type=\"text/javascript\")?>", html))
+            self.assertTrue(site_a["styles_url"].startswith("./assets/styles.css?v="))
+            self.assertTrue(site_a["data_url"].startswith("./assets/data.js?v="))
+            self.assertTrue(site_a["app_url"].startswith("./assets/app.js?v="))
+            self.assertLess(html.index(site_a["styles_url"]), html.index("</head>"))
+            self.assertLess(html.index(site_a["data_url"]), html.index(site_a["app_url"]))
+            self.assertLess(html.index(site_a["app_url"]), html.index("</body>"))
+
+            # Exact sha256[:8] matches written bytes for every asset and lazy-fetch JSON
+            for url in (site_a["styles_url"], site_a["data_url"], site_a["app_url"], site_a["asset_urls"]["laws"]):
+                self.assertTrue(url.startswith("./"), url)
+                path, version = _resolve_site_asset_path(docs_a / "index.html", url)
+                expected = hashlib.sha256(path.read_bytes()).hexdigest()[:8]
+                self.assertEqual(version, expected, url)
+                self.assertEqual(self._url_hash(url), expected, url)
+            self.assertTrue(site_a["asset_urls"]["txt"])
+            self.assertTrue(site_a["asset_urls"]["search"])
+            for group in ("txt", "search"):
+                for url in site_a["asset_urls"][group].values():
+                    self.assertTrue(url.startswith("./"), url)
+                    path, version = _resolve_site_asset_path(docs_a / "index.html", url)
+                    expected = hashlib.sha256(path.read_bytes()).hexdigest()[:8]
+                    self.assertEqual(version, expected, url)
+                    self.assertEqual(self._url_hash(url), expected, url)
+
+            # Independent cache invalidation 1: editing only findings changes data.js hash only
+            achado_v2 = [dict(achado_v1[0], detalhe="Data impossível atualizada")]
+            self._write_minimal_results(res_dir, achado_v2)
+            docs_data_changed = root / "docs_data_changed"
+            generate_site(res_dir, docs_data_changed / "index.html", data_dir=data_dir)
+            site_data_changed = _load_generated_site(docs_data_changed / "index.html")
+            self.assertNotEqual(site_data_changed["data_url"], site_a["data_url"])
+            self.assertEqual(site_data_changed["styles_url"], site_a["styles_url"])
+            self.assertEqual(site_data_changed["app_url"], site_a["app_url"])
+            self.assertEqual(site_data_changed["asset_urls"]["txt"], site_a["asset_urls"]["txt"])
+
+            # Independent cache invalidation 2: editing only law text changes txt/search hashes, not styles/app
+            self._write_minimal_results(res_dir, achado_v1)
+            self._write_minimal_catalog(data_dir, text="Art. 1º Nova redação tributária municipal.\n")
+            docs_txt_changed = root / "docs_txt_changed"
+            generate_site(res_dir, docs_txt_changed / "index.html", data_dir=data_dir)
+            site_txt_changed = _load_generated_site(docs_txt_changed / "index.html")
+            self.assertNotEqual(site_txt_changed["asset_urls"]["txt"]["2020"], site_a["asset_urls"]["txt"]["2020"])
+            self.assertNotEqual(site_txt_changed["asset_urls"]["search"], site_a["asset_urls"]["search"])
+            self.assertEqual(site_txt_changed["styles_url"], site_a["styles_url"])
+            self.assertEqual(site_txt_changed["app_url"], site_a["app_url"])
+
+            # Independent cache invalidation 3: editing only styles.css or app.js changes only that asset's hash
+            self._write_minimal_catalog(data_dir)
+            site_copy = root / "site_src"
+            shutil.copytree(gen_site_mod.SITE_ASSETS_DIR, site_copy)
+            orig_styles = gen_site_mod.SITE_STYLES_PATH
+            orig_app_js = gen_site_mod.SITE_APP_JS_PATH
+            try:
+                gen_site_mod.SITE_STYLES_PATH = site_copy / "styles.css"
+                gen_site_mod.SITE_APP_JS_PATH = site_copy / "app.js"
+                (site_copy / "styles.css").write_text(
+                    (site_copy / "styles.css").read_text(encoding="utf-8") + "\n/* cache-test */\n",
+                    encoding="utf-8",
+                )
+                docs_css_changed = root / "docs_css_changed"
+                generate_site(res_dir, docs_css_changed / "index.html", data_dir=data_dir)
+                site_css_changed = _load_generated_site(docs_css_changed / "index.html")
+                self.assertNotEqual(site_css_changed["styles_url"], site_a["styles_url"])
+                self.assertEqual(site_css_changed["data_url"], site_a["data_url"])
+                self.assertEqual(site_css_changed["app_url"], site_a["app_url"])
+                self.assertEqual(site_css_changed["asset_urls"], site_a["asset_urls"])
+
+                (site_copy / "app.js").write_text(
+                    (site_copy / "app.js").read_text(encoding="utf-8") + "\n// cache-test\n",
+                    encoding="utf-8",
+                )
+                docs_app_changed = root / "docs_app_changed"
+                generate_site(res_dir, docs_app_changed / "index.html", data_dir=data_dir)
+                site_app_changed = _load_generated_site(docs_app_changed / "index.html")
+                self.assertEqual(site_app_changed["styles_url"], site_css_changed["styles_url"])
+                self.assertEqual(site_app_changed["data_url"], site_a["data_url"])
+                self.assertNotEqual(site_app_changed["app_url"], site_a["app_url"])
+                self.assertEqual(site_app_changed["asset_urls"], site_a["asset_urls"])
+            finally:
+                gen_site_mod.SITE_STYLES_PATH = orig_styles
+                gen_site_mod.SITE_APP_JS_PATH = orig_app_js
+
+    def test_missing_catalog_and_text_handling(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            res_dir = root / "resultados"
+            self._write_minimal_results(res_dir, [])
+
+            for label, data_dir in (("none", None), ("missing_catalog", root / "empty_data")):
+                with self.subTest(mode=label):
+                    if data_dir is not None:
+                        data_dir.mkdir(parents=True, exist_ok=True)
+                    docs_dir = root / f"docs_{label}"
+                    count = generate_site(res_dir, docs_dir / "index.html", data_dir=data_dir)
+                    self.assertEqual(count, 0)
+                    site = _load_generated_site(docs_dir / "index.html")
+                    self.assertEqual(site["asset_urls"], {"laws": "", "search": {}, "txt": {}})
+                    self.assertFalse((docs_dir / "laws.json").exists())
+                    self.assertFalse((docs_dir / "search").exists())
+                    self.assertFalse((docs_dir / "txt").exists())
+
+    def test_data_js_special_character_and_script_tag_round_trip(self) -> None:
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+
+        tricky_detail = 'Aspas "duplas", \'simples\', barra \\, quebra\nlinha, </script><!-- tag -->, acentuação çãé, sep\u2028\u2029.'
+        achados = [
+            {
+                "id": "MCR-99999",
+                "categoria": "data_impossivel",
+                "grau": "certo",
+                "norma_origem": "LO 1/2024",
+                "detalhe": tricky_detail,
+                "trecho": "</script><script>alert(1)</script>",
+                "teorema": "thm_tricky",
+            }
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            res_dir = root / "resultados"
+            self._write_minimal_results(res_dir, achados)
+            docs_dir = root / "docs"
+            generate_site(res_dir, docs_dir / "index.html")
+            site = _load_generated_site(docs_dir / "index.html")
+
+            # data.js must be pure ASCII and contain no raw </script>
+            site["data_js"].encode("ascii")
+            self.assertNotIn("</script>", site["data_js"].lower())
+            self.assertEqual(site["payload"]["rows"][0]["detalhe"], tricky_detail)
+            self.assertEqual(site["payload"]["rows"][0]["trecho"], "</script><script>alert(1)</script>")
+
+            probe = root / "probe_roundtrip.mjs"
+            probe.write_text(
+                f"""
+import assert from "node:assert/strict";
+import vm from "node:vm";
+
+const ctx = vm.createContext({{}});
+vm.runInContext({json.dumps(site["data_js"])}, ctx);
+assert.equal(ctx.MCR_SITE_DATA.rows[0].detalhe, {json.dumps(tricky_detail)});
+assert.equal(ctx.MCR_SITE_DATA.rows[0].trecho, "</script><script>alert(1)</script>");
+""",
+                encoding="utf-8",
+            )
+            res = subprocess.run([node, str(probe)], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr or res.stdout)
+
+    def test_app_js_missing_or_invalid_site_data_shows_startup_error(self) -> None:
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            res_dir = root / "resultados"
+            self._write_minimal_results(res_dir, [])
+            docs_dir = root / "docs"
+            generate_site(res_dir, docs_dir / "index.html")
+            site = _load_generated_site(docs_dir / "index.html")
+
+            probe = root / "probe_startup_error.mjs"
+            probe.write_text(
+                f"""
+import assert from "node:assert/strict";
+import vm from "node:vm";
+
+const appJs = {json.dumps(site["app_js"])};
+for (const badValue of [undefined, null, "broken", {{ rows: "not-an-array" }}]) {{
+  const startupEl = {{ hidden: true, textContent: "" }};
+  const sandbox = {{
+    console,
+    URLSearchParams,
+    document: {{
+      getElementById(id) {{
+        if (id === "startup-error") return startupEl;
+        return null;
+      }},
+      addEventListener() {{}},
+    }},
+    window: {{ addEventListener() {{}} }},
+    location: {{ hash: "#inicio" }},
+    history: {{ replaceState() {{}} }},
+    setTimeout,
+    clearTimeout,
+  }};
+  if (badValue !== undefined) sandbox.MCR_SITE_DATA = badValue;
+  const ctx = vm.createContext(sandbox);
+  assert.throws(() => vm.runInContext(appJs, ctx), /assets\\/data\\.js/);
+  assert.equal(startupEl.hidden, false);
+  assert.match(startupEl.textContent, /Não foi possível carregar os dados do painel/);
+}}
+""",
+                encoding="utf-8",
+            )
+            res = subprocess.run([node, str(probe)], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr or res.stdout)
 
 
 if __name__ == "__main__":

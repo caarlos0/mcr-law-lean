@@ -47,7 +47,7 @@ tasks:
       - uv run python -m scripts.run_mcr --tipos {{.TIPOS}} --skip-fetch --skip-download --reocr-bad {{.CLI_ARGS}}
 
   site:
-    desc: Generate the static dashboard (docs/index.html)
+    desc: Generate the static dashboard bundle (docs/index.html + docs/assets/)
     cmds:
       - uv run python -m scripts.gen_site
 

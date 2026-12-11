@@ -1,4 +1,4 @@
-"""Generate a self-contained static data dashboard (docs/index.html) from resultados/."""
+"""Generate the static data dashboard bundle (docs/index.html + assets/) from resultados/."""
 
 from __future__ import annotations
 
@@ -273,6 +273,12 @@ def _resolve_norm_link_ids(
     return resolved
 
 
+def _write_versioned_bytes(path: Path, data: bytes) -> str:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    return hashlib.sha256(data).hexdigest()[:8]
+
+
 def generate_catalog_assets(
     data_dir: Path,
     achados: list[dict],
@@ -283,6 +289,7 @@ def generate_catalog_assets(
     catalog_out: list[dict] | None = None,
     usable_text_ids_out: set[int] | None = None,
     quality_by_sid_out: dict[int, dict] | None = None,
+    asset_urls_out: dict | None = None,
 ) -> int:
     """Write docs/laws.json, docs/txt/<year>.json, and 64 inverted-index shards."""
     catalog_path = data_dir / "catalog.json"
@@ -295,6 +302,9 @@ def generate_catalog_assets(
             usable_text_ids_out.clear()
         if quality_by_sid_out is not None:
             quality_by_sid_out.clear()
+        if asset_urls_out is not None:
+            asset_urls_out.clear()
+            asset_urls_out.update({"laws": "", "search": {}, "txt": {}})
         return 0
 
     catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
@@ -381,26 +391,40 @@ def generate_catalog_assets(
     laws.sort(key=_sort_key, reverse=True)
 
     docs_dir.mkdir(parents=True, exist_ok=True)
-    (docs_dir / "laws.json").write_text(
-        json.dumps(laws, ensure_ascii=False, separators=(",", ":")),
-        encoding="utf-8",
-    )
+    laws_bytes = json.dumps(laws, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    laws_hash = _write_versioned_bytes(docs_dir / "laws.json", laws_bytes)
 
     out_txt_dir = docs_dir / "txt"
     out_txt_dir.mkdir(parents=True, exist_ok=True)
-    for year, mapping in txt_by_year.items():
-        (out_txt_dir / f"{year}.json").write_text(
-            json.dumps(mapping, ensure_ascii=False, separators=(",", ":")),
-            encoding="utf-8",
-        )
+    txt_urls: dict[str, str] = {}
+    for year in sorted(txt_by_year):
+        year_bytes = json.dumps(
+            txt_by_year[year],
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        year_hash = _write_versioned_bytes(out_txt_dir / f"{year}.json", year_bytes)
+        txt_urls[str(year)] = f"./txt/{year}.json?v={year_hash}"
 
     out_search_dir = docs_dir / "search"
     out_search_dir.mkdir(parents=True, exist_ok=True)
+    search_urls: dict[str, str] = {}
     for i, bucket in enumerate(shards):
-        compact = {k: sorted(set(v)) for k, v in bucket.items()}
-        (out_search_dir / f"{i:02x}.json").write_text(
-            json.dumps(compact, ensure_ascii=False, separators=(",", ":")),
-            encoding="utf-8",
+        hex_key = f"{i:02x}"
+        compact = {k: sorted(set(v)) for k, v in sorted(bucket.items())}
+        shard_bytes = json.dumps(compact, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        shard_hash = _write_versioned_bytes(out_search_dir / f"{hex_key}.json", shard_bytes)
+        search_urls[hex_key] = f"./search/{hex_key}.json?v={shard_hash}"
+
+    if asset_urls_out is not None:
+        asset_urls_out.clear()
+        asset_urls_out.update(
+            {
+                "laws": f"./laws.json?v={laws_hash}",
+                "search": search_urls,
+                "txt": txt_urls,
+            }
         )
 
     return len(laws)
@@ -711,7 +735,7 @@ def generate_site(
     out_path: Path,
     data_dir: Path | None = None,
 ) -> int:
-    """Write a self-contained HTML dashboard and static catalog/search assets. Returns finding count."""
+    """Write the HTML dashboard shell, versioned static assets, and catalog/search data. Returns finding count."""
     achados = json.loads((resultados_dir / "achados.json").read_text(encoding="utf-8"))
     resumo = json.loads((resultados_dir / "resumo.json").read_text(encoding="utf-8"))
     repo_root = out_path.parent.parent
@@ -724,6 +748,7 @@ def generate_site(
     catalog_entries: list[dict] = []
     usable_text_ids: set[int] = set()
     quality_by_sid: dict[int, dict] = {}
+    asset_urls: dict[str, object] = {}
     catalog_count = generate_catalog_assets(
         data_dir,
         achados,
@@ -734,6 +759,7 @@ def generate_site(
         catalog_out=catalog_entries,
         usable_text_ids_out=usable_text_ids,
         quality_by_sid_out=quality_by_sid,
+        asset_urls_out=asset_urls,
     )
     origin_link_ids = _resolve_norm_link_ids(
         achados,
@@ -816,16 +842,32 @@ def generate_site(
             "quality_reasons": QUALITY_REASON_META,
             "low_quality_sources": low_quality_sources,
         },
-        ensure_ascii=False,
-    ).replace("</", "<\\/")
+        ensure_ascii=True,
+        separators=(",", ":"),
+    )
+    payload_js_literal = json.dumps(payload_json, ensure_ascii=True).replace("<", "\\u003c")
+    data_js_bytes = f"globalThis.MCR_SITE_DATA = JSON.parse({payload_js_literal});\n".encode("utf-8")
 
     template_text = SITE_TEMPLATE_PATH.read_text(encoding="utf-8")
-    styles_css = SITE_STYLES_PATH.read_text(encoding="utf-8").removesuffix("\n")
-    app_js = SITE_APP_JS_PATH.read_text(encoding="utf-8").removesuffix("\n")
+    styles_bytes = SITE_STYLES_PATH.read_bytes()
+    styles_css = styles_bytes.decode("utf-8")
+    app_js_bytes = SITE_APP_JS_PATH.read_bytes()
 
     theme_color_light, theme_color_dark = _extract_theme_bg_colors(styles_css)
     pipeline_desktop_svg = _load_pipeline_desktop_svg()
     pipeline_mobile_svg = _render_pipeline_mobile_svg()
+
+    assets_dir = out_path.parent / "assets"
+    styles_hash = _write_versioned_bytes(assets_dir / "styles.css", styles_bytes)
+    data_hash = _write_versioned_bytes(assets_dir / "data.js", data_js_bytes)
+    app_hash = _write_versioned_bytes(assets_dir / "app.js", app_js_bytes)
+
+    asset_urls_json = json.dumps(
+        asset_urls,
+        ensure_ascii=True,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).replace("</", "<\\/")
 
     html = Template(template_text).substitute(
         site_title=html_escape(SITE_TITLE, quote=True),
@@ -838,15 +880,16 @@ def generate_site(
         social_image_alt=html_escape(SITE_SOCIAL_IMAGE_ALT, quote=True),
         theme_color_light=html_escape(theme_color_light, quote=True),
         theme_color_dark=html_escape(theme_color_dark, quote=True),
-        styles_css=styles_css,
+        styles_css_url=html_escape(f"./assets/styles.css?v={styles_hash}", quote=True),
         sapl_url=html_escape(SAPL_URL, quote=True),
         lean_url=html_escape(LEAN_URL, quote=True),
         repo_url=html_escape(REPO_URL, quote=True),
         pipeline_desktop_svg=pipeline_desktop_svg,
         pipeline_mobile_svg=pipeline_mobile_svg,
         pipeline_example_audit_href=html_escape(_pipeline_example_audit_href(rows), quote=True),
-        payload_json=payload_json,
-        app_js=app_js,
+        asset_urls_json=asset_urls_json,
+        data_js_url=html_escape(f"./assets/data.js?v={data_hash}", quote=True),
+        app_js_url=html_escape(f"./assets/app.js?v={app_hash}", quote=True),
     )
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
