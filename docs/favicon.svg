@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Legislação Municipal de Marechal Cândido Rondon">
+  <rect x="3" y="3" width="58" height="58" rx="14" fill="#FCF9F3" stroke="#D8CABA" stroke-width="3" />
+  <rect x="14" y="15" width="24" height="6" rx="3" fill="#853F2E" />
+  <rect x="14" y="27" width="36" height="5" rx="2.5" fill="#24211C" />
+  <rect x="14" y="37" width="22" height="5" rx="2.5" fill="#51483D" />
+  <rect x="14" y="47" width="16" height="4" rx="2" fill="#816E5E" />
+  <circle cx="46" cy="45" r="10" fill="#E0ECD9" stroke="#31543C" stroke-width="2.5" />
+  <path d="M41.5 45.2 L44.7 48.4 L50.8 41.8" fill="none" stroke="#31543C" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+</svg>

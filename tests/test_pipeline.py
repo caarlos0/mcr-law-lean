@@ -5,16 +5,19 @@ from __future__ import annotations
 import csv
 from dataclasses import asdict
 import hashlib
+from html.parser import HTMLParser
 import json
 import os
 import re
 import select
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import threading
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest import mock
 
@@ -44,6 +47,15 @@ from scripts.gen_lean import _render_module, generate_lean
 from scripts.gen_site import (
     CATEGORY_META,
     EVIDENCE_META,
+    SITE_DESCRIPTION,
+    SITE_NAME,
+    SITE_SOCIAL_IMAGE_ALT,
+    SITE_SOCIAL_IMAGE_HEIGHT,
+    SITE_SOCIAL_IMAGE_URL,
+    SITE_SOCIAL_IMAGE_WIDTH,
+    SITE_TITLE,
+    SITE_URL,
+    THEME_TOKENS,
     _compact_evidence,
     _evidence_snapshot_fingerprint,
     _fnv1a32,
@@ -8168,6 +8180,158 @@ assert.ok(fallback.getEl("home-legislature-tbody").innerHTML.includes("15ª Legi
                 )
                 res = subprocess.run([node, str(probe)], capture_output=True, text=True)
                 self.assertEqual(res.returncode, 0, f"node probe failed:\n{res.stdout}\n{res.stderr}")
+
+
+class _HeadParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.html_lang: str | None = None
+        self.in_head = False
+        self.in_title = False
+        self.titles: list[str] = []
+        self._title_chunks: list[str] = []
+        self.metas: list[dict[str, str | None]] = []
+        self.links: list[dict[str, str | None]] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attr_map = dict(attrs)
+        if tag == "html":
+            self.html_lang = attr_map.get("lang")
+        elif tag == "head":
+            self.in_head = True
+        elif self.in_head:
+            if tag == "title":
+                self.in_title = True
+                self._title_chunks = []
+            elif tag == "meta":
+                self.metas.append(attr_map)
+            elif tag == "link":
+                self.links.append(attr_map)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "head":
+            self.in_head = False
+        elif tag == "title" and self.in_title:
+            self.in_title = False
+            self.titles.append("".join(self._title_chunks))
+
+    def handle_data(self, data: str) -> None:
+        if self.in_title:
+            self._title_chunks.append(data)
+
+
+class TestSiteSocialMetaTags(unittest.TestCase):
+    def test_generated_head_social_and_seo_meta_tags(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            res_dir = root / "resultados"
+            res_dir.mkdir()
+            (res_dir / "achados.json").write_text("[]", encoding="utf-8")
+            (res_dir / "resumo.json").write_text(
+                json.dumps({"total_achados": 0, "por_categoria": {}, "por_grau": {}}),
+                encoding="utf-8",
+            )
+            out_html = root / "docs" / "index.html"
+            generate_site(res_dir, out_html, data_dir=root / "missing-data")
+
+            parser = _HeadParser()
+            parser.feed(out_html.read_text(encoding="utf-8"))
+
+        self.assertEqual(parser.html_lang, "pt-BR")
+        self.assertEqual(parser.titles, [SITE_TITLE])
+
+        charset_metas = [m for m in parser.metas if "charset" in m]
+        self.assertEqual(len(charset_metas), 1)
+        self.assertEqual(charset_metas[0]["charset"], "utf-8")
+
+        by_name: dict[str, list[dict[str, str | None]]] = {}
+        by_prop: dict[str, list[dict[str, str | None]]] = {}
+        for m in parser.metas:
+            if m.get("name"):
+                by_name.setdefault(m["name"], []).append(m)
+            if m.get("property"):
+                by_prop.setdefault(m["property"], []).append(m)
+
+        self.assertEqual(len(by_name.get("viewport", [])), 1)
+        self.assertEqual(by_name.get("description"), [{"name": "description", "content": SITE_DESCRIPTION}])
+
+        expected_light_bg, expected_dark_bg = THEME_TOKENS["--bg"]
+        self.assertEqual(expected_light_bg, "#FCF9F3")
+        self.assertEqual(expected_dark_bg, "#10100F")
+        theme_colors = by_name.get("theme-color", [])
+        self.assertEqual(len(theme_colors), 2)
+        theme_by_media = {m.get("media"): m.get("content") for m in theme_colors}
+        self.assertEqual(
+            theme_by_media,
+            {
+                "(prefers-color-scheme: light)": expected_light_bg,
+                "(prefers-color-scheme: dark)": expected_dark_bg,
+            },
+        )
+
+        canonicals = [lnk for lnk in parser.links if lnk.get("rel") == "canonical"]
+        self.assertEqual(canonicals, [{"rel": "canonical", "href": SITE_URL}])
+        self.assertEqual(SITE_URL, "https://mcr.lean.caarlos0.dev/")
+
+        icons = [lnk for lnk in parser.links if lnk.get("rel") == "icon"]
+        self.assertEqual(icons, [{"rel": "icon", "href": "./favicon.svg", "type": "image/svg+xml"}])
+
+        expected_og = {
+            "og:type": "website",
+            "og:site_name": SITE_NAME,
+            "og:locale": "pt_BR",
+            "og:title": SITE_TITLE,
+            "og:description": SITE_DESCRIPTION,
+            "og:url": SITE_URL,
+            "og:image": SITE_SOCIAL_IMAGE_URL,
+            "og:image:type": "image/png",
+            "og:image:width": str(SITE_SOCIAL_IMAGE_WIDTH),
+            "og:image:height": str(SITE_SOCIAL_IMAGE_HEIGHT),
+            "og:image:alt": SITE_SOCIAL_IMAGE_ALT,
+        }
+        self.assertEqual(set(by_prop.keys()), set(expected_og.keys()))
+        for prop, expected_val in expected_og.items():
+            self.assertEqual(len(by_prop[prop]), 1, f"duplicate {prop}")
+            self.assertEqual(by_prop[prop][0].get("content"), expected_val)
+
+        expected_twitter = {
+            "twitter:card": "summary_large_image",
+            "twitter:title": SITE_TITLE,
+            "twitter:description": SITE_DESCRIPTION,
+            "twitter:image": SITE_SOCIAL_IMAGE_URL,
+            "twitter:image:alt": SITE_SOCIAL_IMAGE_ALT,
+        }
+        twitter_keys = {k for k in by_name if k.startswith("twitter:")}
+        self.assertEqual(twitter_keys, set(expected_twitter.keys()))
+        self.assertNotIn("twitter:site", by_name)
+        self.assertNotIn("twitter:creator", by_name)
+        for name, expected_val in expected_twitter.items():
+            self.assertEqual(len(by_name[name]), 1, f"duplicate {name}")
+            self.assertEqual(by_name[name][0].get("content"), expected_val)
+
+        for value in [SITE_TITLE, SITE_NAME, SITE_DESCRIPTION, SITE_SOCIAL_IMAGE_ALT]:
+            self.assertNotIn("↗", value)
+            self.assertNotIn("→", value)
+
+    def test_social_card_png_and_favicon_svg_assets(self) -> None:
+        repo_root = Path(__file__).resolve().parent.parent
+
+        png_path = repo_root / "docs" / "social-card.png"
+        self.assertTrue(png_path.is_file(), f"missing {png_path}")
+        raw = png_path.read_bytes()
+        self.assertEqual(raw[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertEqual(raw[12:16], b"IHDR")
+        width, height = struct.unpack(">II", raw[16:24])
+        self.assertEqual((width, height), (SITE_SOCIAL_IMAGE_WIDTH, SITE_SOCIAL_IMAGE_HEIGHT))
+        self.assertEqual((width, height), (1200, 630))
+
+        svg_path = repo_root / "docs" / "favicon.svg"
+        self.assertTrue(svg_path.is_file(), f"missing {svg_path}")
+        svg_text = svg_path.read_text(encoding="utf-8")
+        self.assertNotIn("↗", svg_text)
+        self.assertNotIn("→", svg_text)
+        root_el = ET.fromstring(svg_text)
+        self.assertTrue(root_el.tag.endswith("}svg") or root_el.tag == "svg")
 
 
 if __name__ == "__main__":
