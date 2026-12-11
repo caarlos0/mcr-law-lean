@@ -188,7 +188,7 @@ Art. 3º Esta lei entra em vigor na data de sua publicação.
             self.assertEqual(site_rows, len(achados))
             html = (root / "docs" / "index.html").read_text(encoding="utf-8")
             self.assertIn("law-data", html)
-            self.assertNotIn("BrLaw", html)
+            self.assertIn("BrLaw/Achados/Mcr.lean#L", html)
             self.assertIn("remissao_norma_revogada", html)
 
     def test_new_rules_hierarchy_structure_graph_budget_timeline(self) -> None:

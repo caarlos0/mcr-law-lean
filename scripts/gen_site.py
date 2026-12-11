@@ -123,6 +123,7 @@ def generate_catalog_assets(
     achados: list[dict],
     resumo: dict,
     docs_dir: Path,
+    topics_out: dict[str, str] | None = None,
 ) -> int:
     """Write docs/laws.json, docs/txt/<year>.json, and 64 inverted-index shards."""
     catalog_path = data_dir / "catalog.json"
@@ -166,6 +167,10 @@ def generate_catalog_assets(
             bucket = shards[_fnv1a32(tok) & (SEARCH_SHARDS - 1)]
             bucket.setdefault(tok, []).append(sid)
 
+        topic = categorize_law(ementa, text)
+        if topics_out is not None:
+            topics_out[label] = topic
+
         laws.append(
             {
                 "id": sid,
@@ -179,7 +184,7 @@ def generate_catalog_assets(
                 "r": revogadas.get(str(sid), ""),
                 "f": findings_by_norma.get(label, 0),
                 "x": 1 if text else 0,
-                "c": categorize_law(ementa, text),
+                "c": topic,
             }
         )
 
@@ -216,13 +221,40 @@ def generate_catalog_assets(
     return len(laws)
 
 
-def _compact_rows(achados: list[dict]) -> list[dict]:
+REPO_URL = "https://github.com/caarlos0/mcr-law-lean"
+RE_THEOREM_DEF = re.compile(r"^theorem\s+(\S+)\s*:")
+
+
+def _index_lean_theorems(repo_root: Path) -> dict[str, str]:
+    achados_dir = repo_root / "BrLaw" / "Achados"
+    if not achados_dir.is_dir():
+        return {}
+    urls: dict[str, str] = {}
+    for path in sorted(achados_dir.glob("*.lean")):
+        for lineno, line in enumerate(
+            path.read_text(encoding="utf-8", errors="replace").splitlines(),
+            start=1,
+        ):
+            m = RE_THEOREM_DEF.match(line)
+            if m:
+                urls[m.group(1)] = f"{REPO_URL}/blob/main/BrLaw/Achados/{path.name}#L{lineno}"
+    return urls
+
+
+def _compact_rows(
+    achados: list[dict],
+    theorem_urls: dict[str, str] | None = None,
+    topic_by_norma: dict[str, str] | None = None,
+) -> list[dict]:
+    theorem_urls = theorem_urls or {}
+    topic_by_norma = topic_by_norma or {}
     rows: list[dict] = []
     for item in achados:
         norma_origem = item.get("norma_origem", "")
         m = RE_NORMA_LABEL.match(norma_origem)
         tipo = m.group(1) if m else "OUTRO"
         ano = int(m.group(2)) if m else 0
+        teorema = item.get("teorema", "")
         rows.append(
             {
                 "id": item.get("id", ""),
@@ -236,7 +268,9 @@ def _compact_rows(achados: list[dict]) -> list[dict]:
                 "url_alvo": item.get("url_alvo", ""),
                 "detalhe": item.get("detalhe", ""),
                 "trecho": (item.get("trecho") or "")[:320],
-                "teorema": item.get("teorema", ""),
+                "teorema": teorema,
+                "url_prova": theorem_urls.get(teorema, ""),
+                "tema": topic_by_norma.get(norma_origem, "outros"),
             }
         )
     return rows
@@ -250,11 +284,16 @@ def generate_site(
     """Write a self-contained HTML dashboard and static catalog/search assets. Returns finding count."""
     achados = json.loads((resultados_dir / "achados.json").read_text(encoding="utf-8"))
     resumo = json.loads((resultados_dir / "resumo.json").read_text(encoding="utf-8"))
-    rows = _compact_rows(achados)
+    repo_root = out_path.parent.parent
+    theorem_urls = _index_lean_theorems(repo_root)
 
     if data_dir is None:
-        data_dir = out_path.parent.parent / "data" / "mcr"
-    catalog_count = generate_catalog_assets(data_dir, achados, resumo, out_path.parent)
+        data_dir = repo_root / "data" / "mcr"
+    topic_by_norma: dict[str, str] = {}
+    catalog_count = generate_catalog_assets(
+        data_dir, achados, resumo, out_path.parent, topics_out=topic_by_norma
+    )
+    rows = _compact_rows(achados, theorem_urls, topic_by_norma)
 
     resumo_embed = {k: v for k, v in resumo.items() if k != "revogadas"}
     payload_json = json.dumps(
@@ -790,7 +829,8 @@ def generate_site(
       <div class="sidebar-foot">
         Fonte: SAPL Câmara Municipal<br />
         Padrão: LC 95/1998 &amp; LexML URN<br />
-        Prova: <code>decide +kernel</code>
+        Prova: <code>decide +kernel</code><br />
+        Código: <a href="{REPO_URL}" target="_blank" rel="noopener">GitHub ↗</a>
       </div>
     </aside>
 
@@ -803,7 +843,7 @@ def generate_site(
           <input id="q" type="search" placeholder="Filtrar norma, detalhe, trecho, teorema..." />
           <span class="kbd">/</span>
         </div>
-        <span class="kernel-pill"><span class="kernel-dot"></span>Lean 4.36 · 0 sorry</span>
+        <a class="kernel-pill" href="{REPO_URL}" target="_blank" rel="noopener" style="text-decoration:none"><span class="kernel-dot"></span>Lean 4.36 · 0 sorry ↗</a>
       </header>
 
       <main class="content" id="view-audit">
@@ -861,11 +901,9 @@ def generate_site(
                 <tr>
                   <th>ID</th>
                   <th>Categoria</th>
-                  <th>Origem</th>
+                  <th>Leis</th>
                   <th class="r">Ano</th>
-                  <th>Alvo</th>
                   <th>Detalhe</th>
-                  <th class="r">Teorema</th>
                 </tr>
               </thead>
               <tbody id="tbody"></tbody>
@@ -890,14 +928,6 @@ def generate_site(
       </main>
 
       <main class="content" id="view-catalog" style="display:none">
-        <section class="panel">
-          <div class="panel-head">
-            <span class="panel-title">Distribuição por tema</span>
-            <span class="panel-meta" id="cat-topic-meta"></span>
-          </div>
-          <div class="panel-body" id="cat-topic-chart"></div>
-        </section>
-
         <section class="panel">
           <div class="panel-head">
             <span class="panel-title">Catálogo completo de leis</span>
@@ -985,6 +1015,8 @@ def generate_site(
     function catLabel(c) {{ return (categories[c] && categories[c][0]) || c; }}
     function catSev(c) {{ return (categories[c] && categories[c][1]) || "low"; }}
     function catDesc(c) {{ return (categories[c] && categories[c][2]) || ""; }}
+    const TOPICS = DATA.topics || {{}};
+    function topicLabel(k) {{ return TOPICS[k] || k || "Outros"; }}
 
     function renderStats() {{
       const total = resumo.normas_no_catalogo || 0;
@@ -1267,9 +1299,16 @@ def generate_site(
       document.getElementById("match-count").textContent =
         `${{list.length.toLocaleString("pt-BR")}} / ${{rows.length.toLocaleString("pt-BR")}}`;
 
-      document.getElementById("tbody").innerHTML = slice.map(r => `
+      document.getElementById("tbody").innerHTML = slice.map(r => {{
+        const idHtml = r.url_prova
+          ? `<a href="${{esc(r.url_prova)}}" target="_blank" rel="noopener" title="Ver prova em Lean 4 (${{esc(r.teorema)}})">${{esc(r.id)}} ↗</a>`
+          : esc(r.id);
+        const alvoHtml = r.norma_alvo && r.norma_alvo !== r.norma_origem
+          ? `<span style="color:var(--text-muted);margin:0 5px">→</span><a href="${{esc(r.url_alvo)}}" target="_blank" rel="noopener">${{esc(r.norma_alvo)}}</a>`
+          : "";
+        return `
         <tr>
-          <td class="num" style="white-space:nowrap;color:var(--text-muted)">${{esc(r.id)}}</td>
+          <td class="num" style="white-space:nowrap;color:var(--text-muted)">${{idHtml}}</td>
           <td>
             <span class="tag" title="${{esc(catDesc(r.categoria))}}">
               <span class="sev-dot sev-${{catSev(r.categoria)}}"></span>
@@ -1277,21 +1316,17 @@ def generate_site(
             </span>
           </td>
           <td style="white-space:nowrap">
-            <a href="${{esc(r.url_origem)}}" target="_blank" rel="noopener">${{esc(r.norma_origem)}}</a>
+            <div><a href="${{esc(r.url_origem)}}" target="_blank" rel="noopener">${{esc(r.norma_origem)}}</a>${{alvoHtml}}</div>
+            <div style="margin-top:3px"><span class="badge muted">${{esc(topicLabel(r.tema))}}</span></div>
           </td>
           <td class="r num" style="color:var(--text-muted)">${{r.ano || "—"}}</td>
-          <td style="white-space:nowrap">
-            ${{r.norma_alvo && r.norma_alvo !== r.norma_origem
-              ? `<a href="${{esc(r.url_alvo)}}" target="_blank" rel="noopener">${{esc(r.norma_alvo)}}</a>`
-              : `<span style="color:var(--text-muted)">—</span>`}}
-          </td>
           <td>
             <div>${{esc(r.detalhe)}}</div>
             ${{r.trecho ? `<div class="snippet">${{esc(r.trecho)}}</div>` : ""}}
           </td>
-          <td class="r"><span class="thm">${{esc(r.teorema)}}</span></td>
         </tr>
-      `).join("");
+      `;
+      }}).join("");
 
       document.getElementById("page-info").textContent = `Página ${{state.page}} / ${{totalPages}}`;
       document.getElementById("prev-btn").disabled = state.page <= 1;
@@ -1363,8 +1398,6 @@ def generate_site(
       ftTokens: [],
       ftBusy: false,
     }};
-    const TOPICS = DATA.topics || {{}};
-    function topicLabel(k) {{ return TOPICS[k] || k || "Outros"; }}
     const shardCache = new Map();
     const txtCache = new Map();
 
@@ -1452,11 +1485,11 @@ def generate_site(
       catState.ftBusy = false;
       renderCatalog();
     }}
-    function filteredLaws(ignoreTema = false) {{
+    function filteredLaws() {{
       if (!catState.laws) return [];
       const qRaw = normAscii(catState.q.trim());
       return catState.laws.filter(l => {{
-        if (!ignoreTema && catState.tema && (l.c || "outros") !== catState.tema) return false;
+        if (catState.tema && (l.c || "outros") !== catState.tema) return false;
         if (catState.tipo && l.t !== catState.tipo) return false;
         if (catState.ano && l.y !== catState.ano) return false;
         if (catState.status === "vigente" && l.r) return false;
@@ -1471,42 +1504,8 @@ def generate_site(
         return true;
       }});
     }}
-    function renderTopicChart() {{
-      if (!catState.laws) return;
-      const base = filteredLaws(true);
-      const counts = {{}};
-      for (const l of base) {{
-        const k = l.c || "outros";
-        counts[k] = (counts[k] || 0) + 1;
-      }}
-      const entries = Object.entries(counts).sort((a, b) => b[1] - a[1]);
-      const maxVal = entries.length ? entries[0][1] : 1;
-      const classified = base.filter(l => (l.c || "outros") !== "outros").length;
-      const pct = base.length ? ((classified / base.length) * 100).toFixed(1) : "0.0";
-      document.getElementById("cat-topic-meta").textContent = `${{fmt(classified)}} / ${{fmt(base.length)}} classificadas (${{pct}}%)`;
-      const el = document.getElementById("cat-topic-chart");
-      el.innerHTML = entries.map(([k, n]) => {{
-        const w = Math.max(2, (n / maxVal) * 100).toFixed(1);
-        const active = catState.tema === k ? " active" : "";
-        return `
-          <div class="bar-row${{active}}" data-topic="${{esc(k)}}">
-            <span class="bar-label">${{esc(topicLabel(k))}}</span>
-            <div class="bar-track"><div class="bar-fill" style="width:${{w}}%;background:var(--accent)"></div></div>
-            <span class="bar-val">${{fmt(n)}}</span>
-          </div>`;
-      }}).join("");
-      el.querySelectorAll("[data-topic]").forEach(row => {{
-        row.addEventListener("click", () => {{
-          catState.tema = catState.tema === row.dataset.topic ? "" : row.dataset.topic;
-          document.getElementById("law-tema").value = catState.tema;
-          catState.page = 1;
-          renderCatalog();
-        }});
-      }});
-    }}
     function renderCatalog() {{
       if (!catState.laws) return;
-      renderTopicChart();
       const list = filteredLaws();
       const total = list.length;
       const totalPages = Math.max(1, Math.ceil(total / catState.pageSize));
