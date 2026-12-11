@@ -650,12 +650,13 @@ def generate_site(
     .btn-ghost:hover {{ background: var(--surface-hover); color: var(--text); }}
     .btn-ghost:disabled {{ opacity: 0.4; cursor: default; }}
     .table-scroll {{ overflow-x: auto; }}
-    table {{ width: 100%; border-collapse: collapse; }}
+    table {{ width: 100%; min-width: 780px; border-collapse: collapse; table-layout: fixed; }}
     th, td {{
       padding: 8px 12px;
       border-bottom: 1px solid var(--border);
       text-align: left;
       vertical-align: top;
+      overflow-wrap: break-word;
     }}
     th {{
       background: var(--surface-subtle);
@@ -689,7 +690,7 @@ def generate_site(
     .sev-low {{ background: var(--text-muted); }}
     a {{ color: var(--text); text-decoration: none; border-bottom: 1px solid var(--border-strong); }}
     a:hover {{ color: var(--accent); border-bottom-color: var(--accent); }}
-    .snippet {{ margin-top: 3px; font-size: 11.5px; color: var(--text-muted); max-width: 520px; }}
+    .snippet {{ margin-top: 3px; font-size: 11.5px; color: var(--text-muted); line-height: 1.45; }}
     .thm {{
       font-family: var(--mono);
       font-size: 11.5px;
@@ -897,6 +898,13 @@ def generate_site(
           <div class="toolbar" id="active-filters" style="display:none"></div>
           <div class="table-scroll">
             <table>
+              <colgroup>
+                <col style="width:76px" />
+                <col style="width:225px" />
+                <col style="width:230px" />
+                <col style="width:68px" />
+                <col />
+              </colgroup>
               <thead>
                 <tr>
                   <th>ID</th>
@@ -957,6 +965,13 @@ def generate_site(
           </div>
           <div class="table-scroll">
             <table>
+              <colgroup>
+                <col style="width:130px" />
+                <col style="width:108px" />
+                <col />
+                <col style="width:105px" />
+                <col style="width:88px" />
+              </colgroup>
               <thead>
                 <tr>
                   <th>Norma</th>
@@ -1315,8 +1330,8 @@ def generate_site(
               ${{esc(catLabel(r.categoria))}}
             </span>
           </td>
-          <td style="white-space:nowrap">
-            <div><a href="${{esc(r.url_origem)}}" target="_blank" rel="noopener">${{esc(r.norma_origem)}}</a>${{alvoHtml}}</div>
+          <td>
+            <div style="line-height:1.45"><a href="${{esc(r.url_origem)}}" target="_blank" rel="noopener">${{esc(r.norma_origem)}}</a>${{alvoHtml}}</div>
             <div style="margin-top:3px"><span class="badge muted">${{esc(topicLabel(r.tema))}}</span></div>
           </td>
           <td class="r num" style="color:var(--text-muted)">${{r.ano || "—"}}</td>
