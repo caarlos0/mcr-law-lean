@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from scripts.analyze import decode_written_date_strict
+
 
 def _dtree(nums: list[int]) -> str:
     if not nums:
@@ -38,7 +40,84 @@ def _atree(artigos: list[dict]) -> str:
 
 
 def _escape_lean_str(s: str) -> str:
-    return s.replace("\\", "\\\\").replace('"', '\\"')
+    out: list[str] = []
+    for ch in s:
+        if ch == "\\":
+            out.append("\\\\")
+        elif ch == '"':
+            out.append('\\"')
+        elif ch == "\n":
+            out.append("\\n")
+        elif ch == "\r":
+            out.append("\\r")
+        elif ch == "\t":
+            out.append("\\t")
+        elif ord(ch) < 0x20:
+            out.append(f"\\x{ord(ch):02x}")
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+def _tipo_fonte_lean(tipo_fonte: str) -> str:
+    if tipo_fonte == "texto_extraido":
+        return ".textoExtraido"
+    if tipo_fonte == "catalogo_sapl":
+        return ".catalogoSapl"
+    raise ValueError(f"Unsupported tipo_fonte: {tipo_fonte!r}")
+
+
+def _fonte_trecho_lit(ev: dict) -> str:
+    inicio = int(ev["inicio"])
+    fim = int(ev["fim"])
+    linha_inicio = int(ev["linha_inicio"])
+    linha_fim = int(ev["linha_fim"])
+    if inicio < 0 or fim < inicio:
+        raise ValueError(f"Invalid evidence offsets: inicio={inicio}, fim={fim}")
+    if linha_inicio < 1 or linha_fim < linha_inicio:
+        raise ValueError(f"Invalid evidence lines: linha_inicio={linha_inicio}, linha_fim={linha_fim}")
+    ponteiro = _escape_lean_str(str(ev.get("ponteiro_json") or ""))
+    return (
+        f"{{ papel := \"{_escape_lean_str(str(ev['papel']))}\", "
+        f"tipoFonte := {_tipo_fonte_lean(str(ev['tipo_fonte']))}, "
+        f"urn := \"{_escape_lean_str(str(ev['urn']))}\", "
+        f"sourceId := {int(ev['source_id'])}, "
+        f"snapshot := \"{_escape_lean_str(str(ev['snapshot']))}\", "
+        f"sha256 := \"{_escape_lean_str(str(ev['sha256']))}\", "
+        f"trechoExato := \"{_escape_lean_str(str(ev['trecho_exato']))}\", "
+        f"inicio := {inicio}, fim := {fim}, "
+        f"linhaInicio := {linha_inicio}, linhaFim := {linha_fim}, "
+        f"ponteiroJson := \"{ponteiro}\" }}"
+    )
+
+
+def _validate_item_evidence(item: dict) -> tuple[str, list[dict]]:
+    extracao = item.get("extracao", "nao_verificada")
+    evidencias = item.get("evidencias") or []
+    item_id = item.get("id", "<unknown>")
+    if extracao not in ("verificada_no_kernel", "nao_verificada"):
+        raise ValueError(f"Unsupported extracao mode for {item_id}: {extracao!r}")
+    if extracao == "verificada_no_kernel":
+        cat = item.get("categoria")
+        if cat != "data_impossivel":
+            raise ValueError(
+                f"Category {cat!r} cannot use extracao='verificada_no_kernel' ({item_id})"
+            )
+        if not evidencias:
+            raise ValueError(f"Verified claim {item_id} is missing source evidence")
+        ev0 = evidencias[0]
+        quote = str(ev0.get("trecho_exato") or "")
+        digest = str(ev0.get("sha256") or "")
+        if not quote or not digest:
+            raise ValueError(f"Verified claim {item_id} has incomplete source evidence")
+        payload = item["payload"]
+        expected = (int(payload["dia"]), int(payload["mes"]), int(payload["ano"]))
+        decoded = decode_written_date_strict(quote)
+        if decoded != expected:
+            raise ValueError(
+                f"Verified claim {item_id} source quote {quote!r} decodes to {decoded}, expected {expected}"
+            )
+    return extracao, evidencias
 
 
 def _render_module(mod: str, items: list[dict]) -> tuple[str, int]:
@@ -47,12 +126,15 @@ def _render_module(mod: str, items: list[dict]) -> tuple[str, int]:
         "import BrLaw.Texto",
         "import BrLaw.Historico",
         "import BrLaw.Regras",
+        "import BrLaw.Evidencia",
         "",
         "/-!",
         f"# BrLaw.Achados.{mod}",
         "",
         "Arquivo gerado automaticamente por `scripts/gen_lean.py`.",
-        "Cada achado possui um teorema verificado pelo kernel (`decide +kernel`).",
+        "Cada achado possui um teorema verificado pelo kernel (`decide +kernel`),",
+        "distinguindo decodificação verificada no kernel (`DataExtraidaConfere`) de",
+        "regras sobre dados extraídos sem prova da extração (`RegraSobreDadosExtraidos`).",
         "-/",
         f"namespace BrLaw.Achados.{mod}",
         "",
@@ -63,137 +145,105 @@ def _render_module(mod: str, items: list[dict]) -> tuple[str, int]:
         cat = item["categoria"]
         thm = item["teorema"]
         payload = item["payload"]
+        extracao, evidencias = _validate_item_evidence(item)
         comment = " ".join(
-            f"{item['id']} | {item['norma_origem']} | {item['detalhe']}".split()
+            f"{item['id']} | {item['norma_origem']} | {extracao} | {item['detalhe']}".split()
         )
         lines.append(f"-- {comment}")
 
-        if cat == "data_impossivel":
+        if cat == "data_impossivel" and extracao == "verificada_no_kernel":
+            ev_lit = _fonte_trecho_lit(evidencias[0])
+            lines.append(f"def {thm}_evidencia : BrLaw.Evidencia.FonteTrecho := {ev_lit}")
             lines.append(
-                f"theorem {thm} : BrLaw.Texto.dataValida "
-                f"{payload['dia']} {payload['mes']} {payload['ano']} = false := by decide +kernel"
+                f"theorem {thm} : BrLaw.Evidencia.DataExtraidaConfere {thm}_evidencia "
+                f"{payload['dia']} {payload['mes']} {payload['ano']} := by decide +kernel"
             )
             count += 1
-        elif cat == "prazo_vencido_na_publicacao":
-            lines.append(
-                f"theorem {thm} : BrLaw.Texto.prazoVencidoNaPublicacao "
-                f"{payload['prazo']} {payload['publicacao']} = true := by decide +kernel"
-            )
-            count += 1
-        elif cat == "palavra_repetida":
-            ws = ", ".join(f'"{_escape_lean_str(w)}"' for w in payload["palavras"])
-            lines.append(
-                f"theorem {thm} : BrLaw.Texto.palavrasRepetidas [{ws}] = [0] := by decide +kernel"
-            )
-            count += 1
-        elif cat == "numeracao_duplicada":
-            xs = ", ".join(str(x) for x in payload["artigos_ordem"])
-            dup0 = payload["duplicados"][0]
-            lines.append(
-                f"theorem {thm} : (BrLaw.duplicados [{xs}]).contains {dup0} = true := by decide +kernel"
-            )
-            count += 1
-        elif cat in ("remissao_norma_revogada", "remissao_artigo_revogado", "remissao_artigo_inexistente"):
-            rev = "true" if payload["revogada"] else "false"
-            ver = "true" if payload["verificavel"] else "false"
-            op = "true" if payload["anexos_opacos"] else "false"
-            atree = _atree(payload["artigos"])
-            rem = payload["remissao"]
-            esp = payload["esperado"]
-            lines.append(f"def {thm}_alvo : BrLaw.Norma :=")
-            lines.append(
-                f"  {{ revogada := {rev}, artigos := {atree}, somenteOriginal := .leaf, "
-                f"anexos := .leaf, verificavel := {ver}, anexosOpacos := {op} }}"
-            )
-            lines.append(
-                f"theorem {thm} : BrLaw.avaliar {thm}_alvo "
-                f"⟨1, {rem['artigo']}, {rem['paragrafo']}, {rem['inciso']}⟩ = .{esp} := by decide +kernel"
-            )
-            count += 1
-        elif cat == "hierarquia_normativa":
-            lines.append(
-                f"theorem {thm} : BrLaw.Regras.podeAlterar .{payload['origem']} .{payload['alvo']} = false := by decide +kernel"
-            )
-            count += 1
-        elif cat == "paragrafo_unico_com_numerado":
-            ps = ", ".join(str(x) for x in payload["paragrafos"])
-            lines.append(
-                f"theorem {thm} : BrLaw.Regras.conflitoParagrafoUnico [{ps}] = true := by decide +kernel"
-            )
-            count += 1
-        elif cat == "revogacao_duplicada":
-            lines.append(
-                f"theorem {thm} : BrLaw.Regras.revogacaoDuplicada "
-                f"{payload['primeira']} {payload['segunda']} = true := by decide +kernel"
-            )
-            count += 1
-        elif cat == "remissao_futura":
-            lines.append(
-                f"theorem {thm} : BrLaw.Regras.remissaoFutura "
-                f"{payload['data_origem']} {payload['data_alvo']} = true := by decide +kernel"
-            )
-            count += 1
-        elif cat == "credito_adicional_soma_incorreta":
-            ps = ", ".join(str(x) for x in payload["parcelas"])
-            lines.append(
-                f"theorem {thm} : BrLaw.Regras.somaConfere "
-                f"{payload['declarado']} [{ps}] = false := by decide +kernel"
-            )
-            count += 1
-        elif cat == "publicacao_anterior_sancao":
-            lines.append(
-                f"theorem {thm} : BrLaw.Regras.publicacaoAnteriorSancao "
-                f"{payload['data_sancao']} {payload['data_publicacao']} = true := by decide +kernel"
-            )
-            count += 1
-        elif cat == "clausula_revogacao_generica":
-            lines.append(
-                f"theorem {thm} : BrLaw.Regras.clausulaRevogacaoGenericaProibida "
-                f"{payload['data_norma']} = true := by decide +kernel"
-            )
-            count += 1
-        elif cat == "formatacao_artigo_lc95":
-            pref = "true" if payload["usa_prefixo_art"] else "false"
-            ordi = "true" if payload["usa_ordinal"] else "false"
-            lines.append(
-                f"theorem {thm} : BrLaw.Regras.formatacaoArtigoLC95Valida "
-                f"{payload['numero']} {pref} {ordi} = false := by decide +kernel"
-            )
-            count += 1
-        elif cat == "paragrafo_unico_numerado":
-            ativos = ", ".join(str(x) for x in payload["ativos"])
-            revs = ", ".join(str(x) for x in payload["revogados"])
-            lines.append(
-                f"theorem {thm} : BrLaw.Regras.paragrafoNumeradoIsolado "
-                f"[{ativos}] [{revs}] = true := by decide +kernel"
-            )
-            count += 1
-        elif cat in ("paragrafo_duplicado", "inciso_duplicado", "alinea_duplicada"):
-            xs = ", ".join(str(x) for x in payload["sequencia"])
-            dup0 = payload["duplicados"][0]
-            lines.append(
-                f"theorem {thm} : (BrLaw.duplicados [{xs}]).contains {dup0} = true := by decide +kernel"
-            )
-            count += 1
-        elif cat in (
-            "salto_numeracao_artigo",
-            "salto_numeracao_paragrafo",
-            "salto_numeracao_inciso",
-            "salto_numeracao_alinea",
-        ):
-            xs = ", ".join(str(x) for x in payload["sequencia"])
-            ant = payload["anterior"]
-            post = payload["posterior"]
-            lines.append(
-                f"theorem {thm} : (BrLaw.saltos [{xs}]).contains ({ant}, {post}) = true := by decide +kernel"
-            )
-            count += 1
-        elif cat == "numeral_extenso_divergente":
-            lines.append(
-                f"theorem {thm} : ({payload['numerico']} : Nat) ≠ "
-                f"{payload['por_extenso']} := by decide +kernel"
-            )
-            count += 1
+        else:
+            ev_list = ", ".join(_fonte_trecho_lit(ev) for ev in evidencias)
+            lines.append(f"def {thm}_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ev_list}]")
+            rule_prop: str | None = None
+            if cat == "data_impossivel":
+                rule_prop = (
+                    f"BrLaw.Texto.dataValida {payload['dia']} {payload['mes']} {payload['ano']} = false"
+                )
+            elif cat == "prazo_vencido_na_publicacao":
+                rule_prop = (
+                    f"BrLaw.Texto.prazoVencidoNaPublicacao {payload['prazo']} {payload['publicacao']} = true"
+                )
+            elif cat == "palavra_repetida":
+                ws = ", ".join(f'"{_escape_lean_str(w)}"' for w in payload["palavras"])
+                rule_prop = f"BrLaw.Texto.palavrasRepetidas [{ws}] = [0]"
+            elif cat == "numeracao_duplicada":
+                xs = ", ".join(str(x) for x in payload["artigos_ordem"])
+                dup0 = payload["duplicados"][0]
+                rule_prop = f"(BrLaw.duplicados [{xs}]).contains {dup0} = true"
+            elif cat in ("remissao_norma_revogada", "remissao_artigo_revogado", "remissao_artigo_inexistente"):
+                rev = "true" if payload["revogada"] else "false"
+                ver = "true" if payload["verificavel"] else "false"
+                op = "true" if payload["anexos_opacos"] else "false"
+                atree = _atree(payload["artigos"])
+                rem = payload["remissao"]
+                esp = payload["esperado"]
+                lines.append(f"def {thm}_alvo : BrLaw.Norma :=")
+                lines.append(
+                    f"  {{ revogada := {rev}, artigos := {atree}, somenteOriginal := .leaf, "
+                    f"anexos := .leaf, verificavel := {ver}, anexosOpacos := {op} }}"
+                )
+                rule_prop = (
+                    f"BrLaw.avaliar {thm}_alvo "
+                    f"⟨1, {rem['artigo']}, {rem['paragrafo']}, {rem['inciso']}⟩ = .{esp}"
+                )
+            elif cat == "hierarquia_normativa":
+                rule_prop = f"BrLaw.Regras.podeAlterar .{payload['origem']} .{payload['alvo']} = false"
+            elif cat == "paragrafo_unico_com_numerado":
+                ps = ", ".join(str(x) for x in payload["paragrafos"])
+                rule_prop = f"BrLaw.Regras.conflitoParagrafoUnico [{ps}] = true"
+            elif cat == "revogacao_duplicada":
+                rule_prop = f"BrLaw.Regras.revogacaoDuplicada {payload['primeira']} {payload['segunda']} = true"
+            elif cat == "remissao_futura":
+                rule_prop = f"BrLaw.Regras.remissaoFutura {payload['data_origem']} {payload['data_alvo']} = true"
+            elif cat == "credito_adicional_soma_incorreta":
+                ps = ", ".join(str(x) for x in payload["parcelas"])
+                rule_prop = f"BrLaw.Regras.somaConfere {payload['declarado']} [{ps}] = false"
+            elif cat == "publicacao_anterior_sancao":
+                rule_prop = (
+                    f"BrLaw.Regras.publicacaoAnteriorSancao "
+                    f"{payload['data_sancao']} {payload['data_publicacao']} = true"
+                )
+            elif cat == "clausula_revogacao_generica":
+                rule_prop = f"BrLaw.Regras.clausulaRevogacaoGenericaProibida {payload['data_norma']} = true"
+            elif cat == "formatacao_artigo_lc95":
+                pref = "true" if payload["usa_prefixo_art"] else "false"
+                ordi = "true" if payload["usa_ordinal"] else "false"
+                rule_prop = f"BrLaw.Regras.formatacaoArtigoLC95Valida {payload['numero']} {pref} {ordi} = false"
+            elif cat == "paragrafo_unico_numerado":
+                ativos = ", ".join(str(x) for x in payload["ativos"])
+                revs = ", ".join(str(x) for x in payload["revogados"])
+                rule_prop = f"BrLaw.Regras.paragrafoNumeradoIsolado [{ativos}] [{revs}] = true"
+            elif cat in ("paragrafo_duplicado", "inciso_duplicado", "alinea_duplicada"):
+                xs = ", ".join(str(x) for x in payload["sequencia"])
+                dup0 = payload["duplicados"][0]
+                rule_prop = f"(BrLaw.duplicados [{xs}]).contains {dup0} = true"
+            elif cat in (
+                "salto_numeracao_artigo",
+                "salto_numeracao_paragrafo",
+                "salto_numeracao_inciso",
+                "salto_numeracao_alinea",
+            ):
+                xs = ", ".join(str(x) for x in payload["sequencia"])
+                ant = payload["anterior"]
+                post = payload["posterior"]
+                rule_prop = f"(BrLaw.saltos [{xs}]).contains ({ant}, {post}) = true"
+            elif cat == "numeral_extenso_divergente":
+                rule_prop = f"({payload['numerico']} : Nat) ≠ {payload['por_extenso']}"
+
+            if rule_prop is not None:
+                lines.append(
+                    f"theorem {thm} : BrLaw.Evidencia.RegraSobreDadosExtraidos {thm}_evidencias "
+                    f"({rule_prop}) := by decide +kernel"
+                )
+                count += 1
 
         lines.append("")
 
@@ -237,6 +287,7 @@ def generate_lean(
         "import BrLaw.Texto",
         "import BrLaw.Historico",
         "import BrLaw.Regras",
+        "import BrLaw.Evidencia",
     ]
     for mod in modules:
         root_lines.append(f"import BrLaw.Achados.{mod}")

@@ -276,9 +276,21 @@ Art. 1º A alíquota será de 0,89% (vinte centésimos por cento) e a multa de 0
             n = generate_lean(out_dir / "achados.json", root, module_name="Mcr")
             self.assertEqual(n, len(achados))
             lean_code = (root / "BrLaw" / "Achados" / "Mcr.lean").read_text(encoding="utf-8")
-            self.assertIn(f"theorem {first.teorema} : (100001 : Nat) ≠ 100000 := by decide +kernel", lean_code)
-            self.assertIn(f"theorem {second.teorema} : (89 : Nat) ≠ 20 := by decide +kernel", lean_code)
-            self.assertIn(f"theorem {third.teorema} : (5 : Nat) ≠ 50 := by decide +kernel", lean_code)
+            self.assertIn(
+                f"theorem {first.teorema} : BrLaw.Evidencia.RegraSobreDadosExtraidos "
+                f"{first.teorema}_evidencias ((100001 : Nat) ≠ 100000) := by decide +kernel",
+                lean_code,
+            )
+            self.assertIn(
+                f"theorem {second.teorema} : BrLaw.Evidencia.RegraSobreDadosExtraidos "
+                f"{second.teorema}_evidencias ((89 : Nat) ≠ 20) := by decide +kernel",
+                lean_code,
+            )
+            self.assertIn(
+                f"theorem {third.teorema} : BrLaw.Evidencia.RegraSobreDadosExtraidos "
+                f"{third.teorema}_evidencias ((5 : Nat) ≠ 50) := by decide +kernel",
+                lean_code,
+            )
 
             rows = generate_site(out_dir, root / "docs" / "index.html")
             self.assertEqual(rows, len(achados))

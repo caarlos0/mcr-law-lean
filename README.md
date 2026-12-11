@@ -47,12 +47,21 @@ uv run python -m scripts.run_mcr --tipos 2
 lake build
 ```
 
+## Source evidence and proof scope
+
+Every finding emitted by `scripts/analyze.py` carries structured source evidence (`evidencias`) and an explicit extraction status (`extracao`):
+
+- **Exact text spans (`texto_extraido`)**: Each text-based finding records the exact substring (`trecho_exato`), 0-based half-open Unicode codepoint offsets (`inicio`, `fim`), 1-based inclusive line numbers (`linha_inicio`, `linha_fim`), and the SHA-256 digest (`sha256`) of the full UTF-8 text snapshot (`data/mcr/txt/<source_id>.txt`) computed before any parser trimming.
+- **Canonical catalog snapshots (`catalogo_sapl`)**: Metadata-based findings (`publicacao_anterior_sancao`, `revogacao_duplicada`, `remissao_futura`) quote the exact field from the deterministic sorted-key JSON serialization of the SAPL catalog record (`catalog.json#/<source_id>`), recording its JSON Pointer (`ponteiro_json`), codepoint offsets, and SHA-256 digest.
+- **Kernel-verified extraction (`verificada_no_kernel` / `DataExtraidaConfere`)**: For written Portuguese dates (`<dia> de <mês> de <ano>`) in `data_impossivel`, the Lean 4 kernel decodes the quoted source text directly (`BrLaw.Evidencia.decodificarDataExtenso`) and proves the calendar rule over the decoded values. Mismatched or missing evidence fails generation.
+- **Rule proved over extracted data (`nao_verificada` / `RegraSobreDadosExtraidos`)**: For all other finding categories (and unsupported date text variants), the Lean 4 kernel proves the rule over the values extracted by the Python parser while attaching the exact source evidence records; the Python extraction step itself is not verified by the kernel.
+
 ## Results
 
 The pipeline writes:
 
-- `resultados/achados.json` and `resultados/achados.csv`: findings with SAPL links and source snippets
-- `resultados/resumo.json`: coverage and counts by category
+- `resultados/achados.json` and `resultados/achados.csv`: findings with SAPL links, source evidence spans, snapshot hashes, and extraction status
+- `resultados/resumo.json`: coverage and counts by category and extraction mode
 - `BrLaw/Achados/Mcr001.lean`..`Mcr005.lean`: one `decide +kernel` theorem per finding (357 total)
 - `docs/index.html`: static data dashboard
 

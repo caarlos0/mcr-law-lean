@@ -3,15 +3,153 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
-from dataclasses import asdict, dataclass
+import re
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from scripts.desig import decode_alinea, decode_artigo, decode_inciso, decode_paragrafo
-from scripts.parse_norma import ParsedArtigo, ParsedNorma
+from scripts.parse_norma import ParsedArtigo, ParsedNorma, TextSpan
 from scripts.sources.sapl import NormaMeta
 
 LC95_EFFECTIVE_DATE = 19980528
+
+
+STRICT_MONTHS_PT = {
+    "janeiro": 1,
+    "fevereiro": 2,
+    "marco": 3,
+    "março": 3,
+    "abril": 4,
+    "maio": 5,
+    "junho": 6,
+    "julho": 7,
+    "agosto": 8,
+    "setembro": 9,
+    "outubro": 10,
+    "novembro": 11,
+    "dezembro": 12,
+}
+
+_PT_LOWER_MAP = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZÇ", "abcdefghijklmnopqrstuvwxyzç")
+
+
+def decode_written_date_strict(quote: str) -> tuple[int, int, int] | None:
+    """Decode strict written Portuguese date matching BrLaw.Evidencia.decodificarDataExtenso."""
+    stripped = quote.strip(" \t\n\r")
+    if not stripped:
+        return None
+    tokens = re.split(r"[ \t\n\r]+", stripped)
+    if len(tokens) != 5:
+        return None
+    dia_tok, de1, mes_tok, de2, ano_tok = tokens
+    if de1.translate(_PT_LOWER_MAP) != "de" or de2.translate(_PT_LOWER_MAP) != "de":
+        return None
+    if not (1 <= len(dia_tok) <= 2 and all("0" <= c <= "9" for c in dia_tok)):
+        return None
+    if not (len(ano_tok) == 4 and all("0" <= c <= "9" for c in ano_tok)):
+        return None
+    mes = STRICT_MONTHS_PT.get(mes_tok.translate(_PT_LOWER_MAP))
+    if mes is None:
+        return None
+    return (int(dia_tok), mes, int(ano_tok))
+
+
+@dataclass(frozen=True)
+class EvidenciaFonte:
+    papel: str
+    tipo_fonte: str  # "texto_extraido" | "catalogo_sapl"
+    urn: str
+    source_id: int
+    url: str
+    snapshot: str
+    sha256: str
+    trecho_exato: str
+    inicio: int
+    fim: int
+    linha_inicio: int
+    linha_fim: int
+    ponteiro_json: str = ""
+
+
+def canonical_catalog_record(meta: NormaMeta) -> str:
+    """Serialize a NormaMeta record deterministically as UTF-8 sorted-key JSON."""
+    return json.dumps(asdict(meta), ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def catalog_field_evidence(meta: NormaMeta, field_name: str, papel: str) -> EvidenciaFonte:
+    """Build exact source-evidence span for a top-level field in canonical SAPL catalog metadata."""
+    data = asdict(meta)
+    if field_name not in data:
+        raise KeyError(f"Unknown catalog field: {field_name}")
+    keys = sorted(data.keys())
+    parts: list[str] = []
+    pos = 1  # opening '{'
+    field_start = -1
+    field_end = -1
+    for i, k in enumerate(keys):
+        if i > 0:
+            pos += 1  # ','
+        entry = (
+            f"{json.dumps(k, ensure_ascii=False)}:"
+            f"{json.dumps(data[k], ensure_ascii=False, sort_keys=True, separators=(',', ':'))}"
+        )
+        if k == field_name:
+            field_start = pos
+            field_end = pos + len(entry)
+        parts.append(entry)
+        pos += len(entry)
+    canonical = "{" + ",".join(parts) + "}"
+    if field_start < 0:
+        raise ValueError(f"Failed to locate field {field_name} in canonical catalog record")
+    quote = canonical[field_start:field_end]
+    digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    return EvidenciaFonte(
+        papel=papel,
+        tipo_fonte="catalogo_sapl",
+        urn=meta.urn,
+        source_id=meta.source_id,
+        url=meta.url_norma,
+        snapshot=f"catalog.json#/{meta.source_id}",
+        sha256=digest,
+        trecho_exato=quote,
+        inicio=field_start,
+        fim=field_end,
+        linha_inicio=1,
+        linha_fim=1,
+        ponteiro_json=f"/{field_name}",
+    )
+
+
+def text_span_evidence(
+    meta: NormaMeta,
+    parsed: ParsedNorma,
+    span: TextSpan | None,
+    papel: str,
+) -> EvidenciaFonte:
+    """Build exact source-evidence span from a parsed TextSpan."""
+    if span is None:
+        raise ValueError(f"Missing exact TextSpan for {meta.urn} ({papel})")
+    if not parsed.source_sha256:
+        raise ValueError(f"Missing source_sha256 for {meta.urn}")
+    if not (0 <= span.inicio <= span.fim <= parsed.source_length):
+        raise ValueError(f"Span out of bounds for {meta.urn}: {span}")
+    return EvidenciaFonte(
+        papel=papel,
+        tipo_fonte="texto_extraido",
+        urn=meta.urn,
+        source_id=meta.source_id,
+        url=meta.url_norma,
+        snapshot=f"txt/{meta.source_id}.txt",
+        sha256=parsed.source_sha256,
+        trecho_exato=span.trecho_exato,
+        inicio=span.inicio,
+        fim=span.fim,
+        linha_inicio=span.linha_inicio,
+        linha_fim=span.linha_fim,
+        ponteiro_json="",
+    )
 
 
 @dataclass
@@ -32,6 +170,8 @@ class Achado:
     teorema: str
     # Extra structured fields for Lean code generation
     payload: dict
+    evidencias: list[EvidenciaFonte] = field(default_factory=list)
+    extracao: str = "nao_verificada"
 
 
 def _is_leap(year: int) -> bool:
@@ -110,8 +250,9 @@ def analyze_corpus(
 
     # 1. Propagate explicit repeals across the corpus
     revogada_norma: dict[str, list[str]] = {}
-    revogada_norma_eventos: dict[str, list[tuple[int, NormaMeta, str]]] = {}
+    revogada_norma_eventos: dict[str, list[tuple[int, NormaMeta, str, TextSpan | None]]] = {}
     revogado_artigo: dict[tuple[str, int], list[str]] = {}
+    revogado_artigo_eventos: dict[tuple[str, int], list[tuple[NormaMeta, TextSpan | None]]] = {}
 
     for meta in catalog:
         parsed = parsed_by_urn.get(meta.urn)
@@ -126,9 +267,10 @@ def analyze_corpus(
                 continue
             if rev.artigo == 0:
                 revogada_norma.setdefault(target.urn, []).append(meta.urn)
-                revogada_norma_eventos.setdefault(target.urn, []).append((meta_date, meta, rev.snippet))
+                revogada_norma_eventos.setdefault(target.urn, []).append((meta_date, meta, rev.snippet, rev.span))
             else:
                 revogado_artigo.setdefault((target.urn, rev.artigo), []).append(meta.urn)
+                revogado_artigo_eventos.setdefault((target.urn, rev.artigo), []).append((meta, rev.span))
 
     achados: list[Achado] = []
     seq = 0
@@ -158,22 +300,28 @@ def analyze_corpus(
 
     # 1b. Double repeals: a norm repealed in whole by two laws on strictly different dates
     for target_urn, events in revogada_norma_eventos.items():
-        by_repealer: dict[str, tuple[int, NormaMeta, str]] = {}
-        for ev_date, ev_meta, ev_snip in events:
+        by_repealer: dict[str, tuple[int, NormaMeta, str, TextSpan | None]] = {}
+        for ev_date, ev_meta, ev_snip, ev_span in events:
             if ev_date > 0 and ev_meta.urn not in by_repealer:
-                by_repealer[ev_meta.urn] = (ev_date, ev_meta, ev_snip)
+                by_repealer[ev_meta.urn] = (ev_date, ev_meta, ev_snip, ev_span)
         ordered = sorted(by_repealer.values(), key=lambda x: (x[0], x[1].urn))
         if len(ordered) >= 2:
-            first_date, first_meta, _ = ordered[0]
+            first_date, first_meta, _, first_span = ordered[0]
             target_meta = next((m for m in catalog if m.urn == target_urn), None)
             if target_meta is None:
                 continue
             label_alvo = f"{target_meta.tipo_sigla} {target_meta.numero}/{target_meta.ano}"
             label_first = f"{first_meta.tipo_sigla} {first_meta.numero}/{first_meta.ano}"
-            for sec_date, sec_meta, sec_snip in ordered[1:]:
+            for sec_date, sec_meta, sec_snip, sec_span in ordered[1:]:
                 if first_date < sec_date:
                     aid, thm = next_id("rev_dup")
                     label_sec = f"{sec_meta.tipo_sigla} {sec_meta.numero}/{sec_meta.ano}"
+                    evidencias = [
+                        text_span_evidence(first_meta, parsed_by_urn[first_meta.urn], first_span, "primeira_revogacao"),
+                        catalog_field_evidence(first_meta, "data", "data_primeira_revogacao"),
+                        text_span_evidence(sec_meta, parsed_by_urn[sec_meta.urn], sec_span, "segunda_revogacao"),
+                        catalog_field_evidence(sec_meta, "data", "data_segunda_revogacao"),
+                    ]
                     achados.append(
                         Achado(
                             id=aid,
@@ -191,6 +339,8 @@ def analyze_corpus(
                             trecho=sec_snip,
                             teorema=thm,
                             payload={"primeira": first_date, "segunda": sec_date},
+                            evidencias=evidencias,
+                            extracao="nao_verificada",
                         )
                     )
 
@@ -205,6 +355,10 @@ def analyze_corpus(
         # 1c. Publication date earlier than enactment/sanction date
         if data_sancao_int and data_pub_int and data_pub_int < data_sancao_int:
             aid, thm = next_id("pub_ant")
+            evidencias = [
+                catalog_field_evidence(meta, "data", "metadado_sancao"),
+                catalog_field_evidence(meta, "data_publicacao", "metadado_publicacao"),
+            ]
             achados.append(
                 Achado(
                     id=aid,
@@ -219,15 +373,21 @@ def analyze_corpus(
                     artigo=0,
                     paragrafo=0,
                     detalhe=f"Publicação ({data_pub_int}) anterior à sanção ({data_sancao_int})",
-                    trecho=meta.ementa[:160],
+                    trecho=f"{evidencias[0].trecho_exato}; {evidencias[1].trecho_exato}",
                     teorema=thm,
                     payload={"data_sancao": data_sancao_int, "data_publicacao": data_pub_int},
+                    evidencias=evidencias,
+                    extracao="nao_verificada",
                 )
             )
 
         # 1d. Generic repeal clause post-LC 107/2001 (2001-04-27)
         if parsed.clausula_revogacao_generica and data_sancao_int and data_sancao_int >= 20010427:
             aid, thm = next_id("rev_gen")
+            evidencias = [
+                text_span_evidence(meta, parsed, parsed.clausula_revogacao_generica_span, "clausula_revogacao_generica"),
+                catalog_field_evidence(meta, "data", "data_norma"),
+            ]
             achados.append(
                 Achado(
                     id=aid,
@@ -245,6 +405,8 @@ def analyze_corpus(
                     trecho=parsed.clausula_revogacao_generica,
                     teorema=thm,
                     payload={"data_norma": data_sancao_int},
+                    evidencias=evidencias,
+                    extracao="nao_verificada",
                 )
             )
 
@@ -261,6 +423,11 @@ def analyze_corpus(
                     seen_hier.add(target.urn)
                     aid, thm = next_id("hier")
                     label_alvo = f"{target.tipo_sigla} {target.numero}/{target.ano}"
+                    evidencias = [
+                        text_span_evidence(meta, parsed, rev.span, "clausula_revogacao"),
+                        catalog_field_evidence(meta, "tipo_sigla", "tipo_origem"),
+                        catalog_field_evidence(target, "tipo_sigla", "tipo_alvo"),
+                    ]
                     achados.append(
                         Achado(
                             id=aid,
@@ -278,6 +445,8 @@ def analyze_corpus(
                             trecho=rev.snippet,
                             teorema=thm,
                             payload={"origem": h_orig, "alvo": h_alvo},
+                            evidencias=evidencias,
+                            extracao="nao_verificada",
                         )
                     )
             for alt in parsed.alteracoes:
@@ -289,6 +458,11 @@ def analyze_corpus(
                     seen_hier.add(target.urn)
                     aid, thm = next_id("hier")
                     label_alvo = f"{target.tipo_sigla} {target.numero}/{target.ano}"
+                    evidencias = [
+                        text_span_evidence(meta, parsed, alt.span, "clausula_alteracao"),
+                        catalog_field_evidence(meta, "tipo_sigla", "tipo_origem"),
+                        catalog_field_evidence(target, "tipo_sigla", "tipo_alvo"),
+                    ]
                     achados.append(
                         Achado(
                             id=aid,
@@ -306,6 +480,8 @@ def analyze_corpus(
                             trecho=alt.snippet,
                             teorema=thm,
                             payload={"origem": h_orig, "alvo": h_alvo},
+                            evidencias=evidencias,
+                            extracao="nao_verificada",
                         )
                     )
 
@@ -317,6 +493,17 @@ def analyze_corpus(
                 active_pars = sorted({p for p in art.paragrafos if p not in art.paragrafos_revogados})
                 if 1 in active_pars and any(p >= 100 for p in active_pars):
                     aid, thm = next_id("par_conf")
+                    evidencias: list[EvidenciaFonte] = []
+                    if art.span is not None:
+                        evidencias.append(text_span_evidence(meta, parsed, art.span, "artigo_conflitante"))
+                    evidencias.append(
+                        text_span_evidence(meta, parsed, art.paragrafo_spans.get(1), "paragrafo_unico")
+                    )
+                    for p in active_pars:
+                        if p >= 100 and p in art.paragrafo_spans:
+                            evidencias.append(
+                                text_span_evidence(meta, parsed, art.paragrafo_spans[p], "paragrafo_numerado")
+                            )
                     achados.append(
                         Achado(
                             id=aid,
@@ -331,9 +518,11 @@ def analyze_corpus(
                             artigo=art.desig,
                             paragrafo=1,
                             detalhe=f"{decode_artigo(art.desig)} declara Parágrafo único e parágrafo numerado (LC 95/1998, art. 10, II)",
-                            trecho=meta.ementa[:160],
+                            trecho=" | ".join(ev.trecho_exato for ev in evidencias[:3]),
                             teorema=thm,
                             payload={"paragrafos": active_pars},
+                            evidencias=evidencias,
+                            extracao="nao_verificada",
                         )
                     )
 
@@ -342,6 +531,10 @@ def analyze_corpus(
             soma = sum(cred.parcelas)
             if soma != cred.declarado:
                 aid, thm = next_id("cred_soma")
+                evidencias = [text_span_evidence(meta, parsed, cred.head_span, "credito_declarado")]
+                for p_span in cred.parcela_spans:
+                    evidencias.append(text_span_evidence(meta, parsed, p_span, "dotacao"))
+                evidencias.append(text_span_evidence(meta, parsed, cred.total_span, "total_tabela"))
                 achados.append(
                     Achado(
                         id=aid,
@@ -362,6 +555,8 @@ def analyze_corpus(
                         trecho=cred.snippet,
                         teorema=thm,
                         payload={"declarado": cred.declarado, "parcelas": cred.parcelas},
+                        evidencias=evidencias,
+                        extracao="nao_verificada",
                     )
                 )
 
@@ -395,6 +590,11 @@ def analyze_corpus(
                             "por_extenso": num.por_extenso,
                             "par_original": num.par_original,
                         },
+                        evidencias=(
+                            [text_span_evidence(meta, parsed, num.span, "numeral_extenso")]
+                            if num.span is not None
+                            else []
+                        ),
                     )
                 )
 
@@ -404,10 +604,12 @@ def analyze_corpus(
         # 2. Duplicate article numbering (skip consolidated texts, double-scanned PDFs, and OCR misreads)
         seen: set[int] = set()
         dups: list[int] = []
+        mono_ordem_spans: list[tuple[int, TextSpan]] = []
         if not parsed.has_consolidated_history and not parsed.has_duplicate_scan:
-            ordem = parsed.artigos_ordem
-            filtered_ordem: list[int] = []
-            for idx, desig in enumerate(ordem):
+            ordem_pairs = parsed.artigos_ordem_spans
+            ordem = [d for d, _ in ordem_pairs]
+            filtered_pairs: list[tuple[int, TextSpan]] = []
+            for idx, (desig, sp) in enumerate(ordem_pairs):
                 n = desig // 100
                 prev_n = (ordem[idx - 1] // 100) if idx > 0 else 0
                 next_n = (ordem[idx + 1] // 100) if idx + 1 < len(ordem) else 0
@@ -423,17 +625,17 @@ def analyze_corpus(
                     if prev_n > 0 and next_n == prev_n + 2 and n != prev_n + 1:
                         is_ocr_misread = True
                 if not is_ocr_misread:
-                    filtered_ordem.append(desig)
+                    filtered_pairs.append((desig, sp))
             # Keep only locally monotonic occurrences so out-of-order OCR digit misreads
             # (e.g. "Art. 1, Art. 9, Art. 6... Art. 9" or "Art. 35, 38, 38, 35") are not flagged.
-            mono_ordem: list[int] = []
-            for idx, desig in enumerate(filtered_ordem):
+            for idx, (desig, sp) in enumerate(filtered_pairs):
                 n = desig // 100
-                prev_n = (filtered_ordem[idx - 1] // 100) if idx > 0 else 0
-                next_n = (filtered_ordem[idx + 1] // 100) if idx + 1 < len(filtered_ordem) else 0
+                prev_n = (filtered_pairs[idx - 1][0] // 100) if idx > 0 else 0
+                next_n = (filtered_pairs[idx + 1][0] // 100) if idx + 1 < len(filtered_pairs) else 0
                 if (prev_n and n < prev_n) or (next_n and n > next_n):
                     continue
-                mono_ordem.append(desig)
+                mono_ordem_spans.append((desig, sp))
+            mono_ordem = [d for d, _ in mono_ordem_spans]
             all_desigs = set(parsed.artigos_ordem)
             for desig in mono_ordem:
                 n = desig // 100
@@ -446,6 +648,12 @@ def analyze_corpus(
             ordem_for_lean = parsed.artigos_ordem
         if dups:
             aid, thm = next_id("dup")
+            dup_set = set(dups)
+            evidencias = [
+                text_span_evidence(meta, parsed, sp, "artigo_duplicado")
+                for d, sp in mono_ordem_spans
+                if d in dup_set
+            ]
             achados.append(
                 Achado(
                     id=aid,
@@ -460,9 +668,11 @@ def analyze_corpus(
                     artigo=dups[0],
                     paragrafo=0,
                     detalhe=f"Artigo duplicado: {', '.join(decode_artigo(d) for d in dups)}",
-                    trecho=meta.ementa[:160],
+                    trecho=" | ".join(ev.trecho_exato for ev in evidencias[:3]),
                     teorema=thm,
                     payload={"artigos_ordem": ordem_for_lean, "duplicados": dups},
+                    evidencias=evidencias,
+                    extracao="nao_verificada",
                 )
             )
 
@@ -526,6 +736,11 @@ def analyze_corpus(
                             "usa_prefixo_art": occ.usa_prefixo_art,
                             "usa_ordinal": occ.usa_ordinal,
                         },
+                        evidencias=(
+                            [text_span_evidence(meta, parsed, occ.span, "artigo_formatacao")]
+                            if occ.span is not None
+                            else []
+                        ),
                     )
                 )
 
@@ -581,6 +796,18 @@ def analyze_corpus(
                                     "anterior": a_occ.desig,
                                     "posterior": b_occ.desig,
                                 },
+                                evidencias=[
+                                    ev
+                                    for ev in (
+                                        text_span_evidence(meta, parsed, a_occ.span, "artigo_anterior")
+                                        if a_occ.span is not None
+                                        else None,
+                                        text_span_evidence(meta, parsed, b_occ.span, "artigo_posterior")
+                                        if b_occ.span is not None
+                                        else None,
+                                    )
+                                    if ev is not None
+                                ],
                             )
                         )
 
@@ -615,14 +842,24 @@ def analyze_corpus(
                                 trecho=occ.paragrafos[0].snippet,
                                 teorema=thm,
                                 payload={"ativos": ativos, "revogados": revogados},
+                                evidencias=(
+                                    [text_span_evidence(meta, parsed, occ.paragrafos[0].span, "paragrafo_isolado")]
+                                    if occ.paragrafos[0].span is not None
+                                    else []
+                                ),
                             )
                         )
 
                 # Sibling paragraph duplicates & gaps (numbered paragraphs only; include revoked slots)
-                num_pars = [p.desig for p in occ.paragrafos if p.desig >= 100]
+                num_par_occs = [p for p in occ.paragrafos if p.desig >= 100]
+                num_pars = [p.desig for p in num_par_occs]
                 par_dups = _find_dups(num_pars)
                 if par_dups:
                     aid, thm = next_id("par_dup")
+                    dup_par_evs = [
+                        text_span_evidence(meta, parsed, p.span, f"paragrafo_duplicado_{i + 1}")
+                        for i, p in enumerate(p for p in num_par_occs if p.desig == par_dups[0] and p.span is not None)
+                    ]
                     achados.append(
                         Achado(
                             id=aid,
@@ -643,12 +880,21 @@ def analyze_corpus(
                             trecho=occ.snippet,
                             teorema=thm,
                             payload={"sequencia": num_pars, "duplicados": par_dups},
+                            evidencias=dup_par_evs,
                         )
                     )
 
                 if not occ.has_unparsed_paragrafo and not occ.has_truncation and not parsed.has_truncation:
                     for a, b in _find_bounded_gaps(num_pars, max_step=10):
                         aid, thm = next_id("salto_par")
+                        gap_par_evs: list[EvidenciaFonte] = []
+                        for p1, p2 in zip(num_par_occs, num_par_occs[1:]):
+                            if p1.desig == a and p2.desig == b:
+                                if p1.span is not None:
+                                    gap_par_evs.append(text_span_evidence(meta, parsed, p1.span, "paragrafo_anterior"))
+                                if p2.span is not None:
+                                    gap_par_evs.append(text_span_evidence(meta, parsed, p2.span, "paragrafo_posterior"))
+                                break
                         achados.append(
                             Achado(
                                 id=aid,
@@ -669,6 +915,7 @@ def analyze_corpus(
                                 trecho=occ.snippet,
                                 teorema=thm,
                                 payload={"sequencia": num_pars, "anterior": a, "posterior": b},
+                                evidencias=gap_par_evs,
                             )
                         )
 
@@ -690,6 +937,10 @@ def analyze_corpus(
                     inc_dups = _find_dups(inc_seq)
                     if inc_dups:
                         aid, thm = next_id("inc_dup")
+                        dup_inc_evs = [
+                            text_span_evidence(meta, parsed, inc.span, f"inciso_duplicado_{i + 1}")
+                            for i, inc in enumerate(inc for inc in scope_incs if inc.desig == inc_dups[0] and inc.span is not None)
+                        ]
                         achados.append(
                             Achado(
                                 id=aid,
@@ -710,12 +961,21 @@ def analyze_corpus(
                                 trecho=scope_snip,
                                 teorema=thm,
                                 payload={"sequencia": inc_seq, "duplicados": inc_dups},
+                                evidencias=dup_inc_evs,
                             )
                         )
 
                     if not scope_unparsed and not scope_trunc and not parsed.has_truncation:
                         for a, b in _find_bounded_gaps(inc_seq, max_step=10):
                             aid, thm = next_id("salto_inc")
+                            gap_inc_evs: list[EvidenciaFonte] = []
+                            for i1, i2 in zip(scope_incs, scope_incs[1:]):
+                                if i1.desig == a and i2.desig == b:
+                                    if i1.span is not None:
+                                        gap_inc_evs.append(text_span_evidence(meta, parsed, i1.span, "inciso_anterior"))
+                                    if i2.span is not None:
+                                        gap_inc_evs.append(text_span_evidence(meta, parsed, i2.span, "inciso_posterior"))
+                                    break
                             achados.append(
                                 Achado(
                                     id=aid,
@@ -736,6 +996,7 @@ def analyze_corpus(
                                     trecho=scope_snip,
                                     teorema=thm,
                                     payload={"sequencia": inc_seq, "anterior": a, "posterior": b},
+                                    evidencias=gap_inc_evs,
                                 )
                             )
 
@@ -749,6 +1010,10 @@ def analyze_corpus(
                         ali_dups = _find_dups(ali_seq)
                         if ali_dups:
                             aid, thm = next_id("ali_dup")
+                            dup_ali_evs = [
+                                text_span_evidence(meta, parsed, al.span, f"alinea_duplicada_{i + 1}")
+                                for i, al in enumerate(al for al in inc.alineas if al.desig == ali_dups[0] and al.span is not None)
+                            ]
                             achados.append(
                                 Achado(
                                     id=aid,
@@ -769,12 +1034,21 @@ def analyze_corpus(
                                     trecho=inc.snippet,
                                     teorema=thm,
                                     payload={"sequencia": ali_seq, "duplicados": ali_dups},
+                                    evidencias=dup_ali_evs,
                                 )
                             )
 
                         if not inc.has_unparsed_alinea and not inc.has_truncation and not parsed.has_truncation:
                             for a, b in _find_bounded_gaps(ali_seq, max_step=10):
                                 aid, thm = next_id("salto_ali")
+                                gap_ali_evs: list[EvidenciaFonte] = []
+                                for a1, a2 in zip(inc.alineas, inc.alineas[1:]):
+                                    if a1.desig == a and a2.desig == b:
+                                        if a1.span is not None:
+                                            gap_ali_evs.append(text_span_evidence(meta, parsed, a1.span, "alinea_anterior"))
+                                        if a2.span is not None:
+                                            gap_ali_evs.append(text_span_evidence(meta, parsed, a2.span, "alinea_posterior"))
+                                        break
                                 achados.append(
                                     Achado(
                                         id=aid,
@@ -795,6 +1069,7 @@ def analyze_corpus(
                                         trecho=inc.snippet,
                                         teorema=thm,
                                         payload={"sequencia": ali_seq, "anterior": a, "posterior": b},
+                                        evidencias=gap_ali_evs,
                                     )
                                 )
 
@@ -803,6 +1078,13 @@ def analyze_corpus(
         for d in parsed.datas:
             if not _date_valid(d.dia, d.mes, d.ano):
                 aid, thm = next_id("data_imp")
+                ev_data = text_span_evidence(meta, parsed, d.span, "data_citada")
+                decoded = decode_written_date_strict(ev_data.trecho_exato)
+                extracao_mode = (
+                    "verificada_no_kernel"
+                    if decoded == (d.dia, d.mes, d.ano)
+                    else "nao_verificada"
+                )
                 achados.append(
                     Achado(
                         id=aid,
@@ -820,12 +1102,19 @@ def analyze_corpus(
                         trecho=d.snippet,
                         teorema=thm,
                         payload={"dia": d.dia, "mes": d.mes, "ano": d.ano},
+                        evidencias=[ev_data],
+                        extracao=extracao_mode,
                     )
                 )
             elif d.is_prazo and pub_int is not None:
                 prazo_int = d.ano * 10000 + d.mes * 100 + d.dia
                 if prazo_int < pub_int:
                     aid, thm = next_id("prazo")
+                    pub_field = "data_publicacao" if meta.data_publicacao else "data"
+                    evidencias = [
+                        text_span_evidence(meta, parsed, d.full_span or d.span, "prazo_citado"),
+                        catalog_field_evidence(meta, pub_field, "data_publicacao"),
+                    ]
                     achados.append(
                         Achado(
                             id=aid,
@@ -843,12 +1132,15 @@ def analyze_corpus(
                             trecho=d.snippet,
                             teorema=thm,
                             payload={"prazo": prazo_int, "publicacao": pub_int},
+                            evidencias=evidencias,
+                            extracao="nao_verificada",
                         )
                     )
 
         # 4. Repeated adjacent words
         for rep in parsed.repeticoes:
             aid, thm = next_id("rep")
+            evidencias = [text_span_evidence(meta, parsed, rep.span, "palavra_repetida")]
             achados.append(
                 Achado(
                     id=aid,
@@ -866,6 +1158,8 @@ def analyze_corpus(
                     trecho=rep.snippet,
                     teorema=thm,
                     payload={"palavras": [rep.palavra, rep.palavra]},
+                    evidencias=evidencias,
+                    extracao="nao_verificada",
                 )
             )
 
@@ -909,6 +1203,11 @@ def analyze_corpus(
                 and data_sancao_int < target_date_int
             ):
                 aid, thm = next_id("rem_fut")
+                evidencias = [
+                    text_span_evidence(meta, parsed, rem.span, "remissao_origem"),
+                    catalog_field_evidence(meta, "data", "data_origem"),
+                    catalog_field_evidence(target, "data", "data_alvo"),
+                ]
                 achados.append(
                     Achado(
                         id=aid,
@@ -926,6 +1225,8 @@ def analyze_corpus(
                         trecho=rem.snippet,
                         teorema=thm,
                         payload={"data_origem": data_sancao_int, "data_alvo": target_date_int},
+                        evidencias=evidencias,
+                        extracao="nao_verificada",
                     )
                 )
 
@@ -935,6 +1236,17 @@ def analyze_corpus(
                 if any(k in snip_low for k in ("revogad", "revoga ", "revoga-se", "revogam", "revogando")):
                     continue
                 aid, thm = next_id("rem_norma_rev")
+                evidencias = [text_span_evidence(meta, parsed, rem.span, "remissao_origem")]
+                if target_parsed and target_parsed.self_revogada_span is not None:
+                    evidencias.append(
+                        text_span_evidence(target, target_parsed, target_parsed.self_revogada_span, "revogacao_alvo")
+                    )
+                elif revogada_norma_eventos.get(target.urn):
+                    _, rev_meta, _, rev_span = revogada_norma_eventos[target.urn][0]
+                    if rev_span is not None and rev_meta.urn in parsed_by_urn:
+                        evidencias.append(
+                            text_span_evidence(rev_meta, parsed_by_urn[rev_meta.urn], rev_span, "revogacao_alvo")
+                        )
                 achados.append(
                     Achado(
                         id=aid,
@@ -959,6 +1271,8 @@ def analyze_corpus(
                             "remissao": {"artigo": rem.artigo, "paragrafo": rem.paragrafo, "inciso": 0},
                             "esperado": "normaRevogada",
                         },
+                        evidencias=evidencias,
+                        extracao="nao_verificada",
                     )
                 )
                 continue
@@ -1007,6 +1321,12 @@ def analyze_corpus(
                 and (is_out_of_bounds or is_missing_suffix)
             ):
                 aid, thm = next_id("rem_art_inex")
+                evidencias = [text_span_evidence(meta, parsed, rem.span, "remissao_origem")]
+                last_art = max(target_parsed.artigos, key=lambda a: a.desig)
+                if last_art.span is not None:
+                    evidencias.append(
+                        text_span_evidence(target, target_parsed, last_art.span, "ultimo_artigo_alvo")
+                    )
                 achados.append(
                     Achado(
                         id=aid,
@@ -1031,10 +1351,23 @@ def analyze_corpus(
                             "remissao": {"artigo": rem.artigo, "paragrafo": rem.paragrafo, "inciso": 0},
                             "esperado": "artigoInexistente",
                         },
+                        evidencias=evidencias,
+                        extracao="nao_verificada",
                     )
                 )
             elif target_art is not None and art_revoked:
                 aid, thm = next_id("rem_art_rev")
+                evidencias = [text_span_evidence(meta, parsed, rem.span, "remissao_origem")]
+                if target_art.span is not None:
+                    evidencias.append(
+                        text_span_evidence(target, target_parsed, target_art.span, "artigo_alvo_revogado")
+                    )
+                if revogado_artigo_eventos.get((target.urn, rem.artigo)):
+                    rev_meta, rev_span = revogado_artigo_eventos[(target.urn, rem.artigo)][0]
+                    if rev_span is not None and rev_meta.urn in parsed_by_urn:
+                        evidencias.append(
+                            text_span_evidence(rev_meta, parsed_by_urn[rev_meta.urn], rev_span, "revogacao_artigo_alvo")
+                        )
                 achados.append(
                     Achado(
                         id=aid,
@@ -1059,12 +1392,16 @@ def analyze_corpus(
                             "remissao": {"artigo": rem.artigo, "paragrafo": rem.paragrafo, "inciso": 0},
                             "esperado": "artigoRevogado",
                         },
+                        evidencias=evidencias,
+                        extracao="nao_verificada",
                     )
                 )
 
     by_cat: dict[str, int] = {}
+    by_extracao: dict[str, int] = {}
     for a in achados:
         by_cat[a.categoria] = by_cat.get(a.categoria, 0) + 1
+        by_extracao[a.extracao] = by_extracao.get(a.extracao, 0) + 1
 
     by_urn = {m.urn: m for m in catalog}
     revogadas_map: dict[str, str] = {}
@@ -1087,6 +1424,7 @@ def analyze_corpus(
         "normas_revogadas_detectadas": len(revogada_norma),
         "total_achados": len(achados),
         "por_categoria": by_cat,
+        "por_extracao": by_extracao,
         "revogadas": revogadas_map,
     }
     return achados, summary
