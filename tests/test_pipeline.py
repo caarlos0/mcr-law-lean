@@ -3159,9 +3159,10 @@ const plain = v => JSON.parse(JSON.stringify(v));
             self.assertNotRegex(css, r"\.nav-pill\s*\{[^}]*border-radius:\s*var\(--radius-panel\);")
             self.assertNotRegex(css, r"\.nav-link\.active\s*\{[^}]*text-decoration:\s*underline;")
 
-            # Home KPI strip and native <details> disclosure
+            # Home KPI strip and always-visible explanations panel
             self.assertIn('id="home-stats"', html)
-            self.assertIn('<details class="home-details" id="home-explanations">', html)
+            self.assertIn('<section class="panel" id="home-explanations">', html)
+            self.assertNotIn('<details class="home-details"', html)
 
             # Consistent dropdown toolbars above tables in both Auditoria and Catálogo
             for el_id in ("audit-cat", "audit-tipo", "audit-ano", "q", "law-tema", "law-tipo", "law-ano", "law-status", "law-q"):

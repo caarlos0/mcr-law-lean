@@ -1547,34 +1547,6 @@ def generate_site(
       padding-top: 10px;
       border-top: 1px solid var(--border);
     }}
-    .home-details {{
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-panel);
-      overflow: hidden;
-    }}
-    .home-details summary {{
-      padding: 12px 16px;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      cursor: pointer;
-      list-style: none;
-      font-size: 13.5px;
-      font-weight: 600;
-      color: var(--text);
-      transition: background-color 120ms ease;
-    }}
-    .home-details summary::-webkit-details-marker {{ display: none; }}
-    .home-details summary::before {{
-      content: "▸";
-      color: var(--text-muted);
-      font-size: 12px;
-    }}
-    .home-details[open] summary::before {{ content: "▾"; }}
-    .home-details summary .panel-meta {{ margin-left: auto; }}
-    .home-details summary:hover {{ background: var(--surface-hover); }}
-    .home-details[open] summary {{ border-bottom: 1px solid var(--border); }}
     .home-method {{
       padding: 16px;
       border-top: 1px solid var(--border);
@@ -1750,11 +1722,11 @@ def generate_site(
         </article>
       </section>
 
-      <details class="home-details" id="home-explanations">
-        <summary>
-          <span>O que significa cada categoria</span>
+      <section class="panel" id="home-explanations">
+        <div class="panel-head">
+          <span class="panel-title">O que significa cada categoria</span>
           <span class="panel-meta">LC 95/1998 · LC 107/2001</span>
-        </summary>
+        </div>
         <div class="panel-body glossary" id="glossary"></div>
         <div class="home-method">
           <div>
@@ -1772,7 +1744,7 @@ def generate_site(
             <a href="{REPO_URL}" target="_blank" rel="noopener">Ver provas em Lean 4.36 ↗</a>
           </div>
         </div>
-      </details>
+      </section>
     </main>
 
     <main class="content" id="view-audit" style="display:none">
