@@ -1483,8 +1483,8 @@ def generate_site(
     .evidence-list {{
       margin-top: 2px;
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
-      gap: 10px 16px;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 10px;
     }}
     .evidence-item {{
       min-width: 0;
@@ -2464,7 +2464,18 @@ def generate_site(
       "Evidência não registrada",
       "Este artefato não registra um estado de evidência reconhecido. Não presuma verificação pelo kernel nem fidelidade à fonte.",
     ];
-    const PAGE_SIZE = 100;
+    const PAGE_SIZE = 10;
+    function paginateList(list, pageState, pagerIds) {{
+      const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+      const page = Math.min(Math.max(1, Number(pageState.page) || 1), totalPages);
+      pageState.page = page;
+      const start = (page - 1) * PAGE_SIZE;
+      const slice = list.slice(start, start + PAGE_SIZE);
+      document.getElementById(pagerIds.info).textContent = `Página ${{page}} / ${{totalPages}}`;
+      document.getElementById(pagerIds.prev).disabled = page <= 1;
+      document.getElementById(pagerIds.next).disabled = page >= totalPages;
+      return {{ page, totalPages, slice }};
+    }}
     const TIPO_LABELS = {{
       LO: "Lei Ordinária",
       LC: "Lei Complementar",
@@ -3683,10 +3694,11 @@ def generate_site(
 
     function renderTable() {{
       const list = filteredRows();
-      const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
-      if (state.page > totalPages) state.page = totalPages;
-      const start = (state.page - 1) * PAGE_SIZE;
-      const slice = list.slice(start, start + PAGE_SIZE);
+      const {{ slice }} = paginateList(list, state, {{
+        info: "page-info",
+        prev: "prev-btn",
+        next: "next-btn",
+      }});
 
       document.getElementById("match-count").textContent =
         `${{list.length.toLocaleString("pt-BR")}} / ${{rows.length.toLocaleString("pt-BR")}}`;
@@ -3746,10 +3758,6 @@ def generate_site(
         `;
         }}).join("");
       }}
-
-      document.getElementById("page-info").textContent = `Página ${{state.page}} / ${{totalPages}}`;
-      document.getElementById("prev-btn").disabled = state.page <= 1;
-      document.getElementById("next-btn").disabled = state.page >= totalPages;
     }}
 
     function render() {{
@@ -3864,7 +3872,6 @@ def generate_site(
       ano: 0,
       status: "",
       page: 1,
-      pageSize: 100,
       ftIds: null,
       ftTokens: [],
       ftBusy: false,
@@ -4048,10 +4055,11 @@ def generate_site(
       if (!catState.laws) return;
       const list = filteredLaws();
       const total = list.length;
-      const totalPages = Math.max(1, Math.ceil(total / catState.pageSize));
-      if (catState.page > totalPages) catState.page = totalPages;
-      const start = (catState.page - 1) * catState.pageSize;
-      const slice = list.slice(start, start + catState.pageSize);
+      const {{ slice }} = paginateList(list, catState, {{
+        info: "law-page-info",
+        prev: "law-prev-btn",
+        next: "law-next-btn",
+      }});
       const statusSuffix = catState.ftBusy
         ? " · buscando no texto integral..."
         : (catState.ftError ? " · busca no texto indisponível" : "");
@@ -4088,9 +4096,6 @@ def generate_site(
             </tr>`;
         }}).join("");
       }}
-      document.getElementById("law-page-info").textContent = `Página ${{catState.page}} / ${{totalPages}}`;
-      document.getElementById("law-prev-btn").disabled = catState.page <= 1;
-      document.getElementById("law-next-btn").disabled = catState.page >= totalPages;
     }}
 
     const catalogSearchInput = document.getElementById("law-q");
