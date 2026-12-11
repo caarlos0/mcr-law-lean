@@ -2030,6 +2030,8 @@ def generate_site(
     }}
 
     function setView(view) {{
+      const modal = document.getElementById("law-modal");
+      if (modal && modal.open) modal.close();
       activeView = view;
       const isHome = view === "home";
       const isAudit = view === "audit";
