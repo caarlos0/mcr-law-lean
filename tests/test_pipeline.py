@@ -9393,5 +9393,342 @@ class TestSiteSocialMetaTags(unittest.TestCase):
             compile(source_bytes, str(gen_site_path), "exec")
 
 
+class TestOcrPipelineUpgrade(unittest.TestCase):
+    def test_looks_like_bad_ocr_catches_lo_870_1972_patterns_and_avoids_clean_false_positives(self) -> None:
+        from scripts.extract_text import count_digit_letter_swaps, count_mixed_case_ocr_words, score_ocr_quality
+
+        lo_870_mixed_case = (
+            "GABINETE PreFetTO MuniGiPAL DE MARECHAL CÂNDIDO RONDON, EM 17 DE AGOSTO DE 1972.\n"
+            "Art. 1º Fica autorizada a criação de cargo de auxiliar de escritório."
+        )
+        self.assertGreaterEqual(count_mixed_case_ocr_words(lo_870_mixed_case), 2)
+        self.assertTrue(looks_like_bad_ocr(lo_870_mixed_case))
+
+        lo_870_digit_swap = (
+            "GABINETE PREFEITO MUNICIPAL DE MARECHAL CÂNDIDO RONDON, EM I7 DE AGOSTO DE I9T2.\n"
+            "Art. 1º Fica aberto crédito adicional especial no valor de Cr$ 4.560,00."
+        )
+        self.assertGreaterEqual(count_digit_letter_swaps(lo_870_digit_swap), 2)
+        self.assertTrue(looks_like_bad_ocr(lo_870_digit_swap))
+
+        clean_law = (
+            "LEI COMPLEMENTAR Nº 120/2024\n"
+            "Art. 1º As ONGs, os CPFs e as LCs seguem o padrão ISO9001 na zona ZR10, consumo em kWh e área em m2.\n"
+            "Art. 2º O atendimento relativo à COVID19 observa as normas sanitárias vigentes no Município.\n"
+            "Art. 3º Esta Lei entra em vigor na data de sua publicação em 17 de agosto de 2024."
+        )
+        self.assertEqual(count_mixed_case_ocr_words(clean_law), 0)
+        self.assertEqual(count_digit_letter_swaps(clean_law), 0)
+        self.assertFalse(looks_like_bad_ocr(clean_law))
+        self.assertGreaterEqual(score_ocr_quality(clean_law).score, 95)
+
+    def test_vision_swift_removes_unsupported_pt_locale(self) -> None:
+        swift_path = Path(__file__).resolve().parent.parent / "scripts" / "vision_ocr.swift"
+        src = swift_path.read_text(encoding="utf-8")
+        self.assertIn('["pt-BR", "en-US"]', src)
+        self.assertNotIn('"pt",', src)
+        self.assertNotIn(', "pt"', src)
+
+    def test_vision_error_and_incomplete_pages_fallback_to_tesseract_with_warnings(self) -> None:
+        from unittest import mock
+        from scripts import extract_text
+
+        clean_text = (
+            "LEI Nº 870/72\n"
+            "Art. 1º Fica o Poder Executivo autorizado a criar cargo de auxiliar.\n"
+            "Art. 2º Fica aberto crédito adicional especial no valor de Cr$ 4.560,00."
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            pdf_path = Path(tmp) / "13663.pdf"
+            pdf_path.write_bytes(b"%PDF-1.4\nfake-pdf-bytes\n")
+
+            vision_err_attempt = extract_text._OcrAttempt(
+                text=None,
+                engine="vision",
+                engine_version="macos-27.3",
+                settings={"languages": ["pt-BR", "en-US"], "dpi": 200, "max_pages": 30},
+                pages_total=1,
+                pages_expected=1,
+                pages_processed=1,
+                pages_with_text=0,
+                warnings=["vision_error: page 1 (.up): nilError", "vision_incomplete_pages: 0/1 pages with text"],
+                complete=False,
+            )
+            tess_ok_attempt = extract_text._OcrAttempt(
+                text=clean_text,
+                engine="tesseract",
+                engine_version="tesseract 5.5.5",
+                settings={"lang": "por", "dpi": 220, "psm": 6, "grayscale": False, "max_pages": 30, "allow_eng_fallback": False},
+                pages_total=1,
+                pages_expected=1,
+                pages_processed=1,
+                pages_with_text=1,
+                warnings=[],
+                complete=True,
+            )
+
+            with (
+                mock.patch.object(extract_text.sys, "platform", "darwin"),
+                mock.patch.object(extract_text, "_vision_ocr_pdf", return_value=vision_err_attempt),
+                mock.patch.object(extract_text, "_tesseract_ocr_pdf", return_value=tess_ok_attempt),
+            ):
+                res = extract_text.extract_pdf_text_with_provenance(pdf_path, force_ocr=True)
+                self.assertEqual(res.method, "ocr")
+                self.assertEqual(res.text, clean_text)
+                self.assertEqual(res.provenance.engine, "tesseract")
+                self.assertEqual(res.provenance.pages_expected, 1)
+                self.assertEqual(res.provenance.pages_processed, 1)
+                self.assertEqual(res.provenance.pages_with_text, 1)
+                self.assertIn("vision_error: page 1 (.up): nilError", res.provenance.warnings)
+                self.assertIn("vision_fallback_to_tesseract", res.provenance.warnings)
+                self.assertEqual(res.provenance.source_pdf_sha256, hashlib.sha256(b"%PDF-1.4\nfake-pdf-bytes\n").hexdigest())
+                self.assertEqual(res.provenance.text_sha256, hashlib.sha256(clean_text.encode("utf-8")).hexdigest())
+
+            vision_partial_attempt = extract_text._OcrAttempt(
+                text=clean_text,
+                engine="vision",
+                engine_version="macos-27.3",
+                settings={"languages": ["pt-BR", "en-US"], "dpi": 200, "max_pages": 30},
+                pages_total=2,
+                pages_expected=2,
+                pages_processed=2,
+                pages_with_text=1,
+                warnings=["vision_incomplete_pages: 1/2 pages with text"],
+                complete=False,
+            )
+            with (
+                mock.patch.object(extract_text.sys, "platform", "darwin"),
+                mock.patch.object(extract_text, "_vision_ocr_pdf", return_value=vision_partial_attempt),
+                mock.patch.object(extract_text, "_tesseract_ocr_pdf", return_value=tess_ok_attempt) as tess_mock,
+            ):
+                res2 = extract_text.extract_pdf_text_with_provenance(pdf_path, force_ocr=True)
+                tess_mock.assert_called_once()
+                self.assertIn("vision_incomplete_pages: 1/2 pages with text", res2.provenance.warnings)
+                self.assertIn("vision_fallback_to_tesseract", res2.provenance.warnings)
+
+    def test_tesseract_does_not_silently_fallback_to_eng_unless_opted_in_and_logged(self) -> None:
+        from unittest import mock
+        from scripts import extract_text
+
+        with tempfile.TemporaryDirectory() as tmp:
+            pdf_path = Path(tmp) / "scan.pdf"
+            pdf_path.write_bytes(b"%PDF-1.4\nfake\n")
+
+            def fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+                if cmd[0].endswith("pdftoppm"):
+                    prefix = Path(cmd[-1])
+                    Path(f"{prefix}-1.png").write_bytes(b"png")
+                    return subprocess.CompletedProcess(cmd, 0, "", "")
+                if cmd[0].endswith("tesseract"):
+                    if "--version" in cmd:
+                        return subprocess.CompletedProcess(cmd, 0, "tesseract 5.5.5\n", "")
+                    lang = cmd[cmd.index("-l") + 1]
+                    if lang == "por":
+                        return subprocess.CompletedProcess(cmd, 1, "", "Error opening data file por.traineddata")
+                    return subprocess.CompletedProcess(
+                        cmd,
+                        0,
+                        "Art. 1º Texto extraido com fallback explicito em ingles para teste unitario.",
+                        "",
+                    )
+                return subprocess.CompletedProcess(cmd, 1, "", "")
+
+            with (
+                mock.patch.object(extract_text.shutil, "which", side_effect=lambda name: f"/usr/bin/{name}" if name in ("pdftoppm", "tesseract") else None),
+                mock.patch.object(extract_text, "_pdf_page_count", return_value=1),
+                mock.patch.object(extract_text.subprocess, "run", side_effect=fake_run) as run_mock,
+            ):
+                attempt_default = extract_text._tesseract_ocr_pdf(pdf_path, lang="por", allow_eng_fallback=False)
+                self.assertIsNone(attempt_default.text)
+                self.assertTrue(any("tesseract_page_failed: page 1 lang=por" in w for w in attempt_default.warnings))
+                eng_calls = [c for c in run_mock.call_args_list if "-l" in c.args[0] and "eng" in c.args[0]]
+                self.assertEqual(len(eng_calls), 0)
+
+                attempt_opt_in = extract_text._tesseract_ocr_pdf(pdf_path, lang="por", allow_eng_fallback=True)
+                self.assertIsNotNone(attempt_opt_in.text)
+                self.assertEqual(attempt_opt_in.settings.get("fallback_lang"), "eng")
+                self.assertTrue(any("tesseract_fallback_eng: page 1 lang=por failed" in w for w in attempt_opt_in.warnings))
+
+    def test_pypdf_fallback_runs_even_when_installed_pdftotext_fails(self) -> None:
+        from types import SimpleNamespace
+        from unittest import mock
+        from scripts import extract_text
+
+        expected = "Art. 1º Fica instituído o programa municipal de transparência legislativa."
+
+        class FakeReader:
+            def __init__(self, _path: str) -> None:
+                self.pages = [SimpleNamespace(extract_text=lambda: expected)]
+
+        fake_pypdf = SimpleNamespace(PdfReader=FakeReader, __version__="7.3.1")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            pdf_path = Path(tmp) / "doc.pdf"
+            pdf_path.write_bytes(b"%PDF-1.4\nfake\n")
+
+            with (
+                mock.patch.object(extract_text.shutil, "which", side_effect=lambda name: "/usr/bin/pdftotext" if name == "pdftotext" else None),
+                mock.patch.object(extract_text.subprocess, "run", return_value=subprocess.CompletedProcess(["pdftotext"], 1, "", "Syntax Error")),
+                mock.patch.dict(sys.modules, {"pypdf": fake_pypdf}),
+            ):
+                res = extract_text.extract_pdf_text_with_provenance(pdf_path, ocr=False)
+                self.assertEqual(res.method, "pypdf")
+                self.assertEqual(res.text, expected)
+                self.assertEqual(res.provenance.engine, "pypdf")
+                self.assertEqual(res.provenance.engine_version, "pypdf 7.3.1")
+                self.assertTrue(any("pdftotext_failed" in w for w in res.provenance.warnings))
+
+    def test_run_mcr_targeted_reocr_dry_run_gating_and_provenance(self) -> None:
+        from unittest import mock
+        from scripts import run_mcr
+        from scripts.extract_text import ExtractionProvenance, ExtractionResult, provenance_path_for
+
+        meta = NormaMeta(
+            urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei:1972-08-17;870",
+            source_id=13663,
+            tipo_id=1,
+            tipo_sigla="LO",
+            tipo_descricao="Lei Ordinária",
+            numero="870",
+            ano=1972,
+            data="1972-08-17",
+            data_publicacao="1972-08-17",
+            ementa="Cria cargo e abre crédito",
+            url_norma="https://sapl.marechalcandidorondon.pr.leg.br/norma/13663",
+            url_pdf="https://sapl.marechalcandidorondon.pr.leg.br/media/13663.pdf",
+        )
+        bad_cached = (
+            "GABINETE PreFetTO MuniGiPAL DE MARECHAL CÂNDIDO RONDON, EM I7 DE AGOSTO DE I9T2.\n"
+            "Art. 1º Fica autorizada a criação de cargo de auxiliar de escritório com vencimentos mensais de Cr$ 380,00.\n"
+            "Art. 2º Fica aberto crédito adicional especial no valor de Cr$ 45.560,00 (quatro mil, quinhentos e sessenta cruzeiros)."
+        )
+        clean_candidate = (
+            "GABINETE PREFEITO MUNICIPAL DE MARECHAL CÂNDIDO RONDON, EM 17 DE AGOSTO DE 1972.\n"
+            "Art. 1º Fica autorizada a criação de cargo de auxiliar de escritório com vencimentos mensais de Cr$ 380,00.\n"
+            "Art. 2º Fica aberto crédito adicional especial no valor de Cr$ 4.560,00 (quatro mil, quinhentos e sessenta cruzeiros)."
+        )
+        truncated_candidate = "Art. 1º Texto truncado curto demais para substituir a lei completa."
+
+        self.assertEqual(run_mcr._parse_source_ids(["13663", "10, 20"]), {13663, 10, 20})
+
+        with tempfile.TemporaryDirectory() as tmp:
+            pdf_dir = Path(tmp) / "pdfs"
+            txt_dir = Path(tmp) / "txt"
+            pdf_dir.mkdir()
+            txt_dir.mkdir()
+            pdf_path = pdf_dir / "13663.pdf"
+            txt_path = txt_dir / "13663.txt"
+            pdf_path.write_bytes(b"%PDF-1.4\ncached-pdf\n")
+            txt_path.write_text(bad_cached, encoding="utf-8")
+
+            good_result = ExtractionResult(
+                text=clean_candidate,
+                method="ocr",
+                provenance=ExtractionProvenance(
+                    source_pdf_sha256="abc123",
+                    method="ocr",
+                    engine="tesseract",
+                    engine_version="tesseract 5.5.5",
+                    settings={"lang": "por", "dpi": 300, "psm": 6},
+                    pages_total=1,
+                    pages_expected=1,
+                    pages_processed=1,
+                    pages_with_text=1,
+                    warnings=[],
+                    text_sha256=hashlib.sha256(clean_candidate.encode("utf-8")).hexdigest(),
+                ),
+            )
+            truncated_result = ExtractionResult(
+                text=truncated_candidate,
+                method="ocr",
+                provenance=ExtractionProvenance(
+                    source_pdf_sha256="abc123",
+                    method="ocr",
+                    engine="tesseract",
+                    engine_version="tesseract 5.5.5",
+                    pages_total=1,
+                    pages_expected=1,
+                    pages_processed=1,
+                    pages_with_text=1,
+                ),
+            )
+            incomplete_result = ExtractionResult(
+                text=clean_candidate,
+                method="ocr",
+                provenance=ExtractionProvenance(
+                    source_pdf_sha256="abc123",
+                    method="ocr",
+                    engine="tesseract",
+                    engine_version="tesseract 5.5.5",
+                    pages_total=2,
+                    pages_expected=2,
+                    pages_processed=2,
+                    pages_with_text=1,
+                ),
+            )
+
+            # 1) Dry-run must not modify cached txt or write provenance sidecar or refetch PDF
+            dry_report: list[dict[str, object]] = []
+            with (
+                mock.patch.object(run_mcr, "download_pdf") as dl_mock,
+                mock.patch.object(run_mcr, "extract_pdf_text_with_provenance", return_value=good_result),
+            ):
+                _urn, text, method = run_mcr._process_one(
+                    meta,
+                    pdf_dir,
+                    txt_dir,
+                    skip_download=False,
+                    ocr=True,
+                    ocr_max_pages=30,
+                    reocr_bad=True,
+                    dry_run=True,
+                    report_out=dry_report,
+                )
+                dl_mock.assert_not_called()
+                self.assertEqual(method, "dry_run_accept")
+                self.assertEqual(text, bad_cached)
+                self.assertEqual(txt_path.read_text(encoding="utf-8"), bad_cached)
+                self.assertFalse(provenance_path_for(txt_path).exists())
+                self.assertEqual(len(dry_report), 1)
+                self.assertEqual(dry_report[0]["action"], "accept")
+
+            # 2) Truncated candidate is rejected without overwriting cache
+            with mock.patch.object(run_mcr, "extract_pdf_text_with_provenance", return_value=truncated_result):
+                _urn, text, method = run_mcr._process_one(
+                    meta, pdf_dir, txt_dir, skip_download=True, ocr=True, ocr_max_pages=30, reocr_bad=True
+                )
+                self.assertEqual(method, "reocr_rejected")
+                self.assertEqual(text, bad_cached)
+                self.assertEqual(txt_path.read_text(encoding="utf-8"), bad_cached)
+
+            # 3) Incomplete page coverage candidate is rejected without overwriting cache
+            with mock.patch.object(run_mcr, "extract_pdf_text_with_provenance", return_value=incomplete_result):
+                _urn, text, method = run_mcr._process_one(
+                    meta, pdf_dir, txt_dir, skip_download=True, ocr=True, ocr_max_pages=30, reocr_bad=True
+                )
+                self.assertEqual(method, "reocr_rejected")
+                self.assertEqual(txt_path.read_text(encoding="utf-8"), bad_cached)
+
+            # 4) Strictly better complete-page candidate promotes atomically and writes provenance sidecar
+            with (
+                mock.patch.object(run_mcr, "download_pdf") as dl_mock,
+                mock.patch.object(run_mcr, "extract_pdf_text_with_provenance", return_value=good_result),
+            ):
+                _urn, text, method = run_mcr._process_one(
+                    meta, pdf_dir, txt_dir, skip_download=False, ocr=True, ocr_max_pages=30, reocr_bad=True
+                )
+                dl_mock.assert_not_called()
+                self.assertEqual(method, "reocr")
+                self.assertEqual(text, clean_candidate)
+                self.assertEqual(txt_path.read_text(encoding="utf-8"), clean_candidate)
+                meta_path = provenance_path_for(txt_path)
+                self.assertTrue(meta_path.exists())
+                saved_meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                self.assertEqual(saved_meta["source_pdf_sha256"], "abc123")
+                self.assertEqual(saved_meta["engine"], "tesseract")
+                self.assertEqual(saved_meta["pages_expected"], 1)
+                self.assertEqual(saved_meta["pages_with_text"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()
