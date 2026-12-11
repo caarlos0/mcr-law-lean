@@ -47,8 +47,22 @@ from scripts.gen_site import (
     _compact_evidence,
     _evidence_snapshot_fingerprint,
     _fnv1a32,
+    _resolve_origin_law_ids,
     generate_catalog_assets,
     generate_site,
+)
+from scripts.legislaturas import (
+    DATE_OVERRIDES,
+    OFFICIAL_LEGISLATURAS,
+    SAPL_LEGISLATURAS_CAPTURED_AT,
+    SAPL_LEGISLATURAS_SOURCE_URL,
+    DateOverride,
+    Legislatura,
+    assign_legislatura,
+    compute_legislature_aggregates,
+    parse_strict_iso_date,
+    resolve_origin_law_ids,
+    validate_legislaturas,
 )
 from scripts.parse_norma import parse_norma_text
 from scripts.run_mcr import emit_and_verify_outputs
@@ -5915,6 +5929,483 @@ class TestCatalogDateNumeralsAndDashboard(unittest.TestCase):
             self.assertIn("valor monetário ou percentual", html)
             self.assertIn("CR$ 200.000,00", html)
             self.assertIn("Cr$ 200.000,00", html)
+
+
+class TestLegislatureRankings(unittest.TestCase):
+    @staticmethod
+    def _meta(
+        source_id: int,
+        numero: str,
+        ano: int,
+        data: str,
+        *,
+        data_publicacao: str | None = None,
+        urn: str | None = None,
+        url_norma: str | None = None,
+        tipo_sigla: str = "LO",
+    ) -> NormaMeta:
+        return NormaMeta(
+            urn=urn or f"urn:lex:br;parana;marechal.candido.rondon:municipal:lei:{data or f'{ano}-01-01'};{numero}",
+            source_id=source_id,
+            tipo_id=1,
+            tipo_sigla=tipo_sigla,
+            tipo_descricao="Lei Ordinária",
+            numero=numero,
+            ano=ano,
+            data=data,
+            data_publicacao=data_publicacao,
+            ementa=f"Dispõe sobre norma {numero}/{ano}.",
+            url_norma=url_norma or f"https://sapl.marechalcandidorondon.pr.leg.br/norma/{source_id}",
+            url_pdf=None,
+        )
+
+    def test_official_snapshot_validation_and_rejection_cases(self) -> None:
+        self.assertEqual(len(OFFICIAL_LEGISLATURAS), 16)
+        self.assertEqual([leg.numero for leg in OFFICIAL_LEGISLATURAS], list(range(1, 17)))
+        self.assertTrue(SAPL_LEGISLATURAS_SOURCE_URL.startswith("https://sapl.marechalcandidorondon.pr.leg.br/"))
+        self.assertIsNotNone(parse_strict_iso_date(SAPL_LEGISLATURAS_CAPTURED_AT))
+        self.assertIn(11292, DATE_OVERRIDES)
+        validate_legislaturas(OFFICIAL_LEGISLATURAS, DATE_OVERRIDES)
+
+        with self.assertRaises(ValueError):
+            validate_legislaturas([])
+        with self.assertRaises(ValueError):
+            validate_legislaturas([Legislatura(0, "2021-01-01", "2024-12-31")])
+        with self.assertRaises(ValueError):
+            validate_legislaturas([Legislatura(True, "2021-01-01", "2024-12-31")])  # type: ignore[arg-type]
+        with self.assertRaises(ValueError):
+            validate_legislaturas(
+                [
+                    Legislatura(1, "2021-01-01", "2024-12-31"),
+                    Legislatura(1, "2025-01-01", "2028-12-31"),
+                ]
+            )
+        with self.assertRaises(ValueError):
+            validate_legislaturas([Legislatura(1, "2024-12-31", "2021-01-01")])
+        with self.assertRaises(ValueError):
+            validate_legislaturas([Legislatura(1, "2024-02-30", "2024-12-31")])
+        with self.assertRaises(ValueError):
+            validate_legislaturas(
+                [
+                    Legislatura(1, "2021-01-01", "2024-12-31"),
+                    Legislatura(2, "2024-12-31", "2028-12-31"),
+                ]
+            )
+        with self.assertRaises(ValueError):
+            validate_legislaturas(
+                OFFICIAL_LEGISLATURAS,
+                {
+                    999: DateOverride(
+                        source_id=1000,
+                        norma="LO 1/2024",
+                        data_catalogo="2025-01-01",
+                        data_efetiva="2024-12-01",
+                        motivo="mismatched key",
+                        url_norma="https://example.org/norma/1000",
+                    )
+                },
+            )
+
+    def test_interval_boundaries_transition_days_cross_year_and_unidentified(self) -> None:
+        boundary_cases = [
+            ("1961-12-02", 1),
+            ("1965-12-01", 1),
+            ("1965-12-02", 2),
+            ("1970-01-30", 2),
+            ("1970-01-31", 3),
+            ("1973-01-30", 3),
+            ("1973-01-31", 4),
+            ("1977-01-30", 4),
+            ("1977-01-31", 5),
+            ("1983-01-31", 5),
+            ("1983-02-01", 6),
+            ("1988-12-31", 6),
+            ("1989-01-01", 7),
+            ("2024-12-31", 15),
+            ("2025-01-01", 16),
+            ("2028-12-31", 16),
+        ]
+        for iso, expected_num in boundary_cases:
+            leg = assign_legislatura(parse_strict_iso_date(iso))
+            self.assertIsNotNone(leg, iso)
+            assert leg is not None
+            self.assertEqual(leg.numero, expected_num, iso)
+
+        # Cross-year promulgation vs publication: must use catalog `data`, never `ano` or `data_publicacao`
+        cross_year = self._meta(
+            101,
+            "5560",
+            2025,
+            "2024-12-30",
+            data_publicacao="2025-01-04",
+        )
+        missing_date = self._meta(102, "5561", 2024, "", data_publicacao="2024-06-01")
+        invalid_date = self._meta(103, "5562", 2024, "2024-02-30", data_publicacao="2024-03-01")
+        before_first = self._meta(104, "1", 1961, "1961-12-01", data_publicacao="1961-12-05")
+        after_last = self._meta(105, "9999", 2029, "2029-01-01", data_publicacao="2029-01-02")
+
+        agg = compute_legislature_aggregates(
+            [cross_year, missing_date, invalid_date, before_first, after_last],
+            [],
+            usable_text_source_ids={101, 102},
+        )
+        by_num = {row["numero"]: row for row in agg["legislaturas"]}
+        self.assertEqual(by_num[15]["normas_catalogo"], 1)
+        self.assertEqual(by_num[15]["normas_com_texto"], 1)
+        self.assertEqual(by_num[16]["normas_catalogo"], 0)
+        self.assertEqual(agg["periodo_nao_identificado"]["rotulo"], "Período não identificado")
+        self.assertEqual(agg["periodo_nao_identificado"]["normas_catalogo"], 4)
+        self.assertEqual(agg["periodo_nao_identificado"]["normas_com_texto"], 1)
+        self.assertEqual(agg["reconciliacao"]["normas_catalogo_total"], 5)
+        self.assertEqual(agg["reconciliacao"]["normas_com_texto_total"], 2)
+
+    def test_override_11292_provenance_and_mcr00069_unchanged(self) -> None:
+        lo_5553 = self._meta(
+            11292,
+            "5553",
+            2024,
+            "2025-01-18",
+            data_publicacao="2024-12-20",
+            urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2025-01-18;5553",
+            url_norma="https://sapl.marechalcandidorondon.pr.leg.br/norma/11292",
+        )
+        lo_2025 = self._meta(11300, "5600", 2025, "2025-06-10", data_publicacao="2025-06-11")
+
+        achados, summary = analyze_corpus(
+            [lo_5553, lo_2025],
+            {lo_5553.urn: parse_norma_text("Art. 1º Fica autorizado.\n", norma_data=lo_5553.data)},
+            usable_text_source_ids={11292},
+        )
+
+        # Existing publicacao_anterior_sancao finding remains unchanged
+        pub_ant = [a for a in achados if a.categoria == "publicacao_anterior_sancao"]
+        self.assertEqual(len(pub_ant), 1)
+        self.assertEqual(pub_ant[0].payload["data_sancao"], 20250118)
+        self.assertEqual(pub_ant[0].payload["data_publicacao"], 20241220)
+
+        leg_agg = summary["achados_por_legislatura"]
+        self.assertEqual(leg_agg["versao"], 1)
+        self.assertEqual(len(leg_agg["overrides_aplicados"]), 1)
+        ov = leg_agg["overrides_aplicados"][0]
+        self.assertEqual(ov["source_id"], 11292)
+        self.assertEqual(ov["norma"], "LO 5553/2024")
+        self.assertEqual(ov["data_catalogo"], "2025-01-18")
+        self.assertEqual(ov["data_efetiva"], "2024-12-18")
+        self.assertIn("MCR-00069", ov["motivo"])
+
+        by_num = {row["numero"]: row for row in leg_agg["legislaturas"]}
+        # Assigned to 15th legislature (2021-2024), not 16th
+        self.assertEqual(by_num[15]["normas_catalogo"], 1)
+        self.assertEqual(by_num[15]["normas_com_texto"], 1)
+        self.assertEqual(by_num[15]["normas_afetadas"], 1)
+        self.assertEqual(by_num[15]["achados"], 1)
+        self.assertEqual(by_num[15]["achados_por_100_normas"], 100.0)
+        self.assertFalse(by_num[15]["em_andamento"])
+
+        # 16th legislature is partial current term as of dados_ate=2025-06-10
+        self.assertEqual(leg_agg["dados_ate"], "2025-06-10")
+        self.assertEqual(by_num[16]["normas_catalogo"], 1)
+        self.assertEqual(by_num[16]["achados"], 0)
+        self.assertTrue(by_num[16]["em_andamento"])
+
+    def test_duplicate_urns_multiple_findings_zero_denominators_and_reconciliation(self) -> None:
+        dup_urn = "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2022-05-10;400"
+        amb_urn = "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2023-05-10;401"
+        n_dup_a = self._meta(
+            2001,
+            "400",
+            2022,
+            "2022-05-10",
+            urn=dup_urn,
+            url_norma="https://sapl.marechalcandidorondon.pr.leg.br/norma/2001",
+        )
+        n_dup_b = self._meta(
+            2002,
+            "400",
+            2022,
+            "2022-05-10",
+            urn=dup_urn,
+            url_norma="https://sapl.marechalcandidorondon.pr.leg.br/norma/2002",
+        )
+        n_amb_a = self._meta(
+            2003,
+            "401",
+            2023,
+            "2023-05-10",
+            urn=amb_urn,
+            url_norma="https://sapl.marechalcandidorondon.pr.leg.br/norma/2000",
+        )
+        n_amb_b = self._meta(
+            2004,
+            "401",
+            2023,
+            "2023-05-10",
+            urn=amb_urn,
+            url_norma="https://sapl.marechalcandidorondon.pr.leg.br/norma/2000",
+        )
+        n_term16 = self._meta(2005, "500", 2026, "2026-03-10")
+        catalog = [n_dup_a, n_dup_b, n_amb_a, n_amb_b, n_term16]
+
+        # Two findings on n_dup_b (resolved via exact url_origem tiebreak),
+        # one finding on ambiguous URN (unlinked, never double-counted),
+        # and target urn_alvo/url_alvo pointing to n_term16 must NOT be joined.
+        achados = [
+            {
+                "id": "MCR-00001",
+                "urn_origem": dup_urn,
+                "url_origem": n_dup_b.url_norma,
+                "urn_alvo": n_term16.urn,
+                "url_alvo": n_term16.url_norma,
+            },
+            {
+                "id": "MCR-00002",
+                "urn_origem": dup_urn,
+                "url_origem": n_dup_b.url_norma,
+                "urn_alvo": n_term16.urn,
+                "url_alvo": n_term16.url_norma,
+            },
+            {
+                "id": "MCR-00003",
+                "urn_origem": amb_urn,
+                "url_origem": n_amb_a.url_norma,
+                "urn_alvo": n_term16.urn,
+                "url_alvo": n_term16.url_norma,
+            },
+        ]
+
+        # Shared resolver matches gen_site wrapper on dict inputs
+        catalog_dicts = [asdict(m) for m in catalog]
+        self.assertEqual(resolve_origin_law_ids(achados, catalog), [2002, 2002, None])
+        self.assertEqual(_resolve_origin_law_ids(achados, catalog_dicts), [2002, 2002, None])
+
+        # Only source_id 2002 and 2005 have usable analysis text (not 2001 despite same URN)
+        agg = compute_legislature_aggregates(
+            catalog,
+            achados,
+            usable_text_source_ids={2002, 2005},
+        )
+        by_num = {row["numero"]: row for row in agg["legislaturas"]}
+        self.assertEqual(by_num[15]["normas_catalogo"], 4)
+        self.assertEqual(by_num[15]["normas_com_texto"], 1)
+        self.assertEqual(by_num[15]["normas_afetadas"], 1)
+        self.assertEqual(by_num[15]["achados"], 2)
+        self.assertEqual(by_num[15]["achados_por_100_normas"], 50.0)
+
+        # Target norm n_term16 was never credited with origin findings
+        self.assertEqual(by_num[16]["normas_catalogo"], 1)
+        self.assertEqual(by_num[16]["normas_com_texto"], 1)
+        self.assertEqual(by_num[16]["normas_afetadas"], 0)
+        self.assertEqual(by_num[16]["achados"], 0)
+        self.assertEqual(by_num[16]["achados_por_100_normas"], 0.0)
+        self.assertTrue(by_num[16]["em_andamento"])
+
+        # Zero denominator legislature has rate=None
+        self.assertEqual(by_num[1]["normas_catalogo"], 0)
+        self.assertIsNone(by_num[1]["achados_por_100_normas"])
+
+        # Exact reconciliation totals
+        rec = agg["reconciliacao"]
+        self.assertEqual(rec["normas_catalogo_total"], 5)
+        self.assertEqual(rec["normas_com_texto_total"], 2)
+        self.assertEqual(rec["normas_afetadas_total"], 1)
+        self.assertEqual(rec["achados_total"], 3)
+        self.assertEqual(rec["achados_nao_vinculados"], 1)
+        self.assertEqual(
+            sum(r["normas_catalogo"] for r in agg["legislaturas"])
+            + agg["periodo_nao_identificado"]["normas_catalogo"],
+            rec["normas_catalogo_total"],
+        )
+        self.assertEqual(
+            sum(r["achados"] for r in agg["legislaturas"])
+            + agg["periodo_nao_identificado"]["achados"]
+            + rec["achados_nao_vinculados"],
+            rec["achados_total"],
+        )
+
+    def test_dashboard_legislature_panel_rendering_a11y_mobile_and_legacy_resumo(self) -> None:
+        # Build fixture spanning 4 terms (with a tie on findings) + 1 unidentified norm
+        n12 = self._meta(301, "100", 2010, "2010-05-01")
+        n13 = self._meta(302, "200", 2014, "2014-05-01")
+        n14 = self._meta(303, "300", 2018, "2018-05-01")
+        n15 = self._meta(304, "400", 2022, "2022-05-01")
+        n16 = self._meta(305, "500", 2026, "2026-02-15")
+        n_unid = self._meta(306, "600", 2020, "")
+        catalog = [n12, n13, n14, n15, n16, n_unid]
+
+        # Give n15 2 findings (duplicate articles), n14 1 finding, n13 1 finding, n16 1 finding
+        texts = {
+            n15.urn: "Art. 1º Texto A.\nArt. 1º Texto B.\nArt. 3º Texto C.\n",
+            n14.urn: "Art. 1º Texto.\nArt. 1º Repetido.\n",
+            n13.urn: "Art. 1º Texto.\nArt. 1º Repetido.\n",
+            n16.urn: "Art. 1º Texto.\nArt. 1º Repetido.\n",
+            n12.urn: "Art. 1º Texto normal.\n",
+        }
+        parsed_by_urn = {
+            meta.urn: parse_norma_text(texts[meta.urn], norma_data=meta.data)
+            for meta in catalog
+            if meta.urn in texts
+        }
+        achados, summary = analyze_corpus(
+            catalog,
+            parsed_by_urn,
+            usable_text_source_ids={301, 302, 303, 304, 305},
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out_dir = root / "resultados"
+            docs_dir = root / "docs"
+            write_results(achados, summary, out_dir)
+            generate_site(out_dir, docs_dir / "index.html")
+            html = (docs_dir / "index.html").read_text(encoding="utf-8")
+
+            # Persisted in resumo.json
+            persisted_resumo = json.loads((out_dir / "resumo.json").read_text(encoding="utf-8"))
+            self.assertIn("achados_por_legislatura", persisted_resumo)
+
+            # Panel placement: between .charts-grid and #audit-findings-panel, 3-tab nav preserved
+            charts_idx = html.index('<section class="charts-grid">')
+            leg_idx = html.index('<section class="panel" id="legislature-panel"')
+            findings_idx = html.index('<section class="panel" id="audit-findings-panel">')
+            self.assertLess(charts_idx, leg_idx)
+            self.assertLess(leg_idx, findings_idx)
+            self.assertEqual(len(re.findall(r'class="nav-link(?:\s|")', html)), 3)
+
+            # Copy, a11y, mobile CSS, flat hairline style (no box-shadow), no arrow glyphs in source link
+            self.assertIn(
+                "Achados da auditoria agrupados pela data da norma. Os números não indicam autoria nem responsabilidade. Uma mesma norma pode ter múltiplos achados.",
+                html,
+            )
+            self.assertIn("Achados / 100 normas", html)
+            self.assertIn("Ver todas as legislaturas", html)
+            self.assertIn('aria-controls="legislature-table-wrap"', html)
+            self.assertIn('<th scope="col">Legislatura / Período</th>', html)
+            self.assertIn(".legislature-table-wrap", html)
+            self.assertNotIn("box-shadow", html)
+            self.assertIn("SAPL (legislaturas oficiais)</a>", html)
+            self.assertNotIn("SAPL (legislaturas oficiais) ↗", html)
+
+            # Legacy resumo.json without achados_por_legislatura generates cleanly
+            legacy_out = root / "resultados_legacy"
+            legacy_out.mkdir(parents=True)
+            (legacy_out / "achados.json").write_text(
+                (out_dir / "achados.json").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            legacy_resumo = dict(persisted_resumo)
+            legacy_resumo.pop("achados_por_legislatura", None)
+            (legacy_out / "resumo.json").write_text(json.dumps(legacy_resumo), encoding="utf-8")
+            legacy_html_path = root / "docs_legacy" / "index.html"
+            generate_site(legacy_out, legacy_html_path)
+
+            node = shutil.which("node")
+            if node:
+                probe = root / "probe_legislatures.mjs"
+                probe.write_text(
+                    f"""
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import vm from "node:vm";
+
+function runDashboard(htmlPath) {{
+  const html = fs.readFileSync(htmlPath, "utf8");
+  const dataMatch = html.match(/<script id="law-data" type="application\/json">([\\s\\S]*?)<\\/script>/);
+  assert.ok(dataMatch, "missing law-data script");
+  const dataJson = dataMatch[1];
+  const appScripts = [...html.matchAll(/<script>([\\s\\S]*?)<\\/script>/g)].map(m => m[1]);
+  assert.ok(appScripts.length >= 1, "missing app script");
+  const appJs = appScripts[appScripts.length - 1];
+  const elements = new Map();
+  function getEl(id) {{
+    if (!elements.has(id)) {{
+      const listeners = {{}};
+      const attrs = {{}};
+      elements.set(id, {{
+        id,
+        hidden: id === "legislature-panel" || id === "legislature-toggle",
+        innerHTML: "",
+        textContent: "",
+        value: "",
+        disabled: false,
+        style: {{}},
+        dataset: {{}},
+        classList: {{ toggle() {{}}, add() {{}}, remove() {{}} }},
+        setAttribute(k, v) {{ attrs[k] = String(v); }},
+        getAttribute(k) {{ return attrs[k]; }},
+        removeAttribute(k) {{ delete attrs[k]; }},
+        addEventListener(ev, fn) {{ (listeners[ev] ||= []).push(fn); }},
+        click() {{ (listeners.click || []).forEach(fn => fn()); }},
+        querySelectorAll() {{ return []; }},
+        querySelector() {{ return null; }},
+        getBoundingClientRect() {{ return {{ width: 640, height: 220 }}; }},
+      }});
+    }}
+    return elements.get(id);
+  }}
+  const sandbox = {{
+    console,
+    URLSearchParams,
+    document: {{
+      getElementById(id) {{
+        if (id === "law-data") return {{ textContent: dataJson }};
+        return getEl(id);
+      }},
+      querySelectorAll() {{ return []; }},
+      querySelector() {{ return null; }},
+      addEventListener() {{}},
+      body: {{ classList: {{ toggle() {{}}, add() {{}}, remove() {{}} }} }},
+    }},
+    window: {{
+      addEventListener() {{}},
+      innerWidth: 360,
+      matchMedia() {{ return {{ matches: false }}; }},
+    }},
+    location: {{ hash: "#auditoria" }},
+    history: {{ replaceState() {{}} }},
+    requestAnimationFrame(fn) {{ fn(); }},
+    setTimeout,
+    clearTimeout,
+  }};
+  vm.runInNewContext(appJs, sandbox);
+  return {{ getEl }};
+}}
+
+const full = runDashboard({json.dumps(str(docs_dir / "index.html"))});
+const panel = full.getEl("legislature-panel");
+const tbody = full.getEl("legislature-tbody");
+const toggle = full.getEl("legislature-toggle");
+const source = full.getEl("legislature-source");
+
+assert.equal(panel.hidden, false);
+assert.equal(toggle.hidden, false);
+assert.equal(toggle.getAttribute("aria-expanded"), "false");
+// Top 3 rows by achados desc, tiebreak numero desc: 15 (2 findings), 16 (1), 14 (1)
+const initialRows = [...tbody.innerHTML.matchAll(/<tr>/g)];
+assert.equal(initialRows.length, 3);
+assert.ok(tbody.innerHTML.indexOf("15ª Legislatura") < tbody.innerHTML.indexOf("16ª Legislatura"));
+assert.ok(tbody.innerHTML.indexOf("16ª Legislatura") < tbody.innerHTML.indexOf("14ª Legislatura"));
+assert.ok(tbody.innerHTML.includes("Em andamento"));
+assert.ok(!source.innerHTML.includes("↗"));
+assert.ok(!source.innerHTML.includes("→"));
+// Rate formatted with 1 decimal and no percent sign
+assert.ok(tbody.innerHTML.includes(">200,0<") || tbody.innerHTML.includes(">100,0<"));
+
+// Toggle reveals all 16 legislatures + Período não identificado (17 rows)
+toggle.click();
+assert.equal(toggle.getAttribute("aria-expanded"), "true");
+const expandedRows = [...tbody.innerHTML.matchAll(/<tr>/g)];
+assert.equal(expandedRows.length, 17);
+assert.ok(tbody.innerHTML.includes("Período não identificado"));
+assert.ok(tbody.innerHTML.includes(">—<"));
+
+// Legacy resumo keeps panel hidden cleanly
+const legacy = runDashboard({json.dumps(str(legacy_html_path))});
+assert.equal(legacy.getEl("legislature-panel").hidden, true);
+""",
+                    encoding="utf-8",
+                )
+                res = subprocess.run([node, str(probe)], capture_output=True, text=True)
+                self.assertEqual(res.returncode, 0, f"node probe failed:\n{res.stdout}\n{res.stderr}")
 
 
 if __name__ == "__main__":
