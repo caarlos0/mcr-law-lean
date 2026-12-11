@@ -103,8 +103,10 @@ RE_CLAUSE_INACTIVE = re.compile(
 RE_CANONICAL_ROMAN = re.compile(
     r"^M{0,3}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})$"
 )
-# Lower subclauses (alíneas "a)" and numbered items "1.") used as split barriers
-RE_SUBCLAUSE_HEAD = re.compile(r"(?m)^[ \t]*(?:[a-z]\)|\d{1,3}\.)\s+")
+# Lower subclauses (alíneas "a)", "a-A)" and numbered items "1.") used as split barriers
+RE_SUBCLAUSE_HEAD = re.compile(
+    r"(?m)^[ \t]*(?:[a-z](?:-[A-Z](?![A-Za-zÀ-ÖØ-öø-ÿ]))?\)(?=\s|$)|\d{1,3}\.\s+)"
+)
 
 # Explicit article amendment clause targeting any municipal law (used to detect superseded clauses)
 RE_ALTERA_ARTIGO = re.compile(
@@ -970,16 +972,35 @@ def parse_norma_text(text: str) -> ParsedNorma:
 
         # Scan child headings in document order while resetting child scopes on parent transitions
         head_len = m.end() - m.start()
-        child_events: list[tuple[int, str, re.Match[str]]] = []
+        raw_child_events: list[tuple[int, str, re.Match[str]]] = []
         for pm in RE_PARAGRAFO_HEAD.finditer(own_body, head_len):
-            child_events.append((pm.start(), "paragrafo", pm))
+            raw_child_events.append((pm.start(), "paragrafo", pm))
         for bm in RE_BAD_PAR_HEAD.finditer(own_body, head_len):
-            child_events.append((bm.start(), "bad_paragrafo", bm))
+            raw_child_events.append((bm.start(), "bad_paragrafo", bm))
         for im in RE_INCISO_HEAD.finditer(own_body, head_len):
-            child_events.append((im.start(), "inciso", im))
+            raw_child_events.append((im.start(), "inciso", im))
         for am in RE_ALINEA_HEAD.finditer(own_body, head_len):
-            child_events.append((am.start(), "alinea", am))
-        child_events.sort(key=lambda ev: ev[0])
+            raw_child_events.append((am.start(), "alinea", am))
+        raw_child_events.sort(key=lambda ev: ev[0])
+
+        child_events: list[tuple[int, str, re.Match[str]]] = []
+        for ev_start, ev_kind, cm in raw_child_events:
+            c_line_start = own_body.rfind("\n", 0, ev_start) + 1
+            c_prefix = own_body[c_line_start:ev_start]
+            if '"' in c_prefix or "“" in c_prefix:
+                continue
+            c_prev_line = own_body[max(0, c_line_start - 40) : c_line_start].rstrip()
+            if ev_kind in ("paragrafo", "bad_paragrafo"):
+                if re.search(r"\b(?:do|da|no|na|ao|pelo|pela|o|a|e|,)\s*$", c_prev_line, re.IGNORECASE):
+                    continue
+                if ev_kind == "paragrafo" and cm.group(1):
+                    p_after = own_body[cm.end() : cm.end() + 16].lstrip()
+                    if re.match(r"^(?:d[oa]s?|dest[ea]s?)\b", p_after, re.IGNORECASE):
+                        continue
+            else:
+                if re.search(r"\b(?:do|da|no|na|ao|pelo|pela|inciso|al[íi]nea)\s*$", c_prev_line, re.IGNORECASE):
+                    continue
+            child_events.append((ev_start, ev_kind, cm))
 
         caput_end = child_events[0][0] if child_events else len(own_body)
         sub_m = RE_SUBCLAUSE_HEAD.search(own_body, head_len, caput_end)
@@ -1016,18 +1037,6 @@ def parse_norma_text(text: str) -> ParsedNorma:
         par_spans: list[tuple[int, int, bool]] = []
 
         for ev_idx, (ev_start, ev_kind, cm) in enumerate(child_events):
-            c_line_start = own_body.rfind("\n", 0, ev_start) + 1
-            c_prefix = own_body[c_line_start:ev_start]
-            if '"' in c_prefix or "“" in c_prefix:
-                continue
-            c_prev_line = own_body[max(0, c_line_start - 40) : c_line_start].rstrip()
-            if ev_kind in ("paragrafo", "bad_paragrafo"):
-                if re.search(r"\b(?:do|da|no|na|ao|pelo|pela|o|a|e|,)\s*$", c_prev_line, re.IGNORECASE):
-                    continue
-            else:
-                if re.search(r"\b(?:do|da|no|na|ao|pelo|pela|inciso|al[íi]nea)\s*$", c_prev_line, re.IGNORECASE):
-                    continue
-
             ev_end = child_events[ev_idx + 1][0] if ev_idx + 1 < len(child_events) else len(own_body)
             ev_body = own_body[ev_start:ev_end]
             ev_trunc = bool(RE_TRUNCATION.search(ev_body))
@@ -1042,9 +1051,6 @@ def parse_norma_text(text: str) -> ParsedNorma:
 
             if ev_kind == "paragrafo":
                 if cm.group(1):
-                    p_after = own_body[cm.end() : cm.end() + 16].lstrip()
-                    if re.match(r"^(?:d[oa]s?|dest[ea]s?)\b", p_after, re.IGNORECASE):
-                        continue
                     pdesig = encode_paragrafo(unico=True)
                 else:
                     pdesig = encode_paragrafo(int(cm.group(2)), cm.group(3))

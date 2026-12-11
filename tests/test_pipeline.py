@@ -1651,6 +1651,50 @@ class TestFineRangeConflicts(unittest.TestCase):
         self.assertEqual([r["operative"] for r in ranges], [True, False])
         self.assertEqual(summary["faixas_multa"]["inverted_ranges"], 1)
 
+    def test_wrapped_reference_does_not_hide_article_repeal(self) -> None:
+        lc = self._meta(212, "LC", "212", 2020, "2020-05-10")
+        text = (
+            "Art. 1º Conforme disposto no\n"
+            "§ 2º desta Lei. (Revogado).\n"
+            "I - Multa de 80 a 30 UFM.\n"
+        )
+        parsed = parse_norma_text(text)
+
+        self.assertTrue(parsed.artigos[0].revogado)
+        self.assertTrue(parsed.artigo_ocorrencias[0].revogado)
+        self.assertEqual(len(parsed.faixas_multa), 1)
+        self.assertTrue(parsed.faixas_multa[0].revogado)
+
+        achados, summary = analyze_corpus([lc], {lc.urn: parsed})
+        inv = [a for a in achados if a.categoria == "multa_faixa_invertida"]
+        self.assertEqual(inv, [])
+        self.assertEqual(summary["faixas_multa"]["inverted_ranges"], 0)
+        self.assertEqual([r["operative"] for r in summary["faixas_multa"]["ranges"]], [False])
+
+    def test_repealed_suffixed_alinea_does_not_suppress_active_inciso(self) -> None:
+        lc = self._meta(213, "LC", "213", 2020, "2020-05-10")
+        text = (
+            "Art. 1º Das penalidades:\n"
+            "I - Multa de 80 a 30 UFM.\n"
+            "a-A) Multa de 90 a 20 UFM (Revogado).\n"
+        )
+        parsed = parse_norma_text(text)
+
+        self.assertEqual(len(parsed.faixas_multa), 2)
+        self.assertFalse(parsed.faixas_multa[0].revogado)
+        self.assertTrue(parsed.faixas_multa[1].revogado)
+
+        achados, summary = analyze_corpus([lc], {lc.urn: parsed})
+        inv = [a for a in achados if a.categoria == "multa_faixa_invertida"]
+        self.assertEqual(len(inv), 1)
+        self.assertEqual(inv[0].artigo, 100)
+        self.assertEqual(inv[0].paragrafo, 0)
+        self.assertEqual(inv[0].payload["inciso"], 100)
+        ranges = summary["faixas_multa"]["ranges"]
+        self.assertEqual(summary["faixas_multa"]["total_ranges"], 2)
+        self.assertEqual([r["operative"] for r in ranges], [True, False])
+        self.assertEqual(summary["faixas_multa"]["inverted_ranges"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()
