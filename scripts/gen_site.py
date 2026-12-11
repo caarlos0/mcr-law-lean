@@ -1317,7 +1317,7 @@ def generate_site(
             <p>
               Coleta as leis públicas do SAPL da Câmara, extrai o texto para consulta aberta e confere
               regras objetivas (datas impossíveis, artigos duplicados, somas orçamentárias erradas e
-              citações a leis revogadas).
+              citações a leis revogadas). Usa o Lean 4 para verificar cada achado.
             </p>
           </article>
 
