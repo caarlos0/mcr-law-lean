@@ -5,3 +5,6 @@ __pycache__/
 .venv/
 .wrangler/
 .DS_Store
+docs/laws.json
+docs/search/
+docs/txt/

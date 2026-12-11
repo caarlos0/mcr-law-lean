@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from pathlib import Path
+
+from scripts.extract_text import is_placeholder_text
 
 CATEGORY_META = {
     "hierarquia_normativa": (
@@ -80,6 +83,135 @@ CATEGORY_META = {
 }
 
 RE_NORMA_LABEL = re.compile(r"^([A-Z]+)\s+.+?/(\d{4})$")
+RE_TOKEN = re.compile(r"[a-z0-9]{3,}")
+SEARCH_SHARDS = 64
+STOPWORDS = frozenset(
+    {
+        "que", "para", "com", "dos", "das", "nos", "nas", "por", "uma", "uns",
+        "umas", "pelo", "pela", "pelos", "pelas", "como", "mais", "mas", "nao",
+        "seu", "sua", "seus", "suas", "esta", "este", "isto", "isso", "aquele",
+        "aquela", "entre", "sobre", "ate", "sem", "sob", "aos", "foi", "sao",
+        "ser", "tem", "ter", "num", "numa",
+    }
+)
+
+
+def _normalize_ascii(text: str) -> str:
+    return (
+        unicodedata.normalize("NFKD", text.lower())
+        .encode("ascii", "ignore")
+        .decode("ascii")
+    )
+
+
+def _tokenize(text: str) -> set[str]:
+    norm = _normalize_ascii(text)
+    return {t for t in RE_TOKEN.findall(norm) if t not in STOPWORDS and len(t) <= 32}
+
+
+def _fnv1a32(token: str) -> int:
+    h = 2166136261
+    for b in token.encode("ascii", "ignore"):
+        h ^= b
+        h = (h * 16777619) & 0xFFFFFFFF
+    return h
+
+
+def generate_catalog_assets(
+    data_dir: Path,
+    achados: list[dict],
+    resumo: dict,
+    docs_dir: Path,
+) -> int:
+    """Write docs/laws.json, docs/txt/<year>.json, and 64 inverted-index shards."""
+    catalog_path = data_dir / "catalog.json"
+    if not catalog_path.exists():
+        return 0
+
+    catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+    txt_dir = data_dir / "txt"
+    revogadas = resumo.get("revogadas") or {}
+
+    findings_by_norma: dict[str, int] = {}
+    for item in achados:
+        key = item.get("norma_origem", "")
+        if key:
+            findings_by_norma[key] = findings_by_norma.get(key, 0) + 1
+
+    txt_by_year: dict[int, dict[str, str]] = {}
+    shards: list[dict[str, list[int]]] = [{} for _ in range(SEARCH_SHARDS)]
+    laws: list[dict] = []
+
+    for entry in catalog:
+        sid = int(entry["source_id"])
+        ano = int(entry.get("ano") or 0)
+        sigla = entry.get("tipo_sigla") or ""
+        numero = str(entry.get("numero") or "")
+        ementa = (entry.get("ementa") or "").strip()
+        label = f"{sigla} {numero}/{ano}"
+
+        txt_path = txt_dir / f"{sid}.txt"
+        text = ""
+        if txt_path.exists():
+            raw = txt_path.read_text(encoding="utf-8", errors="replace").strip()
+            if raw and not is_placeholder_text(raw):
+                text = raw
+                txt_by_year.setdefault(ano, {})[str(sid)] = text
+
+        tokens = _tokenize(f"{numero} {ementa}")
+        if text:
+            tokens.update(_tokenize(text))
+        for tok in tokens:
+            bucket = shards[_fnv1a32(tok) & (SEARCH_SHARDS - 1)]
+            bucket.setdefault(tok, []).append(sid)
+
+        laws.append(
+            {
+                "id": sid,
+                "t": sigla,
+                "n": numero,
+                "y": ano,
+                "d": entry.get("data") or "",
+                "e": ementa,
+                "u": entry.get("url_norma") or "",
+                "p": entry.get("url_pdf") or "",
+                "r": revogadas.get(str(sid), ""),
+                "f": findings_by_norma.get(label, 0),
+                "x": 1 if text else 0,
+            }
+        )
+
+    def _sort_key(row: dict) -> tuple:
+        num_digits = re.sub(r"\D", "", row["n"])
+        num_val = int(num_digits) if num_digits else 0
+        return (row["y"], row["d"], num_val, row["id"])
+
+    laws.sort(key=_sort_key, reverse=True)
+
+    docs_dir.mkdir(parents=True, exist_ok=True)
+    (docs_dir / "laws.json").write_text(
+        json.dumps(laws, ensure_ascii=False, separators=(",", ":")),
+        encoding="utf-8",
+    )
+
+    out_txt_dir = docs_dir / "txt"
+    out_txt_dir.mkdir(parents=True, exist_ok=True)
+    for year, mapping in txt_by_year.items():
+        (out_txt_dir / f"{year}.json").write_text(
+            json.dumps(mapping, ensure_ascii=False, separators=(",", ":")),
+            encoding="utf-8",
+        )
+
+    out_search_dir = docs_dir / "search"
+    out_search_dir.mkdir(parents=True, exist_ok=True)
+    for i, bucket in enumerate(shards):
+        compact = {k: sorted(set(v)) for k, v in bucket.items()}
+        (out_search_dir / f"{i:02x}.json").write_text(
+            json.dumps(compact, ensure_ascii=False, separators=(",", ":")),
+            encoding="utf-8",
+        )
+
+    return len(laws)
 
 
 def _compact_rows(achados: list[dict]) -> list[dict]:
@@ -108,14 +240,28 @@ def _compact_rows(achados: list[dict]) -> list[dict]:
     return rows
 
 
-def generate_site(resultados_dir: Path, out_path: Path) -> int:
-    """Write a self-contained HTML dashboard to out_path. Returns row count."""
+def generate_site(
+    resultados_dir: Path,
+    out_path: Path,
+    data_dir: Path | None = None,
+) -> int:
+    """Write a self-contained HTML dashboard and static catalog/search assets. Returns finding count."""
     achados = json.loads((resultados_dir / "achados.json").read_text(encoding="utf-8"))
     resumo = json.loads((resultados_dir / "resumo.json").read_text(encoding="utf-8"))
     rows = _compact_rows(achados)
 
+    if data_dir is None:
+        data_dir = out_path.parent.parent / "data" / "mcr"
+    catalog_count = generate_catalog_assets(data_dir, achados, resumo, out_path.parent)
+
+    resumo_embed = {k: v for k, v in resumo.items() if k != "revogadas"}
     payload_json = json.dumps(
-        {"resumo": resumo, "rows": rows, "categories": CATEGORY_META},
+        {
+            "resumo": resumo_embed,
+            "rows": rows,
+            "categories": CATEGORY_META,
+            "catalog_count": catalog_count,
+        },
         ensure_ascii=False,
     ).replace("</", "<\\/")
 
@@ -520,6 +666,88 @@ def generate_site(resultados_dir: Path, out_path: Path) -> int:
       font-size: 12px;
       color: var(--text-muted);
     }}
+    .cat-controls {{
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }}
+    .cat-controls input[type="search"], .cat-controls select {{
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 12.5px;
+      padding: 5px 10px;
+      outline: none;
+    }}
+    .cat-controls input[type="search"] {{ flex: 1; min-width: 240px; }}
+    .cat-controls input:focus, .cat-controls select:focus {{ border-color: var(--accent); }}
+    .badge {{
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 1px 7px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 500;
+      white-space: nowrap;
+    }}
+    .badge.ok {{ color: var(--pos); background: var(--pos-bg); }}
+    .badge.rev {{ color: var(--neg); background: var(--neg-bg); }}
+    .badge.muted {{ color: var(--text-muted); background: var(--surface-subtle); }}
+    .badge-btn {{
+      border: 1px solid var(--border);
+      background: var(--surface-subtle);
+      color: var(--text);
+      border-radius: 4px;
+      padding: 2px 7px;
+      font-size: 11.5px;
+      font-family: var(--mono);
+      cursor: pointer;
+      white-space: nowrap;
+    }}
+    .badge-btn:hover {{ border-color: var(--accent); color: var(--accent); }}
+    dialog.law-modal {{
+      width: min(860px, 94vw);
+      max-height: 86vh;
+      padding: 0;
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      background: var(--surface);
+      color: var(--text);
+      overflow: hidden;
+    }}
+    dialog.law-modal::backdrop {{ background: rgba(0, 0, 0, 0.55); }}
+    .modal-head {{
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }}
+    .modal-title {{ font-size: 14px; font-weight: 600; }}
+    .modal-sub {{ font-size: 12px; color: var(--text-muted); margin-top: 2px; }}
+    .modal-body {{
+      padding: 14px 16px;
+      overflow-y: auto;
+      max-height: calc(86vh - 80px);
+      white-space: pre-wrap;
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.55;
+      color: var(--text-secondary);
+    }}
+    .modal-body mark {{
+      background: var(--accent-soft);
+      color: var(--text);
+      padding: 0 2px;
+      border-radius: 2px;
+    }}
     @media (max-width: 960px) {{
       .shell {{ grid-template-columns: 1fr; }}
       aside {{ position: static; height: auto; border-right: none; border-bottom: 1px solid var(--border); }}
@@ -538,11 +766,21 @@ def generate_site(resultados_dir: Path, out_path: Path) -> int:
       </div>
 
       <div class="nav-group">
+        <div class="nav-title">Visão</div>
+        <button class="nav-item active" id="tab-audit" type="button">
+          <span>Auditoria</span><span class="nav-count" id="tab-audit-count"></span>
+        </button>
+        <button class="nav-item" id="tab-catalog" type="button" style="display:none">
+          <span>Catálogo de leis</span><span class="nav-count" id="tab-catalog-count"></span>
+        </button>
+      </div>
+
+      <div class="nav-group" id="audit-nav-cats">
         <div class="nav-title">Categorias</div>
         <div id="nav-cats"></div>
       </div>
 
-      <div class="nav-group">
+      <div class="nav-group" id="audit-nav-tipos">
         <div class="nav-title">Tipo de norma</div>
         <div id="nav-tipos"></div>
       </div>
@@ -566,7 +804,7 @@ def generate_site(resultados_dir: Path, out_path: Path) -> int:
         <span class="kernel-pill"><span class="kernel-dot"></span>Lean 4.36 · 0 sorry</span>
       </header>
 
-      <main class="content">
+      <main class="content" id="view-audit">
         <section class="stats" id="stats"></section>
 
         <section class="grid-2">
@@ -648,8 +886,73 @@ def generate_site(resultados_dir: Path, out_path: Path) -> int:
           <div class="panel-body glossary" id="glossary"></div>
         </footer>
       </main>
+
+      <main class="content" id="view-catalog" style="display:none">
+        <section class="panel">
+          <div class="panel-head">
+            <span class="panel-title">Catálogo completo de leis</span>
+            <span class="panel-meta" id="cat-law-meta"></span>
+          </div>
+          <div class="cat-controls">
+            <input id="law-q" type="search" placeholder="Buscar por número, ementa ou texto integral da lei..." />
+            <select id="law-tipo" aria-label="Tipo de norma">
+              <option value="">Todos os tipos</option>
+              <option value="LO">Lei Ordinária (LO)</option>
+              <option value="LC">Lei Complementar (LC)</option>
+              <option value="LOM">Lei Orgânica (LOM)</option>
+              <option value="ELO">Emenda à LOM (ELO)</option>
+            </select>
+            <select id="law-ano" aria-label="Ano">
+              <option value="0">Todos os anos</option>
+            </select>
+            <select id="law-status" aria-label="Situação">
+              <option value="">Todas as situações</option>
+              <option value="vigente">Em vigor</option>
+              <option value="revogada">Revogadas</option>
+              <option value="achados">Com achados</option>
+              <option value="sem_texto">Sem texto extraído</option>
+            </select>
+          </div>
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Norma</th>
+                  <th>Data</th>
+                  <th>Ementa</th>
+                  <th>Situação</th>
+                  <th class="r">Achados</th>
+                  <th class="r">Texto</th>
+                </tr>
+              </thead>
+              <tbody id="law-tbody"></tbody>
+            </table>
+          </div>
+          <div class="table-foot">
+            <span class="num" id="law-page-info"></span>
+            <div style="display:flex;gap:6px">
+              <button class="btn-ghost" id="law-prev-btn" type="button">Anterior</button>
+              <button class="btn-ghost" id="law-next-btn" type="button">Próxima</button>
+            </div>
+          </div>
+        </section>
+      </main>
     </div>
   </div>
+
+  <dialog class="law-modal" id="law-modal">
+    <div class="modal-head">
+      <div>
+        <div class="modal-title" id="modal-title"></div>
+        <div class="modal-sub" id="modal-sub"></div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <a class="badge-btn" id="modal-pdf" href="#" target="_blank" rel="noopener">Abrir PDF ↗</a>
+        <button class="btn-ghost" id="modal-close" type="button">Fechar</button>
+      </div>
+    </div>
+    <div class="modal-body" id="modal-body">Carregando...</div>
+  </dialog>
 
   <script id="law-data" type="application/json">{payload_json}</script>
   <script>
@@ -996,8 +1299,10 @@ def generate_site(resultados_dir: Path, out_path: Path) -> int:
     renderGlossary();
     render();
     window.addEventListener("resize", () => {{
-      renderYearChart();
-      renderLawsByYearChart();
+      if (activeView === "audit") {{
+        renderYearChart();
+        renderLawsByYearChart();
+      }}
     }});
 
     const searchInput = document.getElementById("q");
@@ -1007,18 +1312,295 @@ def generate_site(resultados_dir: Path, out_path: Path) -> int:
       renderFilterBar();
       renderTable();
     }});
-    document.addEventListener("keydown", e => {{
-      if (e.key === "/" && document.activeElement !== searchInput) {{
-        e.preventDefault();
-        searchInput.focus();
-      }}
-    }});
     document.getElementById("prev-btn").addEventListener("click", () => {{
       if (state.page > 1) {{ state.page--; renderTable(); }}
     }});
     document.getElementById("next-btn").addEventListener("click", () => {{
       state.page++; renderTable();
     }});
+
+    // --- Catálogo de leis + busca full-text em shards ---
+    const STOPWORDS = new Set([
+      "que","para","com","dos","das","nos","nas","por","uma","uns","umas",
+      "pelo","pela","pelos","pelas","como","mais","mas","nao","seu","sua",
+      "seus","suas","esta","este","isto","isso","aquele","aquela","entre",
+      "sobre","ate","sem","sob","aos","foi","sao","ser","tem","ter","num","numa"
+    ]);
+    let activeView = "audit";
+    const catState = {{
+      laws: null,
+      loading: false,
+      q: "",
+      tipo: "",
+      ano: 0,
+      status: "",
+      page: 1,
+      pageSize: 100,
+      ftIds: null,
+      ftTokens: [],
+      ftBusy: false,
+    }};
+    const shardCache = new Map();
+    const txtCache = new Map();
+
+    function normAscii(s) {{
+      return String(s || "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
+    }}
+    function tokenizeQuery(q) {{
+      const matches = normAscii(q).match(/[a-z0-9]{{3,}}/g) || [];
+      return [...new Set(matches.filter(t => !STOPWORDS.has(t) && t.length <= 32))];
+    }}
+    function fnv1a32(tok) {{
+      let h = 2166136261 >>> 0;
+      for (let i = 0; i < tok.length; i++) {{
+        h ^= tok.charCodeAt(i) & 0xff;
+        h = Math.imul(h, 16777619) >>> 0;
+      }}
+      return h >>> 0;
+    }}
+    async function fetchShard(idx) {{
+      if (shardCache.has(idx)) return shardCache.get(idx);
+      const hex = idx.toString(16).padStart(2, "0");
+      const p = fetch(`search/${{hex}}.json`).then(r => r.ok ? r.json() : {{}}).catch(() => ({{}}));
+      shardCache.set(idx, p);
+      return p;
+    }}
+    async function loadCatalog() {{
+      if (catState.laws || catState.loading) return;
+      catState.loading = true;
+      document.getElementById("law-tbody").innerHTML = `<tr><td colspan="6" class="empty">Carregando catálogo de leis...</td></tr>`;
+      try {{
+        const res = await fetch("laws.json");
+        if (!res.ok) throw new Error(res.statusText);
+        catState.laws = await res.json();
+        const years = [...new Set(catState.laws.map(l => l.y).filter(Boolean))].sort((a, b) => b - a);
+        const sel = document.getElementById("law-ano");
+        sel.innerHTML = `<option value="0">Todos os anos</option>` + years.map(y => `<option value="${{y}}">${{y}}</option>`).join("");
+      }} catch (err) {{
+        document.getElementById("law-tbody").innerHTML = `<tr><td colspan="6" class="empty">Não foi possível carregar laws.json.</td></tr>`;
+      }} finally {{
+        catState.loading = false;
+        renderCatalog();
+      }}
+    }}
+    let ftReqSeq = 0;
+    async function runFullTextSearch(rawQ) {{
+      const tokens = tokenizeQuery(rawQ);
+      catState.ftTokens = tokens;
+      if (!tokens.length) {{
+        catState.ftIds = null;
+        catState.ftBusy = false;
+        renderCatalog();
+        return;
+      }}
+      const seq = ++ftReqSeq;
+      catState.ftBusy = true;
+      renderCatalog();
+      const shardIds = [...new Set(tokens.map(t => fnv1a32(t) & 63))];
+      const loaded = await Promise.all(shardIds.map(fetchShard));
+      if (seq !== ftReqSeq) return;
+      const byShard = new Map(shardIds.map((id, i) => [id, loaded[i]]));
+      let acc = null;
+      for (const tok of tokens) {{
+        const shard = byShard.get(fnv1a32(tok) & 63) || {{}};
+        const hits = shard[tok] || [];
+        if (acc === null) {{
+          acc = new Set(hits);
+        }} else {{
+          const next = new Set();
+          for (const id of hits) if (acc.has(id)) next.add(id);
+          acc = next;
+        }}
+        if (acc.size === 0) break;
+      }}
+      catState.ftIds = acc || new Set();
+      catState.ftBusy = false;
+      renderCatalog();
+    }}
+    function filteredLaws() {{
+      if (!catState.laws) return [];
+      const qRaw = normAscii(catState.q.trim());
+      return catState.laws.filter(l => {{
+        if (catState.tipo && l.t !== catState.tipo) return false;
+        if (catState.ano && l.y !== catState.ano) return false;
+        if (catState.status === "vigente" && l.r) return false;
+        if (catState.status === "revogada" && !l.r) return false;
+        if (catState.status === "achados" && l.f === 0) return false;
+        if (catState.status === "sem_texto" && l.x === 1) return false;
+        if (qRaw) {{
+          const metaHit = normAscii(`${{l.t}} ${{l.n}}/${{l.y}} ${{l.e}}`).includes(qRaw);
+          const ftHit = catState.ftIds ? catState.ftIds.has(l.id) : false;
+          if (!metaHit && !ftHit) return false;
+        }}
+        return true;
+      }});
+    }}
+    function renderCatalog() {{
+      if (!catState.laws) return;
+      const list = filteredLaws();
+      const total = list.length;
+      const totalPages = Math.max(1, Math.ceil(total / catState.pageSize));
+      if (catState.page > totalPages) catState.page = totalPages;
+      const start = (catState.page - 1) * catState.pageSize;
+      const slice = list.slice(start, start + catState.pageSize);
+      const statusSuffix = catState.ftBusy ? " · buscando no texto integral..." : "";
+      document.getElementById("cat-law-meta").textContent = `${{fmt(total)}} / ${{fmt(catState.laws.length)}} leis${{statusSuffix}}`;
+      const tbody = document.getElementById("law-tbody");
+      if (!slice.length) {{
+        tbody.innerHTML = `<tr><td colspan="6" class="empty">Nenhuma lei encontrada com esses filtros.</td></tr>`;
+      }} else {{
+        tbody.innerHTML = slice.map(l => {{
+          const label = `${{l.t}} ${{l.n}}/${{l.y}}`;
+          const statusHtml = l.r
+            ? `<span class="badge rev" title="Revogada por ${{esc(l.r)}}">Revogada</span>`
+            : `<span class="badge ok">Em vigor</span>`;
+          const achHtml = l.f > 0
+            ? `<button class="badge-btn" data-audit-q="${{esc(label)}}" type="button">${{l.f}}</button>`
+            : `<span style="color:var(--text-muted)">0</span>`;
+          const txtHtml = l.x
+            ? `<button class="badge-btn" data-open-id="${{l.id}}" type="button">Ler texto</button>`
+            : `<span class="badge muted">Sem texto</span>`;
+          return `
+            <tr>
+              <td class="norma">
+                <a href="${{esc(l.u)}}" target="_blank" rel="noopener">${{esc(label)}}</a>
+                <span class="tipo">${{esc(l.t)}}</span>
+              </td>
+              <td class="num" style="white-space:nowrap">${{esc(l.d || String(l.y))}}</td>
+              <td>${{esc(l.e || "(sem ementa)")}}</td>
+              <td>${{statusHtml}}</td>
+              <td class="r">${{achHtml}}</td>
+              <td class="r">${{txtHtml}}</td>
+            </tr>`;
+        }}).join("");
+        tbody.querySelectorAll("[data-open-id]").forEach(btn => {{
+          btn.addEventListener("click", () => openLawModal(Number(btn.dataset.openId)));
+        }});
+        tbody.querySelectorAll("[data-audit-q]").forEach(btn => {{
+          btn.addEventListener("click", () => {{
+            state.cat = null;
+            state.tipo = null;
+            state.year = null;
+            state.q = btn.dataset.auditQ;
+            state.page = 1;
+            searchInput.value = state.q;
+            setView("audit");
+            render();
+          }});
+        }});
+      }}
+      document.getElementById("law-page-info").textContent = `Página ${{catState.page}} / ${{totalPages}}`;
+      document.getElementById("law-prev-btn").disabled = catState.page <= 1;
+      document.getElementById("law-next-btn").disabled = catState.page >= totalPages;
+    }}
+    async function openLawModal(id) {{
+      const law = (catState.laws || []).find(l => l.id === id);
+      if (!law) return;
+      const modal = document.getElementById("law-modal");
+      const label = `${{law.t}} ${{law.n}}/${{law.y}}`;
+      document.getElementById("modal-title").textContent = label + (law.d ? ` · ${{law.d}}` : "");
+      document.getElementById("modal-sub").textContent = law.e || "";
+      const pdfLink = document.getElementById("modal-pdf");
+      if (law.p) {{ pdfLink.href = law.p; pdfLink.style.display = ""; }}
+      else {{ pdfLink.style.display = "none"; }}
+      const body = document.getElementById("modal-body");
+      body.textContent = "Carregando texto integral...";
+      modal.showModal();
+      let yearMap = txtCache.get(law.y);
+      if (!yearMap) {{
+        yearMap = fetch(`txt/${{law.y}}.json`).then(r => r.ok ? r.json() : {{}}).catch(() => ({{}}));
+        txtCache.set(law.y, yearMap);
+      }}
+      const resolved = await yearMap;
+      const text = resolved[String(law.id)] || "Texto não disponível.";
+      let html = esc(text);
+      if (catState.ftTokens.length) {{
+        const pat = catState.ftTokens.map(t => t.replace(/[.*+?^${{}}()|[\\]\\\\]/g, "\\\\$&")).join("|");
+        if (pat) html = html.replace(new RegExp(`(${{pat}})`, "gi"), "<mark>$1</mark>");
+      }}
+      body.innerHTML = html;
+    }}
+
+    function setView(view) {{
+      activeView = view;
+      const isAudit = view === "audit";
+      document.getElementById("view-audit").style.display = isAudit ? "" : "none";
+      document.getElementById("view-catalog").style.display = isAudit ? "none" : "";
+      document.getElementById("audit-nav-cats").style.display = isAudit ? "" : "none";
+      document.getElementById("audit-nav-tipos").style.display = isAudit ? "" : "none";
+      document.querySelector(".search-box").style.display = isAudit ? "" : "none";
+      document.getElementById("tab-audit").classList.toggle("active", isAudit);
+      document.getElementById("tab-catalog").classList.toggle("active", !isAudit);
+      if (isAudit) {{
+        renderYearChart();
+        renderLawsByYearChart();
+      }} else {{
+        loadCatalog();
+      }}
+    }}
+
+    document.getElementById("tab-audit-count").textContent = fmt(DATA.rows.length);
+    if (DATA.catalog_count > 0) {{
+      document.getElementById("tab-catalog").style.display = "";
+      document.getElementById("tab-catalog-count").textContent = fmt(DATA.catalog_count);
+    }}
+    document.getElementById("tab-audit").addEventListener("click", () => {{
+      history.replaceState(null, "", "#");
+      setView("audit");
+    }});
+    document.getElementById("tab-catalog").addEventListener("click", () => {{
+      history.replaceState(null, "", "#catalogo");
+      setView("catalog");
+    }});
+
+    const lawSearchInput = document.getElementById("law-q");
+    let ftTimer = null;
+    lawSearchInput.addEventListener("input", e => {{
+      catState.q = e.target.value;
+      catState.page = 1;
+      renderCatalog();
+      clearTimeout(ftTimer);
+      ftTimer = setTimeout(() => runFullTextSearch(catState.q), 180);
+    }});
+    document.getElementById("law-tipo").addEventListener("change", e => {{
+      catState.tipo = e.target.value;
+      catState.page = 1;
+      renderCatalog();
+    }});
+    document.getElementById("law-ano").addEventListener("change", e => {{
+      catState.ano = Number(e.target.value);
+      catState.page = 1;
+      renderCatalog();
+    }});
+    document.getElementById("law-status").addEventListener("change", e => {{
+      catState.status = e.target.value;
+      catState.page = 1;
+      renderCatalog();
+    }});
+    document.getElementById("law-prev-btn").addEventListener("click", () => {{
+      if (catState.page > 1) {{ catState.page--; renderCatalog(); }}
+    }});
+    document.getElementById("law-next-btn").addEventListener("click", () => {{
+      catState.page++; renderCatalog();
+    }});
+    document.getElementById("modal-close").addEventListener("click", () => {{
+      document.getElementById("law-modal").close();
+    }});
+    document.getElementById("law-modal").addEventListener("click", e => {{
+      if (e.target === e.currentTarget) e.currentTarget.close();
+    }});
+    document.addEventListener("keydown", e => {{
+      if (e.key === "/") {{
+        const target = activeView === "audit" ? searchInput : lawSearchInput;
+        if (document.activeElement !== target) {{
+          e.preventDefault();
+          target.focus();
+        }}
+      }}
+    }});
+    if (location.hash === "#catalogo" && DATA.catalog_count > 0) {{
+      setView("catalog");
+    }}
   </script>
 </body>
 </html>

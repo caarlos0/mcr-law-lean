@@ -660,12 +660,28 @@ def analyze_corpus(
     for a in achados:
         by_cat[a.categoria] = by_cat.get(a.categoria, 0) + 1
 
+    by_urn = {m.urn: m for m in catalog}
+    revogadas_map: dict[str, str] = {}
+    for target_urn, revokers in revogada_norma.items():
+        target_meta = by_urn.get(target_urn)
+        if not target_meta:
+            continue
+        labels: list[str] = []
+        for rv in revokers:
+            if rv == "cabecalho_oficial":
+                labels.append("Cabeçalho oficial")
+            elif rv in by_urn:
+                rm = by_urn[rv]
+                labels.append(f"{rm.tipo_sigla} {rm.numero}/{rm.ano}")
+        revogadas_map[str(target_meta.source_id)] = ", ".join(dict.fromkeys(labels)) or "Revogada"
+
     summary = {
         "normas_no_catalogo": len(catalog),
         "normas_com_texto": len(parsed_by_urn),
         "normas_revogadas_detectadas": len(revogada_norma),
         "total_achados": len(achados),
         "por_categoria": by_cat,
+        "revogadas": revogadas_map,
     }
     return achados, summary
 

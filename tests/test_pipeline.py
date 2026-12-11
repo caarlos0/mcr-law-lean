@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,7 +11,7 @@ from scripts.analyze import analyze_corpus, write_results
 from scripts.desig import decode_artigo, decode_paragrafo, encode_artigo, encode_inciso, encode_paragrafo
 from scripts.extract_text import is_placeholder_text, looks_like_bad_ocr
 from scripts.gen_lean import generate_lean
-from scripts.gen_site import generate_site
+from scripts.gen_site import _fnv1a32, generate_catalog_assets, generate_site
 from scripts.parse_norma import parse_norma_text
 from scripts.sources.sapl import NormaMeta
 from scripts.urn import build_urn
@@ -327,6 +328,71 @@ Art. 2º Esta Lei entra em vigor na data de sua publicação.
         # Dotted-leader / separator-line OCR gibberish must be ignored
         leader = "Art. 1º cererrcercorcorercrreraro roca roca ra DZ 523,00.\nSOMA erre erre R$ 225.000,00\n"
         self.assertEqual(parse_norma_text(leader).repeticoes, [])
+
+    def test_catalog_and_search_shards(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_dir = root / "data"
+            txt_dir = data_dir / "txt"
+            txt_dir.mkdir(parents=True)
+            docs_dir = root / "docs"
+
+            catalog = [
+                {
+                    "source_id": 101,
+                    "tipo_sigla": "LO",
+                    "numero": "100",
+                    "ano": 2020,
+                    "data": "2020-02-10",
+                    "ementa": "Institui programa de arborização urbana.",
+                    "url_norma": "https://example.org/101",
+                    "url_pdf": "https://example.org/101.pdf",
+                },
+                {
+                    "source_id": 102,
+                    "tipo_sigla": "LC",
+                    "numero": "50",
+                    "ano": 2024,
+                    "data": "2024-08-15",
+                    "ementa": "Altera o código tributário.",
+                    "url_norma": "https://example.org/102",
+                    "url_pdf": None,
+                },
+            ]
+            (data_dir / "catalog.json").write_text(json.dumps(catalog), encoding="utf-8")
+            (txt_dir / "101.txt").write_text(
+                "Art. 1º Fica instituído o programa de reciclagem municipal.",
+                encoding="utf-8",
+            )
+            (txt_dir / "102.txt").write_text(
+                "Lei proveniente do(a) PROJETO DE LEI 44/2009",
+                encoding="utf-8",
+            )
+
+            count = generate_catalog_assets(
+                data_dir,
+                achados=[{"norma_origem": "LO 100/2020"}],
+                resumo={"revogadas": {"101": "LO 200/2023"}},
+                docs_dir=docs_dir,
+            )
+            self.assertEqual(count, 2)
+
+            laws = json.loads((docs_dir / "laws.json").read_text(encoding="utf-8"))
+            self.assertEqual([l["id"] for l in laws], [102, 101])
+            self.assertEqual(laws[0]["x"], 0)  # placeholder skipped
+            self.assertEqual(laws[1]["x"], 1)
+            self.assertEqual(laws[1]["r"], "LO 200/2023")
+            self.assertEqual(laws[1]["f"], 1)
+
+            txt_2020 = json.loads((docs_dir / "txt" / "2020.json").read_text(encoding="utf-8"))
+            self.assertIn("reciclagem", txt_2020["101"])
+            self.assertFalse((docs_dir / "txt" / "2024.json").exists())
+
+            shard_idx = _fnv1a32("reciclagem") & 63
+            shard = json.loads(
+                (docs_dir / "search" / f"{shard_idx:02x}.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(shard.get("reciclagem"), [101])
 
 
 if __name__ == "__main__":
