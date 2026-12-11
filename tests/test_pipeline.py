@@ -955,6 +955,108 @@ III - terceiro.
                 res = subprocess.run([node, "--check", str(js_file)], capture_output=True, text=True)
                 self.assertEqual(res.returncode, 0, res.stderr)
 
+    def test_generate_site_home_view_and_minimal_footer(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            res_dir = root / "resultados"
+            res_dir.mkdir(parents=True)
+            docs_dir = root / "docs"
+
+            achados = [
+                {
+                    "id": "MCR-00001",
+                    "categoria": "remissao_norma_revogada",
+                    "grau": "certo",
+                    "urn_origem": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-01-10;100",
+                    "norma_origem": "LO 100/2020",
+                    "url_origem": "https://example.org/norma/1001",
+                    "norma_alvo": "LO 10/2010",
+                    "url_alvo": "https://example.org/norma/10",
+                    "detalhe": "Cita norma revogada",
+                    "trecho": "Art. 1º Aplica-se a Lei 10/2010.",
+                    "teorema": "thm_1",
+                },
+            ]
+            resumo = {
+                "normas_no_catalogo": 10,
+                "normas_com_texto": 9,
+                "normas_revogadas_detectadas": 1,
+                "total_achados": 1,
+                "revogadas": {},
+            }
+            (res_dir / "achados.json").write_text(json.dumps(achados), encoding="utf-8")
+            (res_dir / "resumo.json").write_text(json.dumps(resumo), encoding="utf-8")
+
+            out_html = docs_dir / "index.html"
+            generate_site(res_dir, out_html, data_dir=root / "missing-data")
+            html = out_html.read_text(encoding="utf-8")
+
+            # Sidebar order: Início first under Visão, before Catálogo and Auditoria
+            idx_home = html.index('id="tab-home"')
+            idx_cat = html.index('id="tab-catalog"')
+            idx_audit = html.index('id="tab-audit"')
+            self.assertLess(idx_home, idx_cat)
+            self.assertLess(idx_cat, idx_audit)
+
+            # Extract Home, Audit, and sidebar footer blocks
+            home_match = re.search(r'<main class="content" id="view-home">(.*?)</main>', html, re.S)
+            audit_match = re.search(
+                r'<main class="content" id="view-audit"[^>]*>(.*?)</main>', html, re.S
+            )
+            foot_match = re.search(r'<div class="sidebar-foot">(.*?)</div>', html, re.S)
+            self.assertIsNotNone(home_match)
+            self.assertIsNotNone(audit_match)
+            self.assertIsNotNone(foot_match)
+            home_html = home_match.group(1)
+            audit_html = audit_match.group(1)
+            foot_html = foot_match.group(1)
+
+            # Home headings, plain-language disclaimer, and CTA hash anchors
+            self.assertRegex(home_html, r"<h1>.+?</h1>")
+            self.assertIn("O que este projeto faz", home_html)
+            self.assertIn("O que é Lean?", home_html)
+            self.assertIn("O que é um achado?", home_html)
+            self.assertIn("não decide se uma lei é válida ou inválida", home_html)
+            self.assertIn("não substitui decisão judicial", home_html)
+            self.assertIn('id="home-cta-catalog" href="#catalogo"', home_html)
+            self.assertIn('id="home-cta-audit" href="#auditoria"', home_html)
+            self.assertNotIn("BrLaw", home_html)
+
+            # Glossary and methodology live once inside Home, not in Audit footer
+            self.assertEqual(html.count('id="glossary"'), 1)
+            self.assertIn('id="glossary"', home_html)
+            self.assertIn("O que significa cada categoria", home_html)
+            self.assertIn("LC 95/1998", home_html)
+            self.assertIn("LC 107/2001", home_html)
+            self.assertIn("LexML URN", home_html)
+            self.assertIn("decide +kernel", home_html)
+            self.assertNotIn('id="glossary"', audit_html)
+            self.assertNotIn("<footer", audit_html)
+
+            # Minimal sidebar footer: source + repo links only, no explanatory block
+            self.assertIn("SAPL Câmara Municipal", foot_html)
+            self.assertIn("GitHub", foot_html)
+            self.assertNotIn("Padrão:", foot_html)
+            self.assertNotIn("Prova:", foot_html)
+            self.assertNotIn("LC 95/1998", foot_html)
+            self.assertNotIn("decide +kernel", foot_html)
+
+            # Routing and search/shortcut guards
+            self.assertIn("parseHashRoute", html)
+            self.assertIn("navigateHash", html)
+            self.assertIn('base === "inicio"', html)
+            self.assertIn('base === "catalogo"', html)
+            self.assertIn('if (activeView === "home") return;', html)
+
+            node = shutil.which("node")
+            if node:
+                m = re.search(r"<script>\n(.*?)\n  </script>", html, re.S)
+                self.assertIsNotNone(m)
+                js_file = root / "dashboard.js"
+                js_file.write_text(m.group(1), encoding="utf-8")
+                res = subprocess.run([node, "--check", str(js_file)], capture_output=True, text=True)
+                self.assertEqual(res.returncode, 0, res.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
