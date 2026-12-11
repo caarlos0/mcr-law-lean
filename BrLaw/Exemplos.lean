@@ -164,4 +164,147 @@ theorem exemplo_multa_tangente :
 theorem exemplo_multa_disjunta :
     Regras.faixasCompativeis 10000 50000 60000 80000 = false := by decide +kernel
 
+private def mkRecorte (papel trecho : String) : Evidencia.FonteTrecho :=
+  { evidenciaDataExemplo with papel := papel, trechoExato := trecho }
+
+-- 1. palavra_repetida (positivo + negativos/adulteração)
+theorem exemplo_palavra_repetida_confere :
+    Evidencia.PalavraRepetidaExtraidaConfere
+      (mkRecorte "palavra_repetida" "Conselho conselho") "conselho" "conselho" := by decide +kernel
+
+theorem exemplo_palavra_repetida_acento_confere :
+    Evidencia.PalavraRepetidaExtraidaConfere
+      (mkRecorte "palavra_repetida" "Órgão órgão") "órgão" "órgão" := by decide +kernel
+
+theorem exemplo_palavra_repetida_adulterada_rejeitada :
+    ¬ Evidencia.PalavraRepetidaExtraidaConfere
+      (mkRecorte "palavra_repetida" "conselho conselho") "outra" "outra" := by decide +kernel
+
+theorem exemplo_palavra_repetida_espaco_duplo_rejeitada :
+    ¬ Evidencia.PalavraRepetidaExtraidaConfere
+      (mkRecorte "palavra_repetida" "conselho  conselho") "conselho" "conselho" := by decide +kernel
+
+theorem exemplo_palavra_repetida_simbolo_multiplicacao_rejeitada :
+    ¬ Evidencia.PalavraRepetidaExtraidaConfere
+      (mkRecorte "palavra_repetida" "a×b a×b") "a×b" "a×b" := by decide +kernel
+
+-- 2. Duplicados (artigo, parágrafo, inciso, alínea)
+theorem exemplo_duplicado_artigo_confere :
+    Evidencia.DuplicadoExtraidoConfere
+      (mkRecorte "recorte_estrutural" "Art. 2º Primeiro.\nArt. 2º Segundo.")
+      .artigo [200] := by decide +kernel
+
+theorem exemplo_duplicado_paragrafo_confere :
+    Evidencia.DuplicadoExtraidoConfere
+      (mkRecorte "recorte_estrutural" "§ 2º A.\n§ 2º B.")
+      .paragrafo [200] := by decide +kernel
+
+theorem exemplo_duplicado_inciso_confere :
+    Evidencia.DuplicadoExtraidoConfere
+      (mkRecorte "recorte_estrutural" "II - primeiro;\nII - segundo.")
+      .inciso [200] := by decide +kernel
+
+theorem exemplo_duplicado_alinea_confere :
+    Evidencia.DuplicadoExtraidoConfere
+      (mkRecorte "recorte_estrutural" "b) primeiro;\nb) segundo.")
+      .alinea [200] := by decide +kernel
+
+theorem exemplo_duplicado_adulterado_rejeitado :
+    ¬ Evidencia.DuplicadoExtraidoConfere
+      (mkRecorte "recorte_estrutural" "Art. 2º Primeiro.\nArt. 2º Segundo.")
+      .artigo [200, 300] := by decide +kernel
+
+theorem exemplo_duplicado_cruza_pai_rejeitado :
+    ¬ Evidencia.DuplicadoExtraidoConfere
+      (mkRecorte "recorte_estrutural" "Art. 1º A:\nI - um;\nArt. 2º B:\nI - dois.")
+      .inciso [100] := by decide +kernel
+
+theorem exemplo_duplicado_romano_nao_canonico_rejeitado :
+    ¬ Evidencia.DuplicadoExtraidoConfere
+      (mkRecorte "recorte_estrutural" "I - um;\nIIV - invalido;\nI - dois.")
+      .inciso [100] := by decide +kernel
+
+theorem exemplo_duplicado_letra_parentese_rejeitado :
+    ¬ Evidencia.DuplicadoExtraidoConfere
+      (mkRecorte "recorte_estrutural" "D) um;\nD) dois.")
+      .inciso [50000] := by decide +kernel
+
+-- 3. Saltos (artigo, parágrafo, inciso, alínea)
+theorem exemplo_salto_artigo_confere :
+    Evidencia.SaltoExtraidoConfere
+      (mkRecorte "recorte_estrutural" "Art. 2º Segundo.\nArt. 4º Quarto.")
+      .artigo 200 400 := by decide +kernel
+
+theorem exemplo_salto_paragrafo_confere :
+    Evidencia.SaltoExtraidoConfere
+      (mkRecorte "recorte_estrutural" "§ 1º Um.\n§ 3º Três.")
+      .paragrafo 100 300 := by decide +kernel
+
+theorem exemplo_salto_inciso_confere :
+    Evidencia.SaltoExtraidoConfere
+      (mkRecorte "recorte_estrutural" "I - um;\nIII - três.")
+      .inciso 100 300 := by decide +kernel
+
+theorem exemplo_salto_alinea_confere :
+    Evidencia.SaltoExtraidoConfere
+      (mkRecorte "recorte_estrutural" "a) um;\nc) três.")
+      .alinea 100 300 := by decide +kernel
+
+theorem exemplo_salto_com_irmao_revogado_rejeitado :
+    ¬ Evidencia.SaltoExtraidoConfere
+      (mkRecorte "recorte_estrutural" "§ 1º Um.\n§ 2º (Revogado).\n§ 3º Três.")
+      .paragrafo 100 300 := by decide +kernel
+
+theorem exemplo_salto_com_omissis_rejeitado :
+    ¬ Evidencia.SaltoExtraidoConfere
+      (mkRecorte "recorte_estrutural" "Art. 2º Segundo.\n(omissis)\nArt. 4º Quarto.")
+      .artigo 200 400 := by decide +kernel
+
+theorem exemplo_salto_com_seguinte_redacao_rejeitado :
+    ¬ Evidencia.SaltoExtraidoConfere
+      (mkRecorte "recorte_estrutural" "Art. 2º Passa a vigorar com a seguinte redação:\nArt. 4º Quarto.")
+      .artigo 200 400 := by decide +kernel
+
+theorem exemplo_salto_referencia_quebrada_rejeitada :
+    ¬ Evidencia.SaltoExtraidoConfere
+      (mkRecorte "recorte_estrutural" "Art. 2º Nos termos do\nArt. 4º desta lei.")
+      .artigo 200 400 := by decide +kernel
+
+-- 4. Coexistência de Parágrafo único com § nº
+theorem exemplo_coexistencia_paragrafo_unico_confere :
+    Evidencia.CoexistenciaParagrafoUnicoConfere
+      (mkRecorte "recorte_estrutural" "Art. 1º Regra.\nParágrafo único. Único.\n§ 1º Numerado.")
+      [1, 100] := by decide +kernel
+
+theorem exemplo_coexistencia_revogado_rejeitada :
+    ¬ Evidencia.CoexistenciaParagrafoUnicoConfere
+      (mkRecorte "recorte_estrutural" "Art. 1º Regra.\nParágrafo único. (Revogado).\n§ 1º Numerado.")
+      [1, 100] := by decide +kernel
+
+theorem exemplo_coexistencia_cruza_artigo_rejeitada :
+    ¬ Evidencia.CoexistenciaParagrafoUnicoConfere
+      (mkRecorte "recorte_estrutural" "Art. 1º Regra.\nParágrafo único. Único.\nArt. 2º Outro.\n§ 1º Numerado.")
+      [1, 100] := by decide +kernel
+
+-- 5. § 1º isolado (paragrafo_unico_numerado)
+theorem exemplo_paragrafo_unico_numerado_proximo_artigo_confere :
+    Evidencia.ParagrafoUnicoNumeradoConfere
+      (mkRecorte "recorte_estrutural" "Art. 1º Regra.\n§ 1º Único numerado.\nArt. 2º Vigência.")
+      100 := by decide +kernel
+
+theorem exemplo_paragrafo_unico_numerado_fim_norma_confere :
+    Evidencia.ParagrafoUnicoNumeradoConfere
+      (mkRecorte "recorte_estrutural" "Art. 1º Regra.\n§ 1º Único numerado.\nGabinete do Prefeito, 2024.")
+      100 := by decide +kernel
+
+theorem exemplo_paragrafo_unico_numerado_sem_fronteira_rejeitado :
+    ¬ Evidencia.ParagrafoUnicoNumeradoConfere
+      (mkRecorte "recorte_estrutural" "Art. 1º Regra.\n§ 1º Único numerado.")
+      100 := by decide +kernel
+
+theorem exemplo_paragrafo_unico_numerado_com_revogado_rejeitado :
+    ¬ Evidencia.ParagrafoUnicoNumeradoConfere
+      (mkRecorte "recorte_estrutural" "Art. 1º Regra.\n§ 1º Único numerado.\n§ 2º (Revogado).\nArt. 2º Vigência.")
+      100 := by decide +kernel
+
 end BrLaw.Exemplos

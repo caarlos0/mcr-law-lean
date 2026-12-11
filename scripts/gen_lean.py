@@ -5,7 +5,39 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from scripts.analyze import decode_written_date_strict
+from scripts.analyze import (
+    decode_repeated_word_pair_strict,
+    decode_written_date_strict,
+    verify_coexistencia_paragrafo_unico_strict,
+    verify_duplicado_recorte_strict,
+    verify_paragrafo_unico_numerado_strict,
+    verify_salto_recorte_strict,
+)
+
+_DUP_CATEGORY_TIPO: dict[str, str] = {
+    "numeracao_duplicada": "artigo",
+    "paragrafo_duplicado": "paragrafo",
+    "inciso_duplicado": "inciso",
+    "alinea_duplicada": "alinea",
+}
+
+_SALTO_CATEGORY_TIPO: dict[str, str] = {
+    "salto_numeracao_artigo": "artigo",
+    "salto_numeracao_paragrafo": "paragrafo",
+    "salto_numeracao_inciso": "inciso",
+    "salto_numeracao_alinea": "alinea",
+}
+
+_VERIFIED_CATEGORIES: frozenset[str] = frozenset(
+    {
+        "data_impossivel",
+        "palavra_repetida",
+        "paragrafo_unico_com_numerado",
+        "paragrafo_unico_numerado",
+        *_DUP_CATEGORY_TIPO.keys(),
+        *_SALTO_CATEGORY_TIPO.keys(),
+    }
+)
 
 
 def _dtree(nums: list[int]) -> str:
@@ -95,6 +127,24 @@ def _fonte_trecho_lit(ev: dict) -> str:
     )
 
 
+def _find_recorte_evidence(evidencias: list[dict], item_id: str) -> dict:
+    recortes = [ev for ev in evidencias if ev.get("papel") == "recorte_estrutural"]
+    if len(recortes) != 1:
+        raise ValueError(
+            f"Verified structural claim {item_id} must have exactly 1 'recorte_estrutural' evidence, found {len(recortes)}"
+        )
+    recorte = recortes[0]
+    if recorte.get("tipo_fonte") != "texto_extraido":
+        raise ValueError(
+            f"Verified structural claim {item_id} 'recorte_estrutural' must use tipo_fonte='texto_extraido'"
+        )
+    quote = str(recorte.get("trecho_exato") or "")
+    digest = str(recorte.get("sha256") or "")
+    if not quote or not digest:
+        raise ValueError(f"Verified structural claim {item_id} has incomplete 'recorte_estrutural' evidence")
+    return recorte
+
+
 def _validate_item_evidence(item: dict) -> tuple[str, list[dict]]:
     extracao = item.get("extracao", "nao_verificada")
     evidencias = item.get("evidencias") or []
@@ -103,24 +153,72 @@ def _validate_item_evidence(item: dict) -> tuple[str, list[dict]]:
         raise ValueError(f"Unsupported extracao mode for {item_id}: {extracao!r}")
     if extracao == "verificada_no_kernel":
         cat = item.get("categoria")
-        if cat != "data_impossivel":
+        if cat not in _VERIFIED_CATEGORIES:
             raise ValueError(
                 f"Category {cat!r} cannot use extracao='verificada_no_kernel' ({item_id})"
             )
         if not evidencias:
             raise ValueError(f"Verified claim {item_id} is missing source evidence")
-        ev0 = evidencias[0]
-        quote = str(ev0.get("trecho_exato") or "")
-        digest = str(ev0.get("sha256") or "")
-        if not quote or not digest:
-            raise ValueError(f"Verified claim {item_id} has incomplete source evidence")
         payload = item["payload"]
-        expected = (int(payload["dia"]), int(payload["mes"]), int(payload["ano"]))
-        decoded = decode_written_date_strict(quote)
-        if decoded != expected:
-            raise ValueError(
-                f"Verified claim {item_id} source quote {quote!r} decodes to {decoded}, expected {expected}"
-            )
+        if cat == "data_impossivel":
+            ev0 = evidencias[0]
+            quote = str(ev0.get("trecho_exato") or "")
+            digest = str(ev0.get("sha256") or "")
+            if not quote or not digest:
+                raise ValueError(f"Verified claim {item_id} has incomplete source evidence")
+            expected = (int(payload["dia"]), int(payload["mes"]), int(payload["ano"]))
+            decoded = decode_written_date_strict(quote)
+            if decoded != expected:
+                raise ValueError(
+                    f"Verified claim {item_id} source quote {quote!r} decodes to {decoded}, expected {expected}"
+                )
+        elif cat == "palavra_repetida":
+            ev0 = evidencias[0]
+            if ev0.get("tipo_fonte") != "texto_extraido" or ev0.get("papel") != "palavra_repetida":
+                raise ValueError(f"Verified claim {item_id} has invalid palavra_repetida evidence")
+            quote = str(ev0.get("trecho_exato") or "")
+            digest = str(ev0.get("sha256") or "")
+            if not quote or not digest:
+                raise ValueError(f"Verified claim {item_id} has incomplete source evidence")
+            palavras = payload.get("palavras") or []
+            if len(palavras) != 2 or not palavras[0] or palavras[0] != palavras[1]:
+                raise ValueError(f"Verified claim {item_id} has invalid palavras payload: {palavras!r}")
+            decoded_pair = decode_repeated_word_pair_strict(quote)
+            if decoded_pair != (str(palavras[0]), str(palavras[1])):
+                raise ValueError(
+                    f"Verified claim {item_id} quote {quote!r} decodes to {decoded_pair}, expected {(palavras[0], palavras[1])}"
+                )
+        elif cat in _DUP_CATEGORY_TIPO:
+            recorte = _find_recorte_evidence(evidencias, item_id)
+            tipo = _DUP_CATEGORY_TIPO[cat]
+            dups = [int(d) for d in payload.get("duplicados") or []]
+            if not verify_duplicado_recorte_strict(str(recorte["trecho_exato"]), tipo, dups):
+                raise ValueError(
+                    f"Verified duplicate claim {item_id} ({cat}) failed strict structural verification for {dups}"
+                )
+        elif cat in _SALTO_CATEGORY_TIPO:
+            recorte = _find_recorte_evidence(evidencias, item_id)
+            tipo = _SALTO_CATEGORY_TIPO[cat]
+            ant = int(payload["anterior"])
+            post = int(payload["posterior"])
+            if not verify_salto_recorte_strict(str(recorte["trecho_exato"]), tipo, ant, post):
+                raise ValueError(
+                    f"Verified gap claim {item_id} ({cat}) failed strict structural verification for ({ant}, {post})"
+                )
+        elif cat == "paragrafo_unico_com_numerado":
+            recorte = _find_recorte_evidence(evidencias, item_id)
+            pars = [int(p) for p in payload.get("paragrafos") or []]
+            if not verify_coexistencia_paragrafo_unico_strict(str(recorte["trecho_exato"]), pars):
+                raise ValueError(
+                    f"Verified claim {item_id} ({cat}) failed strict structural verification for {pars}"
+                )
+        elif cat == "paragrafo_unico_numerado":
+            recorte = _find_recorte_evidence(evidencias, item_id)
+            art = int(item["artigo"])
+            if not verify_paragrafo_unico_numerado_strict(str(recorte["trecho_exato"]), art):
+                raise ValueError(
+                    f"Verified claim {item_id} ({cat}) failed strict structural verification for artigo {art}"
+                )
     return extracao, evidencias
 
 
@@ -142,7 +240,9 @@ def _render_module(
         "",
         "Arquivo gerado automaticamente por `scripts/gen_lean.py`.",
         "Cada achado gera uma proposição para checagem pelo kernel (`decide +kernel`),",
-        "distinguindo decodificação verificada no kernel (`DataExtraidaConfere`) de",
+        "distinguindo extração verificada no kernel (`DataExtraidaConfere`,",
+        "`PalavraRepetidaExtraidaConfere`, `DuplicadoExtraidoConfere`, `SaltoExtraidoConfere`,",
+        "`CoexistenciaParagrafoUnicoConfere`, `ParagrafoUnicoNumeradoConfere`) de",
         "regras sobre dados extraídos sem prova da extração (`RegraSobreDadosExtraidos`).",
         "-/",
         f"namespace BrLaw.Achados.{mod}",
@@ -164,13 +264,63 @@ def _render_module(
         )
         lines.append(f"-- {comment}")
 
-        if cat == "data_impossivel" and extracao == "verificada_no_kernel":
-            ev_lit = _fonte_trecho_lit(evidencias[0])
-            lines.append(f"def {thm}_evidencia : BrLaw.Evidencia.FonteTrecho := {ev_lit}")
-            lines.append(
-                f"theorem {thm} : BrLaw.Evidencia.DataExtraidaConfere {thm}_evidencia "
-                f"{payload['dia']} {payload['mes']} {payload['ano']} := by decide +kernel"
-            )
+        if extracao == "verificada_no_kernel":
+            if cat == "data_impossivel":
+                ev_lit = _fonte_trecho_lit(evidencias[0])
+                lines.append(f"def {thm}_evidencia : BrLaw.Evidencia.FonteTrecho := {ev_lit}")
+                lines.append(
+                    f"theorem {thm} : BrLaw.Evidencia.DataExtraidaConfere {thm}_evidencia "
+                    f"{payload['dia']} {payload['mes']} {payload['ano']} := by decide +kernel"
+                )
+            elif cat == "palavra_repetida":
+                ev_lit = _fonte_trecho_lit(evidencias[0])
+                p1 = _escape_lean_str(str(payload["palavras"][0]))
+                p2 = _escape_lean_str(str(payload["palavras"][1]))
+                lines.append(f"def {thm}_evidencia : BrLaw.Evidencia.FonteTrecho := {ev_lit}")
+                lines.append(
+                    f'theorem {thm} : BrLaw.Evidencia.PalavraRepetidaExtraidaConfere {thm}_evidencia '
+                    f'"{p1}" "{p2}" := by decide +kernel'
+                )
+            elif cat in _DUP_CATEGORY_TIPO:
+                recorte = _find_recorte_evidence(evidencias, item["id"])
+                ev_lit = _fonte_trecho_lit(recorte)
+                tipo = _DUP_CATEGORY_TIPO[cat]
+                dups = ", ".join(str(int(d)) for d in payload["duplicados"])
+                lines.append(f"def {thm}_evidencia : BrLaw.Evidencia.FonteTrecho := {ev_lit}")
+                lines.append(
+                    f"theorem {thm} : BrLaw.Evidencia.DuplicadoExtraidoConfere {thm}_evidencia "
+                    f".{tipo} [{dups}] := by decide +kernel"
+                )
+            elif cat in _SALTO_CATEGORY_TIPO:
+                recorte = _find_recorte_evidence(evidencias, item["id"])
+                ev_lit = _fonte_trecho_lit(recorte)
+                tipo = _SALTO_CATEGORY_TIPO[cat]
+                lines.append(f"def {thm}_evidencia : BrLaw.Evidencia.FonteTrecho := {ev_lit}")
+                lines.append(
+                    f"theorem {thm} : BrLaw.Evidencia.SaltoExtraidoConfere {thm}_evidencia "
+                    f".{tipo} {int(payload['anterior'])} {int(payload['posterior'])} := by decide +kernel"
+                )
+            elif cat == "paragrafo_unico_com_numerado":
+                recorte = _find_recorte_evidence(evidencias, item["id"])
+                ev_lit = _fonte_trecho_lit(recorte)
+                ps = ", ".join(str(int(p)) for p in payload["paragrafos"])
+                lines.append(f"def {thm}_evidencia : BrLaw.Evidencia.FonteTrecho := {ev_lit}")
+                lines.append(
+                    f"theorem {thm} : BrLaw.Evidencia.CoexistenciaParagrafoUnicoConfere {thm}_evidencia "
+                    f"[{ps}] := by decide +kernel"
+                )
+            elif cat == "paragrafo_unico_numerado":
+                recorte = _find_recorte_evidence(evidencias, item["id"])
+                ev_lit = _fonte_trecho_lit(recorte)
+                lines.append(f"def {thm}_evidencia : BrLaw.Evidencia.FonteTrecho := {ev_lit}")
+                lines.append(
+                    f"theorem {thm} : BrLaw.Evidencia.ParagrafoUnicoNumeradoConfere {thm}_evidencia "
+                    f"{int(item['artigo'])} := by decide +kernel"
+                )
+            else:
+                raise ValueError(
+                    f"Category {cat!r} cannot emit a verified Lean witness ({item.get('id', '?')})"
+                )
             count += 1
         else:
             ev_list = ", ".join(_fonte_trecho_lit(ev) for ev in evidencias)

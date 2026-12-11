@@ -28,8 +28,13 @@ from scripts.analyze import (
     EVIDENCIA_VALUES,
     analyze_corpus,
     canonical_catalog_record,
+    decode_repeated_word_pair_strict,
     resolve_catalog_evidence,
     resolve_vote_evidence,
+    verify_coexistencia_paragrafo_unico_strict,
+    verify_duplicado_recorte_strict,
+    verify_paragrafo_unico_numerado_strict,
+    verify_salto_recorte_strict,
     write_results,
 )
 from scripts.categorize import categorize_law
@@ -437,7 +442,7 @@ Art. 4º Revogam-se as disposições em contrário.
             self.assertEqual(n, len(achados))
             lean_code = (root / "BrLaw" / "Achados" / "Mcr.lean").read_text(encoding="utf-8")
             self.assertIn("BrLaw.Regras.podeAlterar", lean_code)
-            self.assertIn("BrLaw.Regras.conflitoParagrafoUnico", lean_code)
+            self.assertIn("BrLaw.Evidencia.CoexistenciaParagrafoUnicoConfere", lean_code)
             self.assertIn("BrLaw.Regras.revogacaoDuplicada", lean_code)
             self.assertIn("BrLaw.Regras.remissaoFutura", lean_code)
             self.assertIn("BrLaw.Regras.somaConfere", lean_code)
@@ -1117,9 +1122,9 @@ III - terceiro.
             self.assertEqual(n, len(achados_full))
             lean_code = (root / "BrLaw" / "Achados" / "Mcr.lean").read_text(encoding="utf-8")
             self.assertIn("BrLaw.Regras.formatacaoArtigoLC95Valida", lean_code)
-            self.assertIn("BrLaw.Regras.paragrafoNumeradoIsolado", lean_code)
-            self.assertIn("BrLaw.duplicados", lean_code)
-            self.assertIn("BrLaw.saltos", lean_code)
+            self.assertIn("BrLaw.Evidencia.ParagrafoUnicoNumeradoConfere", lean_code)
+            self.assertIn("BrLaw.Evidencia.DuplicadoExtraidoConfere", lean_code)
+            self.assertIn("BrLaw.Evidencia.SaltoExtraidoConfere", lean_code)
             self.assertIn("Artigo 7º", lean_code)
             self.assertEqual(lean_code.count(":= by decide +kernel"), len(achados_full))
             for line in lean_code.splitlines():
@@ -1765,8 +1770,14 @@ III - terceiro.
 
         dup_art = [a for a in achados if a.categoria == "numeracao_duplicada"]
         self.assertEqual(len(dup_art), 1)
+        self.assertEqual(dup_art[0].extracao, "verificada_no_kernel")
+        self.assertEqual(dup_art[0].evidencias[-1].papel, "recorte_estrutural")
         self.assertEqual(
-            [(ev.trecho_exato, ev.linha_inicio, ev.linha_fim) for ev in dup_art[0].evidencias],
+            [
+                (ev.trecho_exato, ev.linha_inicio, ev.linha_fim)
+                for ev in dup_art[0].evidencias
+                if ev.papel != "recorte_estrutural"
+            ],
             [
                 ("Art. 2º Primeira ocorrência.", 3, 3),
                 ("Art. 2º Segunda ocorrência.", 17, 17),
@@ -1775,8 +1786,14 @@ III - terceiro.
 
         dup_par = [a for a in achados if a.categoria == "paragrafo_duplicado"]
         self.assertEqual(len(dup_par), 1)
+        self.assertEqual(dup_par[0].extracao, "verificada_no_kernel")
+        self.assertEqual(dup_par[0].evidencias[-1].papel, "recorte_estrutural")
         self.assertEqual(
-            [(ev.trecho_exato, ev.linha_inicio, ev.linha_fim) for ev in dup_par[0].evidencias],
+            [
+                (ev.trecho_exato, ev.linha_inicio, ev.linha_fim)
+                for ev in dup_par[0].evidencias
+                if ev.papel != "recorte_estrutural"
+            ],
             [
                 ("§ 1º Primeiro parágrafo.", 5, 5),
                 ("§ 1º Parágrafo duplicado.", 7, 7),
@@ -1785,8 +1802,14 @@ III - terceiro.
 
         dup_inc = [a for a in achados if a.categoria == "inciso_duplicado"]
         self.assertEqual(len(dup_inc), 1)
+        self.assertEqual(dup_inc[0].extracao, "verificada_no_kernel")
+        self.assertEqual(dup_inc[0].evidencias[-1].papel, "recorte_estrutural")
         self.assertEqual(
-            [(ev.trecho_exato, ev.linha_inicio, ev.linha_fim) for ev in dup_inc[0].evidencias],
+            [
+                (ev.trecho_exato, ev.linha_inicio, ev.linha_fim)
+                for ev in dup_inc[0].evidencias
+                if ev.papel != "recorte_estrutural"
+            ],
             [
                 ("I - Primeiro inciso;", 9, 9),
                 ("I - Inciso duplicado;", 11, 11),
@@ -1795,8 +1818,14 @@ III - terceiro.
 
         dup_al = [a for a in achados if a.categoria == "alinea_duplicada"]
         self.assertEqual(len(dup_al), 1)
+        self.assertEqual(dup_al[0].extracao, "verificada_no_kernel")
+        self.assertEqual(dup_al[0].evidencias[-1].papel, "recorte_estrutural")
         self.assertEqual(
-            [(ev.trecho_exato, ev.linha_inicio, ev.linha_fim) for ev in dup_al[0].evidencias],
+            [
+                (ev.trecho_exato, ev.linha_inicio, ev.linha_fim)
+                for ev in dup_al[0].evidencias
+                if ev.papel != "recorte_estrutural"
+            ],
             [
                 ("a) primeira alínea;", 13, 13),
                 ("a) alínea duplicada.", 15, 15),
@@ -1943,6 +1972,188 @@ III - terceiro.
                 text=True,
             )
             self.assertNotEqual(bad.returncode, 0, "Tampered DataExtraidaConfere theorem unexpectedly compiled")
+
+    def test_sequence_duplicate_and_repeated_word_verified_and_tampered(self) -> None:
+        cases = [
+            (
+                "palavra_repetida",
+                "Art. 1º O conselho conselho deliberará mensalmente.\n",
+                "BrLaw.Evidencia.PalavraRepetidaExtraidaConfere",
+                False,
+            ),
+            (
+                "numeracao_duplicada",
+                "Art. 1º Um.\nArt. 2º Dois A.\nArt. 2º Dois B.\nArt. 3º Três.\n",
+                "BrLaw.Evidencia.DuplicadoExtraidoConfere",
+                True,
+            ),
+            (
+                "paragrafo_duplicado",
+                "Art. 1º Regra.\n§ 1º Um.\n§ 2º Dois A.\n§ 2º Dois B.\n",
+                "BrLaw.Evidencia.DuplicadoExtraidoConfere",
+                True,
+            ),
+            (
+                "inciso_duplicado",
+                "Art. 1º Regra:\nI - um;\nII - dois A;\nII - dois B.\n",
+                "BrLaw.Evidencia.DuplicadoExtraidoConfere",
+                True,
+            ),
+            (
+                "alinea_duplicada",
+                "Art. 1º Regra:\nI - um:\na) a;\nb) b1;\nb) b2.\n",
+                "BrLaw.Evidencia.DuplicadoExtraidoConfere",
+                True,
+            ),
+            (
+                "salto_numeracao_artigo",
+                "Art. 1º Um.\nArt. 2º Dois.\nArt. 4º Quatro.\n",
+                "BrLaw.Evidencia.SaltoExtraidoConfere",
+                True,
+            ),
+            (
+                "salto_numeracao_paragrafo",
+                "Art. 1º Regra.\n§ 1º Um.\n§ 3º Três.\n",
+                "BrLaw.Evidencia.SaltoExtraidoConfere",
+                True,
+            ),
+            (
+                "salto_numeracao_inciso",
+                "Art. 1º Regra:\nI - um;\nIII - três.\n",
+                "BrLaw.Evidencia.SaltoExtraidoConfere",
+                True,
+            ),
+            (
+                "salto_numeracao_alinea",
+                "Art. 1º Regra:\nI - um:\na) um;\nc) três.\n",
+                "BrLaw.Evidencia.SaltoExtraidoConfere",
+                True,
+            ),
+            (
+                "paragrafo_unico_com_numerado",
+                "Art. 1º Regra.\nParágrafo único. Único.\n§ 1º Numerado.\n",
+                "BrLaw.Evidencia.CoexistenciaParagrafoUnicoConfere",
+                True,
+            ),
+            (
+                "paragrafo_unico_numerado",
+                "Art. 1º Regra.\n§ 1º Único numerado.\nArt. 2º Vigência.\n",
+                "BrLaw.Evidencia.ParagrafoUnicoNumeradoConfere",
+                True,
+            ),
+        ]
+        for idx, (cat, text, expected_witness, expects_recorte) in enumerate(cases, start=1):
+            with self.subTest(categoria=cat):
+                meta = self._mk_meta(7100 + idx, data="2024-06-15", ano=2024)
+                achados, _ = analyze_corpus([meta], {meta.urn: parse_norma_text(text)})
+                matched = [a for a in achados if a.categoria == cat]
+                self.assertEqual(len(matched), 1)
+                f = matched[0]
+                self.assertEqual(f.extracao, "verificada_no_kernel")
+                for ev in f.evidencias:
+                    self.assertEqual(text[ev.inicio : ev.fim], ev.trecho_exato)
+                if expects_recorte:
+                    self.assertEqual(f.evidencias[-1].papel, "recorte_estrutural")
+                    self.assertGreaterEqual(len(f.evidencias), 2)
+                else:
+                    self.assertEqual([ev.papel for ev in f.evidencias], ["palavra_repetida"])
+
+                item = asdict(f)
+                lean_code, count = _render_module("Single", [item])
+                self.assertEqual(count, 1)
+                self.assertIn(expected_witness, lean_code)
+                self.assertNotIn("BrLaw.Evidencia.RegraSobreDadosExtraidos", lean_code)
+
+                # Tampering source quote must raise ValueError (never silently downgrade)
+                tampered_quote = json.loads(json.dumps(item))
+                tampered_quote["evidencias"][-1]["trecho_exato"] = "Art. 1º Texto adulterado sem falha."
+                with self.assertRaises(ValueError):
+                    _render_module("TamperedQuote", [tampered_quote])
+
+                if expects_recorte:
+                    # Dropping recorte_estrutural while keeping verificada_no_kernel must raise
+                    missing_recorte = json.loads(json.dumps(item))
+                    missing_recorte["evidencias"] = [
+                        ev for ev in missing_recorte["evidencias"] if ev["papel"] != "recorte_estrutural"
+                    ]
+                    with self.assertRaises(ValueError):
+                        _render_module("MissingRecorte", [missing_recorte])
+
+    def test_sequence_duplicate_and_repeated_word_fail_closed_controls(self) -> None:
+        # 1. paragrafo_unico_numerado without closing boundary fails closed; with signature or ANEXO succeeds
+        meta_no_end = self._mk_meta(7201, data="2024-06-15", ano=2024)
+        txt_no_end = "Art. 1º Regra.\n§ 1º Único numerado.\n"
+        ach_no_end, _ = analyze_corpus([meta_no_end], {meta_no_end.urn: parse_norma_text(txt_no_end)})
+        f_no_end = [a for a in ach_no_end if a.categoria == "paragrafo_unico_numerado"]
+        self.assertEqual(len(f_no_end), 1)
+        self.assertEqual(f_no_end[0].extracao, "nao_verificada")
+        self.assertNotIn("recorte_estrutural", [ev.papel for ev in f_no_end[0].evidencias])
+
+        for suffix, sid in (("Gabinete do Prefeito, 2024.\n", 7202), ("ANEXO I\nTabela.\n", 7203)):
+            meta_end = self._mk_meta(sid, data="2024-06-15", ano=2024)
+            txt_end = "Art. 1º Regra.\n§ 1º Único numerado.\n" + suffix
+            ach_end, _ = analyze_corpus([meta_end], {meta_end.urn: parse_norma_text(txt_end)})
+            f_end = [a for a in ach_end if a.categoria == "paragrafo_unico_numerado"]
+            self.assertEqual(len(f_end), 1)
+            self.assertEqual(f_end[0].extracao, "verificada_no_kernel")
+            self.assertEqual(f_end[0].evidencias[-1].papel, "recorte_estrutural")
+
+        # 2. Oversize slice (> 8192 codepoints and > 256 lines) fails closed without recorte_estrutural
+        meta_big = self._mk_meta(7204, data="2024-06-15", ano=2024)
+        txt_big_chars = "Art. 1º Um.\nArt. 2º " + ("x" * 8300) + ".\nArt. 4º Quatro.\n"
+        ach_big, _ = analyze_corpus([meta_big], {meta_big.urn: parse_norma_text(txt_big_chars)})
+        f_big = [a for a in ach_big if a.categoria == "salto_numeracao_artigo"]
+        self.assertEqual(len(f_big), 1)
+        self.assertEqual(f_big[0].extracao, "nao_verificada")
+        self.assertNotIn("recorte_estrutural", [ev.papel for ev in f_big[0].evidencias])
+
+        meta_lines = self._mk_meta(7205, data="2024-06-15", ano=2024)
+        txt_big_lines = "Art. 1º Um.\nArt. 2º Dois.\n" + ("linha de texto\n" * 260) + "Art. 4º Quatro.\n"
+        ach_lines, _ = analyze_corpus([meta_lines], {meta_lines.urn: parse_norma_text(txt_big_lines)})
+        f_lines = [a for a in ach_lines if a.categoria == "salto_numeracao_artigo"]
+        self.assertEqual(len(f_lines), 1)
+        self.assertEqual(f_lines[0].extracao, "nao_verificada")
+        self.assertNotIn("recorte_estrutural", [ev.papel for ev in f_lines[0].evidencias])
+
+        # 3. paragrafo_unico_com_numerado split across two occurrences of Art. 1º fails closed
+        meta_split = self._mk_meta(7206, data="2024-06-15", ano=2024)
+        txt_split = (
+            "Art. 1º Primeira.\nParágrafo único. Único.\n"
+            "Art. 1º Segunda.\n§ 1º Numerado.\n"
+        )
+        ach_split, _ = analyze_corpus([meta_split], {meta_split.urn: parse_norma_text(txt_split)})
+        f_split = [a for a in ach_split if a.categoria == "paragrafo_unico_com_numerado"]
+        self.assertEqual(len(f_split), 1)
+        self.assertEqual(f_split[0].extracao, "nao_verificada")
+        self.assertNotIn("recorte_estrutural", [ev.papel for ev in f_split[0].evidencias])
+
+        # 4. Direct negative controls on strict Python mirrors (mirroring Lean kernel rules)
+        self.assertIsNone(decode_repeated_word_pair_strict("conselho  conselho"))
+        self.assertIsNone(decode_repeated_word_pair_strict("a×b a×b"))
+        self.assertIsNone(decode_repeated_word_pair_strict("a" * 65 + " " + "a" * 65))
+        self.assertIsNone(decode_repeated_word_pair_strict("lei, lei"))
+        self.assertFalse(verify_duplicado_recorte_strict("I - um;\nIIV - invalido;\nI - dois.", "inciso", [100]))
+        self.assertFalse(verify_duplicado_recorte_strict("D) um;\nD) dois.", "inciso", [50000]))
+        self.assertFalse(verify_duplicado_recorte_strict("Art. 1º A:\nI - um;\nArt. 2º B:\nI - dois.", "inciso", [100]))
+        self.assertFalse(verify_duplicado_recorte_strict("Art. 2º A.\nArt. 2º B.", "artigo", [200, 300]))
+        self.assertFalse(verify_salto_recorte_strict("§ 1º Um.\n§ 2º (Revogado).\n§ 3º Três.", "paragrafo", 100, 300))
+        self.assertFalse(verify_salto_recorte_strict("Art. 2º Dois.\n(omissis)\nArt. 4º Quatro.", "artigo", 200, 400))
+        self.assertFalse(
+            verify_salto_recorte_strict(
+                "Art. 2º Passa a vigorar com a seguinte redação:\nArt. 4º Quatro.", "artigo", 200, 400
+            )
+        )
+        self.assertFalse(verify_salto_recorte_strict("Art. 2º Nos termos do\nArt. 4º desta lei.", "artigo", 200, 400))
+        self.assertFalse(
+            verify_coexistencia_paragrafo_unico_strict(
+                "Art. 1º Regra.\nParágrafo único. (Revogado).\n§ 1º Numerado.", [1, 100]
+            )
+        )
+        self.assertFalse(
+            verify_paragrafo_unico_numerado_strict(
+                "Art. 1º Regra.\n§ 1º Único.\n§ 2º (Revogado).\nArt. 2º Vigência.", 100
+            )
+        )
 
     def test_lean_fixture_opt_in_fails_when_lake_missing(self) -> None:
         with mock.patch.dict(os.environ, {}, clear=False):
@@ -6339,7 +6550,7 @@ def _build_negative_control_cases() -> list[dict]:
         {
             "name": "paragrafo_unico_com_numerado",
             "categoria": "paragrafo_unico_com_numerado",
-            "lean_token": "BrLaw.Regras.conflitoParagrafoUnico",
+            "lean_token": "BrLaw.Evidencia.CoexistenciaParagrafoUnicoConfere",
             "bad": [
                 (
                     _make_meta(300, "LO", "300", "2020-04-10", data_publicacao="2020-04-11"),
@@ -6421,7 +6632,7 @@ def _build_negative_control_cases() -> list[dict]:
         {
             "name": "numeracao_duplicada",
             "categoria": "numeracao_duplicada",
-            "lean_token": "BrLaw.duplicados",
+            "lean_token": "BrLaw.Evidencia.DuplicadoExtraidoConfere",
             "bad": [
                 (
                     _make_meta(500, "LO", "500", "2021-07-01", data_publicacao="2021-07-02"),
@@ -6496,7 +6707,7 @@ def _build_negative_control_cases() -> list[dict]:
         {
             "name": "palavra_repetida",
             "categoria": "palavra_repetida",
-            "lean_token": "BrLaw.Texto.palavrasRepetidas",
+            "lean_token": "BrLaw.Evidencia.PalavraRepetidaExtraidaConfere",
             "bad": [
                 (
                     _make_meta(800, "LO", "800", "2024-06-01", data_publicacao="2024-06-02"),
@@ -6726,7 +6937,7 @@ def _build_negative_control_cases() -> list[dict]:
         {
             "name": "salto_numeracao_artigo",
             "categoria": "salto_numeracao_artigo",
-            "lean_token": "BrLaw.saltos",
+            "lean_token": "BrLaw.Evidencia.SaltoExtraidoConfere",
             "bad": [
                 (
                     _make_meta(941, "LO", "941", "2020-06-01", data_publicacao="2020-06-02"),
@@ -6749,7 +6960,7 @@ def _build_negative_control_cases() -> list[dict]:
         {
             "name": "paragrafo_unico_numerado",
             "categoria": "paragrafo_unico_numerado",
-            "lean_token": "BrLaw.Regras.paragrafoNumeradoIsolado",
+            "lean_token": "BrLaw.Evidencia.ParagrafoUnicoNumeradoConfere",
             "bad": [
                 (
                     _make_meta(942, "LO", "942", "2020-06-01", data_publicacao="2020-06-02"),
@@ -6773,7 +6984,7 @@ def _build_negative_control_cases() -> list[dict]:
         {
             "name": "paragrafo_duplicado",
             "categoria": "paragrafo_duplicado",
-            "lean_token": "BrLaw.duplicados",
+            "lean_token": "BrLaw.Evidencia.DuplicadoExtraidoConfere",
             "bad": [
                 (
                     _make_meta(943, "LO", "943", "2020-06-01", data_publicacao="2020-06-02"),
@@ -6797,7 +7008,7 @@ def _build_negative_control_cases() -> list[dict]:
         {
             "name": "salto_numeracao_paragrafo",
             "categoria": "salto_numeracao_paragrafo",
-            "lean_token": "BrLaw.saltos",
+            "lean_token": "BrLaw.Evidencia.SaltoExtraidoConfere",
             "bad": [
                 (
                     _make_meta(944, "LO", "944", "2020-06-01", data_publicacao="2020-06-02"),
@@ -6821,7 +7032,7 @@ def _build_negative_control_cases() -> list[dict]:
         {
             "name": "inciso_duplicado",
             "categoria": "inciso_duplicado",
-            "lean_token": "BrLaw.duplicados",
+            "lean_token": "BrLaw.Evidencia.DuplicadoExtraidoConfere",
             "bad": [
                 (
                     _make_meta(945, "LO", "945", "2020-06-01", data_publicacao="2020-06-02"),
@@ -6845,7 +7056,7 @@ def _build_negative_control_cases() -> list[dict]:
         {
             "name": "salto_numeracao_inciso",
             "categoria": "salto_numeracao_inciso",
-            "lean_token": "BrLaw.saltos",
+            "lean_token": "BrLaw.Evidencia.SaltoExtraidoConfere",
             "bad": [
                 (
                     _make_meta(946, "LO", "946", "2020-06-01", data_publicacao="2020-06-02"),
@@ -6869,7 +7080,7 @@ def _build_negative_control_cases() -> list[dict]:
         {
             "name": "alinea_duplicada",
             "categoria": "alinea_duplicada",
-            "lean_token": "BrLaw.duplicados",
+            "lean_token": "BrLaw.Evidencia.DuplicadoExtraidoConfere",
             "bad": [
                 (
                     _make_meta(947, "LO", "947", "2020-06-01", data_publicacao="2020-06-02"),
@@ -6893,7 +7104,7 @@ def _build_negative_control_cases() -> list[dict]:
         {
             "name": "salto_numeracao_alinea",
             "categoria": "salto_numeracao_alinea",
-            "lean_token": "BrLaw.saltos",
+            "lean_token": "BrLaw.Evidencia.SaltoExtraidoConfere",
             "bad": [
                 (
                     _make_meta(948, "LO", "948", "2020-06-01", data_publicacao="2020-06-02"),

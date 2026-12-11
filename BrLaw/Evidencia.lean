@@ -1,4 +1,6 @@
+import BrLaw.Model
 import BrLaw.Texto
+import BrLaw.Regras
 
 /-!
 # BrLaw.Evidencia: vínculo entre achados formais e texto-fonte exato
@@ -12,6 +14,9 @@ Fronteira explícita de verificação:
 * `DataExtraidaConfere` verifica no kernel do Lean (`decide +kernel`) a decodificação
   da frase de data por extenso na gramática estrita (`<dia> de <mês> de <ano>`) para
   `(dia, mes, ano)` junto com `BrLaw.Texto.dataValida dia mes ano = false`.
+* `PalavraRepetidaExtraidaConfere`, `DuplicadoExtraidoConfere`, `SaltoExtraidoConfere`,
+  `CoexistenciaParagrafoUnicoConfere` e `ParagrafoUnicoNumeradoConfere` verificam no
+  kernel do Lean a extração a partir de recortes contíguos limitados de `FonteTrecho`.
 * `RegraSobreDadosExtraidos` explicita que o kernel verificou apenas a regra formal
   sobre os dados extraídos, sem prova formal da extração textual.
 -/
@@ -31,6 +36,26 @@ inductive ModoExtracao where
   | naoVerificada
 deriving Repr, DecidableEq
 
+/-- Tipo de cabeçalho estrutural legislativo reconhecido pelo scanner estrito. -/
+inductive TipoCabecalho where
+  | artigo
+  | paragrafo
+  | inciso
+  | alinea
+deriving Repr, DecidableEq
+
+def TipoCabecalho.nivel : TipoCabecalho → Nat
+  | .artigo => 0
+  | .paragrafo => 1
+  | .inciso => 2
+  | .alinea => 3
+
+/-- Limite máximo de codepoints aceito por recorte estrutural verificado no kernel. -/
+def maxCodepointsRecorte : Nat := 8192
+
+/-- Limite máximo de linhas físicas aceito por recorte estrutural verificado no kernel. -/
+def maxLinhasRecorte : Nat := 256
+
 /-- Trecho exato da fonte com localização e hash SHA-256 do snapshot analisado. -/
 structure FonteTrecho where
   papel : String
@@ -49,6 +74,9 @@ deriving Repr, DecidableEq
 
 private def ehEspaco (c : Char) : Bool :=
   c == ' ' || c == '\t' || c == '\n' || c == '\r'
+
+private def ehEspacoHorizontal (c : Char) : Bool :=
+  c == ' ' || c == '\t'
 
 private def dividirTokens (s : String) : List String :=
   let rec go (cs : List Char) (cur : List Char) (acc : List String) : List String :=
@@ -133,6 +161,741 @@ instance (ev : FonteTrecho) (dia mes ano : Nat) :
     (Decidable (decodificarDataExtenso ev.trechoExato = some (dia, mes, ano) ∧
       BrLaw.Texto.dataValida dia mes ano = false))
 
+/-- Evidência verificada pelo kernel: o trecho citado decodifica exatamente para o par `(p1, p2)`
+    na gramática estrita de palavras latinas e `palavrasRepetidas [p1, p2] = [0]`. -/
+def PalavraRepetidaExtraidaConfere (ev : FonteTrecho) (p1 p2 : String) : Prop :=
+  BrLaw.Texto.decodificarParPalavras ev.trechoExato = some (p1, p2) ∧
+  BrLaw.Texto.palavrasRepetidas [p1, p2] = [0]
+
+instance (ev : FonteTrecho) (p1 p2 : String) :
+    Decidable (PalavraRepetidaExtraidaConfere ev p1 p2) :=
+  inferInstanceAs
+    (Decidable (BrLaw.Texto.decodificarParPalavras ev.trechoExato = some (p1, p2) ∧
+      BrLaw.Texto.palavrasRepetidas [p1, p2] = [0]))
+
+/-! ## Decodificadores estritos de cabeçalhos estruturais (LC 95/1998) -/
+
+private def pularEspacosH : List Char → List Char
+  | c :: rest => if ehEspacoHorizontal c then pularEspacosH rest else c :: rest
+  | [] => []
+
+private def apararDireitaLinha (cs : List Char) : List Char :=
+  let rec dropTrail : List Char → List Char
+    | c :: rest => if ehEspacoHorizontal c || c == '\r' then dropTrail rest else c :: rest
+    | [] => []
+  (dropTrail cs.reverse).reverse
+
+private def ehLetraMaiusculaAscii (c : Char) : Bool :=
+  'A' ≤ c && c ≤ 'Z'
+
+private def ehLetraMinusculaAscii (c : Char) : Bool :=
+  'a' ≤ c && c ≤ 'z'
+
+private def ehDigitoAscii (c : Char) : Bool :=
+  '0' ≤ c && c ≤ '9'
+
+private def ehAlfanumLatina (c : Char) : Bool :=
+  BrLaw.Texto.ehLetraLatina c || ehDigitoAscii c
+
+private def minusculaSemAcento (c : Char) : Char :=
+  match BrLaw.Texto.minusculaLatina c with
+  | 'á' | 'à' | 'â' | 'ã' | 'ä' => 'a'
+  | 'é' | 'è' | 'ê' | 'ë' => 'e'
+  | 'í' | 'ì' | 'î' | 'ï' => 'i'
+  | 'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o'
+  | 'ú' | 'ù' | 'û' | 'ü' => 'u'
+  | 'ç' => 'c'
+  | other => other
+
+private def lerDigitos (cs : List Char) (maxLen : Nat) : Option (Nat × List Char) :=
+  let rec go (rest : List Char) (count acc : Nat) : Option (Nat × List Char) :=
+    match rest with
+    | c :: tail =>
+      match digitoNat c with
+      | some d =>
+        if count + 1 > maxLen then none
+        else go tail (count + 1) (acc * 10 + d)
+      | none =>
+        if count == 0 then none else some (acc, c :: tail)
+    | [] =>
+      if count == 0 then none else some (acc, [])
+  go cs 0 0
+
+private def consumirPrefixoExato : List Char → List Char → Option (List Char)
+  | [], rest => some rest
+  | p :: ps, c :: cs => if p == c then consumirPrefixoExato ps cs else none
+  | _, [] => none
+
+private def consumirPrefixoSemAcento : List Char → List Char → Option (List Char)
+  | [], rest => some rest
+  | p :: ps, c :: cs =>
+    if minusculaSemAcento c == p then consumirPrefixoSemAcento ps cs else none
+  | _, [] => none
+
+private def contemSublistaSemAcento (alvo : List Char) (texto : List Char) : Bool :=
+  let rec go : List Char → Bool
+    | [] => alvo.isEmpty
+    | c :: rest =>
+      match consumirPrefixoSemAcento alvo (c :: rest) with
+      | some _ => true
+      | none => go rest
+  go texto
+
+private def lerSufixoAcoplado (cs : List Char) : Option (Nat × List Char) :=
+  match cs with
+  | '-' :: c :: rest =>
+    if ehLetraMaiusculaAscii c then
+      match rest with
+      | nxt :: _ =>
+        if ehAlfanumLatina nxt then none
+        else some (c.toNat - 'A'.toNat + 1, rest)
+      | [] => some (c.toNat - 'A'.toNat + 1, [])
+    else
+      none
+  | '-' :: [] => none
+  | _ => some (0, cs)
+
+private def ehDelimitadorPosCabecalho : List Char → Bool
+  | [] => true
+  | c :: _ =>
+    c == '.' || c == ',' || c == ':' || c == ';' || c == '\r' ||
+    ehEspacoHorizontal c || c == '–' || c == '—' || c == '-'
+
+private def palavraInicialSemAcento (cs : List Char) : List Char :=
+  let rec go : List Char → List Char → List Char
+    | c :: rest, acc =>
+      if BrLaw.Texto.ehLetraLatina c then go rest (minusculaSemAcento c :: acc)
+      else acc.reverse
+    | [], acc => acc.reverse
+  go cs []
+
+private def ehCitacaoArtigoAposVirgula (rest : List Char) : Bool :=
+  let afterSpace := pularEspacosH rest
+  match afterSpace with
+  | ',' :: tail =>
+    let afterComma := pularEspacosH tail
+    match afterComma with
+    | '§' :: _ => true
+    | _ =>
+      let w := palavraInicialSemAcento afterComma
+      w == ['p', 'a', 'r'] || w == ['i', 'n', 'c', 'i', 's', 'o'] ||
+      w == ['a', 'l', 'i', 'n', 'e', 'a']
+  | _ => false
+
+/-- Verifica se a linha tem a forma de citação/cabeçalho de tabela `Art. 2º, Par. 1º / § / inciso / alínea`. -/
+private def ehCitacaoArtigoLinha (cs : List Char) : Bool :=
+  let trimmed := pularEspacosH cs
+  let afterPrefix :=
+    match consumirPrefixoExato ['A', 'r', 't', 'i', 'g', 'o'] trimmed with
+    | some r => some r
+    | none => consumirPrefixoExato ['A', 'r', 't'] trimmed
+  match afterPrefix with
+  | none => false
+  | some r0 =>
+    let r1 := match r0 with | '.' :: t => pularEspacosH t | _ => pularEspacosH r0
+    match lerDigitos r1 4 with
+    | none => false
+    | some (_, r2) =>
+      let r3 := match pularEspacosH r2 with
+        | 'º' :: t => t
+        | '°' :: t => t
+        | 'o' :: t => t
+        | _ => r2
+      ehCitacaoArtigoAposVirgula r3
+
+private def temOcrOComPonto (cs : List Char) : Bool :=
+  match cs with
+  | c :: rest =>
+    if ehEspacoHorizontal c then
+      match pularEspacosH rest with
+      | 'O' :: '.' :: _ => true
+      | _ => false
+    else false
+  | [] => false
+
+/-- Decodifica estritamente um cabeçalho de artigo em linha física (`Art.` / `Artigo` + dígitos +
+    ordinal `º`/`°` opcional + sufixo acoplado `-A`..`-Z` opcional), rejeitando sufixos malformados
+    (`Art. 12-l.`), ruído de OCR (`Art. 11 O.`, `Art. 1o`) e citações inline/tabela. -/
+def decodificarCabecalhoArtigo (linha : String) : Option Desig :=
+  let trimmed := pularEspacosH linha.toList
+  let afterPrefix : Option (List Char) :=
+    match consumirPrefixoExato ['A', 'r', 't', 'i', 'g', 'o'] trimmed with
+    | some ('.' :: r) => some (pularEspacosH r)
+    | some (c :: r) => if ehEspacoHorizontal c then some (pularEspacosH r) else none
+    | _ =>
+      match consumirPrefixoExato ['A', 'r', 't'] trimmed with
+      | some ('.' :: r) => some (pularEspacosH r)
+      | some (c :: r) => if ehEspacoHorizontal c then some (pularEspacosH r) else none
+      | _ => none
+  match afterPrefix with
+  | none => none
+  | some rDigits =>
+    match lerDigitos rDigits 4 with
+    | none => none
+    | some (num, rAfterNum) =>
+      if num == 0 then none
+      else if temOcrOComPonto rAfterNum then none
+      else
+        let rAfterOrd :=
+          match pularEspacosH rAfterNum with
+          | 'º' :: t => t
+          | '°' :: t => t
+          | _ => rAfterNum
+        match lerSufixoAcoplado rAfterOrd with
+        | none => none
+        | some (suf, rAfterSuf) =>
+          if !ehDelimitadorPosCabecalho rAfterSuf then none
+          else if ehCitacaoArtigoAposVirgula rAfterSuf then none
+          else some (num * 100 + suf)
+
+private def ehPalavraReferenciaParagrafoUnico (w : List Char) : Bool :=
+  w == ['d', 'o'] || w == ['d', 'a'] || w == ['d', 'o', 's'] || w == ['d', 'a', 's'] ||
+  w == ['d', 'e', 's', 't', 'e'] || w == ['d', 'e', 's', 't', 'a'] ||
+  w == ['d', 'e', 's', 't', 'e', 's'] || w == ['d', 'e', 's', 't', 'a', 's']
+
+/-- Decodifica estritamente um cabeçalho de parágrafo em linha física (`Parágrafo único` /
+    `Paragrafo unico` ou `§` + dígitos + `º`/`°` opcional + sufixo acoplado `-A`..`-Z` opcional). -/
+def decodificarCabecalhoParagrafo (linha : String) : Option Desig :=
+  let trimmed := pularEspacosH linha.toList
+  match trimmed with
+  | '§' :: rest =>
+    let rDigits := pularEspacosH rest
+    match lerDigitos rDigits 3 with
+    | none => none
+    | some (num, rAfterNum) =>
+      if num == 0 then none
+      else
+        let rAfterOrd :=
+          match pularEspacosH rAfterNum with
+          | 'º' :: t => t
+          | '°' :: t => t
+          | _ => rAfterNum
+        match lerSufixoAcoplado rAfterOrd with
+        | none => none
+        | some (suf, rAfterSuf) =>
+          if !ehDelimitadorPosCabecalho rAfterSuf then none
+          else some (num * 100 + suf)
+  | _ =>
+    match consumirPrefixoSemAcento ['p', 'a', 'r', 'a', 'g', 'r', 'a', 'f', 'o'] trimmed with
+    | some (c :: rest) =>
+      if !ehEspacoHorizontal c then none
+      else
+        match consumirPrefixoSemAcento ['u', 'n', 'i', 'c', 'o'] (pularEspacosH rest) with
+        | some rAfterUnico =>
+          if !ehDelimitadorPosCabecalho rAfterUnico then none
+          else
+            let nextWord := palavraInicialSemAcento (pularEspacosH rAfterUnico)
+            if ehPalavraReferenciaParagrafoUnico nextWord then none
+            else some 1
+        | none => none
+    | _ => none
+
+private def valorRomano : Char → Option Nat
+  | 'I' => some 1
+  | 'V' => some 5
+  | 'X' => some 10
+  | 'L' => some 50
+  | 'C' => some 100
+  | 'D' => some 500
+  | 'M' => some 1000
+  | _ => none
+
+private def tabelaRomana : List (Nat × String) :=
+  [ (1000, "M"), (900, "CM"), (500, "D"), (400, "CD"),
+    (100, "C"), (90, "XC"), (50, "L"), (40, "XL"),
+    (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I") ]
+
+private def natParaRomano (n : Nat) : String :=
+  let rec emitir (rem : Nat) (tab : List (Nat × String)) (fuel : Nat) (acc : String) : String :=
+    match fuel, tab with
+    | 0, _ => acc
+    | _, [] => acc
+    | fuel + 1, (v, sym) :: rest =>
+      if rem ≥ v then emitir (rem - v) ((v, sym) :: rest) fuel (acc ++ sym)
+      else emitir rem rest fuel acc
+  emitir n tabelaRomana 20 ""
+
+/-- Decodifica estritamente um algarismo romano canônico em maiúsculas no intervalo `1..3999`
+    usando fold subtrativo e validação de ida-e-volta canônica. -/
+def decodificarRomanoCanonico (s : String) : Option Nat :=
+  let cs := s.toList
+  if cs.isEmpty || cs.length > 15 then none
+  else
+    let rec mapVals : List Char → Option (List Nat)
+      | [] => some []
+      | c :: rest =>
+        match valorRomano c, mapVals rest with
+        | some v, some vs => some (v :: vs)
+        | _, _ => none
+    match mapVals cs with
+    | none => none
+    | some vals =>
+      let rec foldSub (revVals : List Nat) (prev total : Nat) : Option Nat :=
+        match revVals with
+        | [] => some total
+        | v :: rest =>
+          if v < prev then
+            if total < v then none
+            else foldSub rest v (total - v)
+          else
+            foldSub rest v (total + v)
+      match foldSub vals.reverse 0 0 with
+      | none => none
+      | some total =>
+        if 1 ≤ total && total ≤ 3999 && natParaRomano total == s then some total
+        else none
+
+private def lerRomanosMaiusculos (cs : List Char) : List Char × List Char :=
+  let rec go : List Char → List Char → List Char × List Char
+    | c :: rest, acc =>
+      match valorRomano c with
+      | some _ => go rest (c :: acc)
+      | none => (acc.reverse, c :: rest)
+    | [], acc => (acc.reverse, [])
+  go cs []
+
+private def ehFimOuEspacoH : List Char → Bool
+  | [] => true
+  | c :: _ => ehEspacoHorizontal c || c == '\r'
+
+/-- Decodifica estritamente um cabeçalho de inciso em linha física (`I -`, `II-A -`, `IV.`),
+    rejeitando romanos não canônicos (`IIV`) e formas ambíguas de letra única com parêntese (`D)`). -/
+def decodificarCabecalhoInciso (linha : String) : Option Desig :=
+  let trimmed := pularEspacosH linha.toList
+  let (romCs, rAfterRom) := lerRomanosMaiusculos trimmed
+  if romCs.isEmpty || romCs.length > 15 then none
+  else
+    match rAfterRom with
+    | nxt :: _ =>
+      if ehAlfanumLatina nxt then none
+      else
+        match lerSufixoAcoplado rAfterRom with
+        | none => none
+        | some (suf, rAfterSuf) =>
+          match pularEspacosH rAfterSuf with
+          | delim :: rAfterDelim =>
+            let ehDelimInciso :=
+              delim == '-' || delim == '–' || delim == '—' || delim == '.' || delim == ')'
+            if !ehDelimInciso || !ehFimOuEspacoH rAfterDelim then none
+            else if delim == ')' && romCs.length == 1 && suf == 0 then none
+            else
+              match decodificarRomanoCanonico (String.ofList romCs) with
+              | none => none
+              | some val => some (val * 100 + suf)
+          | [] => none
+    | [] => none
+
+/-- Decodifica estritamente um cabeçalho de alínea em linha física (`a) `, `b-A) `). -/
+def decodificarCabecalhoAlinea (linha : String) : Option Desig :=
+  let trimmed := pularEspacosH linha.toList
+  match trimmed with
+  | ch :: rest =>
+    if !ehLetraMinusculaAscii ch then none
+    else
+      match lerSufixoAcoplado rest with
+      | none => none
+      | some (suf, rAfterSuf) =>
+        match rAfterSuf with
+        | ')' :: rAfterParen =>
+          if ehFimOuEspacoH rAfterParen then
+            some ((ch.toNat - 'a'.toNat + 1) * 100 + suf)
+          else none
+        | _ => none
+  | [] => none
+
+/-! ## Scanner contíguo limitado de `FonteTrecho` e testemunhos estruturais -/
+
+private def dividirLinhasChars (cs : List Char) : List (List Char) :=
+  let rec go (rest : List Char) (cur : List Char) (acc : List (List Char)) : List (List Char) :=
+    match rest with
+    | [] =>
+      let line := match cur with | '\r' :: t => t.reverse | _ => cur.reverse
+      (line :: acc).reverse
+    | '\n' :: tail =>
+      let line := match cur with | '\r' :: t => t.reverse | _ => cur.reverse
+      go tail [] (line :: acc)
+    | c :: tail => go tail (c :: cur) acc
+  go cs [] []
+
+private def contemTresPontos : List Char → Bool
+  | '.' :: '.' :: '.' :: _ => true
+  | '…' :: _ => true
+  | _ :: rest => contemTresPontos rest
+  | [] => false
+
+private def contemPalavraIsoladaSemAcento (alvo : List Char) (cs : List Char) : Bool :=
+  let rec go (rest : List Char) (prevLetra : Bool) : Bool :=
+    match rest with
+    | [] => false
+    | c :: tail =>
+      let curLetra := BrLaw.Texto.ehLetraLatina c
+      if !prevLetra && curLetra then
+        match consumirPrefixoSemAcento alvo (c :: tail) with
+        | some after =>
+          match after with
+          | nxt :: _ => if !BrLaw.Texto.ehLetraLatina nxt then true else go tail true
+          | [] => true
+        | none => go tail true
+      else
+        go tail curLetra
+  go cs false
+
+private def contemTruncamentoOuEmenda (cs : List Char) : Bool :=
+  contemTresPontos cs ||
+  contemPalavraIsoladaSemAcento ['o', 'm', 'i', 's', 's', 'i', 's'] cs ||
+  contemPalavraIsoladaSemAcento ['i', 'l', 'e', 'g', 'i', 'v', 'e', 'l'] cs ||
+  contemSublistaSemAcento ['s', 'e', 'g', 'u', 'i', 'n', 't', 'e', ' ', 'r', 'e', 'd', 'a', 'c', 'a', 'o', ':'] cs
+
+private def contemMarcadorRevogado (cs : List Char) : Bool :=
+  let rec go : List Char → Bool
+    | [] => false
+    | '(' :: rest =>
+      let w := palavraInicialSemAcento (pularEspacosH rest)
+      if w == ['r', 'e', 'v', 'o', 'g', 'a', 'd', 'o'] ||
+         w == ['r', 'e', 'v', 'o', 'g', 'a', 'd', 'a'] ||
+         w == ['v', 'e', 't', 'a', 'd', 'o'] ||
+         w == ['v', 'e', 't', 'a', 'd', 'a'] ||
+         w == ['s', 'u', 'p', 'r', 'i', 'm', 'i', 'd', 'o'] ||
+         w == ['s', 'u', 'p', 'r', 'i', 'm', 'i', 'd', 'a'] then
+        true
+      else
+        go rest
+    | _ :: rest => go rest
+  go cs
+
+private def ehPontuacaoInicialAssinatura (c : Char) : Bool :=
+  ehEspacoHorizontal c || c == '\'' || c == '"' || c == '.' || c == ',' ||
+  c == ';' || c == ':' || c == '|' || c == '-' || c == '`'
+
+private def pularPontuacaoAssinatura : List Char → List Char
+  | c :: rest => if ehPontuacaoInicialAssinatura c then pularPontuacaoAssinatura rest else c :: rest
+  | [] => []
+
+private def iniciaFraseAssinatura (alvo : List Char) (cs : List Char) : Bool :=
+  match consumirPrefixoSemAcento alvo cs with
+  | some (nxt :: _) => !BrLaw.Texto.ehLetraLatina nxt
+  | some [] => true
+  | none => false
+
+private def ehLinhaFimNorma (cs : List Char) : Bool :=
+  let trimmed := pularEspacosH cs
+  let ehAnexo :=
+    match consumirPrefixoExato ['A', 'N', 'E', 'X', 'O'] trimmed with
+    | some [] => true
+    | some (c :: rest) =>
+      c == ':' || c == '-' || c == '–' || c == '—' || c == '\r' ||
+      (ehEspacoHorizontal c &&
+        match pularEspacosH rest with
+        | [] => true
+        | nxt :: _ =>
+          nxt == ':' || nxt == '-' || nxt == '–' || nxt == '—' ||
+          ehDigitoAscii nxt || (valorRomano nxt).isSome)
+    | none => false
+  if ehAnexo then true
+  else
+    let sig := pularPontuacaoAssinatura trimmed
+    iniciaFraseAssinatura ['g', 'a', 'b', 'i', 'n', 'e', 't', 'e', ' ', 'd', 'o', ' ', 'p', 'r', 'e', 'f', 'e', 'i', 't', 'o'] sig ||
+    iniciaFraseAssinatura ['p', 'a', 'c', 'o', ' ', 'm', 'u', 'n', 'i', 'c', 'i', 'p', 'a', 'l'] sig ||
+    iniciaFraseAssinatura ['s', 'a', 'l', 'a', ' ', 'd', 'a', 's', ' ', 's', 'e', 's', 's', 'o', 'e', 's'] sig
+
+private def ultimaPalavraSemAcento (cs : List Char) : List Char :=
+  let rev := (apararDireitaLinha cs).reverse
+  let rec go : List Char → List Char → List Char
+    | c :: rest, acc =>
+      if BrLaw.Texto.ehLetraLatina c then go rest (minusculaSemAcento c :: acc)
+      else acc
+    | [], acc => acc
+  go rev []
+
+private def linhaAnteriorIndicaReferenciaQuebrada (prev : List Char) (ehArtOuPar : Bool) : Bool :=
+  let trimmed := apararDireitaLinha prev
+  match trimmed.reverse with
+  | [] => false
+  | ',' :: _ => ehArtOuPar
+  | _ =>
+    let w := ultimaPalavraSemAcento trimmed
+    if w == ['d', 'o'] || w == ['d', 'a'] || w == ['n', 'o'] || w == ['n', 'a'] ||
+       w == ['a', 'o'] || w == ['p', 'e', 'l', 'o'] || w == ['p', 'e', 'l', 'a'] then
+      true
+    else if ehArtOuPar then
+      w == ['o'] || w == ['a'] || w == ['e']
+    else
+      w == ['i', 'n', 'c', 'i', 's', 'o'] || w == ['a', 'l', 'i', 'n', 'e', 'a']
+
+private def ehLetraRomanaQualquer (c : Char) : Bool :=
+  (valorRomano c).isSome ||
+  c == 'i' || c == 'v' || c == 'x' || c == 'l' || c == 'c' || c == 'd' || c == 'm'
+
+private def lerRomanosQualquer (cs : List Char) : List Char × List Char :=
+  let rec go : List Char → List Char → List Char × List Char
+    | c :: rest, acc =>
+      if ehLetraRomanaQualquer c then go rest (c :: acc)
+      else (acc.reverse, c :: rest)
+    | [], acc => (acc.reverse, [])
+  go cs []
+
+private def ehProsaRomanaAmbigua (cs : List Char) : Bool :=
+  let s := String.ofList cs
+  s == "Vi" || s == "Li" || s == "Ci" || s == "Di" || s == "Mi" ||
+  s == "vi" || s == "li" || s == "ci" || s == "di" || s == "mi"
+
+/-- Detecta linhas que aparentam iniciar um cabeçalho estrutural mas falharam na decodificação
+    estrita (ex.: `Art. 12-l.`, `§ a`, `IIV -`, `D) `, `a-1)`), para falhar fechado. -/
+private def ehCabecalhoSuspeito (cs : List Char) : Bool :=
+  let trimmed := pularEspacosH cs
+  if ehCitacaoArtigoLinha trimmed then false
+  else
+    let suspeitoArt :=
+      match consumirPrefixoExato ['A', 'r', 't', 'i', 'g', 'o'] trimmed with
+      | some ('.' :: _) => true
+      | some (c :: rest) =>
+        ehEspacoHorizontal c &&
+        match pularEspacosH rest with
+        | d :: _ => ehDigitoAscii d
+        | [] => false
+      | _ =>
+        match consumirPrefixoExato ['A', 'r', 't'] trimmed with
+        | some ('.' :: _) => true
+        | some (c :: rest) =>
+          ehEspacoHorizontal c &&
+          match pularEspacosH rest with
+          | d :: _ => ehDigitoAscii d
+          | [] => false
+        | _ => false
+    if suspeitoArt then true
+    else
+      match trimmed with
+      | '§' :: _ => true
+      | ch :: '-' :: _ :: ')' :: rest =>
+        ehLetraMinusculaAscii ch && ehFimOuEspacoH rest
+      | _ =>
+        let (romCs, rAfter) := lerRomanosQualquer trimmed
+        if romCs.isEmpty || romCs.length > 15 || ehProsaRomanaAmbigua romCs then false
+        else
+          let rSkipSuf :=
+            match rAfter with
+            | '-' :: c :: rest => if ehAlfanumLatina c then rest else rAfter
+            | _ => rAfter
+          match pularEspacosH rSkipSuf with
+          | delim :: rest =>
+            let ehDelim :=
+              delim == '-' || delim == '–' || delim == '—' || delim == '.' || delim == ')'
+            let todoMaiusculo := romCs.all (fun c => (valorRomano c).isSome)
+            ehDelim && ehFimOuEspacoH rest &&
+            (todoMaiusculo || (romCs.length ≥ 2 && delim != ')'))
+          | [] => false
+
+/-- Resultado de classificação de uma linha física no scanner estrutural. -/
+inductive LinhaEscaneada where
+  | cabecalho (tipo : TipoCabecalho) (desig : Desig) (revogado : Bool)
+  | fimNorma
+  | texto
+  | invalida
+deriving Repr, DecidableEq
+
+private def classificarLinha (prev : List Char) (cs : List Char) : LinhaEscaneada :=
+  if contemTruncamentoOuEmenda cs then .invalida
+  else if ehLinhaFimNorma cs then .fimNorma
+  else
+    let s := String.ofList cs
+    let rev := contemMarcadorRevogado cs
+    match decodificarCabecalhoArtigo s with
+    | some d =>
+      if linhaAnteriorIndicaReferenciaQuebrada prev true then .invalida
+      else .cabecalho .artigo d rev
+    | none =>
+      match decodificarCabecalhoParagrafo s with
+      | some d =>
+        if linhaAnteriorIndicaReferenciaQuebrada prev true then .invalida
+        else .cabecalho .paragrafo d rev
+      | none =>
+        match decodificarCabecalhoInciso s with
+        | some d =>
+          if linhaAnteriorIndicaReferenciaQuebrada prev false then .invalida
+          else .cabecalho .inciso d rev
+        | none =>
+          match decodificarCabecalhoAlinea s with
+          | some d =>
+            if linhaAnteriorIndicaReferenciaQuebrada prev false then .invalida
+            else .cabecalho .alinea d rev
+          | none =>
+            if ehCabecalhoSuspeito cs then .invalida
+            else .texto
+
+private def propagarRevogacaoClausula (linhas : List (LinhaEscaneada × Bool)) : List LinhaEscaneada :=
+  let rec go (rest : List (LinhaEscaneada × Bool)) (acc : List LinhaEscaneada) : List LinhaEscaneada :=
+    match rest with
+    | [] => acc.reverse
+    | (.cabecalho t d rev, _) :: tail =>
+      let rec corpoRevogado : List (LinhaEscaneada × Bool) → Bool
+        | (.texto, r) :: more => r || corpoRevogado more
+        | _ => false
+      go tail (.cabecalho t d (rev || corpoRevogado tail) :: acc)
+    | (item, _) :: tail => go tail (item :: acc)
+  go linhas []
+
+/-- Escaneia um `FonteTrecho` contíguo respeitando os limites de codepoints e linhas.
+    Retorna `none` se vazio, acima do limite, ou se houver qualquer linha inválida/ambígua. -/
+def escanearRecorte (ev : FonteTrecho) : Option (List LinhaEscaneada) :=
+  let cs := ev.trechoExato.toList
+  if cs.isEmpty || cs.length > maxCodepointsRecorte then none
+  else
+    let lines := dividirLinhasChars cs
+    if lines.isEmpty || lines.length > maxLinhasRecorte then none
+    else
+      let rec go (prev : List Char) (rest : List (List Char)) (acc : List (LinhaEscaneada × Bool)) :
+          Option (List (LinhaEscaneada × Bool)) :=
+        match rest with
+        | [] => some acc.reverse
+        | ln :: tail =>
+          match classificarLinha prev ln with
+          | .invalida => none
+          | item =>
+            let nextPrev := if (pularEspacosH ln).isEmpty then prev else ln
+            go nextPrev tail ((item, contemMarcadorRevogado ln) :: acc)
+      match go [] lines [] with
+      | none => none
+      | some raw => some (propagarRevogacaoClausula raw)
+
+/-- Extrai a sequência de designações de `tipo` dentro de uma única ocorrência do pai,
+    falhando se houver fronteira de pai (`nivel < tipo.nivel`) após a linha 0 ou `fimNorma`. -/
+private def extrairSequenciaMesmoPai
+    (linhas : List LinhaEscaneada) (tipo : TipoCabecalho) (somenteParagrafosNumerados : Bool) :
+    Option (List Desig) :=
+  let rec go (idx : Nat) (rest : List LinhaEscaneada) (acc : List Desig) : Option (List Desig) :=
+    match rest with
+    | [] => some acc.reverse
+    | .fimNorma :: _ => none
+    | .invalida :: _ => none
+    | .texto :: tail => go (idx + 1) tail acc
+    | .cabecalho t d _ :: tail =>
+      if t.nivel < tipo.nivel then
+        if idx == 0 then go (idx + 1) tail acc
+        else none
+      else if t == tipo then
+        if somenteParagrafosNumerados && tipo == .paragrafo && d < 100 then
+          none
+        else
+          go (idx + 1) tail (d :: acc)
+      else
+        go (idx + 1) tail acc
+  go 0 linhas []
+
+def verificarDuplicadoExtraido (ev : FonteTrecho) (tipo : TipoCabecalho) (dups : List Desig) : Bool :=
+  match escanearRecorte ev with
+  | none => false
+  | some linhas =>
+    match extrairSequenciaMesmoPai linhas tipo (tipo == .paragrafo) with
+    | none => false
+    | some seq => BrLaw.todosDuplicados seq dups
+
+/-- Evidência verificada pelo kernel para duplicidade de artigos, parágrafos, incisos ou alíneas:
+    toda designação em `dups` aparece em pelo menos duas linhas distintas dentro de uma mesma
+    ocorrência do dispositivo pai no recorte contíguo `ev`. -/
+def DuplicadoExtraidoConfere (ev : FonteTrecho) (tipo : TipoCabecalho) (dups : List Desig) : Prop :=
+  verificarDuplicadoExtraido ev tipo dups = true
+
+instance (ev : FonteTrecho) (tipo : TipoCabecalho) (dups : List Desig) :
+    Decidable (DuplicadoExtraidoConfere ev tipo dups) :=
+  inferInstanceAs (Decidable (verificarDuplicadoExtraido ev tipo dups = true))
+
+def verificarSaltoExtraido
+    (ev : FonteTrecho) (tipo : TipoCabecalho) (anterior posterior : Desig) : Bool :=
+  match escanearRecorte ev with
+  | none => false
+  | some linhas =>
+    match extrairSequenciaMesmoPai linhas tipo (tipo == .paragrafo) with
+    | none => false
+    | some seq => BrLaw.temSalto seq anterior posterior
+
+/-- Evidência verificada pelo kernel para salto de numeração de artigos, parágrafos, incisos ou
+    alíneas: `(anterior, posterior)` são irmãos consecutivos no recorte contíguo `ev` dentro de uma
+    única ocorrência do pai, contando inclusive irmãos revogados/vetados. -/
+def SaltoExtraidoConfere (ev : FonteTrecho) (tipo : TipoCabecalho) (anterior posterior : Desig) : Prop :=
+  verificarSaltoExtraido ev tipo anterior posterior = true
+
+instance (ev : FonteTrecho) (tipo : TipoCabecalho) (anterior posterior : Desig) :
+    Decidable (SaltoExtraidoConfere ev tipo anterior posterior) :=
+  inferInstanceAs (Decidable (verificarSaltoExtraido ev tipo anterior posterior = true))
+
+private def extrairParagrafosAtivosMesmoArtigo (linhas : List LinhaEscaneada) : Option (List Desig) :=
+  let rec go (idx : Nat) (rest : List LinhaEscaneada) (acc : List Desig) : Option (List Desig) :=
+    match rest with
+    | [] => some acc.reverse
+    | .fimNorma :: _ => none
+    | .invalida :: _ => none
+    | .texto :: tail => go (idx + 1) tail acc
+    | .cabecalho .artigo _ _ :: tail =>
+      if idx == 0 then go (idx + 1) tail acc else none
+    | .cabecalho .paragrafo d rev :: tail =>
+      if rev then go (idx + 1) tail acc
+      else go (idx + 1) tail (d :: acc)
+    | .cabecalho _ _ _ :: tail => go (idx + 1) tail acc
+  go 0 linhas []
+
+def verificarCoexistenciaParagrafoUnico
+    (ev : FonteTrecho) (paragrafosAtivos : List Desig) : Bool :=
+  match escanearRecorte ev with
+  | none => false
+  | some linhas =>
+    match extrairParagrafosAtivosMesmoArtigo linhas with
+    | none => false
+    | some ativos =>
+      BrLaw.Regras.conflitoParagrafoUnico ativos &&
+      BrLaw.Regras.conflitoParagrafoUnico paragrafosAtivos &&
+      paragrafosAtivos.all (fun p => ativos.contains p)
+
+/-- Evidência verificada pelo kernel para coexistência de `Parágrafo único` e `§ nº` ativos
+    na mesma ocorrência de artigo (LC 95/1998, art. 10, II). -/
+def CoexistenciaParagrafoUnicoConfere (ev : FonteTrecho) (paragrafosAtivos : List Desig) : Prop :=
+  verificarCoexistenciaParagrafoUnico ev paragrafosAtivos = true
+
+instance (ev : FonteTrecho) (paragrafosAtivos : List Desig) :
+    Decidable (CoexistenciaParagrafoUnicoConfere ev paragrafosAtivos) :=
+  inferInstanceAs (Decidable (verificarCoexistenciaParagrafoUnico ev paragrafosAtivos = true))
+
+private def extrairParagrafosArtigoCompleto
+    (linhas : List LinhaEscaneada) (artigo : Desig) : Option (List Desig × List Desig) :=
+  match linhas with
+  | .cabecalho .artigo d false :: rest =>
+    if d != artigo then none
+    else
+      let rec go (tail : List LinhaEscaneada) (ativos revogados : List Desig) :
+          Option (List Desig × List Desig) :=
+        match tail with
+        | [] => none -- falta fronteira terminal de fechamento do artigo
+        | [.cabecalho .artigo _ _] => some (ativos.reverse, revogados.reverse)
+        | [.fimNorma] => some (ativos.reverse, revogados.reverse)
+        | .cabecalho .artigo _ _ :: _ :: _ => none
+        | .fimNorma :: _ :: _ => none
+        | .invalida :: _ => none
+        | .cabecalho .paragrafo pd rev :: more =>
+          if rev then go more ativos (pd :: revogados)
+          else go more (pd :: ativos) revogados
+        | _ :: more => go more ativos revogados
+      go rest [] []
+  | _ => none
+
+def verificarParagrafoUnicoNumerado (ev : FonteTrecho) (artigo : Desig) : Bool :=
+  match escanearRecorte ev with
+  | none => false
+  | some linhas =>
+    match extrairParagrafosArtigoCompleto linhas artigo with
+    | none => false
+    | some (ativos, revogados) =>
+      BrLaw.Regras.paragrafoNumeradoIsolado ativos revogados
+
+/-- Evidência verificada pelo kernel para `§ 1º` isolado (LC 95/1998, art. 10, II):
+    o recorte cobre integralmente `artigo` desde seu cabeçalho até a fronteira terminal
+    (próximo artigo ou fechamento/anexo) e contém exaustivamente apenas `§ 1º` ativo e nenhum
+    parágrafo revogado ou `Parágrafo único`. -/
+def ParagrafoUnicoNumeradoConfere (ev : FonteTrecho) (artigo : Desig) : Prop :=
+  verificarParagrafoUnicoNumerado ev artigo = true
+
+instance (ev : FonteTrecho) (artigo : Desig) :
+    Decidable (ParagrafoUnicoNumeradoConfere ev artigo) :=
+  inferInstanceAs (Decidable (verificarParagrafoUnicoNumerado ev artigo = true))
+
 /-- Regra verificada pelo kernel sobre dados extraídos sem prova formal da extração textual. -/
 def RegraSobreDadosExtraidos (_evidencias : List FonteTrecho) (regra : Prop) : Prop :=
   regra
@@ -145,5 +908,19 @@ example : decodificarDataExtenso "31 de abril de 2024" = some (31, 4, 2024) := b
 example : decodificarDataExtenso "31 de Março de 2024" = some (31, 3, 2024) := by decide
 example : decodificarDataExtenso "31º de abril de 2024" = none := by decide
 example : decodificarDataExtenso "31/04/2024" = none := by decide
+example : decodificarCabecalhoArtigo "Art. 1º Dispõe sobre o tema." = some 100 := by decide
+example : decodificarCabecalhoArtigo "Art. 14-A. Texto incluído." = some 1401 := by decide
+example : decodificarCabecalhoArtigo "Art. 12-l. Malformado." = none := by decide
+example : decodificarCabecalhoArtigo "Art. 2º, Par. 1º, Alínea I da Lei 4.320/64" = none := by decide
+example : decodificarCabecalhoParagrafo "§ 1º Primeiro." = some 100 := by decide
+example : decodificarCabecalhoParagrafo "Parágrafo único. Único." = some 1 := by decide
+example : decodificarCabecalhoParagrafo "Parágrafo único do art. 2º." = none := by decide
+example : decodificarRomanoCanonico "XIV" = some 14 := by decide
+example : decodificarRomanoCanonico "IIV" = none := by decide
+example : decodificarCabecalhoInciso "IV - quarto;" = some 400 := by decide
+example : decodificarCabecalhoInciso "IIV - inválido;" = none := by decide
+example : decodificarCabecalhoInciso "D) ambíguo;" = none := by decide
+example : decodificarCabecalhoAlinea "a) primeira;" = some 100 := by decide
+example : decodificarCabecalhoAlinea "b-A) segunda;" = some 201 := by decide
 
 end BrLaw.Evidencia
