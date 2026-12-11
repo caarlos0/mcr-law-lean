@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from bisect import bisect_right
+import hashlib
 import re
 import unicodedata
 from dataclasses import dataclass, field
@@ -398,6 +400,59 @@ def _snippet(text: str, start: int, end: int, radius: int = 80) -> str:
     return " ".join(text[lo:hi].split())
 
 
+@dataclass(frozen=True)
+class TextSpan:
+    inicio: int
+    fim: int
+    trecho_exato: str
+    linha_inicio: int
+    linha_fim: int
+
+
+def _line_starts(text: str) -> list[int]:
+    starts = [0]
+    for i, ch in enumerate(text):
+        if ch == "\n":
+            starts.append(i + 1)
+    return starts
+
+
+def _make_span(text: str, line_starts: list[int], start: int, end: int) -> TextSpan:
+    if not (0 <= start <= end <= len(text)):
+        raise ValueError(f"Span out of bounds: ({start}, {end}) for length {len(text)}")
+    quote = text[start:end]
+    line_start = bisect_right(line_starts, start)
+    line_end = bisect_right(line_starts, end - 1) if end > start else line_start
+    return TextSpan(
+        inicio=start,
+        fim=end,
+        trecho_exato=quote,
+        linha_inicio=line_start,
+        linha_fim=line_end,
+    )
+
+
+def _heading_line_span(
+    text: str,
+    line_starts: list[int],
+    match_start: int,
+    match_end: int,
+    limit: int,
+) -> TextSpan:
+    """Build a TextSpan starting at the first heading character through the end of its line."""
+    head_start = match_start
+    while head_start < match_end and text[head_start].isspace():
+        head_start += 1
+    desig_end = match_end
+    while desig_end > head_start and text[desig_end - 1].isspace():
+        desig_end -= 1
+    nl = text.find("\n", max(head_start, desig_end), limit)
+    head_end = nl if nl != -1 else limit
+    if head_end > head_start and text[head_end - 1] == "\r":
+        head_end -= 1
+    return _make_span(text, line_starts, head_start, head_end)
+
+
 @dataclass
 class ParsedAlinea:
     desig: int
@@ -407,6 +462,7 @@ class ParsedAlinea:
     parent_artigo: int = 0
     parent_paragrafo: int = 0
     parent_inciso: int = 0
+    span: TextSpan | None = None
 
 
 @dataclass
@@ -421,6 +477,7 @@ class ParsedInciso:
     has_unparsed_alinea: bool = False
     has_truncation: bool = False
     has_ocr_noise: bool = False
+    span: TextSpan | None = None
 
 
 @dataclass
@@ -434,6 +491,7 @@ class ParsedParagrafo:
     has_unparsed_inciso: bool = False
     has_truncation: bool = False
     has_ocr_noise: bool = False
+    span: TextSpan | None = None
 
 
 @dataclass
@@ -455,6 +513,7 @@ class ParsedArtigoOccurrence:
     has_truncation: bool = False
     has_ocr_noise: bool = False
     has_amendment_block: bool = False
+    span: TextSpan | None = None
 
 
 @dataclass
@@ -463,6 +522,8 @@ class ParsedArtigo:
     revogado: bool = False
     paragrafos: list[int] = field(default_factory=list)
     paragrafos_revogados: list[int] = field(default_factory=list)
+    span: TextSpan | None = None
+    paragrafo_spans: dict[int, TextSpan] = field(default_factory=dict)
 
 
 @dataclass
@@ -474,6 +535,7 @@ class ParsedRemissao:
     paragrafo: int  # 0 = none
     snippet: str
     is_repeal_clause: bool = False
+    span: TextSpan | None = None
 
 
 @dataclass
@@ -483,6 +545,7 @@ class ParsedRevogacao:
     target_ano: int
     artigo: int  # 0 = whole norm
     snippet: str
+    span: TextSpan | None = None
 
 
 @dataclass
@@ -492,12 +555,15 @@ class ParsedData:
     ano: int
     is_prazo: bool
     snippet: str
+    span: TextSpan | None = None
+    full_span: TextSpan | None = None
 
 
 @dataclass
 class ParsedRepeticao:
     palavra: str
     snippet: str
+    span: TextSpan | None = None
 
 
 @dataclass
@@ -506,6 +572,7 @@ class ParsedAlteracao:
     target_numero: str
     target_ano: int
     snippet: str
+    span: TextSpan | None = None
 
 
 @dataclass
@@ -513,6 +580,9 @@ class ParsedCredito:
     declarado: int  # centavos
     parcelas: list[int]  # centavos
     snippet: str
+    head_span: TextSpan | None = None
+    parcela_spans: list[TextSpan] = field(default_factory=list)
+    total_span: TextSpan | None = None
 
 
 @dataclass
@@ -522,6 +592,7 @@ class ParsedNumeralPair:
     por_extenso: int
     par_original: str
     snippet: str
+    span: TextSpan | None = None
 
 
 @dataclass
@@ -562,6 +633,7 @@ class ParsedNorma:
     artigos: list[ParsedArtigo] = field(default_factory=list)
     artigos_ordem: list[int] = field(default_factory=list)
     artigo_ocorrencias: list[ParsedArtigoOccurrence] = field(default_factory=list)
+    artigos_ordem_spans: list[tuple[int, TextSpan]] = field(default_factory=list)
     remissoes: list[ParsedRemissao] = field(default_factory=list)
     revogacoes: list[ParsedRevogacao] = field(default_factory=list)
     alteracoes: list[ParsedAlteracao] = field(default_factory=list)
@@ -570,16 +642,20 @@ class ParsedNorma:
     numerais: list[ParsedNumeralPair] = field(default_factory=list)
     faixas_multa: list[ParsedFineRange] = field(default_factory=list)
     clausula_revogacao_generica: str | None = None
+    clausula_revogacao_generica_span: TextSpan | None = None
     datas: list[ParsedData] = field(default_factory=list)
     repeticoes: list[ParsedRepeticao] = field(default_factory=list)
     anexos_opacos: bool = False
     self_revogada: bool = False
+    self_revogada_span: TextSpan | None = None
     has_consolidated_history: bool = False
     has_duplicate_scan: bool = False
     has_closing_clause: bool = False
     has_ocr_noise: bool = False
     has_unparsed_artigo: bool = False
     has_truncation: bool = False
+    source_sha256: str = ""
+    source_length: int = 0
 
 
 def _parse_scaled_amount(raw: str) -> int | None:
@@ -922,14 +998,21 @@ def _extract_article_fine_ranges(
 
 def parse_norma_text(text: str) -> ParsedNorma:
     """Parse a law's extracted text into structured articles, references, repeals, and text facts."""
-    parsed = ParsedNorma()
+    parsed = ParsedNorma(
+        source_sha256=hashlib.sha256(text.encode("utf-8")).hexdigest(),
+        source_length=len(text),
+    )
+    line_starts = _line_starts(text)
     # Trim text at an uppercase ANEXO heading (avoid mid-sentence lowercase wraps like "anexo I da presente lei")
     anexo_match = re.search(r"(?m)^\s*ANEXO(?:\s+[IVXLCDM\d]+|\s*[-–—:]|\s*$)", text)
     parsed.anexos_opacos = bool(anexo_match)
     body_text = text[: anexo_match.start()] if anexo_match else text
 
     # Check header (first 800 chars) for explicit consolidated repeal notice
-    parsed.self_revogada = bool(RE_SELF_REVOGADA.search(body_text[:800]))
+    self_rev_m = RE_SELF_REVOGADA.search(body_text[:800])
+    parsed.self_revogada = bool(self_rev_m)
+    if self_rev_m:
+        parsed.self_revogada_span = _make_span(text, line_starts, self_rev_m.start(), self_rev_m.end())
     parsed.has_consolidated_history = bool(RE_CONSOLIDATED_HISTORY.search(text))
     tail_norm = _strip_accents(body_text[-1500:])
     parsed.has_closing_clause = any(k in tail_norm for k in ("vigor", "publica", "revog"))
@@ -949,13 +1032,17 @@ def parse_norma_text(text: str) -> ParsedNorma:
     seen_artigos: dict[int, ParsedArtigo] = {}
     in_plural_amend = False
     for idx, m in enumerate(matches):
+        # Advance past leading whitespace/blank lines matched by ^\s*
+        art_head_start = m.start()
+        while art_head_start < m.end() and articles_text[art_head_start].isspace():
+            art_head_start += 1
         # Skip if preceded by an opening quote on the same line (amended text block)
-        line_start = articles_text.rfind("\n", 0, m.start()) + 1
-        line_end = articles_text.find("\n", m.start())
+        line_start = articles_text.rfind("\n", 0, art_head_start) + 1
+        line_end = articles_text.find("\n", art_head_start)
         full_line = articles_text[line_start : (line_end if line_end != -1 else len(articles_text))]
         if RE_ARTIGO_REF_LINE.match(full_line):
             continue
-        prefix = articles_text[line_start : m.start()]
+        prefix = articles_text[line_start:art_head_start]
         if '"' in prefix or "“" in prefix:
             continue
         # Skip mid-sentence line wraps (previous non-empty line ends with preposition/article)
@@ -984,7 +1071,9 @@ def parse_norma_text(text: str) -> ParsedNorma:
         if ocr_o:
             num = num * 10
         desig = encode_artigo(num, suf)
+        art_span = _heading_line_span(text, line_starts, m.start(), m.end(), len(articles_text))
         parsed.artigos_ordem.append(desig)
+        parsed.artigos_ordem_spans.append((desig, art_span))
 
         # Truncate before "seguinte redação:" so children of quoted amended articles are not attributed here
         red_m = RE_SEGUINTE_REDACAO.search(body)
@@ -1022,7 +1111,7 @@ def parse_norma_text(text: str) -> ParsedNorma:
 
         art = seen_artigos.get(desig)
         if art is None:
-            art = ParsedArtigo(desig=desig, revogado=revogado)
+            art = ParsedArtigo(desig=desig, revogado=revogado, span=art_span)
             seen_artigos[desig] = art
             parsed.artigos.append(art)
 
@@ -1039,6 +1128,7 @@ def parse_norma_text(text: str) -> ParsedNorma:
             snippet=_snippet(articles_text, m.start(), min(len(articles_text), m.start() + 120), radius=20),
             has_ocr_noise=has_ocr_noise(own_body),
             has_amendment_block=bool(red_m),
+            span=art_span,
         )
         parsed.artigo_ocorrencias.append(art_occ)
         if RE_TRUNCATION.search(own_body[head_len:caput_end]):
@@ -1049,11 +1139,21 @@ def parse_norma_text(text: str) -> ParsedNorma:
         par_spans: list[tuple[int, int, bool]] = []
 
         for ev_idx, (ev_start, ev_kind, cm) in enumerate(child_events):
+            c_head_start = ev_start
+            while c_head_start < cm.end() and own_body[c_head_start].isspace():
+                c_head_start += 1
             ev_end = child_events[ev_idx + 1][0] if ev_idx + 1 < len(child_events) else len(own_body)
-            ev_body = own_body[ev_start:ev_end]
+            ev_body = own_body[c_head_start:ev_end]
             ev_trunc = bool(RE_TRUNCATION.search(ev_body))
             ev_rev = bool(RE_REVOGADO_INLINE.search(ev_body[:140]))
-            ev_snip = _snippet(own_body, ev_start, min(len(own_body), ev_start + 120), radius=20)
+            ev_snip = _snippet(own_body, c_head_start, min(len(own_body), c_head_start + 120), radius=20)
+            ev_span = _heading_line_span(
+                text,
+                line_starts,
+                m.start() + ev_start,
+                m.start() + cm.end(),
+                m.start() + len(own_body),
+            )
 
             if ev_kind == "bad_paragrafo":
                 art_occ.has_unparsed_paragrafo = True
@@ -1067,6 +1167,8 @@ def parse_norma_text(text: str) -> ParsedNorma:
                 else:
                     pdesig = encode_paragrafo(int(cm.group(2)), cm.group(3))
 
+                if pdesig not in art.paragrafo_spans:
+                    art.paragrafo_spans[pdesig] = ev_span
                 if pdesig not in art.paragrafos:
                     art.paragrafos.append(pdesig)
                 if ev_rev and pdesig not in art.paragrafos_revogados:
@@ -1081,6 +1183,7 @@ def parse_norma_text(text: str) -> ParsedNorma:
                     parent_artigo=desig,
                     has_truncation=ev_trunc,
                     has_ocr_noise=has_ocr_noise(ev_body),
+                    span=ev_span,
                 )
                 art_occ.paragrafos.append(par_occ)
                 if ev_trunc:
@@ -1110,6 +1213,7 @@ def parse_norma_text(text: str) -> ParsedNorma:
                     parent_paragrafo=current_par.desig if current_par is not None else 0,
                     has_truncation=ev_trunc,
                     has_ocr_noise=has_ocr_noise(ev_body),
+                    span=ev_span,
                 )
                 parent_scope.incisos.append(inc_occ)
                 if ev_trunc:
@@ -1134,6 +1238,7 @@ def parse_norma_text(text: str) -> ParsedNorma:
                         parent_artigo=desig,
                         parent_paragrafo=current_par.desig if current_par is not None else 0,
                         parent_inciso=current_inc.desig,
+                        span=ev_span,
                     )
                 )
                 if ev_trunc:
@@ -1181,6 +1286,7 @@ def parse_norma_text(text: str) -> ParsedNorma:
                 target_ano=ano,
                 artigo=encode_artigo(int(m.group(1)), m.group(2)),
                 snippet=_snippet(body_text, m.start(), m.end()),
+                span=_make_span(text, line_starts, m.start(), m.end()),
             )
         )
 
@@ -1198,6 +1304,7 @@ def parse_norma_text(text: str) -> ParsedNorma:
                 target_ano=ano,
                 artigo=0,
                 snippet=_snippet(body_text, m.start(), m.end()),
+                span=_make_span(text, line_starts, m.start(), m.end()),
             )
         )
 
@@ -1249,6 +1356,7 @@ def parse_norma_text(text: str) -> ParsedNorma:
                 paragrafo=par_desig,
                 snippet=_snippet(articles_text, m.start(), m.end()),
                 is_repeal_clause=is_repeal,
+                span=_make_span(text, line_starts, m.start(), m.end()),
             )
         )
 
@@ -1270,11 +1378,14 @@ def parse_norma_text(text: str) -> ParsedNorma:
                     ano=ano,
                     is_prazo=is_prazo,
                     snippet=_snippet(body_text, m.start(), m.end()),
+                    span=_make_span(text, line_starts, m.start(2), m.end(4)),
+                    full_span=_make_span(text, line_starts, m.start(), m.end()),
                 )
             )
 
     # 5. Adjacent repeated words (in enacting articles only, excluding preamble, hyphenated wraps, and OCR tables)
-    prose_text = articles_text[matches[0].start() :] if matches else ""
+    prose_offset = matches[0].start() if matches else 0
+    prose_text = articles_text[prose_offset:] if matches else ""
     words = [(m.group(0), m.start(), m.end()) for m in RE_WORD.finditer(prose_text)]
     for i in range(len(words) - 1):
         w1, s1, e1 = words[i]
@@ -1305,7 +1416,11 @@ def parse_norma_text(text: str) -> ParsedNorma:
             continue
         if l1 == l2 and (len(l1) >= 4 or l1 in REPEAT_CANDIDATES):
             parsed.repeticoes.append(
-                ParsedRepeticao(palavra=l1, snippet=_snippet(prose_text, s1, e2))
+                ParsedRepeticao(
+                    palavra=l1,
+                    snippet=_snippet(prose_text, s1, e2),
+                    span=_make_span(text, line_starts, prose_offset + s1, prose_offset + e2),
+                )
             )
 
     # 6. Explicit amendment clauses targeting Lei Complementar
@@ -1323,6 +1438,7 @@ def parse_norma_text(text: str) -> ParsedNorma:
                 target_numero=_norm_num(m.group(2)),
                 target_ano=ano,
                 snippet=_snippet(body_text, m.start(), m.end()),
+                span=_make_span(text, line_starts, m.start(), m.end()),
             )
         )
 
@@ -1358,6 +1474,9 @@ def parse_norma_text(text: str) -> ParsedNorma:
     if gm:
         base_off = max(0, len(body_text) - 1500)
         parsed.clausula_revogacao_generica = _snippet(body_text, base_off + gm.start(), base_off + gm.end())
+        parsed.clausula_revogacao_generica_span = _make_span(
+            text, line_starts, base_off + gm.start(), base_off + gm.end()
+        )
 
     # 8. Budget credit arithmetic (Lei 4.320/1964, art. 43): leaf dotações vs declared total
     for cm in RE_CREDITO_HEAD.finditer(body_text):
@@ -1377,6 +1496,7 @@ def parse_norma_text(text: str) -> ParsedNorma:
         if len(leaves) < 2:
             continue
         parcelas: list[int] = []
+        parcela_spans: list[TextSpan] = []
         clean_block = True
         for lm in leaves:
             vals = RE_BRL_VAL.findall(lm.group(0))
@@ -1384,12 +1504,16 @@ def parse_norma_text(text: str) -> ParsedNorma:
                 clean_block = False
                 break
             parcelas.append(_brl_to_centavos(vals[0]))
+            parcela_spans.append(_make_span(text, line_starts, cm.end() + lm.start(), cm.end() + lm.end()))
         if clean_block and len(parcelas) >= 2:
             parsed.creditos_orcamentarios.append(
                 ParsedCredito(
                     declarado=declarado,
                     parcelas=parcelas,
                     snippet=_snippet(body_text, cm.start(), cm.end()),
+                    head_span=_make_span(text, line_starts, cm.start(), cm.end()),
+                    parcela_spans=parcela_spans,
+                    total_span=_make_span(text, line_starts, cm.end() + tm.start(), cm.end() + tm.end()),
                 )
             )
 
@@ -1414,6 +1538,7 @@ def parse_norma_text(text: str) -> ParsedNorma:
                     por_extenso=extenso,
                     par_original=" ".join(m.group(0).split()),
                     snippet=_snippet(articles_text, m.start(), m.end()),
+                    span=_make_span(text, line_starts, m.start(), m.end()),
                 ),
             )
         )
@@ -1437,6 +1562,7 @@ def parse_norma_text(text: str) -> ParsedNorma:
                     por_extenso=extenso,
                     par_original=" ".join(m.group(0).split()),
                     snippet=_snippet(articles_text, m.start(), m.end()),
+                    span=_make_span(text, line_starts, m.start(), m.end()),
                 ),
             )
         )

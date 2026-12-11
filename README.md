@@ -55,13 +55,22 @@ task analyze -- --verify-lean
 
 Standalone `task site` regenerates `docs/index.html` from `resultados/achados.json` and preserves each finding's persisted `evidencia` status without upgrading it.
 
+## Source evidence and proof scope
+
+Every finding emitted by `scripts/analyze.py` carries structured source evidence (`evidencias`) and an explicit extraction status (`extracao`):
+
+- **Exact text spans (`texto_extraido`)**: Each text-based finding records the exact substring (`trecho_exato`), 0-based half-open Unicode codepoint offsets (`inicio`, `fim`), 1-based inclusive line numbers (`linha_inicio`, `linha_fim`), and the SHA-256 digest (`sha256`) of the full UTF-8 text snapshot (`data/mcr/txt/<source_id>.txt`) computed before any parser trimming.
+- **Canonical catalog snapshots (`catalogo_sapl`)**: Metadata-based findings (`publicacao_anterior_sancao`, `revogacao_duplicada`, `remissao_futura`, `quorum_insuficiente`) reference the SAPL catalog record by explicit source-ID selector (`catalog.json?source_id=<source_id>`, matching the object with `source_id` in the `catalog.json` array saved by `save_catalog`). Reconstruct the hashed record with `json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(",", ":"))`; each span records its RFC 6901 JSON Pointer (`ponteiro_json`, e.g. `/data`), codepoint offsets inside that canonical string, and SHA-256 digest.
+- **Kernel-verified extraction (`verificada_no_kernel` / `DataExtraidaConfere`)**: For written Portuguese dates (`<dia> de <mês> de <ano>`) in `data_impossivel`, the Lean 4 kernel decodes the quoted source text directly (`BrLaw.Evidencia.decodificarDataExtenso`) and proves the calendar rule over the decoded values. Mismatched or missing evidence fails generation.
+- **Rule proved over extracted data (`nao_verificada` / `RegraSobreDadosExtraidos`)**: For all other finding categories (and unsupported date text variants), the Lean 4 kernel proves the rule over the values extracted by the Python parser while attaching the exact source evidence records; the Python extraction step itself is not verified by the kernel.
+
 ## Results
 
 The pipeline writes:
 
-- `resultados/achados.json` and `resultados/achados.csv`: findings with SAPL links, source snippets, and `evidencia` status
+- `resultados/achados.json` and `resultados/achados.csv`: findings with SAPL links, source evidence spans, snapshot hashes, extraction status, and `evidencia` status
 - `resultados/faixas_multa.json`: machine-readable audit evidence for extracted fine ranges and checked pairs
-- `resultados/resumo.json`: coverage and counts by category
+- `resultados/resumo.json`: coverage and counts by category and extraction mode
 - `resultados/quorum.json`: separate quorum verification report when `--quorum-config` is supplied (keeps unavailable records as `desconhecido` and malformed counts as `dadosInvalidos`)
 - `BrLaw/Achados/Mcr*.lean`: sharded `decide +kernel` proposition files (one theorem per finding)
 - `docs/index.html`: static data dashboard

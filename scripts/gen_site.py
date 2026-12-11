@@ -366,6 +366,26 @@ def _index_lean_theorems(repo_root: Path) -> dict[str, str]:
     return urls
 
 
+def _compact_evidence(evidencias: list[dict] | None) -> list[dict]:
+    out: list[dict] = []
+    for ev in evidencias or []:
+        out.append(
+            {
+                "papel": ev.get("papel", ""),
+                "tipo_fonte": ev.get("tipo_fonte", ""),
+                "snapshot": ev.get("snapshot", ""),
+                "sha256": ev.get("sha256", ""),
+                "trecho_exato": (ev.get("trecho_exato") or "")[:320],
+                "inicio": int(ev.get("inicio", 0)),
+                "fim": int(ev.get("fim", 0)),
+                "linha_inicio": int(ev.get("linha_inicio", 1)),
+                "linha_fim": int(ev.get("linha_fim", 1)),
+                "ponteiro_json": ev.get("ponteiro_json") or "",
+            }
+        )
+    return out
+
+
 def _compact_rows(
     achados: list[dict],
     theorem_urls: dict[str, str] | None = None,
@@ -391,6 +411,7 @@ def _compact_rows(
                 "id": item.get("id", ""),
                 "categoria": item.get("categoria", ""),
                 "grau": item.get("grau", ""),
+                "extracao": item.get("extracao", "nao_verificada"),
                 "tipo": tipo,
                 "ano": ano,
                 "norma_origem": norma_origem,
@@ -400,6 +421,7 @@ def _compact_rows(
                 "url_alvo": item.get("url_alvo", ""),
                 "detalhe": item.get("detalhe", ""),
                 "trecho": (item.get("trecho") or "")[:320],
+                "evidencias": _compact_evidence(item.get("evidencias")),
                 "teorema": teorema,
                 "url_prova": theorem_urls.get(teorema, ""),
                 "tema": topic_by_norma.get(norma_origem, "outros"),
@@ -837,6 +859,25 @@ def generate_site(
     a {{ color: var(--text); text-decoration: none; border-bottom: 1px solid var(--border-strong); }}
     a:hover {{ color: var(--accent); border-bottom-color: var(--accent); }}
     .snippet {{ margin-top: 3px; font-size: 11.5px; color: var(--text-muted); line-height: 1.45; }}
+    .evidence-list {{ margin-top: 6px; display: flex; flex-direction: column; gap: 4px; }}
+    .evidence-item {{
+      border-left: 2px solid var(--border-strong);
+      padding-left: 8px;
+      font-size: 11.5px;
+      line-height: 1.4;
+    }}
+    .evidence-quote {{
+      font-family: var(--mono);
+      color: var(--text-secondary);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }}
+    .evidence-meta {{
+      margin-top: 2px;
+      font-family: var(--mono);
+      font-size: 10.5px;
+      color: var(--text-muted);
+    }}
     .thm {{
       font-family: var(--mono);
       font-size: 11.5px;
@@ -1455,6 +1496,32 @@ def generate_site(
     }}
     const TOPICS = DATA.topics || {{}};
     function topicLabel(k) {{ return TOPICS[k] || k || "Outros"; }}
+    function extracaoLabel(e) {{
+      return e === "verificada_no_kernel"
+        ? "Extração verificada no kernel"
+        : "Regra sobre dados extraídos";
+    }}
+    function extracaoDesc(e) {{
+      return e === "verificada_no_kernel"
+        ? "O kernel do Lean 4 decodifica o trecho exato da fonte e prova a regra sobre os valores decodificados."
+        : "O kernel do Lean 4 prova a regra sobre os valores extraídos pelo parser Python, acompanhados do trecho e do hash da fonte.";
+    }}
+    function formatEvidenceLoc(ev) {{
+      const parts = [];
+      if (ev.papel) parts.push(ev.papel);
+      if (ev.snapshot) parts.push(ev.snapshot);
+      if (ev.tipo_fonte !== "texto_extraido" && ev.ponteiro_json) {{
+        parts.push(`json:${{ev.ponteiro_json}}`);
+      }} else {{
+        const ln = ev.linha_inicio === ev.linha_fim
+          ? `L${{ev.linha_inicio}}`
+          : `L${{ev.linha_inicio}}-${{ev.linha_fim}}`;
+        parts.push(ln);
+      }}
+      parts.push(`chars ${{ev.inicio}}..${{ev.fim}}`);
+      if (ev.sha256) parts.push(`sha256:${{ev.sha256.slice(0, 12)}}`);
+      return parts.join(" · ");
+    }}
 
     function achadosSummarySub(list) {{
       const verifiedCount = list.filter(r => r.evidencia === "kernel_verified").length;
@@ -1692,7 +1759,10 @@ def generate_site(
         if (state.ano && r.ano !== state.ano) return false;
         if (state.lei && r.origin_law_id !== state.lei) return false;
         if (q) {{
-          const hay = `${{r.id}} ${{r.norma_origem}} ${{r.norma_alvo}} ${{r.detalhe}} ${{r.trecho}} ${{r.teorema}}`.toLowerCase();
+          const evHay = (r.evidencias || [])
+            .map(ev => `${{ev.trecho_exato}} ${{ev.snapshot}} ${{ev.sha256}} ${{ev.ponteiro_json}}`)
+            .join(" ");
+          const hay = `${{r.id}} ${{r.norma_origem}} ${{r.norma_alvo}} ${{r.detalhe}} ${{r.trecho}} ${{r.teorema}} ${{r.extracao}} ${{evHay}}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }}
         return true;
@@ -1771,6 +1841,17 @@ def generate_site(
         const alvoHtml = r.norma_alvo && r.norma_alvo !== r.norma_origem
           ? `<span style="color:var(--text-muted);margin:0 5px">→</span><a href="${{esc(r.url_alvo)}}" target="_blank" rel="noopener">${{esc(r.norma_alvo)}}</a>`
           : "";
+        const scopeCls = r.extracao === "verificada_no_kernel" ? "ok" : "muted";
+        const scopeBadge = `<span class="badge ${{scopeCls}}" title="${{esc(extracaoDesc(r.extracao))}}">${{esc(extracaoLabel(r.extracao))}}</span>`;
+        const evs = Array.isArray(r.evidencias) ? r.evidencias : [];
+        const evidenceHtml = evs.length
+          ? `<div class="evidence-list">${{evs.map(ev => `
+              <div class="evidence-item">
+                <div class="evidence-quote">“${{esc(ev.trecho_exato)}}”</div>
+                <div class="evidence-meta" title="${{esc(ev.sha256 ? `SHA-256: ${{ev.sha256}}` : "")}}">${{esc(formatEvidenceLoc(ev))}}</div>
+              </div>
+            `).join("")}}</div>`
+          : (r.trecho ? `<div class="snippet">${{esc(r.trecho)}}</div>` : "");
         return `
         <tr>
           <td class="num" style="white-space:nowrap;color:var(--text-muted)">${{idHtml}}</td>
@@ -1783,6 +1864,7 @@ def generate_site(
               <span class="badge ev-badge ${{evClass(r.evidencia)}}">${{esc(evLabel(r.evidencia))}}</span>
               <div class="ev-desc">${{esc(evDesc(r.evidencia))}}</div>
             </div>
+            <div style="margin-top:4px">${{scopeBadge}}</div>
           </td>
           <td>
             <div style="line-height:1.45">${{origemHtml}}${{alvoHtml}}</div>
@@ -1791,7 +1873,7 @@ def generate_site(
           <td class="r num" style="color:var(--text-muted)">${{r.ano || "—"}}</td>
           <td>
             <div>${{esc(r.detalhe)}}</div>
-            ${{r.trecho ? `<div class="snippet">${{esc(r.trecho)}}</div>` : ""}}
+            ${{evidenceHtml}}
           </td>
         </tr>
       `;
