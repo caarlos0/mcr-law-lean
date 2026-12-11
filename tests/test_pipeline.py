@@ -2256,6 +2256,67 @@ III - terceiro.
             with self.assertRaises(ValueError):
                 generate_lean(bad_path, root, module_name="BadCr")
 
+        # Extra digit on credit TOTAL line (`TOTAL R$ 100.000,001`) must not be truncated or kernel-verified.
+        meta_edge = NormaMeta(
+            urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2024-06-15;7004",
+            source_id=7004,
+            tipo_id=1,
+            tipo_sigla="LO",
+            tipo_descricao="Lei Ordinária",
+            numero="7004",
+            ano=2024,
+            data="2024-06-15",
+            data_publicacao="2024-06-16",
+            ementa="Regressões de borda para crédito e multa",
+            url_norma="https://sapl.marechalcandidorondon.pr.leg.br/norma/7004",
+            url_pdf=None,
+        )
+        text_trunc_total = (
+            "Art. 1º Fica aberto crédito adicional suplementar no valor de R$ 100.000,00:\n"
+            "3.3.90.30.0000 - Material de Consumo R$ 40.000,00\n"
+            "3.3.90.39.0000 - Serviços R$ 50.000,00\n"
+            "TOTAL R$ 100.000,001\n"
+        )
+        achados_tt, summary_tt = analyze_corpus([meta_edge], {meta_edge.urn: parse_norma_text(text_trunc_total)})
+        creds_tt = [a for a in achados_tt if a.categoria == "credito_adicional_soma_incorreta"]
+        self.assertEqual(len(creds_tt), 1)
+        self.assertEqual(creds_tt[0].extracao, "nao_verificada")
+        bloco_evs = [ev for ev in creds_tt[0].evidencias if ev.papel == "bloco_credito"]
+        self.assertEqual(len(bloco_evs), 1)
+        self.assertTrue(bloco_evs[0].trecho_exato.endswith("TOTAL R$ 100.000,001"))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out_dir = root / "resultados"
+            write_results(creds_tt, summary_tt, out_dir)
+            raw = json.loads((out_dir / "achados.json").read_text(encoding="utf-8"))
+            raw[0]["extracao"] = "verificada_no_kernel"
+            bad_path = out_dir / "bad_trunc_total.json"
+            bad_path.write_text(json.dumps(raw), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                generate_lean(bad_path, root, module_name="BadTruncTotal")
+
+        # Nonbreaking space (U+00A0) in fine range must stay nao_verificada (fail closed).
+        text_nbsp_fine = (
+            "Art. 1º Pela infração ao art. 1º desta Lei, aplicável ao proprietário, "
+            "multa de 80 a\u00a030 UFM.\n"
+        )
+        achados_nb, summary_nb = analyze_corpus([meta_edge], {meta_edge.urn: parse_norma_text(text_nbsp_fine)})
+        fines_nb = [a for a in achados_nb if a.categoria == "multa_faixa_invertida"]
+        self.assertEqual(len(fines_nb), 1)
+        self.assertEqual(fines_nb[0].extracao, "nao_verificada")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out_dir = root / "resultados"
+            write_results(fines_nb, summary_nb, out_dir)
+            raw = json.loads((out_dir / "achados.json").read_text(encoding="utf-8"))
+            raw[0]["extracao"] = "verificada_no_kernel"
+            bad_path = out_dir / "bad_nbsp_fine.json"
+            bad_path.write_text(json.dumps(raw), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                generate_lean(bad_path, root, module_name="BadNbspFine")
+
     def test_lean_fixture_opt_in_fails_when_lake_missing(self) -> None:
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("RUN_LEAN_FIXTURES", None)

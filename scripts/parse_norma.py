@@ -1656,6 +1656,11 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
             parcelas.append(_ptbr_to_scaled_int(vals[0]))
             parcela_spans.append(_make_span(text, line_starts, cm.end() + lm.start(), cm.end() + lm.end()))
         if clean_block and len(parcelas) >= 2:
+            total_line_end = block.find("\n", tm.end())
+            if total_line_end == -1:
+                total_line_end = len(block)
+            if total_line_end > tm.end() and block[total_line_end - 1] == "\r":
+                total_line_end -= 1
             parsed.creditos_orcamentarios.append(
                 ParsedCredito(
                     declarado=declarado,
@@ -1663,8 +1668,8 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
                     snippet=_snippet(body_text, cm.start(), cm.end()),
                     head_span=_make_span(text, line_starts, cm.start(), cm.end()),
                     parcela_spans=parcela_spans,
-                    total_span=_make_span(text, line_starts, cm.end() + tm.start(), cm.end() + tm.end()),
-                    block_span=_make_span(text, line_starts, cm.start(), cm.end() + tm.end()),
+                    total_span=_make_span(text, line_starts, cm.end() + tm.start(), cm.end() + total_line_end),
+                    block_span=_make_span(text, line_starts, cm.start(), cm.end() + total_line_end),
                 )
             )
 

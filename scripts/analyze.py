@@ -59,7 +59,7 @@ _PT_FOLD_MAP = str.maketrans(
 _PT_ALLOWED_FOLD_CHARS = frozenset(
     "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZáÁàÀâÂãÃéÉêÊíÍóÓôÔõÕúÚüÜçÇ"
 )
-_RE_CREDIT_BRL_STRICT = re.compile(r"R\$[ \t]*(\d{1,3}(?:\.\d{3})*,\d{2})")
+_RE_CREDIT_BRL_STRICT = re.compile(r"R\$[ \t]*(\d{1,3}(?:\.\d{3})*,\d{2})(?![0-9.,])")
 _RE_CREDIT_LEAF_STRICT = re.compile(
     r"^[ \t\f]*([34]\.\d\.\d{2}\.(?:[1-9]\d|\d[1-9])(?:\.\d{2,4})?)(?![0-9A-Za-zÀ-ÖØ-öø-ÿ])"
 )
@@ -318,6 +318,8 @@ def is_supported_credit_block_strict(block_text: str, declarado: int, parcelas: 
 
 def is_supported_fine_range_strict(raw_range: str) -> bool:
     """Check eligibility of a fine range span for BrLaw.Texto.decodificarFaixaMulta."""
+    if any(ch.isspace() and ch not in " \t\n\r" for ch in raw_range):
+        return False
     depth = 0
     for ch in raw_range:
         if ch == "(":
@@ -334,7 +336,7 @@ def is_supported_fine_range_strict(raw_range: str) -> bool:
     if not re.match(r"^[ \t\r\n]*multas?(?![a-z])", folded):
         return False
     # Reject bridges containing digits, '$', ';', or parentheticals before the range body
-    m_conn = re.search(r"\b(?:de|entre)\s+(?:r\$\s*)?\d", folded)
+    m_conn = re.search(r"\b(?:de|entre)[ \t\r\n]+(?:r\$[ \t\r\n]*)?[0-9]", folded)
     m_mm = re.search(r"\bminim[oa]\b", folded)
     starts = [m.start() for m in (m_conn, m_mm) if m is not None]
     if not starts:
