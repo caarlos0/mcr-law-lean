@@ -260,12 +260,14 @@ private def ehAlfanumLatina (c : Char) : Bool :=
 
 private def minusculaSemAcento (c : Char) : Char :=
   match BrLaw.Texto.minusculaLatina c with
-  | 'á' | 'à' | 'â' | 'ã' | 'ä' => 'a'
+  | 'á' | 'à' | 'â' | 'ã' | 'ä' | 'å' => 'a'
   | 'é' | 'è' | 'ê' | 'ë' => 'e'
   | 'í' | 'ì' | 'î' | 'ï' => 'i'
   | 'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o'
   | 'ú' | 'ù' | 'û' | 'ü' => 'u'
   | 'ç' => 'c'
+  | 'ñ' => 'n'
+  | 'ý' | 'ÿ' => 'y'
   | other => other
 
 private def lerDigitos (cs : List Char) (maxLen : Nat) : Option (Nat × List Char) :=

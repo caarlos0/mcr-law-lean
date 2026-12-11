@@ -2340,6 +2340,38 @@ III - terceiro.
                 f"Expected ~7.3k-char single-line DuplicadoExtraidoConfere theorem to compile under -M 2048:\n{ok_single.stdout}\n{ok_single.stderr}",
             )
 
+            meta_acc = self._mk_meta(91297, data="2024-06-15", ano=2024)
+            txt_acc = (
+                "Art. 1º Disposições gerais:\n"
+                "I - primeira regra municipal.\n"
+                + ("Observação complementar de controle interno.\n" * 6)
+                + "Observação (revogådo).\n"
+                + "I - primeira regra repetida.\n"
+            )
+            self.assertGreater(len(txt_acc.encode("utf-8")), 192)
+            ach_acc, _ = analyze_corpus([meta_acc], {meta_acc.urn: parse_norma_text(txt_acc)})
+            dup_acc = [a for a in ach_acc if a.categoria == "inciso_duplicado"]
+            self.assertEqual(len(dup_acc), 1)
+            self.assertEqual(dup_acc[0].extracao, "verificada_no_kernel")
+            code_acc, count_acc = _render_module("AccentedRevokedMarker", [asdict(dup_acc[0])])
+            self.assertEqual(count_acc, 1)
+            self.assertIn("trechoPartes := [", code_acc)
+            self.assertIn("(.texto, true)", code_acc)
+            self.assertIn("decide +kernel", code_acc)
+            lean_acc = root / "BrLaw" / "Achados" / "AccentedRevokedMarker.lean"
+            lean_acc.write_text(code_acc, encoding="utf-8")
+            ok_acc = subprocess.run(
+                [lake, "env", "lean", "-M", "2048", str(lean_acc)],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(
+                ok_acc.returncode,
+                0,
+                f"Expected chunked duplicate-inciso theorem with accented '(revogådo)' marker to compile under -M 2048:\n{ok_acc.stdout}\n{ok_acc.stderr}",
+            )
+
     def test_compact_roman_hyphen_and_coupled_suffix_forms(self) -> None:
         # Compact Roman hyphens ("I-", "V-", "VII-", "XI-") parse as plain incisos.
         meta_ok = self._mk_meta(91292, data="2024-06-15", ano=2024)
