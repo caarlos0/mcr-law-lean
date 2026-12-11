@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import shutil
@@ -10,7 +11,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.analyze import analyze_corpus, write_results
+from scripts.analyze import (
+    analyze_corpus,
+    canonical_catalog_record,
+    resolve_catalog_evidence,
+    resolve_vote_evidence,
+    write_results,
+)
 from scripts.categorize import categorize_law
 from scripts.desig import (
     decode_alinea,
@@ -28,7 +35,7 @@ from scripts.extract_text import has_ocr_noise, is_placeholder_text, looks_like_
 from scripts.gen_lean import generate_lean
 from scripts.gen_site import CATEGORY_META, _fnv1a32, generate_catalog_assets, generate_site
 from scripts.parse_norma import parse_norma_text
-from scripts.sources.sapl import NormaMeta
+from scripts.sources.sapl import NormaMeta, save_catalog, save_votacoes_cache
 from scripts.urn import build_urn
 
 
@@ -208,6 +215,8 @@ Art. 3º Esta lei entra em vigor na data de sua publicação.
             self.assertEqual(n, len(achados))
             lean_code = (root / "BrLaw" / "Achados" / "Mcr.lean").read_text(encoding="utf-8")
             self.assertIn("decide +kernel", lean_code)
+            self.assertIn("BrLaw.Evidencia.DataExtraidaConfere", lean_code)
+            self.assertIn("BrLaw.Evidencia.RegraSobreDadosExtraidos", lean_code)
             self.assertIn(".normaRevogada", lean_code)
             self.assertIn(".artigoInexistente", lean_code)
 
@@ -217,6 +226,8 @@ Art. 3º Esta lei entra em vigor na data de sua publicação.
             self.assertIn("law-data", html)
             self.assertIn("BrLaw/Achados/Mcr.lean#L", html)
             self.assertIn("remissao_norma_revogada", html)
+            self.assertIn("verificada_no_kernel", html)
+            self.assertIn("evidence-quote", html)
 
             node = shutil.which("node")
             if node:
@@ -562,22 +573,67 @@ Art. 2º Esta Lei entra em vigor na data de sua publicação.
         )
         quorum_achados = [a for a in achados if a.categoria == "quorum_insuficiente"]
         self.assertEqual(len(quorum_achados), 1)
-        self.assertEqual(quorum_achados[0].norma_origem, "LC 151/2024")
+        qa = quorum_achados[0]
+        self.assertEqual(qa.norma_origem, "LC 151/2024")
         self.assertEqual(summary["quorum"]["insuficiente"], 2)
         self.assertEqual(summary["quorum"]["insuficiente_aprovado"], 1)
         self.assertEqual(summary["quorum"]["dadosInvalidos"], 1)
         self.assertEqual(summary["quorum"]["desconhecido"], 1)
 
+        ev_by_papel = {ev.papel: ev for ev in qa.evidencias}
+        self.assertEqual(set(ev_by_papel.keys()), {"norma_quorum", "votacao_sapl", "config_quorum"})
+        vote_ev = ev_by_papel["votacao_sapl"]
+        cfg_ev = ev_by_papel["config_quorum"]
+        self.assertEqual(vote_ev.tipo_fonte, "votacao_sapl")
+        self.assertEqual(vote_ev.snapshot, "votacoes.json?id=7002")
+        self.assertEqual(cfg_ev.tipo_fonte, "config_quorum")
+        self.assertEqual(cfg_ev.snapshot, "quorum_config.json")
+        cfg_parsed = json.loads(cfg_ev.trecho_exato)
+        self.assertEqual(cfg_parsed["membros"], 13)
+        self.assertEqual(cfg_parsed["regras_por_tipo"]["LC"], "maioriaAbsoluta")
+
+        # Changing the vote counts must change the cited vote evidence and its hash.
+        votacoes_alt = json.loads(json.dumps(votacoes))
+        votacoes_alt[0]["numero_votos_sim"] = 5
+        votacoes_alt[0]["numero_votos_nao"] = 6
+        achados_alt, _ = analyze_corpus(
+            [lc_fail_approved],
+            {},
+            quorum_config=quorum_config,
+            votacoes=votacoes_alt,
+        )
+        vote_ev_alt = next(
+            ev
+            for a in achados_alt
+            if a.categoria == "quorum_insuficiente"
+            for ev in a.evidencias
+            if ev.papel == "votacao_sapl"
+        )
+        self.assertNotEqual(vote_ev.sha256, vote_ev_alt.sha256)
+        self.assertNotEqual(vote_ev.trecho_exato, vote_ev_alt.trecho_exato)
+
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
+            votacoes_path = root / "votacoes.json"
+            save_votacoes_cache(votacoes, votacoes_path)
+            resolved_json, resolved_rec = resolve_vote_evidence(votacoes_path, vote_ev)
+            self.assertEqual(resolved_json, vote_ev.trecho_exato)
+            self.assertEqual(resolved_rec["id"], 7002)
+            self.assertEqual(resolved_rec["numero_votos_sim"], qa.payload["sim"])
+            self.assertEqual(resolved_rec["numero_votos_nao"], qa.payload["nao"])
+            self.assertEqual(resolved_rec["numero_votos_abstencoes"], qa.payload["abstencoes"])
+
             out_dir = root / "resultados"
             write_results(achados, summary, out_dir)
             n = generate_lean(out_dir / "achados.json", root, module_name="Mcr")
             self.assertEqual(n, 1)
             lean_code = (root / "BrLaw" / "Achados" / "Mcr.lean").read_text(encoding="utf-8")
             self.assertIn("import BrLaw.Quorum", lean_code)
+            self.assertIn("tipoFonte := .votacaoSapl", lean_code)
+            self.assertIn("tipoFonte := .configQuorum", lean_code)
+            self.assertIn("votacoes.json?id=7002", lean_code)
             self.assertIn(
-                "BrLaw.Quorum.avaliar .maioriaAbsoluta (some 13) (some ⟨6, 5, 1⟩) = .insuficiente := by decide +kernel",
+                "(BrLaw.Quorum.avaliar .maioriaAbsoluta (some 13) (some ⟨6, 5, 1⟩) = .insuficiente) := by decide +kernel",
                 lean_code,
             )
 
@@ -1080,6 +1136,341 @@ III - terceiro.
                 js_file.write_text(m.group(1), encoding="utf-8")
                 res = subprocess.run([node, "--check", str(js_file)], capture_output=True, text=True)
                 self.assertEqual(res.returncode, 0, res.stderr)
+
+    def test_evidence_spans_hashes_and_catalog_pointers(self) -> None:
+        lc_base = NormaMeta(
+            urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:2010-05-10;10",
+            source_id=10,
+            tipo_id=2,
+            tipo_sigla="LC",
+            tipo_descricao="Lei Complementar",
+            numero="10",
+            ano=2010,
+            data="2010-05-10",
+            data_publicacao="2010-05-11",
+            ementa="Norma base com acentuação",
+            url_norma="https://sapl.marechalcandidorondon.pr.leg.br/norma/10",
+            url_pdf=None,
+        )
+        lc_rep1 = NormaMeta(
+            urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:2015-03-01;20",
+            source_id=20,
+            tipo_id=2,
+            tipo_sigla="LC",
+            tipo_descricao="Lei Complementar",
+            numero="20",
+            ano=2015,
+            data="2015-03-01",
+            data_publicacao="2015-03-02",
+            ementa="Primeira revogação",
+            url_norma="https://sapl.marechalcandidorondon.pr.leg.br/norma/20",
+            url_pdf=None,
+        )
+        lo_bad = NormaMeta(
+            urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2018-06-15;5000",
+            source_id=5000,
+            tipo_id=1,
+            tipo_sigla="LO",
+            tipo_descricao="Lei Ordinária",
+            numero="5000",
+            ano=2018,
+            data="2018-06-15",
+            data_publicacao="2018-06-10",
+            ementa="Lei ordinária com múltiplos defeitos",
+            url_norma="https://sapl.marechalcandidorondon.pr.leg.br/norma/5000",
+            url_pdf=None,
+        )
+        lo_future = NormaMeta(
+            urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2022-01-20;5400",
+            source_id=5400,
+            tipo_id=1,
+            tipo_sigla="LO",
+            tipo_descricao="Lei Ordinária",
+            numero="5400",
+            ano=2022,
+            data="2022-01-20",
+            data_publicacao="2022-01-21",
+            ementa="Lei futura",
+            url_norma="https://sapl.marechalcandidorondon.pr.leg.br/norma/5400",
+            url_pdf=None,
+        )
+
+        texts = {
+            lc_base.urn: "Art. 1º Base.\nArt. 2º (Revogado)\n",
+            lc_rep1.urn: "Art. 1º Fica revogada a Lei Complementar nº 10/2010.\n",
+            lo_bad.urn: (
+                "PREÂMBULO: Município de Marechal Cândido Rondon — Paraná.\n"
+                "Art. 1º Fica aberto crédito adicional suplementar no valor de R$ 100.000,00 (duzentos mil reais):\n"
+                "3.3.90.30.0000 - Material de Consumo R$ 40.000,00\n"
+                "3.3.90.39.0000 - Serviços R$ 50.000,00\n"
+                "TOTAL R$ 100.000,00\n"
+                "Parágrafo único. Detalhe único.\n"
+                "§ 1º Primeiro parágrafo conflitante.\n"
+                "Art. 2º Aplica-se a Lei nº 5400/2022 e o art. 2º da Lei Complementar nº 10/2010.\n"
+                "Art. 2º O relatório será entregue até 31 de abril de 2024 e até 31º de abril de 2024, "
+                "além de até 10 de maio de 2018 que que registra o art. 99 da Lei Complementar nº 20/2015.\n"
+                "Art. 3º Fica revogada a Lei Complementar nº 10/2010.\n"
+                "Art. 4º Revogam-se as disposições em contrário.\n"
+            ),
+            lo_future.urn: "Art. 1º Norma futura.\n",
+        }
+        metas = [lc_base, lc_rep1, lo_bad, lo_future]
+        meta_by_urn = {m.urn: m for m in metas}
+        parsed = {urn: parse_norma_text(txt) for urn, txt in texts.items()}
+        achados, summary = analyze_corpus(metas, parsed)
+
+        self.assertGreater(len(achados), 0)
+        self.assertIn("por_extracao", summary)
+
+        for a in achados:
+            self.assertTrue(a.evidencias, f"{a.id} ({a.categoria}) is missing evidencias")
+            for ev in a.evidencias:
+                self.assertEqual(len(ev.sha256), 64)
+                self.assertGreaterEqual(ev.inicio, 0)
+                self.assertGreater(ev.fim, ev.inicio)
+                self.assertGreaterEqual(ev.linha_inicio, 1)
+                self.assertGreaterEqual(ev.linha_fim, ev.linha_inicio)
+                if ev.tipo_fonte == "texto_extraido":
+                    raw = texts[ev.urn]
+                    self.assertEqual(raw[ev.inicio : ev.fim], ev.trecho_exato)
+                    self.assertEqual(ev.sha256, hashlib.sha256(raw.encode("utf-8")).hexdigest())
+                    self.assertEqual(ev.ponteiro_json, "")
+                elif ev.tipo_fonte == "catalogo_sapl":
+                    canon = canonical_catalog_record(meta_by_urn[ev.urn])
+                    self.assertEqual(canon[ev.inicio : ev.fim], ev.trecho_exato)
+                    self.assertEqual(ev.sha256, hashlib.sha256(canon.encode("utf-8")).hexdigest())
+                    self.assertIsNotNone(ev.ponteiro_json)
+                    self.assertTrue(ev.ponteiro_json.startswith("/"))
+                    self.assertEqual(ev.snapshot, f"catalog.json?source_id={ev.source_id}")
+                else:
+                    self.fail(f"Unexpected tipo_fonte: {ev.tipo_fonte}")
+
+        impossible_dates = [a for a in achados if a.categoria == "data_impossivel"]
+        self.assertEqual(len(impossible_dates), 2)
+        by_quote = {a.evidencias[0].trecho_exato: a for a in impossible_dates}
+        self.assertIn("31 de abril de 2024", by_quote)
+        self.assertEqual(by_quote["31 de abril de 2024"].extracao, "verificada_no_kernel")
+        self.assertIn("31º de abril de 2024", by_quote)
+        self.assertEqual(by_quote["31º de abril de 2024"].extracao, "nao_verificada")
+
+        pub_before_sancao = [a for a in achados if a.categoria == "publicacao_anterior_sancao"]
+        self.assertEqual(len(pub_before_sancao), 1)
+        self.assertEqual(
+            [ev.ponteiro_json for ev in pub_before_sancao[0].evidencias],
+            ["/data", "/data_publicacao"],
+        )
+
+        # Saved catalog with nonconsecutive source_ids (and 1-record catalog) must resolve locator + pointers.
+        with tempfile.TemporaryDirectory() as tmp:
+            cat_path = Path(tmp) / "catalog.json"
+            save_catalog([lo_bad], cat_path)
+            for ev, expected_val in zip(
+                pub_before_sancao[0].evidencias,
+                [lo_bad.data, lo_bad.data_publicacao],
+            ):
+                self.assertEqual(ev.snapshot, f"catalog.json?source_id={lo_bad.source_id}")
+                canon, resolved_val = resolve_catalog_evidence(cat_path, ev)
+                self.assertEqual(resolved_val, expected_val)
+                self.assertEqual(canon[ev.inicio : ev.fim], ev.trecho_exato)
+
+            multi_cat_path = Path(tmp) / "catalog_multi.json"
+            save_catalog(metas, multi_cat_path)
+            for a in achados:
+                for ev in a.evidencias:
+                    if ev.tipo_fonte == "catalogo_sapl":
+                        canon, _ = resolve_catalog_evidence(multi_cat_path, ev)
+                        self.assertEqual(canon[ev.inicio : ev.fim], ev.trecho_exato)
+
+        # Changing 1 byte outside the quote must change the SHA-256 snapshot digest.
+        altered_texts = dict(texts)
+        altered_texts[lo_bad.urn] = texts[lo_bad.urn] + " "
+        altered_parsed = {urn: parse_norma_text(txt) for urn, txt in altered_texts.items()}
+        altered_achados, _ = analyze_corpus(metas, altered_parsed)
+        orig_date_ev = by_quote["31 de abril de 2024"].evidencias[0]
+        alt_date_ev = [
+            a.evidencias[0]
+            for a in altered_achados
+            if a.categoria == "data_impossivel" and a.evidencias[0].trecho_exato == "31 de abril de 2024"
+        ][0]
+        self.assertEqual(orig_date_ev.trecho_exato, alt_date_ev.trecho_exato)
+        self.assertNotEqual(orig_date_ev.sha256, alt_date_ev.sha256)
+
+    def test_heading_spans_ignore_leading_blank_lines(self) -> None:
+        meta = self._mk_meta(7777, data="2024-06-15", ano=2024)
+        text = (
+            "Art. 1º Dispõe sobre teste.\n"
+            "\n"
+            "Art. 2º Primeira ocorrência.\n"
+            "\n"
+            "  § 1º Primeiro parágrafo.\n"
+            "\n"
+            "  § 1º Parágrafo duplicado.\n"
+            "\n"
+            "  I - Primeiro inciso;\n"
+            "\n"
+            "  I - Inciso duplicado;\n"
+            "\n"
+            "  a) primeira alínea;\n"
+            "\n"
+            "  a) alínea duplicada.\n"
+            "\n"
+            "Art. 2º Segunda ocorrência.\n"
+        )
+        parsed = {meta.urn: parse_norma_text(text)}
+        achados, _ = analyze_corpus([meta], parsed)
+
+        dup_art = [a for a in achados if a.categoria == "numeracao_duplicada"]
+        self.assertEqual(len(dup_art), 1)
+        self.assertEqual(
+            [(ev.trecho_exato, ev.linha_inicio, ev.linha_fim) for ev in dup_art[0].evidencias],
+            [
+                ("Art. 2º Primeira ocorrência.", 3, 3),
+                ("Art. 2º Segunda ocorrência.", 17, 17),
+            ],
+        )
+
+        dup_par = [a for a in achados if a.categoria == "paragrafo_duplicado"]
+        self.assertEqual(len(dup_par), 1)
+        self.assertEqual(
+            [(ev.trecho_exato, ev.linha_inicio, ev.linha_fim) for ev in dup_par[0].evidencias],
+            [
+                ("§ 1º Primeiro parágrafo.", 5, 5),
+                ("§ 1º Parágrafo duplicado.", 7, 7),
+            ],
+        )
+
+        dup_inc = [a for a in achados if a.categoria == "inciso_duplicado"]
+        self.assertEqual(len(dup_inc), 1)
+        self.assertEqual(
+            [(ev.trecho_exato, ev.linha_inicio, ev.linha_fim) for ev in dup_inc[0].evidencias],
+            [
+                ("I - Primeiro inciso;", 9, 9),
+                ("I - Inciso duplicado;", 11, 11),
+            ],
+        )
+
+        dup_al = [a for a in achados if a.categoria == "alinea_duplicada"]
+        self.assertEqual(len(dup_al), 1)
+        self.assertEqual(
+            [(ev.trecho_exato, ev.linha_inicio, ev.linha_fim) for ev in dup_al[0].evidencias],
+            [
+                ("a) primeira alínea;", 13, 13),
+                ("a) alínea duplicada.", 15, 15),
+            ],
+        )
+
+        for a in achados:
+            for ev in a.evidencias:
+                self.assertLess(ev.inicio, ev.fim)
+                self.assertEqual(text[ev.inicio : ev.fim], ev.trecho_exato)
+
+    def test_tampered_or_missing_verified_evidence_fails_generation_and_kernel(self) -> None:
+        meta = NormaMeta(
+            urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2024-06-15;7001",
+            source_id=7001,
+            tipo_id=1,
+            tipo_sigla="LO",
+            tipo_descricao="Lei Ordinária",
+            numero="7001",
+            ano=2024,
+            data="2024-06-15",
+            data_publicacao="2024-06-20",
+            ementa="Teste data impossível",
+            url_norma="https://sapl.marechalcandidorondon.pr.leg.br/norma/7001",
+            url_pdf=None,
+        )
+        text = "Art. 1º O prazo encerra em 31 de abril de 2024.\n"
+        achados, summary = analyze_corpus([meta], {meta.urn: parse_norma_text(text)})
+        date_findings = [a for a in achados if a.categoria == "data_impossivel"]
+        self.assertEqual(len(date_findings), 1)
+        self.assertEqual(date_findings[0].extracao, "verificada_no_kernel")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out_dir = root / "resultados"
+            write_results(date_findings, summary, out_dir)
+            achados_path = out_dir / "achados.json"
+            raw_items = json.loads(achados_path.read_text(encoding="utf-8"))
+
+            # Tamper payload numbers while keeping the exact quote "31 de abril de 2024" -> must fail fast.
+            tampered = json.loads(json.dumps(raw_items))
+            tampered[0]["payload"]["dia"] = 30
+            tampered[0]["payload"]["mes"] = 2
+            tampered_path = out_dir / "tampered.json"
+            tampered_path.write_text(json.dumps(tampered), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                generate_lean(tampered_path, root, module_name="Tampered")
+
+            # Remove evidencias on a verificada_no_kernel finding -> must fail fast.
+            missing_ev = json.loads(json.dumps(raw_items))
+            missing_ev[0]["evidencias"] = []
+            missing_path = out_dir / "missing.json"
+            missing_path.write_text(json.dumps(missing_ev), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                generate_lean(missing_path, root, module_name="Missing")
+
+            # Valid generation compiles with Lean 4 kernel, whereas tampering the Lean theorem fails kernel check.
+            n = generate_lean(achados_path, root, module_name="Valid")
+            self.assertEqual(n, 1)
+            valid_lean = root / "BrLaw" / "Achados" / "Valid.lean"
+            valid_root = root / "BrLaw" / "Achados.lean"
+            valid_code = valid_lean.read_text(encoding="utf-8")
+            valid_root_code = valid_root.read_text(encoding="utf-8")
+            self.assertIn("BrLaw.Evidencia.DataExtraidaConfere", valid_code)
+
+            # Rejecting a tampered regeneration into the same module_name preserves prior files intact.
+            with self.assertRaises(ValueError):
+                generate_lean(tampered_path, root, module_name="Valid")
+            self.assertTrue(valid_lean.exists())
+            self.assertEqual(valid_lean.read_text(encoding="utf-8"), valid_code)
+            self.assertEqual(valid_root.read_text(encoding="utf-8"), valid_root_code)
+
+            # Rejecting a bad later shard preserves all prior shards and Achados.lean intact.
+            two_valid = [json.loads(json.dumps(raw_items[0])), json.loads(json.dumps(raw_items[0]))]
+            two_valid[1]["id"] = "MCR-00002"
+            two_valid[1]["teorema"] = "thm_data_2"
+            two_valid_path = out_dir / "two_valid.json"
+            two_valid_path.write_text(json.dumps(two_valid), encoding="utf-8")
+            self.assertEqual(generate_lean(two_valid_path, root, module_name="Shard", shard_size=1), 2)
+            shard1 = root / "BrLaw" / "Achados" / "Shard001.lean"
+            shard2 = root / "BrLaw" / "Achados" / "Shard002.lean"
+            prior_shard1 = shard1.read_text(encoding="utf-8")
+            prior_shard2 = shard2.read_text(encoding="utf-8")
+            prior_root = valid_root.read_text(encoding="utf-8")
+
+            two_bad = json.loads(json.dumps(two_valid))
+            two_bad[1]["payload"]["dia"] = 30
+            two_bad[1]["payload"]["mes"] = 2
+            two_bad_path = out_dir / "two_bad.json"
+            two_bad_path.write_text(json.dumps(two_bad), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                generate_lean(two_bad_path, root, module_name="Shard", shard_size=1)
+            self.assertEqual(shard1.read_text(encoding="utf-8"), prior_shard1)
+            self.assertEqual(shard2.read_text(encoding="utf-8"), prior_shard2)
+            self.assertEqual(valid_root.read_text(encoding="utf-8"), prior_root)
+
+            lake = shutil.which("lake")
+            if lake:
+                repo_root = Path(__file__).resolve().parent.parent
+                ok = subprocess.run(
+                    [lake, "env", "lean", str(valid_lean)],
+                    cwd=repo_root,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(ok.returncode, 0, ok.stderr + ok.stdout)
+
+                tampered_lean = root / "BrLaw" / "Achados" / "TamperedLean.lean"
+                tampered_code = valid_code.replace(" 31 4 2024 :=", " 30 2 2024 :=")
+                self.assertNotEqual(tampered_code, valid_code)
+                tampered_lean.write_text(tampered_code, encoding="utf-8")
+                bad = subprocess.run(
+                    [lake, "env", "lean", str(tampered_lean)],
+                    cwd=repo_root,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertNotEqual(bad.returncode, 0, "Tampered DataExtraidaConfere theorem unexpectedly compiled")
 
     def test_generate_site_home_view_and_minimal_footer(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1614,7 +2005,11 @@ class TestFineRangeConflicts(unittest.TestCase):
             self.assertEqual(n, len(achados))
 
             lean_code = (root / "BrLaw" / "Achados" / "Mcr.lean").read_text(encoding="utf-8")
-            self.assertIn("BrLaw.Regras.faixaOrdenada 8000 3000 = false := by decide +kernel", lean_code)
+            self.assertIn(
+                "BrLaw.Evidencia.RegraSobreDadosExtraidos",
+                lean_code,
+            )
+            self.assertIn("(BrLaw.Regras.faixaOrdenada 8000 3000 = false) := by decide +kernel", lean_code)
             self.assertIn("BrLaw.Regras.faixasCompativeis", lean_code)
 
             witness_file = root / "BrLaw" / "Achados" / "McrFaixas.lean"

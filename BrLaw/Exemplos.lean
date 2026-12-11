@@ -3,6 +3,7 @@ import BrLaw.Texto
 import BrLaw.Historico
 import BrLaw.Quorum
 import BrLaw.Regras
+import BrLaw.Evidencia
 
 /-!
 # Exemplos mínimos verificados pelo kernel
@@ -88,6 +89,38 @@ theorem exemplo_numeral_extenso_confere_pct :
 
 theorem exemplo_numeral_extenso_divergente_pct :
     (89 : Nat) ≠ 20 := by decide +kernel
+
+def evidenciaDataExemplo : Evidencia.FonteTrecho :=
+  { papel := "data_citada"
+    tipoFonte := .textoExtraido
+    urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei.complementar:2024-06-15;30"
+    sourceId := 30
+    snapshot := "txt/30.txt"
+    sha256 := "0000000000000000000000000000000000000000000000000000000000000000"
+    trechoExato := "31 de abril de 2024"
+    inicio := 38
+    fim := 57
+    linhaInicio := 2
+    linhaFim := 2
+    ponteiroJson := "" }
+
+theorem exemplo_data_evidencia_confere :
+    Evidencia.DataExtraidaConfere evidenciaDataExemplo 31 4 2024 := by decide +kernel
+
+/-- Adulterar `dia`/`mes` (31/4 -> 30/2) mantendo o mesmo trecho-fonte impede verificação. -/
+theorem exemplo_data_evidencia_adulterada_rejeitada :
+    ¬ Evidencia.DataExtraidaConfere evidenciaDataExemplo 30 2 2024 := by decide +kernel
+
+def evidenciaDataVarianteNaoSuportada : Evidencia.FonteTrecho :=
+  { evidenciaDataExemplo with trechoExato := "31º de abril de 2024" }
+
+theorem exemplo_data_variante_nao_decodificada :
+    Evidencia.decodificarDataExtenso evidenciaDataVarianteNaoSuportada.trechoExato = none := by
+  decide +kernel
+
+theorem exemplo_regra_sem_prova_de_extracao :
+    Evidencia.RegraSobreDadosExtraidos [evidenciaDataVarianteNaoSuportada]
+      (Texto.dataValida 31 4 2024 = false) := by decide +kernel
 
 theorem exemplo_quorum_maioria_absoluta_limite_12 :
     Quorum.avaliar .maioriaAbsoluta (some 12) (some ⟨7, 5, 0⟩) = .atingiu := by decide +kernel
