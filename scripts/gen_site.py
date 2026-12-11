@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from html import escape as html_escape
 import json
 import re
 import unicodedata
@@ -223,6 +224,45 @@ def _resolve_origin_law_ids(
     return resolve_origin_law_ids(achados, catalog)
 
 
+def _resolve_norm_link_ids(
+    records: list[dict],
+    catalog: list[dict],
+    base_ids: list[int | None] | None = None,
+) -> list[int | None]:
+    """Resolve norm link IDs via URN lookup with exact unique url_norma fallback when URN is not ambiguous."""
+    resolved = list(base_ids) if base_ids is not None else _resolve_origin_law_ids(records, catalog)
+    if not catalog:
+        return resolved
+
+    urn_counts: dict[str, int] = {}
+    by_url: dict[str, list[int]] = {}
+    for entry in catalog:
+        raw_sid = entry.get("source_id")
+        if raw_sid is None or isinstance(raw_sid, bool):
+            continue
+        sid = int(raw_sid)
+        urn = str(entry.get("urn") or "").strip()
+        if urn:
+            urn_counts[urn] = urn_counts.get(urn, 0) + 1
+        url_norma = str(entry.get("url_norma") or "").strip()
+        if url_norma:
+            by_url.setdefault(url_norma, []).append(sid)
+
+    for idx, item in enumerate(records):
+        if resolved[idx] is not None:
+            continue
+        urn = str(item.get("urn_origem") or "").strip()
+        if urn and urn_counts.get(urn, 0) > 1:
+            continue
+        url = str(item.get("url_origem") or "").strip()
+        if not url:
+            continue
+        url_matches = by_url.get(url) or []
+        if len(url_matches) == 1:
+            resolved[idx] = url_matches[0]
+    return resolved
+
+
 def generate_catalog_assets(
     data_dir: Path,
     achados: list[dict],
@@ -346,6 +386,20 @@ def generate_catalog_assets(
 
 
 REPO_URL = "https://github.com/caarlos0/mcr-law-lean"
+SITE_URL = "https://mcr.lean.caarlos0.dev/"
+SITE_TITLE = "Legislação Municipal: Marechal Cândido Rondon (PR)"
+SITE_NAME = SITE_TITLE
+SITE_DESCRIPTION = (
+    "Pesquise as leis públicas da Câmara Municipal de Marechal Cândido Rondon (PR) "
+    "e consulte inconsistências objetivas verificadas automaticamente nos textos oficiais."
+)
+SITE_SOCIAL_IMAGE_URL = f"{SITE_URL}social-card.png"
+SITE_SOCIAL_IMAGE_WIDTH = 1200
+SITE_SOCIAL_IMAGE_HEIGHT = 630
+SITE_SOCIAL_IMAGE_ALT = (
+    "Painel de Legislação Municipal de Marechal Cândido Rondon (PR) com pesquisa "
+    "de leis públicas e auditoria automatizada dos textos oficiais."
+)
 RE_THEOREM_DEF = re.compile(r"^theorem\s+(\S+)\s*:")
 
 THEME_TOKENS: dict[str, tuple[str, str]] = {
@@ -447,6 +501,8 @@ def _compact_rows(
     theorem_urls: dict[str, str] | None = None,
     topic_by_norma: dict[str, str] | None = None,
     origin_law_ids: list[int | None] | None = None,
+    origin_link_ids: list[int | None] | None = None,
+    target_link_ids: list[int | None] | None = None,
 ) -> list[dict]:
     theorem_urls = theorem_urls or {}
     topic_by_norma = topic_by_norma or {}
@@ -462,6 +518,16 @@ def _compact_rows(
             if origin_law_ids is not None and idx < len(origin_law_ids)
             else None
         )
+        origin_link_id = (
+            origin_link_ids[idx]
+            if origin_link_ids is not None and idx < len(origin_link_ids)
+            else origin_law_id
+        )
+        target_link_id = (
+            target_link_ids[idx]
+            if target_link_ids is not None and idx < len(target_link_ids)
+            else None
+        )
         rows.append(
             {
                 "id": item.get("id", ""),
@@ -472,8 +538,10 @@ def _compact_rows(
                 "ano": ano,
                 "norma_origem": norma_origem,
                 "origin_law_id": origin_law_id,
+                "origin_link_id": origin_link_id,
                 "url_origem": item.get("url_origem", ""),
                 "norma_alvo": item.get("norma_alvo", ""),
+                "target_link_id": target_link_id,
                 "url_alvo": item.get("url_alvo", ""),
                 "detalhe": item.get("detalhe", ""),
                 "trecho": (item.get("trecho") or "")[:320],
@@ -514,7 +582,27 @@ def generate_site(
         catalog_out=catalog_entries,
         usable_text_ids_out=usable_text_ids,
     )
-    rows = _compact_rows(achados, theorem_urls, topic_by_norma, origin_law_ids)
+    origin_link_ids = _resolve_norm_link_ids(
+        achados,
+        catalog_entries,
+        base_ids=origin_law_ids,
+    )
+    target_records = [
+        {
+            "urn_origem": item.get("urn_alvo", ""),
+            "url_origem": item.get("url_alvo", ""),
+        }
+        for item in achados
+    ]
+    target_link_ids = _resolve_norm_link_ids(target_records, catalog_entries)
+    rows = _compact_rows(
+        achados,
+        theorem_urls,
+        topic_by_norma,
+        origin_law_ids,
+        origin_link_ids,
+        target_link_ids,
+    )
 
     resumo_embed = {k: v for k, v in resumo.items() if k != "revogadas"}
     persisted_leg = resumo_embed.get("achados_por_legislatura")
@@ -549,13 +637,44 @@ def generate_site(
 
     light_vars = _css_theme_vars("light", "      ")
     dark_media_vars = _css_theme_vars("dark", "        ")
+    theme_color_light, theme_color_dark = THEME_TOKENS["--bg"]
+
+    site_title_html = html_escape(SITE_TITLE, quote=True)
+    site_name_html = html_escape(SITE_NAME, quote=True)
+    site_description_html = html_escape(SITE_DESCRIPTION, quote=True)
+    site_url_html = html_escape(SITE_URL, quote=True)
+    social_image_url_html = html_escape(SITE_SOCIAL_IMAGE_URL, quote=True)
+    social_image_alt_html = html_escape(SITE_SOCIAL_IMAGE_ALT, quote=True)
+    theme_color_light_html = html_escape(theme_color_light, quote=True)
+    theme_color_dark_html = html_escape(theme_color_dark, quote=True)
 
     html = f"""<!doctype html>
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Legislação Municipal: Marechal Cândido Rondon (PR)</title>
+  <title>{site_title_html}</title>
+  <meta name="description" content="{site_description_html}" />
+  <link rel="canonical" href="{site_url_html}" />
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="{theme_color_light_html}" />
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="{theme_color_dark_html}" />
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="{site_name_html}" />
+  <meta property="og:locale" content="pt_BR" />
+  <meta property="og:title" content="{site_title_html}" />
+  <meta property="og:description" content="{site_description_html}" />
+  <meta property="og:url" content="{site_url_html}" />
+  <meta property="og:image" content="{social_image_url_html}" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="{SITE_SOCIAL_IMAGE_WIDTH}" />
+  <meta property="og:image:height" content="{SITE_SOCIAL_IMAGE_HEIGHT}" />
+  <meta property="og:image:alt" content="{social_image_alt_html}" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="{site_title_html}" />
+  <meta name="twitter:description" content="{site_description_html}" />
+  <meta name="twitter:image" content="{social_image_url_html}" />
+  <meta name="twitter:image:alt" content="{social_image_alt_html}" />
   <style>
     :root {{
 {light_vars}
@@ -1001,17 +1120,94 @@ def generate_site(
       font-size: 12px;
     }}
     .cat-pct {{ color: var(--text-muted); font-size: 11.5px; }}
+    .glossary-disclosure {{
+      margin-top: 28px;
+      border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+    }}
+    .glossary-summary {{
+      min-height: 44px;
+      padding: 14px 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      cursor: pointer;
+      list-style: none;
+      color: var(--text);
+    }}
+    .glossary-summary::-webkit-details-marker {{
+      display: none;
+    }}
+    .glossary-summary-main {{
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 4px 12px;
+      min-width: 0;
+    }}
+    .glossary-summary-title {{
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      color: var(--text);
+    }}
+    .glossary-summary-meta {{
+      font-size: 12px;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }}
+    .glossary-summary::after {{
+      content: "+";
+      flex-shrink: 0;
+      font-size: 18px;
+      font-weight: 400;
+      line-height: 1;
+      color: var(--text-muted);
+    }}
+    .glossary-disclosure[open] > .glossary-summary::after {{
+      content: "−";
+    }}
+    .glossary-summary:hover .glossary-summary-title {{
+      color: var(--accent);
+    }}
     .glossary {{
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-      gap: 12px 20px;
+      max-width: 68ch;
+      padding: 4px 0 22px;
+    }}
+    .glossary-list {{
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      margin: 0;
+      padding: 0;
     }}
     .glossary-item {{
-      font-size: 12.5px;
-      color: var(--text-secondary);
-      line-height: 1.5;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
     }}
-    .glossary-item strong {{ color: var(--text); font-weight: 600; }}
+    .glossary-item:first-child {{
+      padding-top: 0;
+      border-top: none;
+    }}
+    .glossary-term {{
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text);
+      line-height: 1.4;
+    }}
+    .glossary-desc {{
+      margin: 4px 0 0;
+      font-size: 13.5px;
+      color: var(--text-secondary);
+      line-height: 1.6;
+    }}
+    .glossary-empty {{
+      margin: 0;
+      font-size: 13.5px;
+      color: var(--text-muted);
+      line-height: 1.6;
+    }}
     .year-panel {{ flex: 1; }}
     .year-panel-body {{
       flex: 1;
@@ -1427,8 +1623,8 @@ def generate_site(
     .evidence-list {{
       margin-top: 2px;
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
-      gap: 10px 16px;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 10px;
     }}
     .evidence-item {{
       min-width: 0;
@@ -1674,60 +1870,75 @@ def generate_site(
       outline: 2px solid var(--accent);
       outline-offset: 1px;
     }}
+    #view-home {{
+      gap: 48px;
+      padding: 24px 0 40px;
+    }}
     .home-hero {{
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-panel);
-      padding: 28px 28px 24px;
+      padding: 36px 0 20px;
+    }}
+    .home-hero-inner {{
+      max-width: 78ch;
     }}
     .home-eyebrow {{
-      margin: 0 0 8px;
+      margin: 0 0 12px;
       font-size: 12px;
       font-weight: 600;
       text-transform: uppercase;
-      letter-spacing: 0.06em;
+      letter-spacing: 0.08em;
       color: var(--accent);
     }}
     .home-hero h1 {{
       margin: 0;
-      font-size: 24px;
+      font-size: clamp(32px, 5vw, 60px);
       font-weight: 600;
-      letter-spacing: -0.02em;
-      line-height: 1.25;
+      letter-spacing: -0.03em;
+      line-height: 1.08;
       color: var(--text);
     }}
+    .home-hero-lead-wrap {{
+      max-width: 60ch;
+      margin-top: 18px;
+    }}
     .home-lead {{
-      margin: 10px 0 0;
-      font-size: 14px;
+      margin: 0;
+      font-size: clamp(15px, 1.4vw, 18px);
       line-height: 1.6;
       color: var(--text-secondary);
     }}
     .home-actions {{
-      margin-top: 20px;
+      margin-top: 28px;
       display: flex;
       flex-wrap: wrap;
-      gap: 10px;
+      align-items: center;
+      gap: 12px;
+    }}
+    .home-hero .hand-rule {{
+      margin-top: 32px;
+      opacity: 0.7;
     }}
     .btn-primary, .btn-secondary {{
       display: inline-flex;
       align-items: center;
+      justify-content: center;
       gap: 6px;
-      padding: 8px 16px;
+      min-height: 44px;
+      padding: 10px 20px;
       border-radius: var(--radius-control);
-      font-size: 13px;
+      font-size: 14px;
       text-decoration: none;
       background: transparent;
-      transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+      transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, opacity 120ms ease;
     }}
     .btn-primary {{
+      background: var(--accent);
       border: 1px solid var(--accent);
-      color: var(--accent);
+      color: var(--surface);
       font-weight: 600;
     }}
     .btn-primary:hover {{
-      background: var(--accent-soft);
-      border-color: var(--accent);
-      color: var(--accent);
+      opacity: 0.9;
+      color: var(--surface);
     }}
     .btn-secondary {{
       border: 1px solid var(--border-strong);
@@ -1739,58 +1950,148 @@ def generate_site(
       border-color: var(--accent);
       color: var(--accent);
     }}
-    .home-grid {{
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      align-items: stretch;
-      gap: 16px;
+    #home-stats {{
+      border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      padding: 22px 0;
+      gap: 0;
     }}
-    .home-card {{
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-panel);
-      padding: 20px;
+    #home-stats .stat {{
+      background: transparent;
+      border: none;
+      border-radius: 0;
+      padding: 4px 22px;
+    }}
+    #home-stats .stat:first-child {{
+      padding-left: 0;
+    }}
+    #home-stats .stat:last-child {{
+      padding-right: 0;
+    }}
+    #home-stats .stat + .stat {{
+      border-left: 1px solid var(--border);
+    }}
+    #home-stats .stat-val {{
+      margin-top: 10px;
+      font-size: clamp(26px, 2.8vw, 34px);
+      letter-spacing: -0.025em;
+    }}
+    #home-legislature-panel {{
       display: flex;
       flex-direction: column;
       min-width: 0;
     }}
-    .home-card-wide {{
-      grid-column: 1 / -1;
+    #home-legislature-panel .panel-head {{
+      padding: 0 0 14px;
+      border-bottom: 1px solid var(--border);
     }}
-    .home-card h2 {{
-      margin: 0 0 8px;
-      font-size: 15px;
+    #home-legislature-panel .panel-title {{
+      font-size: 20px;
       font-weight: 600;
-      letter-spacing: -0.01em;
-      color: var(--text);
+      letter-spacing: -0.02em;
     }}
-    .home-card p {{
-      margin: 0;
-      font-size: 13.5px;
-      line-height: 1.6;
-      color: var(--text-secondary);
-    }}
-    .home-card p + p {{ margin-top: 10px; }}
-    .home-disclaimer {{
+    #home-legislature-panel .evidence-note {{
+      padding: 12px 0 16px;
+      border-bottom: none;
+      background: transparent;
       font-size: 12.5px;
       color: var(--text-muted);
-      padding-top: 10px;
+      max-width: 68ch;
+    }}
+    #home-legislature-panel .legislature-table th:first-child,
+    #home-legislature-panel .legislature-table td:first-child {{
+      padding-left: 0;
+    }}
+    #home-legislature-panel .legislature-table th:last-child,
+    #home-legislature-panel .legislature-table td:last-child {{
+      padding-right: 0;
+    }}
+    #home-legislature-panel .legislature-foot {{
+      padding: 14px 0 0;
       border-top: 1px solid var(--border);
+    }}
+    .home-editorial {{
+      display: flex;
+      flex-direction: column;
+    }}
+    .home-story {{
+      display: grid;
+      grid-template-columns: minmax(180px, 260px) minmax(0, 64ch);
+      gap: 12px 40px;
+      padding: 28px 0;
+      border-top: 1px solid var(--border);
+      align-items: start;
+    }}
+    .home-story h2 {{
+      margin: 0;
+      font-size: 18px;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      line-height: 1.3;
+      color: var(--text);
+    }}
+    .home-story-body {{
+      min-width: 0;
+    }}
+    .home-story-body p {{
+      margin: 0;
+      font-size: 15px;
+      line-height: 1.68;
+      color: var(--text-secondary);
+    }}
+    .home-story-body p + p {{ margin-top: 12px; }}
+    .home-disclaimer {{
+      font-size: 13.5px;
+      color: var(--text-muted);
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }}
+    .home-explanations {{
+      padding-top: 28px;
+      border-top: 1px solid var(--border);
+    }}
+    .home-section-kicker {{
+      margin: 0 0 6px;
+      font-size: 11.5px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+    }}
+    .home-section-title {{
+      margin: 0;
+      font-size: 20px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      color: var(--text);
     }}
     .home-method {{
-      padding: 16px;
-      border-top: 1px solid var(--border);
+      margin-top: 20px;
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-      gap: 14px 20px;
-      font-size: 12.5px;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 24px 40px;
+      font-size: 14px;
       color: var(--text-secondary);
-      line-height: 1.55;
+      line-height: 1.65;
     }}
-    .home-method strong {{ color: var(--text); font-weight: 600; }}
+    .home-method-item {{
+      min-width: 0;
+      max-width: 60ch;
+    }}
+    .home-method strong {{
+      display: block;
+      margin-bottom: 6px;
+      color: var(--text);
+      font-weight: 600;
+    }}
+    .home-method a {{
+      color: var(--accent);
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }}
     .home-method code {{
       font-family: var(--mono);
-      font-size: 11.5px;
+      font-size: 12px;
       color: var(--text);
       background: var(--surface-subtle);
       padding: 1px 5px;
@@ -1810,12 +2111,17 @@ def generate_site(
     }}
     @media (max-width: 960px) {{
       .stats {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
-      .charts-grid, .home-grid {{ grid-template-columns: minmax(0, 1fr); }}
+      #home-stats {{ gap: 20px 24px; }}
+      #home-stats .stat {{ padding: 0; border-left: none; }}
+      .charts-grid, .home-method {{ grid-template-columns: minmax(0, 1fr); }}
+      .home-story {{ grid-template-columns: minmax(0, 1fr); gap: 10px; }}
       .charts-stack {{ height: auto; }}
       .year-panel {{ flex: none; }}
       .year-svg {{ height: 200px; }}
     }}
     @media (max-width: 640px) {{
+      #view-home {{ gap: 36px; padding-top: 12px; }}
+      .home-hero {{ padding: 24px 0 12px; }}
       .nav-wrap {{
         top: 8px;
         padding: 8px 0 6px;
@@ -1852,9 +2158,12 @@ def generate_site(
     }}
     @media (max-width: 480px) {{
       .page-shell {{ padding: 0 10px 32px; }}
-      .home-hero {{ padding: 20px 16px; }}
-      .home-hero h1 {{ font-size: 20px; }}
       .stats {{ grid-template-columns: minmax(0, 1fr); }}
+      #home-stats {{ gap: 16px; }}
+      #home-stats .stat + .stat {{
+        border-top: 1px solid var(--border);
+        padding-top: 16px;
+      }}
       .cat-row {{
         grid-template-columns: minmax(0, 1fr) 52px 44px;
         gap: 4px 10px;
@@ -1911,15 +2220,19 @@ def generate_site(
 
     <main class="content" id="view-home">
       <section class="home-hero">
-        <p class="home-eyebrow">Marechal Cândido Rondon, PR</p>
-        <h1>Legislação de Marechal Cândido Rondon em linguagem clara</h1>
-        <p class="home-lead">
-          Pesquise as leis públicas da Câmara Municipal e consulte inconsistências objetivas
-          verificadas automaticamente nos textos oficiais.
-        </p>
-        <div class="home-actions">
-          <a class="btn-primary" id="home-cta-catalog" href="#catalogo" style="display:none">Explorar catálogo de leis</a>
-          <a class="btn-secondary" id="home-cta-audit" href="#auditoria">Ver auditoria</a>
+        <div class="home-hero-inner">
+          <p class="home-eyebrow">Marechal Cândido Rondon, PR</p>
+          <h1>Legislação de Marechal Cândido Rondon em linguagem clara</h1>
+          <div class="home-hero-lead-wrap">
+            <p class="home-lead">
+              Pesquise as leis públicas da Câmara Municipal e consulte inconsistências objetivas
+              verificadas automaticamente nos textos oficiais.
+            </p>
+          </div>
+          <div class="home-actions">
+            <a class="btn-primary" id="home-cta-audit" href="#auditoria">Ver auditoria</a>
+            <a class="btn-secondary" id="home-cta-catalog" href="#catalogo" style="display:none">Explorar catálogo de leis</a>
+          </div>
         </div>
         <svg class="hand-rule" aria-hidden="true" focusable="false" viewBox="0 0 240 8" preserveAspectRatio="none">
           <path d="M2 5 C48 2, 92 7, 138 4 C178 2, 208 6, 238 4" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" vector-effect="non-scaling-stroke" />
@@ -1928,7 +2241,7 @@ def generate_site(
 
       <section class="stats" id="home-stats" aria-label="Resumo do acervo"></section>
 
-      <section class="panel" id="home-legislature-panel" aria-labelledby="home-legislature-title" hidden>
+      <section class="home-legislature" id="home-legislature-panel" aria-labelledby="home-legislature-title" hidden>
         <div class="panel-head">
           <div class="legislature-head-title">
             <span class="panel-title" id="home-legislature-title">Achados por legislatura</span>
@@ -1947,53 +2260,56 @@ def generate_site(
         </div>
       </section>
 
-      <section class="home-grid">
-        <article class="home-card">
+      <section class="home-editorial" id="home-about" aria-label="Sobre o projeto">
+        <article class="home-story">
           <h2>O que este projeto faz</h2>
-          <p>
-            Coleta as leis públicas do SAPL da Câmara, extrai o texto para consulta aberta e confere
-            regras objetivas (datas impossíveis, artigos duplicados, somas orçamentárias erradas e
-            citações a leis revogadas). Usa o Lean 4 para verificar cada achado.
-          </p>
+          <div class="home-story-body">
+            <p>
+              Coleta as leis públicas do SAPL da Câmara, extrai o texto para consulta aberta e confere
+              regras objetivas (datas impossíveis, artigos duplicados, somas orçamentárias erradas e
+              citações a leis revogadas). Usa o Lean 4 para verificar cada achado.
+            </p>
+          </div>
         </article>
 
-        <article class="home-card">
+        <article class="home-story">
           <h2>O que é Lean?</h2>
-          <p>
-            Lean é um programa que confere demonstrações lógicas e matemáticas passo a passo, sem
-            aceitar atalhos. Aqui, cada inconsistência vira uma checagem automática que o Lean
-            valida sozinho a partir dos dados extraídos.
-          </p>
+          <div class="home-story-body">
+            <p>
+              Lean é um programa que confere demonstrações lógicas e matemáticas passo a passo, sem
+              aceitar atalhos. Aqui, cada inconsistência vira uma checagem automática que o Lean
+              valida sozinho a partir dos dados extraídos.
+            </p>
+          </div>
         </article>
 
-        <article class="home-card home-card-wide">
+        <article class="home-story">
           <h2>O que é um achado?</h2>
-          <p>
-            É uma inconsistência objetiva encontrada no texto ou no cadastro de uma lei, como citar
-            uma norma já revogada ou repetir o número de um artigo.
-          </p>
-          <p class="home-disclaimer">
-            Um achado não decide se uma lei é válida ou inválida e não substitui decisão judicial
-            nem parecer jurídico oficial.
-          </p>
+          <div class="home-story-body">
+            <p>
+              É uma inconsistência objetiva encontrada no texto ou no cadastro de uma lei, como citar
+              uma norma já revogada ou repetir o número de um artigo.
+            </p>
+            <p class="home-disclaimer">
+              Um achado não decide se uma lei é válida ou inválida e não substitui decisão judicial
+              nem parecer jurídico oficial.
+            </p>
+          </div>
         </article>
       </section>
 
-      <section class="panel" id="home-explanations">
-        <div class="panel-head">
-          <span class="panel-title">O que significa cada categoria</span>
-          <span class="panel-meta">LC 95/1998 · LC 107/2001</span>
-        </div>
-        <div class="panel-body glossary" id="glossary"></div>
+      <section class="home-explanations" id="home-explanations" aria-labelledby="home-method-title">
+        <p class="home-section-kicker">Metodologia</p>
+        <h2 class="home-section-title" id="home-method-title">Padrão legislativo e verificação formal</h2>
         <div class="home-method">
-          <div>
-            <strong>Padrão (LC 95/1998, LC 107/2001 e LexML URN):</strong>
+          <div class="home-method-item">
+            <strong>Padrão (LC 95/1998, LC 107/2001 e LexML URN)</strong>
             As Leis Complementares federais 95/1998 e 107/2001 definem como leis brasileiras devem
             ser escritas, numeradas e revogadas. Cada norma recebe um código padronizado
             (LexML URN) para organizar as referências.
           </div>
-          <div>
-            <strong>Proposição em Lean (<code>decide +kernel</code>):</strong>
+          <div class="home-method-item">
+            <strong>Proposição em Lean (<code>decide +kernel</code>)</strong>
             As proposições codificadas em Lean 4 usam <code>decide +kernel</code> sem etapas
             puladas (<code>0 sorry</code>): parte decodifica o trecho exato no kernel e as demais
             checam a regra sobre os valores extraídos do SAPL. Quando disponíveis no artefato, o
@@ -2001,6 +2317,15 @@ def generate_site(
             <a href="{REPO_URL}" target="_blank" rel="noopener">Ver provas em Lean 4.36</a>
           </div>
         </div>
+        <details class="glossary-disclosure" id="home-glossary-disclosure">
+          <summary class="glossary-summary">
+            <span class="glossary-summary-main">
+              <span class="glossary-summary-title">O que significa cada categoria</span>
+              <span class="glossary-summary-meta" id="glossary-count">LC 95/1998 · LC 107/2001</span>
+            </span>
+          </summary>
+          <div class="glossary" id="glossary"></div>
+        </details>
       </section>
     </main>
 
@@ -2243,7 +2568,18 @@ def generate_site(
       "Evidência não registrada",
       "Este artefato não registra um estado de evidência reconhecido. Não presuma verificação pelo kernel nem fidelidade à fonte.",
     ];
-    const PAGE_SIZE = 100;
+    const PAGE_SIZE = 10;
+    function paginateList(list, pageState, pagerIds) {{
+      const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+      const page = Math.min(Math.max(1, Number(pageState.page) || 1), totalPages);
+      pageState.page = page;
+      const start = (page - 1) * PAGE_SIZE;
+      const slice = list.slice(start, start + PAGE_SIZE);
+      document.getElementById(pagerIds.info).textContent = `Página ${{page}} / ${{totalPages}}`;
+      document.getElementById(pagerIds.prev).disabled = page <= 1;
+      document.getElementById(pagerIds.next).disabled = page >= totalPages;
+      return {{ page, totalPages, slice }};
+    }}
     const TIPO_LABELS = {{
       LO: "Lei Ordinária",
       LC: "Lei Complementar",
@@ -2259,12 +2595,28 @@ def generate_site(
     const validAuditSevs = new Set(SEVERITY_ORDER);
     const state = {{ q: "", sev: "", cat: "", tipo: "", ano: 0, lei: 0, page: 1 }};
     const originLawLabels = new Map();
+    const linkedNormMeta = new Map();
     const validAuditCats = new Set();
     const validAuditTipos = new Set();
     const validAuditYears = new Set();
     const evidenceByLawId = new Map();
     const evidenceByKey = new Map();
     const EVIDENCE_FINGERPRINT = typeof DATA.evidence_fingerprint === "string" ? DATA.evidence_fingerprint : "";
+    function registerLinkedNorm(lawId, label, url, findingId) {{
+      if (!Number.isSafeInteger(lawId) || lawId <= 0) return;
+      const cleanLabel = String(label || "").trim() || `Norma #${{lawId}}`;
+      const cleanUrl = String(url || "").trim();
+      let entry = linkedNormMeta.get(lawId);
+      if (!entry) {{
+        entry = {{ label: cleanLabel, url: cleanUrl, byFinding: new Map() }};
+        linkedNormMeta.set(lawId, entry);
+      }} else if (!entry.url && cleanUrl) {{
+        entry.url = cleanUrl;
+      }}
+      if (findingId && !entry.byFinding.has(findingId)) {{
+        entry.byFinding.set(findingId, {{ label: cleanLabel, url: cleanUrl }});
+      }}
+    }}
     for (const r of rows) {{
       if (r.categoria) validAuditCats.add(r.categoria);
       if (r.tipo) validAuditTipos.add(r.tipo);
@@ -2272,6 +2624,9 @@ def generate_site(
       if (Number.isSafeInteger(r.origin_law_id) && r.origin_law_id > 0 && !originLawLabels.has(r.origin_law_id)) {{
         originLawLabels.set(r.origin_law_id, r.norma_origem || `Norma #${{r.origin_law_id}}`);
       }}
+      const rawOrigLinkId = r.origin_link_id != null ? r.origin_link_id : r.origin_law_id;
+      registerLinkedNorm(rawOrigLinkId, r.norma_origem, r.url_origem, r.id);
+      registerLinkedNorm(r.target_link_id, r.norma_alvo, r.url_alvo, r.id);
       const evs = Array.isArray(r.evidencias) ? r.evidencias : [];
       for (let evIdx = 0; evIdx < evs.length; evIdx++) {{
         const ev = evs[evIdx];
@@ -2335,6 +2690,13 @@ def generate_site(
       return `#auditoria?${{params.toString()}}`;
     }}
 
+    function auditNormHref(lawId, findingId = "") {{
+      const params = new URLSearchParams();
+      params.set("norma", String(lawId));
+      if (findingId) params.set("achado", String(findingId));
+      return `#auditoria?${{params.toString()}}`;
+    }}
+
     function buildAuditHash(opts = {{}}) {{
       const params = new URLSearchParams();
       if (opts.lawId > 0) params.set("lei", String(opts.lawId));
@@ -2395,6 +2757,20 @@ def generate_site(
             trechoStale = true;
           }}
         }}
+        const normaParam = (params.get("norma") || "").trim();
+        const achadoParam = (params.get("achado") || "").trim();
+        let normaId = 0;
+        let achadoId = "";
+        if (params.has("norma") && /^[1-9]\\d*$/.test(normaParam)) {{
+          const num = Number(normaParam);
+          if (Number.isSafeInteger(num) && num > 0 && linkedNormMeta.has(num)) {{
+            normaId = num;
+            const meta = linkedNormMeta.get(num);
+            if (achadoParam && meta && meta.byFinding.has(achadoParam)) {{
+              achadoId = achadoParam;
+            }}
+          }}
+        }}
         return {{
           view: "audit",
           hasQuery: audit.hasQuery,
@@ -2405,6 +2781,8 @@ def generate_site(
           ano,
           trechoKey,
           trechoStale,
+          normaId,
+          achadoId,
         }};
       }}
       return {{ view: "home" }};
@@ -3394,14 +3772,27 @@ def generate_site(
     }}
 
     function renderGlossary() {{
+      const el = document.getElementById("glossary");
+      if (!el) return;
       const counts = {{}};
       for (const r of rows) counts[r.categoria] = (counts[r.categoria] || 0) + 1;
       const entries = Object.entries(counts).sort((a, b) => b[1] - a[1]);
-      document.getElementById("glossary").innerHTML = entries.map(([cat]) => `
+      const metaEl = document.getElementById("glossary-count");
+      if (metaEl) {{
+        metaEl.textContent = entries.length
+          ? `${{fmt(entries.length)}} ${{entries.length === 1 ? "categoria" : "categorias"}} · LC 95/1998 · LC 107/2001`
+          : "LC 95/1998 · LC 107/2001";
+      }}
+      if (!entries.length) {{
+        el.innerHTML = `<p class="glossary-empty">Nenhuma categoria registrada na auditoria atual.</p>`;
+        return;
+      }}
+      el.innerHTML = `<dl class="glossary-list">${{entries.map(([cat]) => `
         <div class="glossary-item">
-          <strong>${{esc(catLabel(cat))}}:</strong> ${{esc(catDesc(cat))}}
+          <dt class="glossary-term">${{esc(catLabel(cat))}}</dt>
+          <dd class="glossary-desc">${{esc(catDesc(cat))}}</dd>
         </div>
-      `).join("");
+      `).join("")}}</dl>`;
     }}
 
     function syncAuditQueryHash() {{
@@ -3457,12 +3848,36 @@ def generate_site(
       }});
     }}
 
+    function isSameNormTarget(r, origId, targId) {{
+      if (origId > 0 && targId > 0) return origId === targId;
+      if (origId > 0 || targId > 0) return false;
+      if (r.norma_alvo !== r.norma_origem) return false;
+      const uOrig = String(r.url_origem || "").trim();
+      const uTarg = String(r.url_alvo || "").trim();
+      return !uOrig || !uTarg || uOrig === uTarg;
+    }}
+
+    function renderNormLink(label, lawId, externalUrl, findingId) {{
+      const text = esc(label);
+      const url = String(externalUrl || "").trim();
+      if (DATA.catalog_count > 0 && Number.isSafeInteger(lawId) && lawId > 0) {{
+        const href = auditNormHref(lawId, findingId);
+        const saplAttr = url ? ` data-sapl-url="${{esc(url)}}"` : "";
+        return `<a href="${{esc(href)}}" data-open-id="${{lawId}}" data-finding-id="${{esc(findingId)}}"${{saplAttr}}>${{text}}</a>`;
+      }}
+      if (url) {{
+        return `<a href="${{esc(url)}}" target="_blank" rel="noopener">${{text}}</a>`;
+      }}
+      return text;
+    }}
+
     function renderTable() {{
       const list = filteredRows();
-      const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
-      if (state.page > totalPages) state.page = totalPages;
-      const start = (state.page - 1) * PAGE_SIZE;
-      const slice = list.slice(start, start + PAGE_SIZE);
+      const {{ slice }} = paginateList(list, state, {{
+        info: "page-info",
+        prev: "prev-btn",
+        next: "next-btn",
+      }});
 
       document.getElementById("match-count").textContent =
         `${{list.length.toLocaleString("pt-BR")}} / ${{rows.length.toLocaleString("pt-BR")}}`;
@@ -3472,11 +3887,12 @@ def generate_site(
         tbody.innerHTML = `<div class="empty">Nenhum achado encontrado com esses filtros.</div>`;
       }} else {{
         tbody.innerHTML = slice.map(r => {{
-          const origemHtml = r.origin_law_id != null
-            ? `<a href="${{esc(r.url_origem || "#")}}" target="_blank" rel="noopener" data-open-id="${{r.origin_law_id}}" data-finding-id="${{esc(r.id)}}">${{esc(r.norma_origem)}}</a>`
-            : `<a href="${{esc(r.url_origem)}}" target="_blank" rel="noopener">${{esc(r.norma_origem)}}</a>`;
-          const alvoHtml = r.norma_alvo && r.norma_alvo !== r.norma_origem
-            ? ` para <a href="${{esc(r.url_alvo)}}" target="_blank" rel="noopener">${{esc(r.norma_alvo)}}</a>`
+          const rawOrigId = r.origin_link_id != null ? r.origin_link_id : r.origin_law_id;
+          const origId = Number.isSafeInteger(rawOrigId) && rawOrigId > 0 ? rawOrigId : 0;
+          const targId = Number.isSafeInteger(r.target_link_id) && r.target_link_id > 0 ? r.target_link_id : 0;
+          const origemHtml = renderNormLink(r.norma_origem, origId, r.url_origem, r.id);
+          const alvoHtml = r.norma_alvo && !isSameNormTarget(r, origId, targId)
+            ? ` para ${{renderNormLink(r.norma_alvo, targId, r.url_alvo, r.id)}}`
             : "";
           const scopeHtml = renderScopeBadge(r);
           const evs = Array.isArray(r.evidencias) ? r.evidencias : [];
@@ -3522,10 +3938,6 @@ def generate_site(
         `;
         }}).join("");
       }}
-
-      document.getElementById("page-info").textContent = `Página ${{state.page}} / ${{totalPages}}`;
-      document.getElementById("prev-btn").disabled = state.page <= 1;
-      document.getElementById("next-btn").disabled = state.page >= totalPages;
     }}
 
     function render() {{
@@ -3624,7 +4036,6 @@ def generate_site(
       ano: 0,
       status: "",
       page: 1,
-      pageSize: 100,
       ftIds: null,
       ftTokens: [],
       ftBusy: false,
@@ -3808,10 +4219,11 @@ def generate_site(
       if (!catState.laws) return;
       const list = filteredLaws();
       const total = list.length;
-      const totalPages = Math.max(1, Math.ceil(total / catState.pageSize));
-      if (catState.page > totalPages) catState.page = totalPages;
-      const start = (catState.page - 1) * catState.pageSize;
-      const slice = list.slice(start, start + catState.pageSize);
+      const {{ slice }} = paginateList(list, catState, {{
+        info: "law-page-info",
+        prev: "law-prev-btn",
+        next: "law-next-btn",
+      }});
       const statusSuffix = catState.ftBusy
         ? " · buscando no texto integral..."
         : (catState.ftError ? " · busca no texto indisponível" : "");
@@ -3848,9 +4260,6 @@ def generate_site(
             </tr>`;
         }}).join("");
       }}
-      document.getElementById("law-page-info").textContent = `Página ${{catState.page}} / ${{totalPages}}`;
-      document.getElementById("law-prev-btn").disabled = catState.page <= 1;
-      document.getElementById("law-next-btn").disabled = catState.page >= totalPages;
     }}
 
     const catalogSearchInput = document.getElementById("law-q");
@@ -3880,17 +4289,25 @@ def generate_site(
       const fromCatalog = e.currentTarget.id === "law-tbody";
       const link = e.target.closest("a[data-open-id]");
       if (link && e.currentTarget.contains(link)) {{
-        e.preventDefault();
-        const id = Number(link.dataset.openId);
         const rawHref = link.getAttribute("href") || "";
         const evidenceKey = link.dataset.evidenceKey || "";
+        if (!fromCatalog && !evidenceKey && rawHref.startsWith("#auditoria?")) {{
+          if (location.hash === rawHref) {{
+            e.preventDefault();
+            applyHashRoute(rawHref);
+          }}
+          return;
+        }}
+        e.preventDefault();
+        const id = Number(link.dataset.openId);
         const findingId = link.dataset.findingId || "";
+        const saplUrl = link.dataset.saplUrl || "";
         openLawModal(id, {{
           fromCatalog,
           findingId,
           evidenceKey,
           fallbackTitle: evidenceKey ? "" : link.textContent.trim(),
-          fallbackUrl: rawHref && !rawHref.startsWith("#") ? rawHref : "",
+          fallbackUrl: saplUrl || (rawHref && !rawHref.startsWith("#") ? rawHref : ""),
         }});
         return;
       }}
@@ -4454,7 +4871,7 @@ def generate_site(
       else el.removeAttribute("aria-current");
     }}
 
-    function setView(view) {{
+    function closeModalForRoute() {{
       const modal = document.getElementById("law-modal");
       if (modal && modal.open) {{
         modalReqSeq++;
@@ -4463,7 +4880,13 @@ def generate_site(
         if (body) body.setAttribute("aria-busy", "false");
         pendingRouteCloses++;
         modal.close();
+        return true;
       }}
+      return false;
+    }}
+
+    function setView(view) {{
+      closeModalForRoute();
       cancelCountUps();
       activeView = view;
       const isHome = view === "home";
@@ -4598,6 +5021,61 @@ def generate_site(
         }}
         return;
       }}
+      if (route.normaId > 0) {{
+        const hasExplicitFacets = !!(route.lawId > 0 || route.sev || route.cat || route.tipo || route.ano);
+        const facetsChanged =
+          route.lawId !== state.lei ||
+          route.sev !== state.sev ||
+          route.cat !== state.cat ||
+          route.tipo !== state.tipo ||
+          route.ano !== state.ano;
+        const needViewEnter = activeView !== "audit";
+        if (hasExplicitFacets && (needViewEnter || facetsChanged)) {{
+          state.q = "";
+          state.sev = route.sev;
+          state.cat = route.cat;
+          state.tipo = route.tipo;
+          state.ano = route.ano;
+          state.lei = route.lawId;
+          state.page = 1;
+        }}
+        if (needViewEnter) {{
+          setView("audit");
+          render();
+        }} else if (hasExplicitFacets && facetsChanged) {{
+          render();
+        }}
+        if (DATA.catalog_count > 0) {{
+          const meta = linkedNormMeta.get(route.normaId);
+          const findingMeta = route.achadoId && meta ? meta.byFinding.get(route.achadoId) : null;
+          openLawModal(route.normaId, {{
+            fromCatalog: false,
+            findingId: route.achadoId,
+            fallbackTitle: (findingMeta && findingMeta.label) || (meta && meta.label) || "",
+            fallbackUrl: (findingMeta && findingMeta.url) || (meta && meta.url) || "",
+          }});
+        }}
+        return;
+      }}
+      const facetsMatchState =
+        route.lawId === state.lei &&
+        route.sev === state.sev &&
+        route.cat === state.cat &&
+        route.tipo === state.tipo &&
+        route.ano === state.ano;
+      if (activeView === "audit" && facetsMatchState && closeModalForRoute()) {{
+        const cleaned = buildAuditHash({{
+          lawId: route.lawId,
+          sev: route.sev,
+          cat: route.cat,
+          tipo: route.tipo,
+          ano: route.ano,
+        }});
+        if (route.hasQuery && String(hash || "") !== cleaned) {{
+          history.replaceState(null, "", cleaned);
+        }}
+        return;
+      }}
       if (route.lawId > 0) {{
         state.q = "";
         state.sev = route.sev;
@@ -4717,16 +5195,19 @@ def generate_site(
         const body = document.getElementById("modal-body");
         if (body) body.setAttribute("aria-busy", "false");
         const hash = String(location.hash || "");
-        if (hash.startsWith("#auditoria?") && new URLSearchParams(hash.slice("#auditoria?".length)).has("trecho")) {{
-          const cleaned = buildAuditHash({{
-            lawId: state.lei,
-            sev: state.sev,
-            cat: state.cat,
-            tipo: state.tipo,
-            ano: state.ano,
-          }});
-          if (hash !== cleaned) {{
-            history.replaceState(null, "", cleaned);
+        if (hash.startsWith("#auditoria?")) {{
+          const params = new URLSearchParams(hash.slice("#auditoria?".length));
+          if (params.has("trecho") || params.has("norma") || params.has("achado")) {{
+            const cleaned = buildAuditHash({{
+              lawId: state.lei,
+              sev: state.sev,
+              cat: state.cat,
+              tipo: state.tipo,
+              ano: state.ano,
+            }});
+            if (hash !== cleaned) {{
+              history.replaceState(null, "", cleaned);
+            }}
           }}
         }}
       }}

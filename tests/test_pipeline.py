@@ -5,16 +5,19 @@ from __future__ import annotations
 import csv
 from dataclasses import asdict
 import hashlib
+from html.parser import HTMLParser
 import json
 import os
 import re
 import select
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import threading
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest import mock
 
@@ -44,6 +47,15 @@ from scripts.gen_lean import _render_module, generate_lean
 from scripts.gen_site import (
     CATEGORY_META,
     EVIDENCE_META,
+    SITE_DESCRIPTION,
+    SITE_NAME,
+    SITE_SOCIAL_IMAGE_ALT,
+    SITE_SOCIAL_IMAGE_HEIGHT,
+    SITE_SOCIAL_IMAGE_URL,
+    SITE_SOCIAL_IMAGE_WIDTH,
+    SITE_TITLE,
+    SITE_URL,
+    THEME_TOKENS,
     _compact_evidence,
     _evidence_snapshot_fingerprint,
     _fnv1a32,
@@ -2030,16 +2042,16 @@ III - terceiro.
             self.assertIn("O que é um achado?", home_html)
             self.assertIn("não decide se uma lei é válida ou inválida", home_html)
             self.assertIn("não substitui decisão judicial", home_html)
-            self.assertIn('id="home-cta-catalog" href="#catalogo"', home_html)
-            self.assertIn('id="home-cta-audit" href="#auditoria"', home_html)
+            self.assertIn('class="btn-primary" id="home-cta-audit" href="#auditoria"', home_html)
+            self.assertIn('class="btn-secondary" id="home-cta-catalog" href="#catalogo"', home_html)
             self.assertNotIn("BrLaw", home_html)
 
-            # Compact legislature ranking panel sits after #home-stats and before explanatory cards
+            # Unboxed legislature ranking slot sits after #home-stats and before explanatory sections
             idx_home_stats = home_html.index('id="home-stats"')
             idx_home_leg = home_html.index('id="home-legislature-panel"')
-            idx_home_grid = home_html.index('<section class="home-grid">')
+            idx_home_about = home_html.index('id="home-about"')
             self.assertLess(idx_home_stats, idx_home_leg)
-            self.assertLess(idx_home_leg, idx_home_grid)
+            self.assertLess(idx_home_leg, idx_home_about)
             self.assertIn("Achados por legislatura", home_html)
             self.assertIn('id="home-legislature-chart"', home_html)
             self.assertNotIn('id="home-legislature-metric-total"', home_html)
@@ -2050,10 +2062,22 @@ III - terceiro.
             self.assertNotIn("↗", home_html)
             self.assertNotIn("→", home_html)
 
-            # Glossary and methodology live once inside Home, not in Audit footer
+            # Glossary lives once inside a closed-by-default <details> in #home-explanations, not in Audit
             self.assertEqual(html.count('id="glossary"'), 1)
             self.assertIn('id="glossary"', home_html)
-            self.assertIn("O que significa cada categoria", home_html)
+            explanations_match = re.search(
+                r'<section[^>]*id="home-explanations"[^>]*>(.*?)</section>',
+                home_html,
+                re.S,
+            )
+            self.assertIsNotNone(explanations_match)
+            explanations_html = explanations_match.group(1)
+            details_match = re.search(r"<details\b([^>]*)>(.*?)</details>", explanations_html, re.S)
+            self.assertIsNotNone(details_match)
+            self.assertNotRegex(details_match.group(1), r"\bopen\b")
+            self.assertIn("<summary", details_match.group(2))
+            self.assertIn("O que significa cada categoria", details_match.group(2))
+            self.assertIn('id="glossary"', details_match.group(2))
             self.assertIn("LC 95/1998", home_html)
             self.assertIn("LC 107/2001", home_html)
             self.assertIn("LexML URN", home_html)
@@ -2322,6 +2346,83 @@ assert.equal(getEl("law-modal").open, false);
                     "url_norma": "https://example.org/norma/103",
                     "url_pdf": None,
                 },
+                {
+                    "urn": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2025-05-28;5585",
+                    "source_id": 11401,
+                    "tipo_sigla": "LO",
+                    "numero": "5585",
+                    "ano": 2025,
+                    "data": "2025-05-28",
+                    "ementa": "Norma somente metadados (origem/alvo iguais).",
+                    "url_norma": "https://example.org/norma/11401",
+                    "url_pdf": None,
+                },
+                {
+                    "urn": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2025-06-01;5586",
+                    "source_id": 11402,
+                    "tipo_sigla": "LO",
+                    "numero": "5586",
+                    "ano": 2025,
+                    "data": "2025-06-01",
+                    "ementa": "Norma alvo catalogada somente metadados.",
+                    "url_norma": "https://example.org/norma/11402",
+                    "url_pdf": None,
+                },
+                {
+                    "urn": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2025-06-02;5585",
+                    "source_id": 11403,
+                    "tipo_sigla": "LO",
+                    "numero": "5585",
+                    "ano": 2025,
+                    "data": "2025-06-02",
+                    "ementa": "Segunda LO 5585/2025 com source_id distinto.",
+                    "url_norma": "https://example.org/norma/11403",
+                    "url_pdf": None,
+                },
+                {
+                    "urn": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2025-07-01;9000",
+                    "source_id": 11404,
+                    "tipo_sigla": "LO",
+                    "numero": "9000",
+                    "ano": 2025,
+                    "data": "2025-07-01",
+                    "ementa": "Entrada ambígua A.",
+                    "url_norma": "https://example.org/norma/11404",
+                    "url_pdf": None,
+                },
+                {
+                    "urn": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2025-07-01;9000",
+                    "source_id": 11405,
+                    "tipo_sigla": "LO",
+                    "numero": "9000",
+                    "ano": 2025,
+                    "data": "2025-07-01",
+                    "ementa": "Entrada ambígua B.",
+                    "url_norma": "https://example.org/norma/11405",
+                    "url_pdf": None,
+                },
+                {
+                    "urn": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2025-07-02;9001",
+                    "source_id": 11406,
+                    "tipo_sigla": "LO",
+                    "numero": "9001",
+                    "ano": 2025,
+                    "data": "2025-07-02",
+                    "ementa": "URL compartilhada A.",
+                    "url_norma": "https://example.org/norma/shared",
+                    "url_pdf": None,
+                },
+                {
+                    "urn": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2025-07-03;9002",
+                    "source_id": 11407,
+                    "tipo_sigla": "LO",
+                    "numero": "9002",
+                    "ano": 2025,
+                    "data": "2025-07-03",
+                    "ementa": "URL compartilhada B.",
+                    "url_norma": "https://example.org/norma/shared",
+                    "url_pdf": None,
+                },
             ]
             (data_dir / "catalog.json").write_text(json.dumps(catalog), encoding="utf-8")
 
@@ -2473,15 +2574,128 @@ assert.equal(getEl("law-modal").open, false);
                         }
                     ],
                 },
+                {
+                    "id": "MCR-00060",
+                    "categoria": "publicacao_anterior_sancao",
+                    "grau": "certo",
+                    "urn_origem": catalog[3]["urn"],
+                    "norma_origem": "LO 5585/2025",
+                    "url_origem": catalog[3]["url_norma"],
+                    "urn_alvo": catalog[3]["urn"],
+                    "norma_alvo": "LO 5585/2025",
+                    "url_alvo": catalog[3]["url_norma"],
+                    "detalhe": "Publicação (20250526) anterior à sanção (20250528)",
+                    "trecho": '"data":"2025-05-28"; "data_publicacao":"2025-05-26"',
+                    "teorema": "pub_ant_00060",
+                    "evidencias": [
+                        {
+                            "papel": "metadado_sancao",
+                            "tipo_fonte": "catalogo_sapl",
+                            "source_id": 11401,
+                            "snapshot": "catalog.json?source_id=11401",
+                            "sha256": "0" * 64,
+                            "trecho_exato": '"data":"2025-05-28"',
+                            "inicio": 0,
+                            "fim": 18,
+                            "linha_inicio": 1,
+                            "linha_fim": 1,
+                            "ponteiro_json": "/data",
+                        }
+                    ],
+                },
+                {
+                    "id": "MCR-00061",
+                    "categoria": "remissao_norma_revogada",
+                    "grau": "certo",
+                    "urn_origem": catalog[0]["urn"],
+                    "norma_origem": "LO 101/2020",
+                    "url_origem": catalog[0]["url_norma"],
+                    "urn_alvo": catalog[4]["urn"],
+                    "norma_alvo": "LO 5586/2025",
+                    "url_alvo": catalog[4]["url_norma"],
+                    "detalhe": "Cross-law para alvo catalogado somente metadados.",
+                    "trecho": "LO 5586/2025",
+                    "teorema": "thm_61",
+                },
+                {
+                    "id": "MCR-00062",
+                    "categoria": "remissao_norma_revogada",
+                    "grau": "certo",
+                    "urn_origem": catalog[3]["urn"],
+                    "norma_origem": "LO 5585/2025",
+                    "url_origem": catalog[3]["url_norma"],
+                    "urn_alvo": catalog[5]["urn"],
+                    "norma_alvo": "LO 5585/2025",
+                    "url_alvo": catalog[5]["url_norma"],
+                    "detalhe": "Mesmo rótulo com source_id diferente não deve suprimir alvo.",
+                    "trecho": "LO 5585/2025",
+                    "teorema": "thm_62",
+                },
+                {
+                    "id": "MCR-00063",
+                    "categoria": "remissao_norma_revogada",
+                    "grau": "certo",
+                    "urn_origem": catalog[0]["urn"],
+                    "norma_origem": "LO 101/2020",
+                    "url_origem": catalog[0]["url_norma"],
+                    "urn_alvo": "urn:lex:br:external:999",
+                    "norma_alvo": "LO 999/1999",
+                    "url_alvo": "https://external.example.org/norma/999",
+                    "detalhe": "Alvo externo não catalogado.",
+                    "trecho": "LO 999/1999",
+                    "teorema": "thm_63",
+                },
+                {
+                    "id": "MCR-00064",
+                    "categoria": "remissao_norma_revogada",
+                    "grau": "certo",
+                    "urn_origem": catalog[0]["urn"],
+                    "norma_origem": "LO 101/2020",
+                    "url_origem": catalog[0]["url_norma"],
+                    "urn_alvo": "",
+                    "norma_alvo": "LO 888/1998",
+                    "url_alvo": "",
+                    "detalhe": "Alvo sem URL vira texto simples.",
+                    "trecho": "LO 888/1998",
+                    "teorema": "thm_64",
+                },
+                {
+                    "id": "MCR-00065",
+                    "categoria": "remissao_norma_revogada",
+                    "grau": "certo",
+                    "urn_origem": "",
+                    "norma_origem": "LO 5585/2025",
+                    "url_origem": catalog[3]["url_norma"],
+                    "urn_alvo": "urn:lex:br:missing:5586",
+                    "norma_alvo": "LO 5586/2025",
+                    "url_alvo": catalog[4]["url_norma"],
+                    "detalhe": "Fallback por url_norma exata única sem alterar origin_law_id.",
+                    "trecho": "fallback url",
+                    "teorema": "thm_65",
+                },
+                {
+                    "id": "MCR-00066",
+                    "categoria": "remissao_norma_revogada",
+                    "grau": "certo",
+                    "urn_origem": catalog[6]["urn"],
+                    "norma_origem": "LO 9000/2025",
+                    "url_origem": catalog[3]["url_norma"],
+                    "urn_alvo": "",
+                    "norma_alvo": "LO 9001/2025",
+                    "url_alvo": "https://example.org/norma/shared",
+                    "detalhe": "URN ambígua e URL compartilhada não devem resolver link IDs.",
+                    "trecho": "ambiguo",
+                    "teorema": "thm_66",
+                },
             ]
             (res_dir / "achados.json").write_text(json.dumps(achados), encoding="utf-8")
             (res_dir / "resumo.json").write_text(
                 json.dumps(
                     {
-                        "normas_no_catalogo": 3,
+                        "normas_no_catalogo": len(catalog),
                         "normas_com_texto": 3,
                         "normas_revogadas_detectadas": 0,
-                        "total_achados": 3,
+                        "total_achados": len(achados),
                         "revogadas": {},
                     }
                 ),
@@ -2491,6 +2705,8 @@ assert.equal(getEl("law-modal").open, false);
             out_html = docs_dir / "index.html"
             generate_site(res_dir, out_html, data_dir=data_dir)
             html = out_html.read_text(encoding="utf-8")
+            self.assertNotIn("↗", html)
+            self.assertNotIn("→", html)
 
             data_match = re.search(
                 r'<script id="law-data" type="application/json">(.*?)</script>', html, re.S
@@ -2500,6 +2716,19 @@ assert.equal(getEl("law-modal").open, false);
             self.assertIsNotNone(script_match)
 
             payload = json.loads(data_match.group(1))
+            rows_by_id = {row["id"]: row for row in payload["rows"]}
+            # Exact-URL fallback resolves link IDs without altering origin_law_id filters/counts
+            self.assertIsNone(rows_by_id["MCR-00065"]["origin_law_id"])
+            self.assertEqual(rows_by_id["MCR-00065"]["origin_link_id"], 11401)
+            self.assertEqual(rows_by_id["MCR-00065"]["target_link_id"], 11402)
+            # Ambiguous URN and shared catalog URL must not resolve
+            self.assertIsNone(rows_by_id["MCR-00066"]["origin_law_id"])
+            self.assertIsNone(rows_by_id["MCR-00066"]["origin_link_id"])
+            self.assertIsNone(rows_by_id["MCR-00066"]["target_link_id"])
+            # Laws catalog finding count for 11401 reflects only origin_law_id (MCR-00060, MCR-00062), not URL fallback MCR-00065
+            laws_parsed = json.loads((docs_dir / "laws.json").read_text(encoding="utf-8"))
+            laws_by_id = {law["id"]: law for law in laws_parsed}
+            self.assertEqual(laws_by_id[11401]["f"], 2)
             fp = payload["evidence_fingerprint"]
             laws_json = (docs_dir / "laws.json").read_text(encoding="utf-8")
             txt_2020_json = (docs_dir / "txt" / "2020.json").read_text(encoding="utf-8")
@@ -2533,6 +2762,7 @@ function makeNode(tagName, id = "") {{
     isConnected: true,
     focusCalls: 0,
     scrollCalls: [],
+    innerHTMLWrites: 0,
     parentElement: {{ clientWidth: 600 }},
     get className() {{ return Array.from(classes).join(" "); }},
     set className(v) {{
@@ -2549,10 +2779,12 @@ function makeNode(tagName, id = "") {{
     }},
     get innerHTML() {{ return _innerHTML; }},
     set innerHTML(v) {{
+      node.innerHTMLWrites++;
       node.children = [];
       _innerHTML = String(v ?? "");
       _text = _innerHTML;
     }},
+    contains() {{ return true; }},
     appendChild(child) {{
       if (child && child.nodeType === 11) {{
         for (const c of child.children) node.children.push(c);
@@ -2837,6 +3069,159 @@ releaseDigest();
 await pClosing;
 assert.equal(getEl("law-modal").open, false);
 assert.equal(getEl("modal-findings").hidden, true);
+
+// 9. Achados card norm anchors: native modal hash links (no target="_blank"), repeated-target suppression, external/plain fallbacks, zero arrows
+fireHash("#auditoria");
+const cardsHtml = getEl("tbody").innerHTML;
+assert.doesNotMatch(cardsHtml, /[↗→]/);
+// Metadata-only same-origin/target finding (11401): native hash href, no target=_blank, repeated target suppressed
+assert.match(
+  cardsHtml,
+  /<span class="finding-laws"><a href="#auditoria\\?norma=11401&amp;achado=MCR-00060" data-open-id="11401" data-finding-id="MCR-00060" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11401">LO 5585\\/2025<\\/a><\\/span>/
+);
+// Cross-law finding with cataloged metadata-only target (101 -> 11402): both native modal links, no target=_blank
+assert.match(
+  cardsHtml,
+  /<span class="finding-laws"><a href="#auditoria\\?norma=101&amp;achado=MCR-00061" data-open-id="101" data-finding-id="MCR-00061" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101">LO 101\\/2020<\\/a> para <a href="#auditoria\\?norma=11402&amp;achado=MCR-00061" data-open-id="11402" data-finding-id="MCR-00061" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11402">LO 5586\\/2025<\\/a><\\/span>/
+);
+// Same label but distinct catalog IDs (11401 -> 11403): target is NOT suppressed
+assert.match(
+  cardsHtml,
+  /<span class="finding-laws"><a href="#auditoria\\?norma=11401&amp;achado=MCR-00062" data-open-id="11401" data-finding-id="MCR-00062" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11401">LO 5585\\/2025<\\/a> para <a href="#auditoria\\?norma=11403&amp;achado=MCR-00062" data-open-id="11403" data-finding-id="MCR-00062" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11403">LO 5585\\/2025<\\/a><\\/span>/
+);
+// Truly unresolved external target keeps external href + target=_blank
+assert.match(
+  cardsHtml,
+  /<span class="finding-laws"><a href="#auditoria\\?norma=101&amp;achado=MCR-00063" data-open-id="101" data-finding-id="MCR-00063" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101">LO 101\\/2020<\\/a> para <a href="https:\\/\\/external\\.example\\.org\\/norma\\/999" target="_blank" rel="noopener">LO 999\\/1999<\\/a><\\/span>/
+);
+// Unresolved target with no URL renders plain text
+assert.match(
+  cardsHtml,
+  /<span class="finding-laws"><a href="#auditoria\\?norma=101&amp;achado=MCR-00064" data-open-id="101" data-finding-id="MCR-00064" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101">LO 101\\/2020<\\/a> para LO 888\\/1998<\\/span>/
+);
+// Exact-URL fallback resolves origin (11401) and target (11402) modal links
+assert.match(
+  cardsHtml,
+  /<span class="finding-laws"><a href="#auditoria\\?norma=11401&amp;achado=MCR-00065" data-open-id="11401" data-finding-id="MCR-00065" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11401">LO 5585\\/2025<\\/a> para <a href="#auditoria\\?norma=11402&amp;achado=MCR-00065" data-open-id="11402" data-finding-id="MCR-00065" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11402">LO 5586\\/2025<\\/a><\\/span>/
+);
+// Ambiguous URN and shared catalog URL fall back to external links (never guessed)
+assert.match(
+  cardsHtml,
+  /<span class="finding-laws"><a href="https:\\/\\/example\\.org\\/norma\\/11401" target="_blank" rel="noopener">LO 9000\\/2025<\\/a> para <a href="https:\\/\\/example\\.org\\/norma\\/shared" target="_blank" rel="noopener">LO 9001\\/2025<\\/a><\\/span>/
+);
+
+// 10. Plain click, in-place open preserving filters/page & #tbody, user close stripping norma/achado, Back, same-hash reopen, modified clicks, cold load, invalid IDs
+fireHash("#auditoria?sev=high");
+vm.runInContext('state.q = "5585"; state.page = 2;', ctx);
+const tbodyEl = getEl("tbody");
+const normHref = "#auditoria?norma=11401&achado=MCR-00060";
+const mockNormLink = makeNode("A", "norm-link-11401");
+mockNormLink.dataset = {{ openId: "11401", findingId: "MCR-00060", saplUrl: "https://example.org/norma/11401" }};
+mockNormLink.textContent = "LO 5585/2025";
+mockNormLink.setAttribute("href", normHref);
+mockNormLink.closest = (sel) => sel === "a[data-open-id]" ? mockNormLink : null;
+doc.activeElement = mockNormLink;
+
+function dispatchCardClick(overrides = {{}}) {{
+  const ev = {{
+    defaultPrevented: false,
+    button: 0,
+    metaKey: false,
+    ctrlKey: false,
+    shiftKey: false,
+    altKey: false,
+    target: mockNormLink,
+    currentTarget: tbodyEl,
+    preventDefault() {{ this.defaultPrevented = true; }},
+    ...overrides,
+  }};
+  tbodyEl.dispatchEvent("click", ev);
+  return ev;
+}}
+
+// Plain click with different hash lets native hash href navigate (defaultPrevented === false)
+const plainEv = dispatchCardClick();
+assert.equal(plainEv.defaultPrevented, false);
+
+// Browser navigates to hash in-place: #tbody must NOT be rewritten, filters/page preserved, modal opens for 11401
+const writesBeforeInPlace = tbodyEl.innerHTMLWrites;
+const htmlBeforeInPlace = tbodyEl.innerHTML;
+fireHash(normHref);
+await new Promise(r => setTimeout(r, 20));
+assert.equal(tbodyEl.innerHTMLWrites, writesBeforeInPlace, "in-place open must not replace #tbody");
+assert.equal(tbodyEl.innerHTML, htmlBeforeInPlace);
+assert.equal(vm.runInContext("state.sev", ctx), "high");
+assert.equal(vm.runInContext("state.q", ctx), "5585");
+assert.equal(vm.runInContext("state.page", ctx), 2);
+assert.equal(getEl("law-modal").open, true);
+assert.match(getEl("modal-title").textContent, /LO 5585\\/2025/);
+assert.equal(getEl("modal-sapl").href, "https://example.org/norma/11401");
+assert.match(body.textContent, /Texto não extraído/);
+
+// User close strips norma/achado preserving underlying audit facet (#auditoria?sev=high) and restores focus
+getEl("law-modal").close();
+await new Promise(r => setTimeout(r, 20));
+assert.equal(getEl("law-modal").open, false);
+assert.equal(locationObj.hash, "#auditoria?sev=high");
+assert.equal(vm.runInContext("state.page", ctx), 2);
+assert.equal(mockNormLink.focusCalls, 1);
+
+// Same-hash plain click intercepts to reopen; modified/middle clicks always keep native href semantics
+doc.activeElement = mockNormLink;
+locationObj.hash = normHref;
+assert.equal(dispatchCardClick({{ metaKey: true }}).defaultPrevented, false);
+assert.equal(dispatchCardClick({{ ctrlKey: true }}).defaultPrevented, false);
+assert.equal(dispatchCardClick({{ button: 1 }}).defaultPrevented, false);
+assert.equal(getEl("law-modal").open, false);
+const sameHashEv = dispatchCardClick();
+assert.equal(sameHashEv.defaultPrevented, true);
+await new Promise(r => setTimeout(r, 20));
+assert.equal(getEl("law-modal").open, true);
+
+// Browser Back from filtered page > 1 dismisses modal via route-close fencing without resetting page or rewriting #tbody, restoring focus to opener
+const writesBeforeBack = tbodyEl.innerHTMLWrites;
+const htmlBeforeBack = tbodyEl.innerHTML;
+const focusBeforeBack = mockNormLink.focusCalls;
+fireHash("#auditoria?sev=high");
+await new Promise(r => setTimeout(r, 20));
+assert.equal(getEl("law-modal").open, false);
+assert.equal(locationObj.hash, "#auditoria?sev=high");
+assert.equal(vm.runInContext("pendingRouteCloses", ctx), 0);
+assert.equal(vm.runInContext("state.sev", ctx), "high");
+assert.equal(vm.runInContext("state.q", ctx), "5585");
+assert.equal(vm.runInContext("state.page", ctx), 2);
+assert.equal(tbodyEl.innerHTMLWrites, writesBeforeBack, "Back to unchanged audit facets must not rewrite #tbody");
+assert.equal(tbodyEl.innerHTML, htmlBeforeBack, "Back to unchanged audit facets must keep card DOM intact");
+assert.equal(mockNormLink.focusCalls, focusBeforeBack + 1, "Back dismissal must return focus to opener");
+
+// Cold load from #inicio enters #auditoria first and opens cataloged metadata-only target modal (11402)
+fireHash("#inicio");
+assert.equal(vm.runInContext("activeView", ctx), "home");
+fireHash("#auditoria?sev=high&norma=11402&achado=MCR-00061");
+await new Promise(r => setTimeout(r, 20));
+assert.equal(vm.runInContext("activeView", ctx), "audit");
+assert.equal(vm.runInContext("state.sev", ctx), "high");
+assert.equal(getEl("law-modal").open, true);
+assert.match(getEl("modal-title").textContent, /LO 5586\\/2025/);
+getEl("law-modal").close();
+await new Promise(r => setTimeout(r, 20));
+assert.equal(locationObj.hash, "#auditoria?sev=high");
+
+// Invalid norma IDs are rejected without opening modal or fetching
+const fetchesBeforeInvalid = fetchLog.length;
+for (const badHash of [
+  "#auditoria?norma=0",
+  "#auditoria?norma=-1",
+  "#auditoria?norma=abc",
+  "#auditoria?norma=999999",
+  "#auditoria?norma=9007199254740992",
+]) {{
+  fireHash(badHash);
+  await new Promise(r => setTimeout(r, 10));
+  assert.equal(getEl("law-modal").open, false, `bad hash must not open modal: ${{badHash}}`);
+  assert.equal(fetchLog.length, fetchesBeforeInvalid, `bad hash must not fetch: ${{badHash}}`);
+  assert.equal(locationObj.hash, "#auditoria");
+}}
 """,
                 encoding="utf-8",
             )
@@ -2907,10 +3292,6 @@ assert.equal(getEl("modal-findings").hidden, true);
             stats_css = re.search(r"\.stats\s*\{([^}]*)\}", html)
             self.assertIsNotNone(stats_css)
             self.assertIn("align-items: stretch;", stats_css.group(1))
-
-            home_grid_css = re.search(r"\.home-grid\s*\{([^}]*)\}", html)
-            self.assertIsNotNone(home_grid_css)
-            self.assertIn("align-items: stretch;", home_grid_css.group(1))
 
             media_960 = re.search(r"@media\s*\(max-width:\s*960px\)\s*\{(.*?)\n    \}", html, re.S)
             self.assertIsNotNone(media_960)
@@ -3416,15 +3797,41 @@ const plain = v => JSON.parse(JSON.stringify(v));
             self.assertIn('<div class="findings-list" id="tbody"></div>', html)
             self.assertRegex(
                 css,
-                r"\.evidence-list\s*\{[^}]*grid-template-columns:\s*repeat\(auto-fit,\s*minmax\(min\(100%,\s*260px\),\s*1fr\)\);",
+                r"\.evidence-list\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);[^}]*gap:\s*10px;",
             )
+            self.assertNotRegex(css, r"\.evidence-list\s*\{[^}]*auto-fit")
             self.assertRegex(css, r"\.evidence-item\s*\{[^}]*min-width:\s*0;")
             self.assertIn('<tr class="law-row" data-open-id=', html)
 
-            # Home KPI strip and always-visible explanations panel
+            # Editorial landing hero: unboxed, fluid headline, 44px CTAs, flattened Home stats
+            home_hero_css = re.search(r"\.home-hero\s*\{([^}]*)\}", css)
+            self.assertIsNotNone(home_hero_css)
+            self.assertNotIn("background:", home_hero_css.group(1))
+            self.assertNotIn("border:", home_hero_css.group(1))
+            self.assertNotIn("border-radius:", home_hero_css.group(1))
+            self.assertRegex(css, r"\.home-hero\s+h1\s*\{[^}]*font-size:\s*clamp\(")
+            self.assertRegex(css, r"\.btn-primary,\s*\.btn-secondary\s*\{[^}]*min-height:\s*44px;")
             self.assertIn('id="home-stats"', html)
-            self.assertIn('<section class="panel" id="home-explanations">', html)
-            self.assertNotIn('<details class="home-details"', html)
+            home_stat_css = re.search(r"#home-stats\s+\.stat\s*\{([^}]*)\}", css)
+            self.assertIsNotNone(home_stat_css)
+            self.assertIn("background: transparent;", home_stat_css.group(1))
+            self.assertIn("border: none;", home_stat_css.group(1))
+            self.assertIn("border-radius: 0;", home_stat_css.group(1))
+
+            # Unboxed Home legislature slot and explanations with closed-by-default 1-column glossary
+            self.assertIn('<section class="home-legislature" id="home-legislature-panel"', html)
+            self.assertIn('<section class="home-explanations" id="home-explanations"', html)
+            self.assertNotIn('<section class="home-grid">', html)
+            self.assertIn('<details class="glossary-disclosure" id="home-glossary-disclosure">', html)
+            glossary_css = re.search(r"\.glossary\s*\{([^}]*)\}", css)
+            glossary_list_css = re.search(r"\.glossary-list\s*\{([^}]*)\}", css)
+            self.assertIsNotNone(glossary_css)
+            self.assertIsNotNone(glossary_list_css)
+            self.assertNotIn("grid-template-columns", glossary_css.group(1))
+            self.assertNotIn("grid-template-columns", glossary_list_css.group(1))
+            self.assertIn("max-width: 68ch;", glossary_css.group(1))
+            self.assertIn("flex-direction: column;", glossary_list_css.group(1))
+            self.assertIn("Nenhuma categoria registrada na auditoria atual.", html)
 
             # Consistent dropdown toolbars above tables in both Auditoria and Catálogo
             for el_id in ("audit-cat", "audit-sev", "audit-tipo", "audit-ano", "q", "law-tema", "law-tipo", "law-ano", "law-status", "law-q"):
@@ -3731,17 +4138,81 @@ function runApp(opts = {{}}) {{
   assert.equal(targets[3].textContent, "105");
 }}
 
-// 3. Auditoria dropdown filters, pagination reset (>100 rows), chips, clear-all, deep links, and search isolation
+// 3. Auditoria dropdown filters, pagination (10/page), chips, clear-all, deep links, and search isolation
 {{
   const app = runApp({{ hash: "#auditoria" }});
   const catSel = app.getEl("audit-cat");
   const tipoSel = app.getEl("audit-tipo");
   const anoSel = app.getEl("audit-ano");
+  const renderedFindingIds = () =>
+    Array.from(
+      app.getEl("tbody").innerHTML.matchAll(/<span class="finding-id num">([^<]+)<\\/span>/g),
+      m => m[1]
+    );
+  const allAuditIds = Array.from(app.evalExpr("filteredRows().map(r => r.id)"));
+  assert.equal(new Set(allAuditIds).size, 105);
   assert.match(catSel.innerHTML, /remissao_norma_revogada/);
   assert.match(tipoSel.innerHTML, /LO/);
   assert.match(anoSel.innerHTML, /2020/);
 
-  // Advance to page 2 (105 rows -> 2 pages)
+  // Initial page 1 (105 rows -> 11 pages at 10/page)
+  assert.equal(app.evalExpr("PAGE_SIZE"), 10);
+  assert.equal(app.evalExpr("state.page"), 1);
+  assert.deepEqual(renderedFindingIds(), allAuditIds.slice(0, 10));
+  assert.equal(app.getEl("page-info").textContent, "Página 1 / 11");
+  assert.equal(app.getEl("prev-btn").disabled, true);
+  assert.equal(app.getEl("next-btn").disabled, false);
+  assert.equal(app.sandbox.location.hash, "#auditoria");
+
+  // Advance to page 2 (105 rows -> 11 pages at 10/page) without changing hash
+  app.getEl("next-btn").dispatchEvent("click");
+  assert.equal(app.evalExpr("state.page"), 2);
+  assert.deepEqual(renderedFindingIds(), allAuditIds.slice(10, 20));
+  assert.equal(app.getEl("page-info").textContent, "Página 2 / 11");
+  assert.equal(app.getEl("prev-btn").disabled, false);
+  assert.equal(app.getEl("next-btn").disabled, false);
+  assert.equal(app.sandbox.location.hash, "#auditoria");
+
+  // Previous button returns to page 1 without changing hash
+  app.getEl("prev-btn").dispatchEvent("click");
+  assert.equal(app.evalExpr("state.page"), 1);
+  assert.deepEqual(renderedFindingIds(), allAuditIds.slice(0, 10));
+  assert.equal(app.getEl("page-info").textContent, "Página 1 / 11");
+  assert.equal(app.getEl("prev-btn").disabled, true);
+  assert.equal(app.getEl("next-btn").disabled, false);
+  assert.equal(app.sandbox.location.hash, "#auditoria");
+
+  // Advance to last partial page (page 11 -> 5 rows)
+  for (let p = 1; p < 11; p++) app.getEl("next-btn").dispatchEvent("click");
+  assert.equal(app.evalExpr("state.page"), 11);
+  assert.deepEqual(renderedFindingIds(), allAuditIds.slice(100, 105));
+  assert.equal(app.getEl("page-info").textContent, "Página 11 / 11");
+  assert.equal(app.getEl("prev-btn").disabled, false);
+  assert.equal(app.getEl("next-btn").disabled, true);
+  assert.equal(app.sandbox.location.hash, "#auditoria");
+
+  // From page 2, applying a filter with >10 remaining matches (53 LO rows -> 6 pages) resets page to 1
+  app.evalExpr("state.page = 2; renderTable();");
+  assert.equal(app.evalExpr("state.page"), 2);
+  tipoSel.value = "LO";
+  tipoSel.dispatchEvent("change", {{ target: tipoSel }});
+  assert.equal(app.evalExpr("state.page"), 1);
+  assert.deepEqual(renderedFindingIds(), Array.from(app.evalExpr("filteredRows().slice(0, 10).map(r => r.id)")));
+  assert.equal(app.getEl("page-info").textContent, "Página 1 / 6");
+  assert.equal(app.getEl("prev-btn").disabled, true);
+  assert.equal(app.getEl("next-btn").disabled, false);
+
+  // Empty page renders 0 cards, Página 1 / 1, and disables both pager buttons
+  app.getEl("q").value = "sem-correspondencia-xyz";
+  app.getEl("q").dispatchEvent("input", {{ target: app.getEl("q") }});
+  assert.deepEqual(renderedFindingIds(), []);
+  assert.match(app.getEl("tbody").innerHTML, /Nenhum achado encontrado/);
+  assert.equal(app.getEl("page-info").textContent, "Página 1 / 1");
+  assert.equal(app.getEl("prev-btn").disabled, true);
+  assert.equal(app.getEl("next-btn").disabled, true);
+
+  // Reset filters and advance to page 2 before testing category filter reset
+  app.getEl("clear-all").dispatchEvent("click");
   app.getEl("next-btn").dispatchEvent("click");
   assert.equal(app.evalExpr("state.page"), 2);
 
@@ -3887,6 +4358,93 @@ function runApp(opts = {{}}) {{
   await new Promise(r => setImmediate(r));
   assert.equal(app.evalExpr("catState.ftError"), false);
   assert.equal(app.evalExpr("catState.ftIds.has(2)"), true);
+}}
+
+// 5. Catálogo pagination (10/page): full, partial, empty, disabled states, unchanged hash, and filter reset with >10 matches
+{{
+  const laws25 = Array.from({{ length: 25 }}, (_, idx) => ({{
+    id: idx + 1,
+    t: idx < 15 ? "LO" : "LC",
+    n: String(100 + idx),
+    y: idx < 15 ? 2020 : 2021,
+    d: `${{idx < 15 ? 2020 : 2021}}-01-${{String((idx % 28) + 1).padStart(2, "0")}}`,
+    e: `Ementa lei ${{idx + 1}}`,
+    c: idx < 15 ? "tributos" : "obras",
+    r: false,
+    f: 0,
+    x: 1,
+    u: `https://example.org/${{idx + 1}}`,
+  }}));
+  const fetchMock = async url => {{
+    if (url === "laws.json") return {{ ok: true, json: async () => laws25 }};
+    throw new Error(`unexpected fetch: ${{url}}`);
+  }};
+  const app = runApp({{ hash: "#catalogo", fetch: fetchMock }});
+  await new Promise(r => setImmediate(r));
+
+  const renderedLawIds = () =>
+    Array.from(
+      app.getEl("law-tbody").innerHTML.matchAll(/<tr class="law-row" data-open-id="(\\d+)">/g),
+      m => Number(m[1])
+    );
+  assert.equal(app.evalExpr("catState.pageSize"), undefined);
+
+  // Page 1 of 3 (10 rows: IDs 1..10)
+  assert.equal(app.evalExpr("catState.page"), 1);
+  assert.deepEqual(renderedLawIds(), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.equal(app.getEl("law-page-info").textContent, "Página 1 / 3");
+  assert.equal(app.getEl("law-prev-btn").disabled, true);
+  assert.equal(app.getEl("law-next-btn").disabled, false);
+  assert.equal(app.sandbox.location.hash, "#catalogo");
+
+  // Page 2 of 3 (10 rows: IDs 11..20), hash unchanged
+  app.getEl("law-next-btn").dispatchEvent("click");
+  assert.equal(app.evalExpr("catState.page"), 2);
+  assert.deepEqual(renderedLawIds(), [11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+  assert.equal(app.getEl("law-page-info").textContent, "Página 2 / 3");
+  assert.equal(app.getEl("law-prev-btn").disabled, false);
+  assert.equal(app.getEl("law-next-btn").disabled, false);
+  assert.equal(app.sandbox.location.hash, "#catalogo");
+
+  // Page 3 of 3 (last partial page -> 5 rows: IDs 21..25), hash unchanged
+  app.getEl("law-next-btn").dispatchEvent("click");
+  assert.equal(app.evalExpr("catState.page"), 3);
+  assert.deepEqual(renderedLawIds(), [21, 22, 23, 24, 25]);
+  assert.equal(app.getEl("law-page-info").textContent, "Página 3 / 3");
+  assert.equal(app.getEl("law-prev-btn").disabled, false);
+  assert.equal(app.getEl("law-next-btn").disabled, true);
+  assert.equal(app.sandbox.location.hash, "#catalogo");
+
+  // Previous button returns to page 2 (IDs 11..20) without changing hash
+  app.getEl("law-prev-btn").dispatchEvent("click");
+  assert.equal(app.evalExpr("catState.page"), 2);
+  assert.deepEqual(renderedLawIds(), [11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+  assert.equal(app.getEl("law-page-info").textContent, "Página 2 / 3");
+  assert.equal(app.getEl("law-prev-btn").disabled, false);
+  assert.equal(app.getEl("law-next-btn").disabled, false);
+  assert.equal(app.sandbox.location.hash, "#catalogo");
+
+  // Filter from page 2 with >10 remaining matches (15 LO laws -> 2 pages) resets to page 1
+  const lawTipo = app.getEl("law-tipo");
+  lawTipo.value = "LO";
+  lawTipo.dispatchEvent("change", {{ target: lawTipo }});
+  assert.equal(app.evalExpr("catState.page"), 1);
+  assert.deepEqual(renderedLawIds(), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.equal(app.getEl("law-page-info").textContent, "Página 1 / 2");
+  assert.equal(app.getEl("law-prev-btn").disabled, true);
+  assert.equal(app.getEl("law-next-btn").disabled, false);
+  assert.equal(app.sandbox.location.hash, "#catalogo");
+
+  // Empty page renders 0 rows, Página 1 / 1, and disables both buttons
+  const lawStatus = app.getEl("law-status");
+  lawStatus.value = "revogada";
+  lawStatus.dispatchEvent("change", {{ target: lawStatus }});
+  assert.equal(app.evalExpr("catState.page"), 1);
+  assert.deepEqual(renderedLawIds(), []);
+  assert.match(app.getEl("law-tbody").innerHTML, /Nenhuma lei encontrada/);
+  assert.equal(app.getEl("law-page-info").textContent, "Página 1 / 1");
+  assert.equal(app.getEl("law-prev-btn").disabled, true);
+  assert.equal(app.getEl("law-next-btn").disabled, true);
 }}
 """,
                 encoding="utf-8",
@@ -4101,12 +4659,12 @@ const sandbox = {{
 const ctx = vm.createContext(sandbox);
 vm.runInContext({json.dumps(script_match.group(1))}, ctx);
 
-// 1. Audit origin/target separator has no → and preserves distinct origin and target links
+// 1. Audit origin/target separator has no → and uses modal hash link for cataloged origin while keeping external link for unresolved target
 const auditHtml = getEl("tbody").innerHTML;
 assert.doesNotMatch(auditHtml, /→/);
 assert.match(
   auditHtml,
-  /<a href="https:\\/\\/example\\.org\\/norma\\/101"[^>]*>LO 100\\/2020<\\/a> para <a href="https:\\/\\/example\\.org\\/norma\\/10"[^>]*>LO 10\\/2010<\\/a>/
+  /<a href="#auditoria\\?norma=101&amp;achado=MCR-00001" data-open-id="101" data-finding-id="MCR-00001" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101">LO 100\\/2020<\\/a> para <a href="https:\\/\\/example\\.org\\/norma\\/10" target="_blank" rel="noopener">LO 10\\/2010<\\/a>/
 );
 
 // 2. Catálogo renders NORMA anchor with catalog-law-link class
@@ -6494,7 +7052,7 @@ class TestCatalogDateNumeralsAndDashboard(unittest.TestCase):
             ]
             (data_dir / "catalog.json").write_text(json.dumps(catalogo), encoding="utf-8")
 
-            # Build 105 findings across high, med, low so pagination has 2 pages
+            # Build 105 findings across high, med, low across multiple pages
             achados = []
             for i in range(1, 106):
                 if i <= 36:
@@ -7439,12 +7997,12 @@ class TestLegislatureRankings(unittest.TestCase):
             self.assertLess(leg_idx, findings_idx)
             self.assertEqual(len(re.findall(r'class="nav-link(?:\s|")', html)), 3)
 
-            # Home panel placement: between #home-stats and .home-grid
+            # Home panel placement: between #home-stats and #home-about
             home_stats_idx = html.index('id="home-stats"')
             home_leg_idx = html.index('id="home-legislature-panel"')
-            home_grid_idx = html.index('<section class="home-grid">')
+            home_about_idx = html.index('id="home-about"')
             self.assertLess(home_stats_idx, home_leg_idx)
-            self.assertLess(home_leg_idx, home_grid_idx)
+            self.assertLess(home_leg_idx, home_about_idx)
 
             home_section_match = re.search(
                 r'<main class="content" id="view-home">(.*?)</main>',
@@ -7810,6 +8368,158 @@ assert.ok(fallback.getEl("home-legislature-chart").innerHTML.includes("Marcio Ra
                 )
                 res = subprocess.run([node, str(probe)], capture_output=True, text=True)
                 self.assertEqual(res.returncode, 0, f"node probe failed:\n{res.stdout}\n{res.stderr}")
+
+
+class _HeadParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.html_lang: str | None = None
+        self.in_head = False
+        self.in_title = False
+        self.titles: list[str] = []
+        self._title_chunks: list[str] = []
+        self.metas: list[dict[str, str | None]] = []
+        self.links: list[dict[str, str | None]] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attr_map = dict(attrs)
+        if tag == "html":
+            self.html_lang = attr_map.get("lang")
+        elif tag == "head":
+            self.in_head = True
+        elif self.in_head:
+            if tag == "title":
+                self.in_title = True
+                self._title_chunks = []
+            elif tag == "meta":
+                self.metas.append(attr_map)
+            elif tag == "link":
+                self.links.append(attr_map)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "head":
+            self.in_head = False
+        elif tag == "title" and self.in_title:
+            self.in_title = False
+            self.titles.append("".join(self._title_chunks))
+
+    def handle_data(self, data: str) -> None:
+        if self.in_title:
+            self._title_chunks.append(data)
+
+
+class TestSiteSocialMetaTags(unittest.TestCase):
+    def test_generated_head_social_and_seo_meta_tags(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            res_dir = root / "resultados"
+            res_dir.mkdir()
+            (res_dir / "achados.json").write_text("[]", encoding="utf-8")
+            (res_dir / "resumo.json").write_text(
+                json.dumps({"total_achados": 0, "por_categoria": {}, "por_grau": {}}),
+                encoding="utf-8",
+            )
+            out_html = root / "docs" / "index.html"
+            generate_site(res_dir, out_html, data_dir=root / "missing-data")
+
+            parser = _HeadParser()
+            parser.feed(out_html.read_text(encoding="utf-8"))
+
+        self.assertEqual(parser.html_lang, "pt-BR")
+        self.assertEqual(parser.titles, [SITE_TITLE])
+
+        charset_metas = [m for m in parser.metas if "charset" in m]
+        self.assertEqual(len(charset_metas), 1)
+        self.assertEqual(charset_metas[0]["charset"], "utf-8")
+
+        by_name: dict[str, list[dict[str, str | None]]] = {}
+        by_prop: dict[str, list[dict[str, str | None]]] = {}
+        for m in parser.metas:
+            if m.get("name"):
+                by_name.setdefault(m["name"], []).append(m)
+            if m.get("property"):
+                by_prop.setdefault(m["property"], []).append(m)
+
+        self.assertEqual(len(by_name.get("viewport", [])), 1)
+        self.assertEqual(by_name.get("description"), [{"name": "description", "content": SITE_DESCRIPTION}])
+
+        expected_light_bg, expected_dark_bg = THEME_TOKENS["--bg"]
+        self.assertEqual(expected_light_bg, "#FCF9F3")
+        self.assertEqual(expected_dark_bg, "#10100F")
+        theme_colors = by_name.get("theme-color", [])
+        self.assertEqual(len(theme_colors), 2)
+        theme_by_media = {m.get("media"): m.get("content") for m in theme_colors}
+        self.assertEqual(
+            theme_by_media,
+            {
+                "(prefers-color-scheme: light)": expected_light_bg,
+                "(prefers-color-scheme: dark)": expected_dark_bg,
+            },
+        )
+
+        canonicals = [lnk for lnk in parser.links if lnk.get("rel") == "canonical"]
+        self.assertEqual(canonicals, [{"rel": "canonical", "href": SITE_URL}])
+        self.assertEqual(SITE_URL, "https://mcr.lean.caarlos0.dev/")
+
+        icons = [lnk for lnk in parser.links if lnk.get("rel") == "icon"]
+        self.assertEqual(icons, [{"rel": "icon", "href": "./favicon.svg", "type": "image/svg+xml"}])
+
+        expected_og = {
+            "og:type": "website",
+            "og:site_name": SITE_NAME,
+            "og:locale": "pt_BR",
+            "og:title": SITE_TITLE,
+            "og:description": SITE_DESCRIPTION,
+            "og:url": SITE_URL,
+            "og:image": SITE_SOCIAL_IMAGE_URL,
+            "og:image:type": "image/png",
+            "og:image:width": str(SITE_SOCIAL_IMAGE_WIDTH),
+            "og:image:height": str(SITE_SOCIAL_IMAGE_HEIGHT),
+            "og:image:alt": SITE_SOCIAL_IMAGE_ALT,
+        }
+        self.assertEqual(set(by_prop.keys()), set(expected_og.keys()))
+        for prop, expected_val in expected_og.items():
+            self.assertEqual(len(by_prop[prop]), 1, f"duplicate {prop}")
+            self.assertEqual(by_prop[prop][0].get("content"), expected_val)
+
+        expected_twitter = {
+            "twitter:card": "summary_large_image",
+            "twitter:title": SITE_TITLE,
+            "twitter:description": SITE_DESCRIPTION,
+            "twitter:image": SITE_SOCIAL_IMAGE_URL,
+            "twitter:image:alt": SITE_SOCIAL_IMAGE_ALT,
+        }
+        twitter_keys = {k for k in by_name if k.startswith("twitter:")}
+        self.assertEqual(twitter_keys, set(expected_twitter.keys()))
+        self.assertNotIn("twitter:site", by_name)
+        self.assertNotIn("twitter:creator", by_name)
+        for name, expected_val in expected_twitter.items():
+            self.assertEqual(len(by_name[name]), 1, f"duplicate {name}")
+            self.assertEqual(by_name[name][0].get("content"), expected_val)
+
+        for value in [SITE_TITLE, SITE_NAME, SITE_DESCRIPTION, SITE_SOCIAL_IMAGE_ALT]:
+            self.assertNotIn("↗", value)
+            self.assertNotIn("→", value)
+
+    def test_social_card_png_and_favicon_svg_assets(self) -> None:
+        repo_root = Path(__file__).resolve().parent.parent
+
+        png_path = repo_root / "docs" / "social-card.png"
+        self.assertTrue(png_path.is_file(), f"missing {png_path}")
+        raw = png_path.read_bytes()
+        self.assertEqual(raw[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertEqual(raw[12:16], b"IHDR")
+        width, height = struct.unpack(">II", raw[16:24])
+        self.assertEqual((width, height), (SITE_SOCIAL_IMAGE_WIDTH, SITE_SOCIAL_IMAGE_HEIGHT))
+        self.assertEqual((width, height), (1200, 630))
+
+        svg_path = repo_root / "docs" / "favicon.svg"
+        self.assertTrue(svg_path.is_file(), f"missing {svg_path}")
+        svg_text = svg_path.read_text(encoding="utf-8")
+        self.assertNotIn("↗", svg_text)
+        self.assertNotIn("→", svg_text)
+        root_el = ET.fromstring(svg_text)
+        self.assertTrue(root_el.tag.endswith("}svg") or root_el.tag == "svg")
 
 
 if __name__ == "__main__":
