@@ -5,7 +5,12 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from scripts.analyze import decode_written_date_strict
+from scripts.analyze import (
+    LC95_EFFECTIVE_DATE,
+    decode_lc95_article_heading_strict,
+    decode_sanction_date_strict,
+    decode_written_date_strict,
+)
 
 
 def _dtree(nums: list[int]) -> str:
@@ -103,23 +108,85 @@ def _validate_item_evidence(item: dict) -> tuple[str, list[dict]]:
         raise ValueError(f"Unsupported extracao mode for {item_id}: {extracao!r}")
     if extracao == "verificada_no_kernel":
         cat = item.get("categoria")
-        if cat != "data_impossivel":
+        if cat == "data_impossivel":
+            if not evidencias:
+                raise ValueError(f"Verified claim {item_id} is missing source evidence")
+            ev0 = evidencias[0]
+            quote = str(ev0.get("trecho_exato") or "")
+            digest = str(ev0.get("sha256") or "")
+            if not quote or not digest:
+                raise ValueError(f"Verified claim {item_id} has incomplete source evidence")
+            payload = item["payload"]
+            expected = (int(payload["dia"]), int(payload["mes"]), int(payload["ano"]))
+            decoded = decode_written_date_strict(quote)
+            if decoded != expected:
+                raise ValueError(
+                    f"Verified claim {item_id} source quote {quote!r} decodes to {decoded}, expected {expected}"
+                )
+        elif cat == "formatacao_artigo_lc95":
+            if len(evidencias) != 2:
+                raise ValueError(
+                    f"Verified claim {item_id} requires exactly 2 evidence records, got {len(evidencias)}"
+                )
+            art_ev, data_ev = evidencias[0], evidencias[1]
+            if art_ev.get("papel") != "artigo_formatacao" or art_ev.get("tipo_fonte") != "texto_extraido":
+                raise ValueError(f"Verified claim {item_id} has invalid heading evidence role/type")
+            if (
+                data_ev.get("papel") != "metadado_sancao"
+                or data_ev.get("tipo_fonte") != "catalogo_sapl"
+                or data_ev.get("ponteiro_json") != "/data"
+            ):
+                raise ValueError(f"Verified claim {item_id} has invalid sanction metadata evidence")
+            art_quote = str(art_ev.get("trecho_exato") or "")
+            art_digest = str(art_ev.get("sha256") or "")
+            art_urn = str(art_ev.get("urn") or "")
+            data_quote = str(data_ev.get("trecho_exato") or "")
+            data_digest = str(data_ev.get("sha256") or "")
+            data_urn = str(data_ev.get("urn") or "")
+            if not art_quote or not art_digest or not art_urn or not data_quote or not data_digest or not data_urn:
+                raise ValueError(f"Verified claim {item_id} has incomplete source evidence")
+            art_sid = art_ev.get("source_id")
+            data_sid = data_ev.get("source_id")
+            if type(art_sid) is not int or type(data_sid) is not int or art_sid != data_sid or art_urn != data_urn:
+                raise ValueError(f"Verified claim {item_id} has mismatched source identity across evidence records")
+            payload = item.get("payload")
+            if not isinstance(payload, dict):
+                raise ValueError(f"Verified claim {item_id} has invalid payload")
+            numero = payload.get("numero")
+            usa_prefixo_art = payload.get("usa_prefixo_art")
+            usa_ordinal = payload.get("usa_ordinal")
+            data_sancao = payload.get("data_sancao")
+            if (
+                type(numero) is not int
+                or numero <= 0
+                or type(usa_prefixo_art) is not bool
+                or type(usa_ordinal) is not bool
+                or type(data_sancao) is not int
+            ):
+                raise ValueError(f"Verified claim {item_id} has invalid payload types")
+            decoded_head = decode_lc95_article_heading_strict(art_quote)
+            expected_head = (numero, usa_prefixo_art, usa_ordinal)
+            if decoded_head != expected_head:
+                raise ValueError(
+                    f"Verified claim {item_id} heading quote {art_quote!r} decodes to {decoded_head}, expected {expected_head}"
+                )
+            decoded_sancao = decode_sanction_date_strict(data_quote)
+            if decoded_sancao != data_sancao:
+                raise ValueError(
+                    f"Verified claim {item_id} sanction quote {data_quote!r} decodes to {decoded_sancao}, expected {data_sancao}"
+                )
+            if data_sancao < LC95_EFFECTIVE_DATE:
+                raise ValueError(
+                    f"Verified claim {item_id} sanction date {data_sancao} precedes LC 95 cutoff {LC95_EFFECTIVE_DATE}"
+                )
+            valid_fmt = usa_prefixo_art and ((numero <= 9 and usa_ordinal) or (numero >= 10 and not usa_ordinal))
+            if valid_fmt:
+                raise ValueError(
+                    f"Verified claim {item_id} payload {expected_head} does not violate LC 95 article formatting"
+                )
+        else:
             raise ValueError(
                 f"Category {cat!r} cannot use extracao='verificada_no_kernel' ({item_id})"
-            )
-        if not evidencias:
-            raise ValueError(f"Verified claim {item_id} is missing source evidence")
-        ev0 = evidencias[0]
-        quote = str(ev0.get("trecho_exato") or "")
-        digest = str(ev0.get("sha256") or "")
-        if not quote or not digest:
-            raise ValueError(f"Verified claim {item_id} has incomplete source evidence")
-        payload = item["payload"]
-        expected = (int(payload["dia"]), int(payload["mes"]), int(payload["ano"]))
-        decoded = decode_written_date_strict(quote)
-        if decoded != expected:
-            raise ValueError(
-                f"Verified claim {item_id} source quote {quote!r} decodes to {decoded}, expected {expected}"
             )
     return extracao, evidencias
 
@@ -142,8 +209,9 @@ def _render_module(
         "",
         "Arquivo gerado automaticamente por `scripts/gen_lean.py`.",
         "Cada achado gera uma proposição para checagem pelo kernel (`decide +kernel`),",
-        "distinguindo decodificação verificada no kernel (`DataExtraidaConfere`) de",
-        "regras sobre dados extraídos sem prova da extração (`RegraSobreDadosExtraidos`).",
+        "distinguindo decodificação verificada no kernel (`DataExtraidaConfere`,",
+        "`ArtigoFormatacaoLC95Confere`) de regras sobre dados extraídos sem prova",
+        "da extração (`RegraSobreDadosExtraidos`).",
         "-/",
         f"namespace BrLaw.Achados.{mod}",
         "",
@@ -170,6 +238,19 @@ def _render_module(
             lines.append(
                 f"theorem {thm} : BrLaw.Evidencia.DataExtraidaConfere {thm}_evidencia "
                 f"{payload['dia']} {payload['mes']} {payload['ano']} := by decide +kernel"
+            )
+            count += 1
+        elif cat == "formatacao_artigo_lc95" and extracao == "verificada_no_kernel":
+            art_lit = _fonte_trecho_lit(evidencias[0])
+            sancao_lit = _fonte_trecho_lit(evidencias[1])
+            pref = "true" if payload["usa_prefixo_art"] else "false"
+            ordi = "true" if payload["usa_ordinal"] else "false"
+            lines.append(f"def {thm}_cabecalho : BrLaw.Evidencia.FonteTrecho := {art_lit}")
+            lines.append(f"def {thm}_sancao : BrLaw.Evidencia.FonteTrecho := {sancao_lit}")
+            lines.append(
+                f"theorem {thm} : BrLaw.Evidencia.ArtigoFormatacaoLC95Confere "
+                f"{thm}_cabecalho {thm}_sancao "
+                f"{payload['numero']} {pref} {ordi} {payload['data_sancao']} := by decide +kernel"
             )
             count += 1
         else:

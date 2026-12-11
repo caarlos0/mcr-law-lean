@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Collection
 import csv
+from datetime import date
 import hashlib
 import json
 import re
@@ -71,6 +72,89 @@ def decode_written_date_strict(quote: str) -> tuple[int, int, int] | None:
     if mes is None:
         return None
     return (int(dia_tok), mes, int(ano_tok))
+
+
+_ASCII_SPACES = " \t\n\r"
+_HEADING_DASHES = "-–—"
+_ORDINAL_MARKERS = "º°"
+_RE_STRICT_SANCTION_DATE = re.compile(r'"data":"([0-9]{4})-([0-9]{2})-([0-9]{2})"')
+
+
+def _is_lc95_heading_final_separator(tail: str) -> bool:
+    if not tail:
+        return False
+    ch = tail[0]
+    if ch in _ASCII_SPACES:
+        return True
+    if ch in ".,":
+        return len(tail) == 1 or tail[1] not in _HEADING_DASHES
+    if ch in _HEADING_DASHES:
+        return len(tail) == 1 or tail[1] in _ASCII_SPACES
+    return False
+
+
+def decode_lc95_article_heading_strict(quote: str) -> tuple[int, bool, bool] | None:
+    """Decode strict article heading matching BrLaw.Evidencia.decodificarCabecalhoArtigoLC95."""
+    lower = quote[:7].translate(_PT_LOWER_MAP)
+    if lower.startswith("artigo."):
+        usa_prefixo_art = False
+        pos = 7
+    elif lower.startswith("artigo"):
+        usa_prefixo_art = False
+        pos = 6
+    elif lower.startswith("art."):
+        usa_prefixo_art = True
+        pos = 4
+    else:
+        return None
+
+    n = len(quote)
+    while pos < n and quote[pos] in _ASCII_SPACES:
+        pos += 1
+
+    dig_start = pos
+    while pos < n and "0" <= quote[pos] <= "9":
+        pos += 1
+    dig_len = pos - dig_start
+    if not (1 <= dig_len <= 4):
+        return None
+    numero = int(quote[dig_start:pos])
+    if numero <= 0:
+        return None
+
+    after_digits = pos
+    ws_pos = after_digits
+    while ws_pos < n and quote[ws_pos] in _ASCII_SPACES:
+        ws_pos += 1
+    if ws_pos < n and quote[ws_pos] in _ORDINAL_MARKERS:
+        usa_ordinal = True
+        tail = quote[ws_pos + 1 :]
+    else:
+        usa_ordinal = False
+        tail = quote[after_digits:]
+
+    if len(tail) >= 2 and tail[0] in _HEADING_DASHES and "A" <= tail[1] <= "Z":
+        if not _is_lc95_heading_final_separator(tail[2:]):
+            return None
+    elif not _is_lc95_heading_final_separator(tail):
+        return None
+
+    return (numero, usa_prefixo_art, usa_ordinal)
+
+
+def decode_sanction_date_strict(quote: str) -> int | None:
+    """Decode strict canonical SAPL `/data` field matching BrLaw.Evidencia.decodificarDataSancao."""
+    m = _RE_STRICT_SANCTION_DATE.fullmatch(quote)
+    if not m:
+        return None
+    ano = int(m.group(1))
+    mes = int(m.group(2))
+    dia = int(m.group(3))
+    try:
+        date(ano, mes, dia)
+    except ValueError:
+        return None
+    return ano * 10000 + mes * 100 + dia
 
 
 @dataclass(frozen=True)
@@ -929,6 +1013,28 @@ def analyze_corpus(
                         f"{occ.raw_head}: LC 95/1998, art. 10, I prevê numeração cardinal a partir do 10"
                     )
                 aid, thm = next_id("fmt_art")
+                evidencias_fmt: list[EvidenciaFonte] = []
+                if occ.span is not None:
+                    evidencias_fmt.append(text_span_evidence(meta, parsed, occ.span, "artigo_formatacao"))
+                sancao_ev = catalog_field_evidence(meta, "data", "metadado_sancao")
+                evidencias_fmt.append(sancao_ev)
+                decoded_head = (
+                    decode_lc95_article_heading_strict(evidencias_fmt[0].trecho_exato)
+                    if occ.span is not None
+                    else None
+                )
+                decoded_sancao = decode_sanction_date_strict(sancao_ev.trecho_exato)
+                extracao_fmt = (
+                    "verificada_no_kernel"
+                    if (
+                        occ.span is not None
+                        and decoded_head == (occ.numero, occ.usa_prefixo_art, occ.usa_ordinal)
+                        and decoded_sancao == data_sancao_int
+                        and decoded_sancao is not None
+                        and decoded_sancao >= LC95_EFFECTIVE_DATE
+                    )
+                    else "nao_verificada"
+                )
                 achados.append(
                     Achado(
                         id=aid,
@@ -949,12 +1055,10 @@ def analyze_corpus(
                             "numero": occ.numero,
                             "usa_prefixo_art": occ.usa_prefixo_art,
                             "usa_ordinal": occ.usa_ordinal,
+                            "data_sancao": data_sancao_int,
                         },
-                        evidencias=(
-                            [text_span_evidence(meta, parsed, occ.span, "artigo_formatacao")]
-                            if occ.span is not None
-                            else []
-                        ),
+                        evidencias=evidencias_fmt,
+                        extracao=extracao_fmt,
                     )
                 )
 
