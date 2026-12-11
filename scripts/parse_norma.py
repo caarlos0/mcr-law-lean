@@ -85,6 +85,13 @@ RE_BAD_PAR_HEAD = re.compile(r"(?m)^\s*§\s*[a-zA-Z]\b")
 RE_INCISO_HEAD = re.compile(
     r"(?m)^[ \t]*([IVXLCDM]{1,10})(?:-([A-Z])(?![A-Za-zÀ-ÖØ-öø-ÿ]))?[ \t]*(?:[-–—]|\.|(?:\)))(?=\s|$)"
 )
+# Recovery-only mixed-case Roman inciso heading (admitted only when sequence-gated between uppercase anchors)
+RE_INCISO_HEAD_MIXED_CASE = re.compile(
+    r"(?m)^[ \t]*([IVXLCDMivxlcdm]{1,10})(?:-([A-Z])(?![A-Za-zÀ-ÖØ-öø-ÿ]))?[ \t]*(?:[-–—]|\.|(?:\)))(?=\s|$)"
+)
+_INCISO_DASH_DELIMS = ("-", "–", "—")
+_INCISO_RECOVERY_DELIMS = ("-", "–", "—", ".")
+_INCISO_AMBIGUOUS_PROSE = frozenset(("Vi", "Li", "Ci", "Di", "Mi", "vi", "li", "ci", "di", "mi"))
 
 # Alínea heading at line start: lowercase letter a..z followed by ")" ("a) ", "b-A) ")
 RE_ALINEA_HEAD = re.compile(
@@ -998,6 +1005,60 @@ def _split_subclauses(text: str, seg_lo: int, seg_hi: int) -> list[tuple[int, in
     return slices
 
 
+def _canonical_unsuffixed_inciso_value(cm: re.Match[str]) -> int | None:
+    if cm.group(2) is not None:
+        return None
+    roman = cm.group(1)
+    if not is_canonical_roman(roman):
+        return None
+    desig = encode_inciso(roman, None)
+    if desig is None or (desig % 100) != 0:
+        return None
+    return desig // 100
+
+
+def _recover_mixed_case_incisos(
+    own_body: str,
+    child_events: list[tuple[int, str, re.Match[str]]],
+) -> list[re.Match[str]]:
+    """Recover mixed/lowercase Roman inciso typos bracketed by canonical uppercase anchors."""
+    recovered: list[re.Match[str]] = []
+    prev_inciso: re.Match[str] | None = None
+
+    for ev_start, ev_kind, cm in child_events:
+        if ev_kind in ("paragrafo", "bad_paragrafo"):
+            prev_inciso = None
+            continue
+        if ev_kind != "inciso":
+            continue
+
+        if prev_inciso is not None:
+            left_val = _canonical_unsuffixed_inciso_value(prev_inciso)
+            right_val = _canonical_unsuffixed_inciso_value(cm)
+            if left_val is not None and right_val is not None and 2 <= right_val - left_val <= 10:
+                candidates: list[re.Match[str]] = []
+                for rm in RE_INCISO_HEAD_MIXED_CASE.finditer(own_body, prev_inciso.end(), ev_start):
+                    roman_raw = rm.group(1)
+                    if roman_raw == roman_raw.upper() or roman_raw in _INCISO_AMBIGUOUS_PROSE:
+                        continue
+                    delim = rm.group(0)[-1]
+                    if delim not in _INCISO_RECOVERY_DELIMS:
+                        continue
+                    if len(roman_raw) == 1 and delim not in _INCISO_DASH_DELIMS:
+                        continue
+                    if _is_wrapped_child_heading(own_body, rm.start()):
+                        continue
+                    candidates.append(rm)
+                expected = [n * 100 for n in range(left_val + 1, right_val)]
+                encoded = [encode_inciso(rm.group(1), rm.group(2)) for rm in candidates]
+                if encoded == expected:
+                    recovered.extend(candidates)
+
+        prev_inciso = cm
+
+    return recovered
+
+
 def _extract_article_fine_ranges(
     full_text: str,
     art_base: int,
@@ -1005,6 +1066,7 @@ def _extract_article_fine_ranges(
     art_desig: int,
     art_revogado: bool,
     par_spans: list[tuple[int, int, bool]],
+    recovered_incisos: list[re.Match[str]] | None = None,
 ) -> list[ParsedFineRange]:
     """Split an article's own body into caput/paragraphs/incisos/subclauses and extract fine ranges."""
     ranges: list[ParsedFineRange] = []
@@ -1031,6 +1093,13 @@ def _extract_article_fine_ranges(
             if idesig is None:
                 continue
             inc_starts.append((im.start(), idesig))
+        if recovered_incisos:
+            for rm in recovered_incisos:
+                if p_lo <= rm.start() < p_hi:
+                    idesig = encode_inciso(rm.group(1).upper(), rm.group(2))
+                    if idesig is not None:
+                        inc_starts.append((rm.start(), idesig))
+            inc_starts.sort(key=lambda item: item[0])
 
         inc_segments: list[tuple[int, int, int, bool]] = []
         if not inc_starts:
@@ -1171,6 +1240,12 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
                     continue
             child_events.append((ev_start, ev_kind, cm))
 
+        recovered_incisos = _recover_mixed_case_incisos(own_body, child_events)
+        if recovered_incisos:
+            for rm in recovered_incisos:
+                child_events.append((rm.start(), "inciso", rm))
+            child_events.sort(key=lambda ev: ev[0])
+
         caput_end = child_events[0][0] if child_events else len(own_body)
         sub_starts = _subclause_starts(own_body, head_len, caput_end)
         art_head_end = sub_starts[0] if sub_starts else caput_end
@@ -1225,6 +1300,7 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
 
             if ev_kind == "bad_paragrafo":
                 art_occ.has_unparsed_paragrafo = True
+                par_spans.append((ev_start, 0, False))
                 current_par = None
                 current_inc = None
                 continue
@@ -1262,12 +1338,12 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
 
             if ev_kind == "inciso":
                 parent_scope = current_par if current_par is not None else art_occ
-                roman_raw = cm.group(1)
-                if not is_canonical_roman(roman_raw):
+                roman_norm = cm.group(1).upper()
+                if not is_canonical_roman(roman_norm):
                     parent_scope.has_unparsed_inciso = True
                     current_inc = None
                     continue
-                idesig = encode_inciso(roman_raw, cm.group(2))
+                idesig = encode_inciso(roman_norm, cm.group(2))
                 if idesig is None:
                     parent_scope.has_unparsed_inciso = True
                     current_inc = None
@@ -1320,6 +1396,7 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
                 art_desig=desig,
                 art_revogado=revogado or bool(RE_CLAUSE_INACTIVE.search(head_window)),
                 par_spans=par_spans,
+                recovered_incisos=recovered_incisos,
             )
         )
 

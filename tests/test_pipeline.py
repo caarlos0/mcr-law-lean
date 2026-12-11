@@ -1130,6 +1130,220 @@ III - terceiro.
         self.assertNotIn("paragrafo_duplicado", cats)
         self.assertNotIn("salto_numeracao_paragrafo", cats)
 
+    def test_lc95_mixed_case_roman_inciso_recovery(self) -> None:
+        text = (
+            "Art. 1º Incisos no caput:\n"
+            "I - um;\n"
+            "II - dois;\n"
+            "III - tres;\n"
+            "IV - quatro;\n"
+            "V - cinco;\n"
+            "VI - seis;\n"
+            "VII - sete;\n"
+            "VIII - oito;\n"
+            "Ix - nove com erro de caixa;\n"
+            "X - dez;\n"
+            "XII - doze com salto real.\n"
+            "Art. 2º Inciso minusculo de uma letra:\n"
+            "I - um;\n"
+            "II - dois;\n"
+            "III - tres;\n"
+            "IV - quatro;\n"
+            "V - cinco;\n"
+            "VI - seis;\n"
+            "VII - sete;\n"
+            "VIII - oito;\n"
+            "IX - nove;\n"
+            "x - dez minusculo;\n"
+            "XI - onze.\n"
+            "Art. 3º Sequencia mista dentro de paragrafo:\n"
+            "§ 1º Disposicao do paragrafo:\n"
+            "I - um;\n"
+            "II - dois;\n"
+            "III - tres;\n"
+            "IV - quatro;\n"
+            "V - cinco;\n"
+            "VI - seis;\n"
+            "ViI - sete;\n"
+            "ViII - oito;\n"
+            "Ix. nove com ponto;\n"
+            "X - dez;\n"
+            "XI - onze;\n"
+            "XII - doze;\n"
+            "XiII - treze;\n"
+            "XIV - quatorze.\n"
+        )
+        parsed = parse_norma_text(text)
+
+        art1 = parsed.artigo_ocorrencias[0]
+        self.assertEqual(
+            [i.desig for i in art1.incisos],
+            [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 1200],
+        )
+        self.assertEqual(art1.incisos[8].raw_head, "Ix -")
+        self.assertFalse(art1.has_unparsed_inciso)
+
+        art2 = parsed.artigo_ocorrencias[1]
+        self.assertEqual(
+            [i.desig for i in art2.incisos],
+            [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 1100],
+        )
+        self.assertEqual(art2.incisos[9].raw_head, "x -")
+        self.assertFalse(art2.has_unparsed_inciso)
+
+        par1 = parsed.artigo_ocorrencias[2].paragrafos[0]
+        self.assertEqual(
+            [i.desig for i in par1.incisos],
+            [n * 100 for n in range(1, 15)],
+        )
+        self.assertEqual(par1.incisos[6].raw_head, "ViI -")
+        self.assertEqual(par1.incisos[7].raw_head, "ViII -")
+        self.assertEqual(par1.incisos[8].raw_head, "Ix.")
+        self.assertEqual(par1.incisos[12].raw_head, "XiII -")
+        self.assertFalse(par1.has_unparsed_inciso)
+
+        meta = self._mk_meta(733)
+        achados, _ = analyze_corpus([meta], {meta.urn: parsed})
+        gaps = [a for a in achados if a.categoria == "salto_numeracao_inciso"]
+        self.assertEqual(len(gaps), 1)
+        self.assertIn("Art. 1", gaps[0].detalhe)
+        self.assertIn("XI", gaps[0].detalhe)
+        self.assertNotIn("IX", gaps[0].detalhe)
+
+    def test_lc95_mixed_case_roman_inciso_negative_cases(self) -> None:
+        text = (
+            "Art. 1º Alineas e prosa fora de sequencia:\n"
+            "VIII - oito:\n"
+            "a) alinea a;\n"
+            "b) alinea b;\n"
+            "c) alinea c;\n"
+            "d) alinea d;\n"
+            "i) alinea i;\n"
+            "v) alinea v;\n"
+            "x) alinea x.\n"
+            "Vi - o texto comum nao e inciso.\n"
+            "Li - outro texto comum.\n"
+            "Ci - mais texto comum.\n"
+            "X - dez.\n"
+            "Art. 2º Referencia quebrada e fronteira de paragrafo:\n"
+            "VIII - conforme inciso\n"
+            "Ix - citado na linha anterior;\n"
+            "X - dez.\n"
+            "§ 1º Novo paragrafo:\n"
+            "Ix - nao deve atravessar fronteira de paragrafo;\n"
+            "X - dez.\n"
+            "Art. 3º Nao canonicos, sufixados, parciais e ponto em letra unica:\n"
+            "I - um;\n"
+            "Il - nao e dois;\n"
+            "III - tres;\n"
+            "iiII - nao e quatro;\n"
+            "V - cinco;\n"
+            "VIII - oito;\n"
+            "Ix-A - sufixado nao recupera;\n"
+            "X - dez;\n"
+            "IX - nove;\n"
+            "x. ponto em letra unica nao recupera;\n"
+            "XI - onze;\n"
+            "XII - doze;\n"
+            "XiII - parcial sem quatorze nao recupera;\n"
+            "XV - quinze.\n"
+            "Art. 4º Maiusculo malformado bloqueia ponte e legado permanece intacto:\n"
+            "I - um;\n"
+            "II-A - dois A;\n"
+            "III - tres;\n"
+            "IV. quatro com ponto;\n"
+            "V) cinco com parentese;\n"
+            "IIII - malformado maiusculo;\n"
+            "ViI - sete nao pode cruzar malformado;\n"
+            "VIII - oito.\n"
+            "Art. 5º Prosa ambigua exatamente na lacuna romana:\n"
+            "V - inciso anterior;\n"
+            "Vi - em consulta ao processo - que a medida era necessaria.\n"
+            "VII - inciso posterior;\n"
+            "L - cinquenta;\n"
+            "Li - o relatorio anexo.\n"
+            "LII - cinquenta e dois;\n"
+            "C - cem;\n"
+            "Ci - ciencia do fato.\n"
+            "CII - cento e dois;\n"
+            "D - quinhentos;\n"
+            "Di - diante do exposto.\n"
+            "DII - quinhentos e dois;\n"
+            "M - mil;\n"
+            "Mi - ministerio publico.\n"
+            "MII - mil e dois.\n"
+        )
+        parsed = parse_norma_text(text)
+
+        art1 = parsed.artigo_ocorrencias[0]
+        self.assertEqual([i.desig for i in art1.incisos], [800, 1000])
+        self.assertEqual(
+            [a.desig for a in art1.incisos[0].alineas],
+            [100, 200, 300, 400, 900, 2200, 2400],
+        )
+        self.assertFalse(art1.has_unparsed_inciso)
+
+        art2 = parsed.artigo_ocorrencias[1]
+        self.assertEqual([i.desig for i in art2.incisos], [800, 1000])
+        self.assertEqual([i.desig for i in art2.paragrafos[0].incisos], [1000])
+        self.assertFalse(art2.has_unparsed_inciso)
+        self.assertFalse(art2.paragrafos[0].has_unparsed_inciso)
+
+        art3 = parsed.artigo_ocorrencias[2]
+        self.assertEqual(
+            [i.desig for i in art3.incisos],
+            [100, 300, 500, 800, 1000, 900, 1100, 1200, 1500],
+        )
+        self.assertFalse(art3.has_unparsed_inciso)
+
+        art4 = parsed.artigo_ocorrencias[3]
+        self.assertEqual([i.desig for i in art4.incisos], [100, 201, 300, 400, 500, 800])
+        self.assertTrue(art4.has_unparsed_inciso)
+
+        art5 = parsed.artigo_ocorrencias[4]
+        self.assertEqual(
+            [i.desig for i in art5.incisos],
+            [500, 700, 5000, 5200, 10000, 10200, 50000, 50200, 100000, 100200],
+        )
+        self.assertFalse(art5.has_unparsed_inciso)
+
+    def test_lc95_mixed_case_roman_inciso_fine_range_ownership(self) -> None:
+        text = (
+            "Art. 1º Penalidades:\n"
+            "VIII - advertencia;\n"
+            "Ix - multa de R$ 100,00 a R$ 500,00;\n"
+            "X - multa de R$ 600,00 a R$ 900,00.\n"
+            "§ 1º No paragrafo:\n"
+            "VIII - advertencia;\n"
+            "Ix - multa de 10 a 20 UFM;\n"
+            "X - suspensao.\n"
+            "Art. 2º Paragrafo malformado redefine dono da faixa:\n"
+            "§ 1º Primeiro paragrafo:\n"
+            "I - advertencia.\n"
+            "§ a Paragrafo malformado:\n"
+            "VIII - advertencia;\n"
+            "Ix - multa de R$ 100,00 a R$ 500,00;\n"
+            "X - suspensao.\n"
+        )
+        parsed = parse_norma_text(text)
+        self.assertEqual(len(parsed.faixas_multa), 4)
+        r0, r1, r2, r3 = parsed.faixas_multa
+        self.assertEqual((r0.artigo, r0.paragrafo, r0.inciso), (100, 0, 900))
+        self.assertEqual((r0.min_value, r0.max_value, r0.unit), (10000, 50000, "BRL"))
+        self.assertEqual((r1.artigo, r1.paragrafo, r1.inciso), (100, 0, 1000))
+        self.assertEqual((r1.min_value, r1.max_value, r1.unit), (60000, 90000, "BRL"))
+        self.assertEqual((r2.artigo, r2.paragrafo, r2.inciso), (100, 100, 900))
+        self.assertEqual((r2.min_value, r2.max_value, r2.unit), (1000, 2000, "UFM"))
+
+        art2 = parsed.artigo_ocorrencias[1]
+        self.assertEqual([i.desig for i in art2.paragrafos[0].incisos], [100])
+        recovered_ix = next(i for i in art2.incisos if i.desig == 900)
+        self.assertEqual(
+            (r3.artigo, r3.paragrafo, r3.inciso),
+            (recovered_ix.parent_artigo, recovered_ix.parent_paragrafo, recovered_ix.desig),
+        )
+        self.assertEqual((r3.artigo, r3.paragrafo, r3.inciso), (200, 0, 900))
+
     def test_generate_site_origin_law_id_and_deeplinks(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
