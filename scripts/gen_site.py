@@ -1496,12 +1496,25 @@ def generate_site(
     }}
     const TOPICS = DATA.topics || {{}};
     function topicLabel(k) {{ return TOPICS[k] || k || "Outros"; }}
-    function extracaoLabel(e) {{
+    function extracaoClass(e, ev) {{
+      return (ev === "kernel_verified" && e === "verificada_no_kernel") ? "ok" : "muted";
+    }}
+    function extracaoLabel(e, ev) {{
+      if (ev !== "kernel_verified") {{
+        return e === "verificada_no_kernel"
+          ? "Decodificação no kernel pendente"
+          : "Escopo: regra sobre dados extraídos";
+      }}
       return e === "verificada_no_kernel"
         ? "Extração verificada no kernel"
         : "Regra sobre dados extraídos";
     }}
-    function extracaoDesc(e) {{
+    function extracaoDesc(e, ev) {{
+      if (ev !== "kernel_verified") {{
+        return e === "verificada_no_kernel"
+          ? "Proposição gerada para decodificação do trecho no kernel do Lean 4; ainda não verificada pelo kernel."
+          : "Escopo da proposição: regra sobre valores extraídos pelo parser Python, acompanhados do trecho e do hash da fonte (verificação do kernel ainda não confirmada).";
+      }}
       return e === "verificada_no_kernel"
         ? "O kernel do Lean 4 decodifica o trecho exato da fonte e prova a regra sobre os valores decodificados."
         : "O kernel do Lean 4 prova a regra sobre os valores extraídos pelo parser Python, acompanhados do trecho e do hash da fonte.";
@@ -1841,8 +1854,8 @@ def generate_site(
         const alvoHtml = r.norma_alvo && r.norma_alvo !== r.norma_origem
           ? `<span style="color:var(--text-muted);margin:0 5px">→</span><a href="${{esc(r.url_alvo)}}" target="_blank" rel="noopener">${{esc(r.norma_alvo)}}</a>`
           : "";
-        const scopeCls = r.extracao === "verificada_no_kernel" ? "ok" : "muted";
-        const scopeBadge = `<span class="badge ${{scopeCls}}" title="${{esc(extracaoDesc(r.extracao))}}">${{esc(extracaoLabel(r.extracao))}}</span>`;
+        const scopeCls = extracaoClass(r.extracao, r.evidencia);
+        const scopeBadge = `<span class="badge ${{scopeCls}}" title="${{esc(extracaoDesc(r.extracao, r.evidencia))}}">${{esc(extracaoLabel(r.extracao, r.evidencia))}}</span>`;
         const evs = Array.isArray(r.evidencias) ? r.evidencias : [];
         const evidenceHtml = evs.length
           ? `<div class="evidence-list">${{evs.map(ev => `

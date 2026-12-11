@@ -68,7 +68,8 @@ Every finding emitted by `scripts/analyze.py` carries structured source evidence
 
 The pipeline writes:
 
-- `resultados/achados.json` and `resultados/achados.csv`: findings with SAPL links, source evidence spans, snapshot hashes, extraction status, and `evidencia` status
+- `resultados/achados.json`: findings with SAPL links, source evidence spans (`evidencias`), snapshot hashes, extraction status (`extracao`), and `evidencia` status
+- `resultados/achados.csv`: tabular export of findings with SAPL links, short `trecho` snippets, and `evidencia` status
 - `resultados/faixas_multa.json`: machine-readable audit evidence for extracted fine ranges and checked pairs
 - `resultados/resumo.json`: coverage and counts by category and extraction mode
 - `resultados/quorum.json`: separate quorum verification report when `--quorum-config` is supplied (keeps unavailable records as `desconhecido` and malformed counts as `dadosInvalidos`)

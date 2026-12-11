@@ -3352,11 +3352,45 @@ class TestNegativeControlsAndEvidence(unittest.TestCase):
         meta = _make_meta(600, "LO", "600", "2024-03-01", data_publicacao="2024-03-02")
         text = "Art. 1º O relatório será entregue até 31 de abril de 2024.\n"
 
-        def _extract_embedded_rows(html_path: Path) -> list[dict]:
+        def _extract_embedded_data(html_path: Path) -> dict:
             html = html_path.read_text(encoding="utf-8")
             m = re.search(r'<script id="law-data" type="application/json">(.*?)</script>', html, re.S)
             self.assertIsNotNone(m)
-            return json.loads(m.group(1))["rows"]
+            return json.loads(m.group(1))
+
+        def _extract_embedded_rows(html_path: Path) -> list[dict]:
+            return _extract_embedded_data(html_path)["rows"]
+
+        def _probe_row_badges(html_path: Path, row: dict, scratch_dir: Path) -> dict | None:
+            node = shutil.which("node")
+            if not node:
+                return None
+            html = html_path.read_text(encoding="utf-8")
+            data = _extract_embedded_data(html_path)
+            snippets = []
+            for fn_name in ("evMeta", "evLabel", "evClass", "extracaoClass", "extracaoLabel", "extracaoDesc"):
+                m = re.search(rf"function {fn_name}\([^)]*\)\s*\{{.*?\n    \}}|function {fn_name}\([^)]*\)\s*\{{[^\n]*\}}", html, re.S)
+                self.assertIsNotNone(m, f"Missing JS helper {fn_name} in generated dashboard")
+                snippets.append(m.group(0))
+            probe_js = (
+                f"const DATA = {json.dumps({'evidence': data.get('evidence', {})})};\n"
+                "const EVIDENCE = DATA.evidence || {};\n"
+                + "\n".join(snippets)
+                + "\n"
+                + f"const r = {json.dumps(row)};\n"
+                + "console.log(JSON.stringify({\n"
+                + "  evLabel: evLabel(r.evidencia),\n"
+                + "  evClass: evClass(r.evidencia),\n"
+                + "  scopeClass: extracaoClass(r.extracao, r.evidencia),\n"
+                + "  scopeLabel: extracaoLabel(r.extracao, r.evidencia),\n"
+                + "  scopeDesc: extracaoDesc(r.extracao, r.evidencia),\n"
+                + "}));\n"
+            )
+            probe_file = scratch_dir / "probe_badges.js"
+            probe_file.write_text(probe_js, encoding="utf-8")
+            res = subprocess.run([node, str(probe_file)], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            return json.loads(res.stdout)
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -3369,7 +3403,15 @@ class TestNegativeControlsAndEvidence(unittest.TestCase):
             self.assertEqual(rc, 0)
             rows = _extract_embedded_rows(html_path)
             self.assertEqual(rows[0]["evidencia"], "structurally_checked")
+            self.assertEqual(rows[0]["extracao"], "verificada_no_kernel")
             self.assertIn("BrLaw/Achados/Mcr.lean#L", rows[0]["url_prova"])
+            badges_default = _probe_row_badges(html_path, rows[0], root)
+            if badges_default is not None:
+                self.assertEqual(badges_default["evLabel"], "Regra checada pelo analisador")
+                self.assertEqual(badges_default["scopeClass"], "muted")
+                self.assertEqual(badges_default["scopeLabel"], "Decodificação no kernel pendente")
+                self.assertNotIn("verificada no kernel", badges_default["scopeLabel"].lower())
+                self.assertIn("ainda não verificada", badges_default["scopeDesc"].lower())
 
             # 2. --verify-lean success: promotes JSON, CSV, and dashboard to kernel_verified
             achados, summary = _run_fixture([(meta, text)])
@@ -3388,7 +3430,13 @@ class TestNegativeControlsAndEvidence(unittest.TestCase):
             )
             with (out_dir / "achados.csv").open("r", encoding="utf-8", newline="") as fp:
                 self.assertEqual(next(csv.DictReader(fp))["evidencia"], "kernel_verified")
-            self.assertEqual(_extract_embedded_rows(html_path)[0]["evidencia"], "kernel_verified")
+            verified_rows = _extract_embedded_rows(html_path)
+            self.assertEqual(verified_rows[0]["evidencia"], "kernel_verified")
+            badges_verified = _probe_row_badges(html_path, verified_rows[0], root)
+            if badges_verified is not None:
+                self.assertEqual(badges_verified["evLabel"], EVIDENCE_META["kernel_verified"][0])
+                self.assertEqual(badges_verified["scopeClass"], "ok")
+                self.assertEqual(badges_verified["scopeLabel"], "Extração verificada no kernel")
 
             # 3. --verify-lean build failure: returns nonzero, no promotion, refreshes stale verified dashboard
             achados, summary = _run_fixture([(meta, text)])
@@ -3405,7 +3453,14 @@ class TestNegativeControlsAndEvidence(unittest.TestCase):
                 json.loads((out_dir / "achados.json").read_text(encoding="utf-8"))[0]["evidencia"],
                 "structurally_checked",
             )
-            self.assertEqual(_extract_embedded_rows(html_path)[0]["evidencia"], "structurally_checked")
+            failed_rows = _extract_embedded_rows(html_path)
+            self.assertEqual(failed_rows[0]["evidencia"], "structurally_checked")
+            badges_failed = _probe_row_badges(html_path, failed_rows[0], root)
+            if badges_failed is not None:
+                self.assertEqual(badges_failed["evLabel"], "Regra checada pelo analisador")
+                self.assertEqual(badges_failed["scopeClass"], "muted")
+                self.assertEqual(badges_failed["scopeLabel"], "Decodificação no kernel pendente")
+                self.assertNotIn("verificada no kernel", badges_failed["scopeLabel"].lower())
 
             # 4. --verify-lean declaration count mismatch: fails nonzero without invoking lake build or promoting
             achados, summary = _run_fixture([(meta, text)])
