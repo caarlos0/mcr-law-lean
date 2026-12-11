@@ -3730,7 +3730,13 @@ function runApp(opts = {{}}) {{
   const catSel = app.getEl("audit-cat");
   const tipoSel = app.getEl("audit-tipo");
   const anoSel = app.getEl("audit-ano");
-  const countCards = () => (app.getEl("tbody").innerHTML.match(/<article class="finding-card">/g) || []).length;
+  const renderedFindingIds = () =>
+    Array.from(
+      app.getEl("tbody").innerHTML.matchAll(/<span class="finding-id num">([^<]+)<\\/span>/g),
+      m => m[1]
+    );
+  const allAuditIds = Array.from(app.evalExpr("filteredRows().map(r => r.id)"));
+  assert.equal(new Set(allAuditIds).size, 105);
   assert.match(catSel.innerHTML, /remissao_norma_revogada/);
   assert.match(tipoSel.innerHTML, /LO/);
   assert.match(anoSel.innerHTML, /2020/);
@@ -3738,7 +3744,7 @@ function runApp(opts = {{}}) {{
   // Initial page 1 (105 rows -> 11 pages at 10/page)
   assert.equal(app.evalExpr("PAGE_SIZE"), 10);
   assert.equal(app.evalExpr("state.page"), 1);
-  assert.equal(countCards(), 10);
+  assert.deepEqual(renderedFindingIds(), allAuditIds.slice(0, 10));
   assert.equal(app.getEl("page-info").textContent, "Página 1 / 11");
   assert.equal(app.getEl("prev-btn").disabled, true);
   assert.equal(app.getEl("next-btn").disabled, false);
@@ -3747,7 +3753,7 @@ function runApp(opts = {{}}) {{
   // Advance to page 2 (105 rows -> 11 pages at 10/page) without changing hash
   app.getEl("next-btn").dispatchEvent("click");
   assert.equal(app.evalExpr("state.page"), 2);
-  assert.equal(countCards(), 10);
+  assert.deepEqual(renderedFindingIds(), allAuditIds.slice(10, 20));
   assert.equal(app.getEl("page-info").textContent, "Página 2 / 11");
   assert.equal(app.getEl("prev-btn").disabled, false);
   assert.equal(app.getEl("next-btn").disabled, false);
@@ -3756,7 +3762,7 @@ function runApp(opts = {{}}) {{
   // Previous button returns to page 1 without changing hash
   app.getEl("prev-btn").dispatchEvent("click");
   assert.equal(app.evalExpr("state.page"), 1);
-  assert.equal(countCards(), 10);
+  assert.deepEqual(renderedFindingIds(), allAuditIds.slice(0, 10));
   assert.equal(app.getEl("page-info").textContent, "Página 1 / 11");
   assert.equal(app.getEl("prev-btn").disabled, true);
   assert.equal(app.getEl("next-btn").disabled, false);
@@ -3765,7 +3771,7 @@ function runApp(opts = {{}}) {{
   // Advance to last partial page (page 11 -> 5 rows)
   for (let p = 1; p < 11; p++) app.getEl("next-btn").dispatchEvent("click");
   assert.equal(app.evalExpr("state.page"), 11);
-  assert.equal(countCards(), 5);
+  assert.deepEqual(renderedFindingIds(), allAuditIds.slice(100, 105));
   assert.equal(app.getEl("page-info").textContent, "Página 11 / 11");
   assert.equal(app.getEl("prev-btn").disabled, false);
   assert.equal(app.getEl("next-btn").disabled, true);
@@ -3777,7 +3783,7 @@ function runApp(opts = {{}}) {{
   tipoSel.value = "LO";
   tipoSel.dispatchEvent("change", {{ target: tipoSel }});
   assert.equal(app.evalExpr("state.page"), 1);
-  assert.equal(countCards(), 10);
+  assert.deepEqual(renderedFindingIds(), Array.from(app.evalExpr("filteredRows().slice(0, 10).map(r => r.id)")));
   assert.equal(app.getEl("page-info").textContent, "Página 1 / 6");
   assert.equal(app.getEl("prev-btn").disabled, true);
   assert.equal(app.getEl("next-btn").disabled, false);
@@ -3785,7 +3791,7 @@ function runApp(opts = {{}}) {{
   // Empty page renders 0 cards, Página 1 / 1, and disables both pager buttons
   app.getEl("q").value = "sem-correspondencia-xyz";
   app.getEl("q").dispatchEvent("input", {{ target: app.getEl("q") }});
-  assert.equal(countCards(), 0);
+  assert.deepEqual(renderedFindingIds(), []);
   assert.match(app.getEl("tbody").innerHTML, /Nenhum achado encontrado/);
   assert.equal(app.getEl("page-info").textContent, "Página 1 / 1");
   assert.equal(app.getEl("prev-btn").disabled, true);
@@ -3962,39 +3968,43 @@ function runApp(opts = {{}}) {{
   const app = runApp({{ hash: "#catalogo", fetch: fetchMock }});
   await new Promise(r => setImmediate(r));
 
-  const countRows = () => (app.getEl("law-tbody").innerHTML.match(/<tr class="law-row"/g) || []).length;
+  const renderedLawIds = () =>
+    Array.from(
+      app.getEl("law-tbody").innerHTML.matchAll(/<tr class="law-row" data-open-id="(\\d+)">/g),
+      m => Number(m[1])
+    );
   assert.equal(app.evalExpr("catState.pageSize"), undefined);
 
-  // Page 1 of 3 (10 rows)
+  // Page 1 of 3 (10 rows: IDs 1..10)
   assert.equal(app.evalExpr("catState.page"), 1);
-  assert.equal(countRows(), 10);
+  assert.deepEqual(renderedLawIds(), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
   assert.equal(app.getEl("law-page-info").textContent, "Página 1 / 3");
   assert.equal(app.getEl("law-prev-btn").disabled, true);
   assert.equal(app.getEl("law-next-btn").disabled, false);
   assert.equal(app.sandbox.location.hash, "#catalogo");
 
-  // Page 2 of 3 (10 rows), hash unchanged
+  // Page 2 of 3 (10 rows: IDs 11..20), hash unchanged
   app.getEl("law-next-btn").dispatchEvent("click");
   assert.equal(app.evalExpr("catState.page"), 2);
-  assert.equal(countRows(), 10);
+  assert.deepEqual(renderedLawIds(), [11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
   assert.equal(app.getEl("law-page-info").textContent, "Página 2 / 3");
   assert.equal(app.getEl("law-prev-btn").disabled, false);
   assert.equal(app.getEl("law-next-btn").disabled, false);
   assert.equal(app.sandbox.location.hash, "#catalogo");
 
-  // Page 3 of 3 (last partial page -> 5 rows), hash unchanged
+  // Page 3 of 3 (last partial page -> 5 rows: IDs 21..25), hash unchanged
   app.getEl("law-next-btn").dispatchEvent("click");
   assert.equal(app.evalExpr("catState.page"), 3);
-  assert.equal(countRows(), 5);
+  assert.deepEqual(renderedLawIds(), [21, 22, 23, 24, 25]);
   assert.equal(app.getEl("law-page-info").textContent, "Página 3 / 3");
   assert.equal(app.getEl("law-prev-btn").disabled, false);
   assert.equal(app.getEl("law-next-btn").disabled, true);
   assert.equal(app.sandbox.location.hash, "#catalogo");
 
-  // Previous button returns to page 2 without changing hash
+  // Previous button returns to page 2 (IDs 11..20) without changing hash
   app.getEl("law-prev-btn").dispatchEvent("click");
   assert.equal(app.evalExpr("catState.page"), 2);
-  assert.equal(countRows(), 10);
+  assert.deepEqual(renderedLawIds(), [11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
   assert.equal(app.getEl("law-page-info").textContent, "Página 2 / 3");
   assert.equal(app.getEl("law-prev-btn").disabled, false);
   assert.equal(app.getEl("law-next-btn").disabled, false);
@@ -4005,7 +4015,7 @@ function runApp(opts = {{}}) {{
   lawTipo.value = "LO";
   lawTipo.dispatchEvent("change", {{ target: lawTipo }});
   assert.equal(app.evalExpr("catState.page"), 1);
-  assert.equal(countRows(), 10);
+  assert.deepEqual(renderedLawIds(), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
   assert.equal(app.getEl("law-page-info").textContent, "Página 1 / 2");
   assert.equal(app.getEl("law-prev-btn").disabled, true);
   assert.equal(app.getEl("law-next-btn").disabled, false);
@@ -4016,7 +4026,7 @@ function runApp(opts = {{}}) {{
   lawStatus.value = "revogada";
   lawStatus.dispatchEvent("change", {{ target: lawStatus }});
   assert.equal(app.evalExpr("catState.page"), 1);
-  assert.equal(countRows(), 0);
+  assert.deepEqual(renderedLawIds(), []);
   assert.match(app.getEl("law-tbody").innerHTML, /Nenhuma lei encontrada/);
   assert.equal(app.getEl("law-page-info").textContent, "Página 1 / 1");
   assert.equal(app.getEl("law-prev-btn").disabled, true);
