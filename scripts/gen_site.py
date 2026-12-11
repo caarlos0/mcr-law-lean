@@ -411,7 +411,7 @@ def _compact_rows(
                 "id": item.get("id", ""),
                 "categoria": item.get("categoria", ""),
                 "grau": item.get("grau", ""),
-                "extracao": item.get("extracao", "nao_verificada"),
+                "extracao": item.get("extracao") or "",
                 "tipo": tipo,
                 "ano": ano,
                 "norma_origem": norma_origem,
@@ -1650,15 +1650,27 @@ def generate_site(
         ? "Extração verificada no kernel"
         : "Regra sobre dados extraídos";
     }}
-    function extracaoDesc(e, ev) {{
+    function extracaoDesc(e, ev, hasSourceEv) {{
       if (ev !== "kernel_verified") {{
-        return e === "verificada_no_kernel"
-          ? "Proposição gerada para decodificação do trecho no kernel do Lean 4; ainda não verificada pelo kernel."
-          : "Escopo da proposição: regra sobre valores extraídos pelo parser Python, acompanhados do trecho e do hash da fonte (verificação do kernel ainda não confirmada).";
+        if (e === "verificada_no_kernel") {{
+          return "Proposição gerada para decodificação do trecho no kernel do Lean 4; ainda não verificada pelo kernel.";
+        }}
+        return hasSourceEv
+          ? "Escopo da proposição: regra sobre valores extraídos pelo parser Python, acompanhados do trecho e do hash da fonte (verificação do kernel ainda não confirmada)."
+          : "Escopo da proposição: regra sobre valores extraídos pelo parser Python (sem metadados estruturados de trecho e hash nesta linha e sem verificação do kernel confirmada).";
       }}
-      return e === "verificada_no_kernel"
-        ? "O kernel do Lean 4 decodifica o trecho exato da fonte e prova a regra sobre os valores decodificados."
-        : "O kernel do Lean 4 prova a regra sobre os valores extraídos pelo parser Python, acompanhados do trecho e do hash da fonte.";
+      if (e === "verificada_no_kernel") {{
+        return "O kernel do Lean 4 decodifica o trecho exato da fonte e prova a regra sobre os valores decodificados.";
+      }}
+      return hasSourceEv
+        ? "O kernel do Lean 4 prova a regra sobre os valores extraídos pelo parser Python, acompanhados do trecho e do hash da fonte."
+        : "O kernel do Lean 4 prova a regra sobre os valores extraídos pelo parser Python (sem metadados estruturados de trecho e hash nesta linha).";
+    }}
+    function renderScopeBadge(r) {{
+      if (!r.extracao) return "";
+      const hasSourceEv = Array.isArray(r.evidencias) && r.evidencias.length > 0;
+      const cls = extracaoClass(r.extracao, r.evidencia);
+      return `<div style="margin-top:4px"><span class="badge ${{cls}}" title="${{esc(extracaoDesc(r.extracao, r.evidencia, hasSourceEv))}}">${{esc(extracaoLabel(r.extracao, r.evidencia))}}</span></div>`;
     }}
     function formatEvidenceLoc(ev) {{
       const parts = [];
@@ -2300,8 +2312,7 @@ def generate_site(
         const alvoHtml = r.norma_alvo && r.norma_alvo !== r.norma_origem
           ? `<span style="color:var(--text-muted);margin:0 5px">→</span><a href="${{esc(r.url_alvo)}}" target="_blank" rel="noopener">${{esc(r.norma_alvo)}}</a>`
           : "";
-        const scopeCls = extracaoClass(r.extracao, r.evidencia);
-        const scopeBadge = `<span class="badge ${{scopeCls}}" title="${{esc(extracaoDesc(r.extracao, r.evidencia))}}">${{esc(extracaoLabel(r.extracao, r.evidencia))}}</span>`;
+        const scopeHtml = renderScopeBadge(r);
         const evs = Array.isArray(r.evidencias) ? r.evidencias : [];
         const evidenceHtml = evs.length
           ? `<div class="evidence-list">${{evs.map(ev => `
@@ -2323,7 +2334,7 @@ def generate_site(
               <span class="badge ev-badge ${{evClass(r.evidencia)}}">${{esc(evLabel(r.evidencia))}}</span>
               <div class="ev-desc">${{esc(evDesc(r.evidencia))}}</div>
             </div>
-            <div style="margin-top:4px">${{scopeBadge}}</div>
+            ${{scopeHtml}}
           </td>
           <td>
             <div style="line-height:1.45">${{origemHtml}}${{alvoHtml}}</div>

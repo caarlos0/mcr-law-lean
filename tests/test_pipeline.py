@@ -3462,6 +3462,55 @@ class TestNegativeControlsAndEvidence(unittest.TestCase):
             )
             self.assertEqual(payload["evidence"]["source_extracted"][0], EVIDENCE_META["source_extracted"][0])
             self.assertEqual(payload["evidence_unknown"][0], "Evidência não registrada")
+            legacy_row = next(r for r in payload["rows"] if r["id"] == "MCR-00003")
+            self.assertEqual(legacy_row["extracao"], "")
+            self.assertEqual(legacy_row["evidencias"], [])
+
+            node = shutil.which("node")
+            if node:
+                snippets = []
+                for fn_name in (
+                    "esc",
+                    "evMeta",
+                    "evLabel",
+                    "extracaoClass",
+                    "extracaoLabel",
+                    "extracaoDesc",
+                    "renderScopeBadge",
+                ):
+                    m = re.search(
+                        rf"function {fn_name}\([^)]*\)\s*\{{.*?\n    \}}|function {fn_name}\([^)]*\)\s*\{{[^\n]*\}}",
+                        html,
+                        re.S,
+                    )
+                    self.assertIsNotNone(m, f"Missing JS helper {fn_name}")
+                    snippets.append(m.group(0))
+                probe_js = (
+                    f"const DATA = {json.dumps({'evidence': payload['evidence'], 'evidence_unknown': payload['evidence_unknown']})};\n"
+                    "const EVIDENCE = DATA.evidence || {};\n"
+                    "const EVIDENCE_FALLBACK = DATA.evidence_unknown;\n"
+                    + "\n".join(snippets)
+                    + "\n"
+                    + f"const legacyRow = {json.dumps(legacy_row)};\n"
+                    + "const scopedNoEv = {evidencia: 'structurally_checked', extracao: 'nao_verificada', evidencias: []};\n"
+                    + "const scopedWithEv = {evidencia: 'structurally_checked', extracao: 'nao_verificada', evidencias: [{trecho_exato: 'x', sha256: 'abc'}]};\n"
+                    + "console.log(JSON.stringify({\n"
+                    + "  legacyEvLabel: evLabel(legacyRow.evidencia),\n"
+                    + "  legacyScopeHtml: renderScopeBadge(legacyRow),\n"
+                    + "  scopedNoEvHtml: renderScopeBadge(scopedNoEv),\n"
+                    + "  scopedWithEvHtml: renderScopeBadge(scopedWithEv),\n"
+                    + "}));\n"
+                )
+                probe_file = root / "probe_legacy_row.js"
+                probe_file.write_text(probe_js, encoding="utf-8")
+                res = subprocess.run([node, str(probe_file)], capture_output=True, text=True)
+                self.assertEqual(res.returncode, 0, res.stderr)
+                got = json.loads(res.stdout)
+                self.assertEqual(got["legacyEvLabel"], "Evidência não registrada")
+                self.assertEqual(got["legacyScopeHtml"], "")
+                self.assertNotIn("hash da fonte", got["scopedNoEvHtml"])
+                self.assertIn("sem metadados estruturados", got["scopedNoEvHtml"])
+                self.assertIn("acompanhados do trecho e do hash da fonte", got["scopedWithEvHtml"])
 
     def test_dashboard_summary_tile_evidence_wording(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
