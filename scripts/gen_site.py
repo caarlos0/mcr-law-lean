@@ -553,13 +553,13 @@ def _pipeline_example_audit_href(rows: list[dict]) -> str:
         if not has_quote:
             continue
         if isinstance(origin_id, int) and origin_id > 0:
-            return f"#auditoria?lei={origin_id}&categoria=data_impossivel"
+            return f"#achados?lei={origin_id}&categoria=data_impossivel"
         tipo = str(row.get("tipo") or "")
         ano = row.get("ano")
         if tipo and isinstance(ano, int) and ano > 0:
-            return f"#auditoria?categoria=data_impossivel&tipo={tipo}&ano={ano}"
-        return "#auditoria?categoria=data_impossivel"
-    return "#auditoria"
+            return f"#achados?categoria=data_impossivel&tipo={tipo}&ano={ano}"
+        return "#achados?categoria=data_impossivel"
+    return "#achados"
 
 
 def _index_lean_theorems(repo_root: Path) -> dict[str, str]:

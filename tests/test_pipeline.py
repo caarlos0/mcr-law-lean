@@ -2122,7 +2122,7 @@ III - terceiro.
                 pipeline_html,
             )
             self.assertIn(
-                '<a id="home-pipeline-audit-link" href="#auditoria">Ver achados na auditoria</a>',
+                '<a id="home-pipeline-audit-link" href="#achados">Ver achados na auditoria</a>',
                 pipeline_html,
             )
             self.assertNotIn("kernel_verified", pipeline_html)
@@ -4267,7 +4267,7 @@ const plain = v => JSON.parse(JSON.stringify(v));
             no_cat_html = docs_dir / "no-cat.html"
             generate_site(res_dir, no_cat_html, data_dir=root / "missing-data")
             self.assertIn(
-                '<a id="home-pipeline-audit-link" href="#auditoria?categoria=data_impossivel&amp;tipo=LO&amp;ano=1989">Ver achados na auditoria</a>',
+                '<a id="home-pipeline-audit-link" href="#achados?categoria=data_impossivel&amp;tipo=LO&amp;ano=1989">Ver achados na auditoria</a>',
                 no_cat_html.read_text(encoding="utf-8"),
             )
 
@@ -4281,7 +4281,7 @@ const plain = v => JSON.parse(JSON.stringify(v));
             )
             self.assertIsNotNone(link_match)
             scoped_href = link_match.group(1)
-            self.assertEqual(scoped_href, "#auditoria?lei=12952&amp;categoria=data_impossivel")
+            self.assertEqual(scoped_href, "#achados?lei=12952&amp;categoria=data_impossivel")
             scoped_hash = html_unescape(scoped_href)
 
             data_match = re.search(
@@ -4354,7 +4354,7 @@ for (const id of ["law-modal"]) getEl(id, "DIALOG");
 
 const winListeners = new Map();
 const docListeners = new Map();
-const loc = {{ hash: "#auditoria" }};
+const loc = {{ hash: "#achados" }};
 const sandbox = {{
   console,
   URLSearchParams,
@@ -4416,12 +4416,13 @@ assert.doesNotMatch(getEl("tbody").innerHTML, /31 de novembro de 1989/);
 loc.hash = "#inicio";
 sandbox.window.dispatchEvent("hashchange");
 assert.equal(getEl("view-home").style.display, "");
-assert.equal(getEl("view-audit").style.display, "none");
+assert.equal(getEl("view-findings").style.display, "none");
 
-// 3. Follow the pipeline example's scoped Audit link
+// 3. Follow the pipeline example's scoped Findings link
 loc.hash = {json.dumps(scoped_hash)};
 sandbox.window.dispatchEvent("hashchange");
-assert.equal(getEl("view-audit").style.display, "");
+assert.equal(getEl("view-findings").style.display, "");
+assert.equal(getEl("view-audit").style.display, "none");
 assert.equal(qEl.value, "");
 assert.equal(getEl("match-count").textContent, "1 / 2");
 assert.match(getEl("tbody").innerHTML, /31 de novembro de 1989/);
