@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 from dataclasses import asdict
 import hashlib
+from html import unescape as html_unescape
 from html.parser import HTMLParser
 import json
 import os
@@ -2083,8 +2084,84 @@ III - terceiro.
             idx_home_stats = home_html.index('id="home-stats"')
             idx_home_leg = home_html.index('id="home-legislature-panel"')
             idx_home_about = home_html.index('id="home-about"')
+            idx_home_pipeline = home_html.index('id="home-pipeline"')
+            idx_home_explanations = home_html.index('id="home-explanations"')
             self.assertLess(idx_home_stats, idx_home_leg)
             self.assertLess(idx_home_leg, idx_home_about)
+            self.assertLess(idx_home_about, idx_home_pipeline)
+            self.assertLess(idx_home_pipeline, idx_home_explanations)
+            self.assertEqual(home_html.count('id="home-pipeline"'), 1)
+
+            pipeline_match = re.search(
+                r'<section class="home-pipeline" id="home-pipeline"[^>]*>(.*?)</section>',
+                home_html,
+                re.S,
+            )
+            self.assertIsNotNone(pipeline_match)
+            pipeline_html = pipeline_match.group(1)
+            self.assertIn("Como o pipeline funciona", pipeline_html)
+            self.assertIn("As linhas tracejadas mostram caminhos sem extração de PDF ou sem verificação no Lean.", pipeline_html)
+            self.assertIn("O Lean verifica a proposição codificada.", pipeline_html)
+            self.assertIn("LO 2157/1989", pipeline_html)
+            self.assertIn("linha 145 do texto extraído", pipeline_html)
+            self.assertIn("31 de novembro de 1989", pipeline_html)
+            self.assertIn("novembro não tem dia 31.", pipeline_html)
+            self.assertIn(
+                '<a href="https://sapl.marechalcandidorondon.pr.leg.br/norma/12952" target="_blank" rel="noopener noreferrer">Consultar norma no SAPL</a>',
+                pipeline_html,
+            )
+            self.assertIn('<a href="#auditoria">Ver achados na auditoria</a>', pipeline_html)
+            self.assertNotIn("kernel_verified", pipeline_html)
+            self.assertNotIn("verificada pelo Lean", pipeline_html)
+            decoded_pipeline = html_unescape(pipeline_html)
+            self.assertNotIn("\u2192", pipeline_html)
+            self.assertNotIn("\u2197", pipeline_html)
+            self.assertNotIn("\u2192", decoded_pipeline)
+            self.assertNotIn("\u2197", decoded_pipeline)
+
+            svg_ns = {"svg": "http://www.w3.org/2000/svg"}
+            pipeline_svgs = re.findall(r"<svg\b[^>]*>.*?</svg>", pipeline_html, re.S)
+            self.assertEqual(len(pipeline_svgs), 2)
+            expected_titles = [
+                "SAPL",
+                "Extração de texto",
+                "Parser estrutural",
+                "Regras e evidências",
+                "Kernel do Lean 4",
+                "Painel público",
+            ]
+            seen_ids: set[str] = set()
+            for svg_raw in pipeline_svgs:
+                self.assertNotRegex(svg_raw, r"(?:fill|stroke)\s*=\s*['\"]#")
+                self.assertNotIn("<style", svg_raw)
+                root_el = ET.fromstring(svg_raw)
+                self.assertEqual(root_el.attrib.get("role"), "img")
+                labelled_by = (root_el.attrib.get("aria-labelledby") or "").split()
+                self.assertEqual(len(labelled_by), 2)
+                local_ids = {
+                    el.attrib["id"]
+                    for el in root_el.iter()
+                    if "id" in el.attrib
+                }
+                for ref_id in labelled_by:
+                    self.assertIn(ref_id, local_ids)
+                    self.assertNotIn(ref_id, seen_ids)
+                    seen_ids.add(ref_id)
+                marker_ids = {
+                    el.attrib["id"]
+                    for el in root_el.findall(".//svg:marker", svg_ns)
+                    if "id" in el.attrib
+                }
+                self.assertTrue(marker_ids)
+                for path_el in root_el.findall(".//svg:path[@marker-end]", svg_ns):
+                    m_ref = re.fullmatch(r"url\(#([^)]+)\)", path_el.attrib["marker-end"])
+                    self.assertIsNotNone(m_ref)
+                    self.assertIn(m_ref.group(1), marker_ids)
+                titles = [
+                    "".join(el.itertext()).strip()
+                    for el in root_el.findall(".//svg:text[@class='pl-title']", svg_ns)
+                ]
+                self.assertEqual(titles, expected_titles)
             self.assertIn('<h2 class="panel-title" id="home-legislature-title">Achados por legislatura</h2>', home_html)
             self.assertIn('id="home-legislature-chart"', home_html)
             self.assertNotIn('id="home-legislature-metric-total"', home_html)
@@ -4017,6 +4094,77 @@ const plain = v => JSON.parse(JSON.stringify(v));
             # Combined year chart preserves hatch pattern and secondary token for colorblind safety
             self.assertIn('id="laws-hatch"', html)
             self.assertIn("var(--chart-secondary)", html)
+
+            # Pipeline SVG classes use existing theme tokens and container-query responsive switching
+            self.assertRegex(css, r"@container\s+home-pipeline\s*\(min-width:\s*700px\)")
+            for pl_selector, expected_var in (
+                (r"\.pl-bg", "var(--bg)"),
+                (r"\.pl-card", "var(--surface)"),
+                (r"\.pl-chip", "var(--accent-soft)"),
+                (r"\.pl-chip-num", "var(--accent)"),
+                (r"\.pl-title", "var(--text)"),
+                (r"\.pl-detail", "var(--text-secondary)"),
+                (r"\.pl-edge", "var(--accent)"),
+                (r"\.pl-arrow", "var(--accent)"),
+                (r"\.pl-bypass-label", "var(--accent)"),
+            ):
+                pl_match = re.search(rf"{pl_selector}\s*\{{([^}}]*)\}}", css)
+                self.assertIsNotNone(pl_match, f"Missing CSS rule for {pl_selector}")
+                self.assertIn(expected_var, pl_match.group(1))
+                self.assertNotRegex(pl_match.group(1), r"#[0-9a-fA-F]{3,8}")
+
+    def test_readme_pipeline_assets(self) -> None:
+        repo_root = Path(__file__).resolve().parents[1]
+        svg_path = repo_root / "docs" / "pipeline-infographic.svg"
+        png_path = repo_root / "docs" / "pipeline-infographic.png"
+        readme_path = repo_root / "README.md"
+
+        self.assertTrue(svg_path.is_file(), f"Missing {svg_path}")
+        self.assertTrue(png_path.is_file(), f"Missing {png_path}")
+
+        svg_ns = {"svg": "http://www.w3.org/2000/svg"}
+        svg_root = ET.fromstring(svg_path.read_text(encoding="utf-8"))
+        self.assertEqual(svg_root.attrib.get("viewBox"), "0 0 960 348")
+        title_el = svg_root.find("svg:title", svg_ns)
+        desc_el = svg_root.find("svg:desc", svg_ns)
+        self.assertIsNotNone(title_el)
+        self.assertIsNotNone(desc_el)
+        self.assertTrue((title_el.text or "").strip())
+        self.assertTrue((desc_el.text or "").strip())
+
+        def _extract_stages(el: ET.Element) -> list[tuple[str, list[str]]]:
+            titles = [
+                "".join(t.itertext()).strip()
+                for t in el.findall(".//svg:text[@class='pl-title']", svg_ns)
+            ]
+            details = [
+                ["".join(sp.itertext()).strip() for sp in d.findall("svg:tspan", svg_ns)]
+                for d in el.findall(".//svg:text[@class='pl-detail']", svg_ns)
+            ]
+            self.assertEqual(len(titles), 6)
+            self.assertEqual(len(details), 6)
+            return list(zip(titles, details))
+
+        standalone_stages = _extract_stages(svg_root)
+        from scripts.gen_site import _load_pipeline_desktop_svg, _render_pipeline_mobile_svg
+
+        desktop_stages = _extract_stages(ET.fromstring(_load_pipeline_desktop_svg()))
+        mobile_stages = _extract_stages(ET.fromstring(_render_pipeline_mobile_svg()))
+        self.assertEqual(desktop_stages, standalone_stages)
+        self.assertEqual(mobile_stages, standalone_stages)
+
+        png_bytes = png_path.read_bytes()
+        self.assertEqual(png_bytes[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertEqual(png_bytes[12:16], b"IHDR")
+        width, height = struct.unpack(">II", png_bytes[16:24])
+        self.assertEqual((width, height), (1920, 696))
+
+        readme = readme_path.read_text(encoding="utf-8")
+        img_match = re.search(r"!\[([^\]]+)\]\((docs/pipeline-infographic\.png)\)", readme)
+        self.assertIsNotNone(img_match)
+        self.assertGreaterEqual(len(img_match.group(1).strip()), 30)
+        self.assertIn("(docs/pipeline-infographic.svg)", readme)
+        self.assertIn("(#source-evidence-and-proof-scope)", readme)
 
     def test_auditoria_dropdown_filters_theme_skeleton_and_countup(self) -> None:
         node = shutil.which("node")
