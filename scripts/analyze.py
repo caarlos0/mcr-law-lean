@@ -1988,6 +1988,231 @@ def analyze_corpus(
                         )
                     )
 
+    # 1b2. Simultaneous normative collision (LINDB art. 2º, § 1º; LC 95/1998 arts. 9º e 12):
+    # (i) two distinct norms sanctioned on the same date acting on the same concrete target device
+    #     without one expressly repealing the other; or
+    # (ii) the same norm simultaneously altering and repealing the same target device at the same
+    #      structural level.
+    whole_repeals_by_norm: dict[str, set[str]] = {}
+    for m_rev in catalog:
+        p_rev = parsed_by_urn.get(m_rev.urn)
+        if not p_rev:
+            continue
+        targets_rev: set[str] = set()
+        for rev in p_rev.revogacoes:
+            if rev.artigo != 0:
+                continue
+            t_rev = by_key.get(_norm_key(rev.target_tipo, rev.target_numero, rev.target_ano))
+            if t_rev and t_rev.urn != m_rev.urn:
+                targets_rev.add(t_rev.urn)
+        if targets_rev:
+            whole_repeals_by_norm[m_rev.urn] = targets_rev
+
+    def _dispositivo_scope_rank(disp: str) -> tuple[int, str]:
+        if not disp.startswith("art."):
+            return (0, disp)
+        return (1 + disp.count(":"), disp)
+
+    _TARGET_TIPO_CODE = {"LO": 1, "LC": 2, "LOM": 3, "ELO": 4, "DL": 5}
+
+    def _resolve_target_ref(
+        target_tipo: str, target_numero: str, target_ano: int
+    ) -> tuple[str, int, str, str, str]:
+        t_key = _norm_key(target_tipo, target_numero, target_ano)
+        t_meta = by_key.get(t_key)
+        if t_meta is not None and t_meta.source_id > 0:
+            return (
+                t_meta.urn,
+                t_meta.source_id,
+                t_meta.urn,
+                f"{t_meta.tipo_sigla} {t_meta.numero}/{t_meta.ano}",
+                t_meta.url_norma,
+            )
+        num_digits = int("".join(ch for ch in target_numero if ch.isdigit()) or "0")
+        tipo_code = _TARGET_TIPO_CODE.get(target_tipo, 9)
+        synth_id = target_ano * 1_000_000 + num_digits * 10 + tipo_code
+        canon_key = f"{target_tipo}:{target_numero}/{target_ano}"
+        return (
+            canon_key,
+            synth_id,
+            "",
+            f"{target_tipo} {target_numero}/{target_ano}",
+            "",
+        )
+
+    same_day_buckets: dict[
+        tuple[int, str, str],
+        list[tuple[NormaMeta, ParsedNorma, object, int, str, str, str]],
+    ] = {}
+    for m_act in catalog:
+        p_act = parsed_by_urn.get(m_act.urn)
+        if not p_act or p_act.has_consolidated_history or not p_act.acoes_dispositivo:
+            continue
+        if m_act.source_id <= 0:
+            continue
+        d_sanc = _iso_to_int(m_act.data)
+        self_key = _norm_key(m_act.tipo_sigla, m_act.numero, m_act.ano)
+        intra_by_dev: dict[tuple[str, str], dict[str, tuple[object, int, str, str, str]]] = {}
+        for acao in p_act.acoes_dispositivo:
+            if _norm_key(acao.target_tipo, acao.target_numero, acao.target_ano) == self_key:
+                continue
+            target_key_str, alvo_id, alvo_urn, alvo_label, alvo_url = _resolve_target_ref(
+                acao.target_tipo, acao.target_numero, acao.target_ano
+            )
+            if alvo_id <= 0 or alvo_urn == m_act.urn:
+                continue
+            if d_sanc > 0:
+                same_day_buckets.setdefault((d_sanc, target_key_str, acao.dispositivo), []).append(
+                    (m_act, p_act, acao, alvo_id, alvo_urn, alvo_label, alvo_url)
+                )
+            intra_by_dev.setdefault((target_key_str, acao.dispositivo), {}).setdefault(
+                acao.op, (acao, alvo_id, alvo_urn, alvo_label, alvo_url)
+            )
+
+        # Mode 2: intra-norm self-contradiction (same norm alters and repeals the exact same device)
+        for (_, disp), ops_map in sorted(intra_by_dev.items()):
+            if "altera" in ops_map and "revoga" in ops_map:
+                acao_alt, alvo_id, alvo_urn, alvo_label, alvo_url = ops_map["altera"]
+                acao_rev, _, _, _, _ = ops_map["revoga"]
+                aid, thm = next_id("col_sim")
+                label_m = f"{m_act.tipo_sigla} {m_act.numero}/{m_act.ano}"
+                evidencias = [
+                    text_span_evidence(m_act, p_act, acao_alt.span, "acao_altera"),
+                    text_span_evidence(m_act, p_act, acao_rev.span, "acao_revoga"),
+                ]
+                achados.append(
+                    Achado(
+                        id=aid,
+                        categoria="colisao_normativa_simultanea",
+                        grau="certo",
+                        urn_origem=m_act.urn,
+                        norma_origem=label_m,
+                        url_origem=m_act.url_norma,
+                        urn_alvo=alvo_urn,
+                        norma_alvo=alvo_label,
+                        url_alvo=alvo_url,
+                        artigo=acao_alt.artigo,
+                        paragrafo=acao_alt.paragrafo,
+                        detalhe=(
+                            f"{label_m} simultaneamente altera e revoga {disp} de {alvo_label} "
+                            f"no mesmo ato normativo (LC 95/1998 arts. 9º e 12)"
+                        ),
+                        trecho=f"Altera: {acao_alt.snippet} || Revoga: {acao_rev.snippet}",
+                        teorema=thm,
+                        payload={
+                            "modo": "mesmo_ato",
+                            "a": {
+                                "norma_id": m_act.source_id,
+                                "data_sancao": d_sanc,
+                                "alvo_id": alvo_id,
+                                "dispositivo": disp,
+                                "op": "altera",
+                                "revoga_outra": False,
+                            },
+                            "b": {
+                                "norma_id": m_act.source_id,
+                                "data_sancao": d_sanc,
+                                "alvo_id": alvo_id,
+                                "dispositivo": disp,
+                                "op": "revoga",
+                                "revoga_outra": False,
+                            },
+                        },
+                        evidencias=evidencias,
+                        extracao="nao_verificada",
+                    )
+                )
+
+    # Mode 1: same-day collision across distinct norms on the same concrete target device
+    pair_collisions: dict[
+        tuple[str, str, str],
+        list[tuple[str, int, NormaMeta, ParsedNorma, object, NormaMeta, ParsedNorma, object, int, str, str, str]],
+    ] = {}
+    for (d_sanc, target_key_str, disp), entries in sorted(same_day_buckets.items()):
+        # Keep one action per norm per (date, target, device), preferring "altera"
+        by_norm: dict[str, tuple[NormaMeta, ParsedNorma, object, int, str, str, str]] = {}
+        for entry in entries:
+            m_e, _, a_e, _, _, _, _ = entry
+            prev = by_norm.get(m_e.urn)
+            if prev is None or (prev[2].op != "altera" and a_e.op == "altera"):
+                by_norm[m_e.urn] = entry
+        ordered_entries = sorted(by_norm.values(), key=lambda e: (e[0].source_id, e[0].urn))
+        if len(ordered_entries) < 2:
+            continue
+        for i in range(len(ordered_entries)):
+            m_a, p_a, a_a, alvo_id, alvo_urn, alvo_label, alvo_url = ordered_entries[i]
+            for j in range(i + 1, len(ordered_entries)):
+                m_b, p_b, a_b, _, _, _, _ = ordered_entries[j]
+                if m_a.source_id == m_b.source_id:
+                    continue
+                if a_a.op != "altera" and a_b.op != "altera":
+                    continue
+                if m_b.urn in whole_repeals_by_norm.get(m_a.urn, ()):
+                    continue
+                if m_a.urn in whole_repeals_by_norm.get(m_b.urn, ()):
+                    continue
+                pair_collisions.setdefault((m_a.urn, m_b.urn, target_key_str), []).append(
+                    (disp, d_sanc, m_a, p_a, a_a, m_b, p_b, a_b, alvo_id, alvo_urn, alvo_label, alvo_url)
+                )
+
+    for _, items_pair in sorted(pair_collisions.items()):
+        primary = min(items_pair, key=lambda it: _dispositivo_scope_rank(it[0]))
+        disp, d_sanc, m_a, p_a, a_a, m_b, p_b, a_b, alvo_id, alvo_urn, alvo_label, alvo_url = primary
+        all_disps = sorted({it[0] for it in items_pair}, key=_dispositivo_scope_rank)
+        disps_fmt = ", ".join(all_disps)
+        aid, thm = next_id("col_sim")
+        label_a = f"{m_a.tipo_sigla} {m_a.numero}/{m_a.ano}"
+        label_b = f"{m_b.tipo_sigla} {m_b.numero}/{m_b.ano}"
+        evidencias = [
+            text_span_evidence(m_a, p_a, a_a.span, "acao_norma_a"),
+            text_span_evidence(m_b, p_b, a_b.span, "acao_norma_b"),
+            catalog_field_evidence(m_a, "data", "data_sancao_a"),
+            catalog_field_evidence(m_b, "data", "data_sancao_b"),
+        ]
+        achados.append(
+            Achado(
+                id=aid,
+                categoria="colisao_normativa_simultanea",
+                grau="certo",
+                urn_origem=m_a.urn,
+                norma_origem=label_a,
+                url_origem=m_a.url_norma,
+                urn_alvo=alvo_urn,
+                norma_alvo=alvo_label,
+                url_alvo=alvo_url,
+                artigo=a_a.artigo,
+                paragrafo=a_a.paragrafo,
+                detalhe=(
+                    f"{label_a} e {label_b}, sancionadas na mesma data ({m_a.data}), "
+                    f"atuam simultaneamente sobre {disps_fmt} de {alvo_label} sem revogação expressa entre si "
+                    f"(LINDB art. 2º, § 1º; LC 95/1998 arts. 9º e 12)"
+                ),
+                trecho=f"{label_a}: {a_a.snippet} || {label_b}: {a_b.snippet}",
+                teorema=thm,
+                payload={
+                    "modo": "mesma_data",
+                    "a": {
+                        "norma_id": m_a.source_id,
+                        "data_sancao": d_sanc,
+                        "alvo_id": alvo_id,
+                        "dispositivo": disp,
+                        "op": a_a.op,
+                        "revoga_outra": False,
+                    },
+                    "b": {
+                        "norma_id": m_b.source_id,
+                        "data_sancao": d_sanc,
+                        "alvo_id": alvo_id,
+                        "dispositivo": disp,
+                        "op": a_b.op,
+                        "revoga_outra": False,
+                    },
+                },
+                evidencias=evidencias,
+                extracao="nao_verificada",
+            )
+        )
+
     for meta in catalog:
         parsed = parsed_by_urn.get(meta.urn)
         if not parsed:

@@ -4579,7 +4579,7 @@ for (const badHash of [
             self.assertIn("align-items: start;", grid_css.group(1))
             self.assertNotIn("align-items: stretch;", grid_css.group(1))
 
-            # All 27 category tokens exist in light and dark themes with >= 3:1 contrast
+            # All 28 category tokens exist in light and dark themes with >= 3:1 contrast
             def hex_lum(h: str) -> float:
                 h = h.lstrip("#")
                 rgb = [int(h[i : i + 2], 16) / 255.0 for i in (0, 2, 4)]
@@ -4605,7 +4605,7 @@ for (const badHash of [
             light_panel = re.search(r"--surface:\s*(#[0-9A-Fa-f]{6})", light_css).group(1)
             dark_bg = re.search(r"--surface-subtle:\s*(#[0-9A-Fa-f]{6})", dark_css).group(1)
             dark_panel = re.search(r"--surface:\s*(#[0-9A-Fa-f]{6})", dark_css).group(1)
-            for idx in range(1, 28):
+            for idx in range(1, 29):
                 lm = re.search(rf"--cat-{idx}:\s*(#[0-9A-Fa-f]{{6}})", light_css)
                 dm = re.search(rf"--cat-{idx}:\s*(#[0-9A-Fa-f]{{6}})", dark_css)
                 self.assertIsNotNone(lm, f"missing light --cat-{idx}")
@@ -7361,6 +7361,7 @@ EXPECTED_CATEGORIES = {
     "publicacao_anterior_sancao",
     "clausula_revogacao_generica",
     "hierarquia_normativa",
+    "colisao_normativa_simultanea",
     "quorum_insuficiente",
     "paragrafo_unico_com_numerado",
     "credito_adicional_soma_incorreta",
@@ -8242,6 +8243,95 @@ def _build_negative_control_cases() -> list[dict]:
             "expect": {
                 "norma_origem": "LC 950/2020",
                 "payload_subset": {"lo1": 1000, "hi1": 2000, "lo2": 3000, "hi2": 6000},
+            },
+        },
+        {
+            "name": "colisao_normativa_simultanea_mesma_data",
+            "categoria": "colisao_normativa_simultanea",
+            "lean_token": "BrLaw.Regras.colisaoMesmaData",
+            "bad": [
+                (lc_target, "Art. 10. Dispositivo original.\n"),
+                (
+                    _make_meta(960, "LO", "5251", "2021-06-29", data_publicacao="2021-06-29"),
+                    "Art. 1º Fica alterado o art. 10 da Lei Complementar nº 10/2010.\n",
+                ),
+                (
+                    _make_meta(961, "LC", "129", "2021-06-29", data_publicacao="2021-06-30"),
+                    "Art. 1º Fica alterado o art. 10 da Lei Complementar nº 10/2010.\n",
+                ),
+            ],
+            "clean": [
+                # Same day, different articles -> no collision
+                [
+                    (lc_target, "Art. 10. Original.\nArt. 11. Original.\n"),
+                    (
+                        _make_meta(960, "LC", "128", "2021-06-29", data_publicacao="2021-06-29"),
+                        "Art. 1º Fica alterado o art. 10 da Lei Complementar nº 10/2010.\n",
+                    ),
+                    (
+                        _make_meta(961, "LC", "129", "2021-06-29", data_publicacao="2021-06-29"),
+                        "Art. 1º Fica alterado o art. 11 da Lei Complementar nº 10/2010.\n",
+                    ),
+                ],
+                # Different dates, same article -> normal chronological succession (LINDB)
+                [
+                    (lc_target, "Art. 10. Original.\n"),
+                    (
+                        _make_meta(960, "LC", "128", "2021-06-29", data_publicacao="2021-06-29"),
+                        "Art. 1º Fica alterado o art. 10 da Lei Complementar nº 10/2010.\n",
+                    ),
+                    (
+                        _make_meta(961, "LC", "129", "2021-06-30", data_publicacao="2021-06-30"),
+                        "Art. 1º Fica alterado o art. 10 da Lei Complementar nº 10/2010.\n",
+                    ),
+                ],
+                # Same day, same article, but second norm expressly repeals the first
+                [
+                    (lc_target, "Art. 10. Original.\n"),
+                    (
+                        _make_meta(960, "LC", "128", "2021-06-29", data_publicacao="2021-06-29"),
+                        "Art. 1º Fica alterado o art. 10 da Lei Complementar nº 10/2010.\n",
+                    ),
+                    (
+                        _make_meta(961, "LC", "129", "2021-06-29", data_publicacao="2021-06-29"),
+                        "Art. 1º Fica alterado o art. 10 da Lei Complementar nº 10/2010.\n"
+                        "Art. 2º Fica revogada a Lei Complementar nº 128/2021.\n",
+                    ),
+                ],
+            ],
+            "expect": {
+                "norma_origem": "LO 5251/2021",
+                "norma_alvo": "LC 10/2010",
+                "payload_subset": {"modo": "mesma_data"},
+            },
+        },
+        {
+            "name": "colisao_normativa_simultanea_mesmo_ato",
+            "categoria": "colisao_normativa_simultanea",
+            "lean_token": "BrLaw.Regras.autocontradicaoMesmoAto",
+            "bad": [
+                (lc_target, "Art. 10. Dispositivo original.\n"),
+                (
+                    _make_meta(962, "LC", "130", "2021-07-01", data_publicacao="2021-07-02"),
+                    "Art. 1º Fica alterado o art. 10 da Lei Complementar nº 10/2010.\n"
+                    "Art. 2º Fica revogado o art. 10 da Lei Complementar nº 10/2010.\n",
+                ),
+            ],
+            "clean": [
+                # Alter caput of art. 10 and repeal inciso III of art. 10 -> distinct structural levels
+                [
+                    (lc_target, "Art. 10. Dispositivo original.\n"),
+                    (
+                        _make_meta(962, "LC", "130", "2021-07-01", data_publicacao="2021-07-02"),
+                        "Art. 1º Fica alterado o caput do art. 10 da Lei Complementar nº 10/2010.\n"
+                        "Art. 2º Fica revogado o inciso III do art. 10 da Lei Complementar nº 10/2010.\n",
+                    ),
+                ]
+            ],
+            "expect": {
+                "norma_origem": "LC 130/2021",
+                "norma_alvo": "LC 10/2010",
+                "payload_subset": {"modo": "mesmo_ato"},
             },
         },
         {
@@ -16794,6 +16884,90 @@ class TestSiteGenerationCache(unittest.TestCase):
             gen_site_mod.main([])
             self.assertEqual(mocked.call_count, 1)
             self.assertIs(mocked.call_args.kwargs["use_cache"], True)
+
+
+class TestColisaoNormativaSimultanea(unittest.TestCase):
+    def test_mcr_chapter_collision_out_of_catalog_and_ocr_normalization(self) -> None:
+        m_lo = _make_meta(10352, "LO", "5251", "2021-06-29", data_publicacao="2021-06-29")
+        m_lc = _make_meta(10353, "LC", "129", "2021-06-29", data_publicacao="2021-06-30")
+        txt_lo = (
+            "LEI nº 5.251, DE 29 DE JUNHO DE 2021\n"
+            "Art. 1º Fica alterado o Livro Segundo, Título Il, Capítulo Ill, da Lei\n"
+            "Complementar nº 026/2002, que passa a vigorar com a seguinte redação:\n"
+            "Art. 2º Fica acrescido o inciso V, ao art. 117, da Lei Complementar\n"
+            "Municipal nº 026/2002, com a seguinte redação:\n"
+        )
+        txt_lc = (
+            "LEI COMPLEMENTAR nº 129, DE 29 DE JUNHO DE 2021\n"
+            "Art. 1º Fica alterado o Livro Segundo, Título II, Capítulo III, da Lei\n"
+            "Complementar nº 026/2002, que passa a vigorar com a seguinte redação:\n"
+            "Art. 2º Fica acrescido o inciso V, ao art. 117, da Lei Complementar\n"
+            "Municipal nº 026/2002, com a seguinte redação:\n"
+        )
+        achados, _ = _run_fixture([(m_lo, txt_lo), (m_lc, txt_lc)])
+        hits = [a for a in achados if a.categoria == "colisao_normativa_simultanea"]
+        self.assertEqual(len(hits), 1)
+        hit = hits[0]
+        self.assertEqual(hit.norma_origem, "LO 5251/2021")
+        self.assertEqual(hit.norma_alvo, "LC 26/2002")
+        self.assertEqual(hit.payload["modo"], "mesma_data")
+        self.assertEqual(hit.payload["a"]["dispositivo"], "livro.2:titulo.II:capitulo.III")
+        self.assertIn("art.117:inc.V", hit.detalhe)
+
+    def test_guardrails_passive_notes_generic_clauses_and_distinct_levels(self) -> None:
+        base = _make_meta(10, "LC", "10", "2010-01-01", data_publicacao="2010-01-02")
+        m1 = _make_meta(100, "LO", "100", "2021-06-29", data_publicacao="2021-06-29")
+        m2 = _make_meta(101, "LO", "101", "2021-06-29", data_publicacao="2021-06-29")
+        txt1 = (
+            "Art. 1º Conforme redação alterada pela Lei Complementar nº 10/2010.\n"
+            "Art. 2º Fica autorizado a alterar, no que couber, a Lei Complementar nº 10/2010.\n"
+            "Art. 3º Fica alterado o caput do art. 10 da Lei Complementar nº 10/2010.\n"
+            "Art. 4º Fica revogado o inciso III do art. 10 da Lei Complementar nº 10/2010.\n"
+        )
+        txt2 = (
+            "Art. 1º Conforme redação alterada pela Lei Complementar nº 10/2010.\n"
+            "Art. 2º Fica autorizado a alterar, no que couber, a Lei Complementar nº 10/2010.\n"
+            "Art. 3º Fica alterado o art. 11 da Lei Complementar nº 10/2010.\n"
+        )
+        achados, _ = _run_fixture([(base, "Art. 10. Base.\nArt. 11. Base.\n"), (m1, txt1), (m2, txt2)])
+        hits = [a for a in achados if a.categoria == "colisao_normativa_simultanea"]
+        self.assertEqual(hits, [])
+
+    def test_colisao_normativa_simultanea_lean_kernel_check(self) -> None:
+        lake = _require_lean_fixture_lake(self, "verify colisao_normativa_simultanea under Lean")
+        base = _make_meta(42, "LC", "26", "2002-12-19", data_publicacao="2002-12-20")
+        m_lo = _make_meta(10352, "LO", "5251", "2021-06-29", data_publicacao="2021-06-29")
+        m_lc = _make_meta(10353, "LC", "129", "2021-06-29", data_publicacao="2021-06-30")
+        m_self = _make_meta(10354, "LC", "130", "2021-07-05", data_publicacao="2021-07-06")
+        achados, _ = _run_fixture([
+            (base, "Art. 10. Base.\n"),
+            (m_lo, "Art. 1º Fica alterado o Capítulo III da Lei Complementar nº 26/2002.\n"),
+            (m_lc, "Art. 1º Fica alterado o Capítulo III da Lei Complementar nº 26/2002.\n"),
+            (
+                m_self,
+                "Art. 1º Fica alterado o art. 10 da Lei Complementar nº 26/2002.\n"
+                "Art. 2º Fica revogado o art. 10 da Lei Complementar nº 26/2002.\n",
+            ),
+        ])
+        hits = [a for a in achados if a.categoria == "colisao_normativa_simultanea"]
+        self.assertEqual(len(hits), 2)
+        items = [asdict(h) for h in hits]
+        content, count = _render_module("ColisaoFixture", items)
+        self.assertEqual(count, 2)
+        self.assertIn("BrLaw.Regras.colisaoMesmaData", content)
+        self.assertIn("BrLaw.Regras.autocontradicaoMesmoAto", content)
+
+        repo_root = Path(__file__).resolve().parent.parent
+        with tempfile.TemporaryDirectory() as tmp:
+            shard = Path(tmp) / "ColisaoFixture.lean"
+            shard.write_text(content, encoding="utf-8")
+            res = subprocess.run(
+                [lake, "env", "lean", str(shard)],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(res.returncode, 0, res.stdout + "\n" + res.stderr)
 
 
 if __name__ == "__main__":

@@ -1211,6 +1211,27 @@ def _render_module(
                     f"BrLaw.Regras.faixasCompativeis "
                     f"{payload['lo1']} {payload['hi1']} {payload['lo2']} {payload['hi2']} = false"
                 )
+            elif cat == "colisao_normativa_simultanea":
+                a = payload["a"]
+                b = payload["b"]
+                a_rev = "true" if a["revoga_outra"] else "false"
+                b_rev = "true" if b["revoga_outra"] else "false"
+                a_disp = _escape_lean_str(str(a["dispositivo"]))
+                b_disp = _escape_lean_str(str(b["dispositivo"]))
+                a_lit = (
+                    f'⟨{int(a["norma_id"])}, {int(a["data_sancao"])}, {int(a["alvo_id"])}, '
+                    f'"{a_disp}", .{a["op"]}, {a_rev}⟩'
+                )
+                b_lit = (
+                    f'⟨{int(b["norma_id"])}, {int(b["data_sancao"])}, {int(b["alvo_id"])}, '
+                    f'"{b_disp}", .{b["op"]}, {b_rev}⟩'
+                )
+                pred = (
+                    "BrLaw.Regras.autocontradicaoMesmoAto"
+                    if payload.get("modo") == "mesmo_ato"
+                    else "BrLaw.Regras.colisaoMesmaData"
+                )
+                rule_prop = f"{pred} {a_lit} {b_lit} = true"
             else:
                 raise ValueError(
                     f"Categoria desconhecida para geração Lean: {cat!r} (achado {item.get('id', '?')})"

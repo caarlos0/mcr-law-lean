@@ -86,6 +86,54 @@ def faixaOrdenada (minVal maxVal : Nat) : Bool :=
 def faixasCompativeis (lo1 hi1 lo2 hi2 : Nat) : Bool :=
   faixaOrdenada lo1 hi1 && faixaOrdenada lo2 hi2 && max lo1 lo2 ≤ min hi1 hi2
 
+/-- Operação normativa sobre um dispositivo específico de uma norma-alvo. -/
+inductive OpNormativa where
+  | altera
+  | revoga
+deriving Repr, DecidableEq
+
+/-- Ação normativa sobre um dispositivo específico (`dispositivo` normalizado no mesmo nível estrutural). -/
+structure AcaoDispositivo where
+  normaId : Nat
+  dataSancao : Dia
+  alvoId : Nat
+  dispositivo : String
+  op : OpNormativa
+  revogaOutra : Bool
+deriving Repr, DecidableEq
+
+/-- LINDB art. 2º, § 1º; LC 95/1998 arts. 9º e 12: duas normas distintas sancionadas na mesma data
+    atuam sobre o mesmo dispositivo da mesma norma-alvo (com ao menos uma alteração) sem que uma
+    revogue expressamente a outra. -/
+def colisaoMesmaData (a b : AcaoDispositivo) : Bool :=
+  a.normaId != 0 &&
+  b.normaId != 0 &&
+  a.normaId != b.normaId &&
+  a.dataSancao != 0 &&
+  a.dataSancao == b.dataSancao &&
+  a.alvoId != 0 &&
+  a.alvoId == b.alvoId &&
+  !a.dispositivo.isEmpty &&
+  a.dispositivo == b.dispositivo &&
+  (a.op == .altera || b.op == .altera) &&
+  !a.revogaOutra &&
+  !b.revogaOutra
+
+/-- LC 95/1998 arts. 9º e 12: o mesmo ato normativo simultaneamente altera e revoga o mesmo dispositivo
+    no mesmo nível estrutural da mesma norma-alvo. -/
+def autocontradicaoMesmoAto (a b : AcaoDispositivo) : Bool :=
+  a.normaId != 0 &&
+  a.normaId == b.normaId &&
+  a.alvoId != 0 &&
+  a.alvoId == b.alvoId &&
+  !a.dispositivo.isEmpty &&
+  a.dispositivo == b.dispositivo &&
+  a.op != b.op
+
+/-- Colisão normativa simultânea: colisão na mesma data entre atos distintos ou autocontradição no mesmo ato. -/
+def colisaoNormativaSimultanea (a b : AcaoDispositivo) : Bool :=
+  colisaoMesmaData a b || autocontradicaoMesmoAto a b
+
 example : podeAlterar .leiOrdinaria .leiComplementar = false := by decide
 example : podeAlterar .leiComplementar .leiOrdinaria = true := by decide
 example : conflitoParagrafoUnico [1, 100, 200] = true := by decide
@@ -112,5 +160,26 @@ example : faixaOrdenada 50000 10000 = false := by decide
 example : faixasCompativeis 10000 50000 30000 80000 = true := by decide
 example : faixasCompativeis 10000 50000 50000 80000 = true := by decide
 example : faixasCompativeis 10000 50000 60000 80000 = false := by decide
+example : colisaoMesmaData
+    ⟨10352, 20210629, 42, "livro.2:titulo.II:capitulo.III", .altera, false⟩
+    ⟨10353, 20210629, 42, "livro.2:titulo.II:capitulo.III", .altera, false⟩ = true := by decide
+example : colisaoMesmaData
+    ⟨10352, 20210629, 42, "art.10", .altera, false⟩
+    ⟨10353, 20210629, 42, "art.11", .altera, false⟩ = false := by decide
+example : colisaoMesmaData
+    ⟨10352, 20210629, 42, "art.10", .altera, false⟩
+    ⟨10353, 20210629, 42, "art.10", .altera, true⟩ = false := by decide
+example : colisaoMesmaData
+    ⟨10352, 20210629, 42, "art.10", .altera, false⟩
+    ⟨10353, 20210630, 42, "art.10", .altera, false⟩ = false := by decide
+example : autocontradicaoMesmoAto
+    ⟨500, 20210629, 42, "art.10", .altera, false⟩
+    ⟨500, 20210629, 42, "art.10", .revoga, false⟩ = true := by decide
+example : autocontradicaoMesmoAto
+    ⟨500, 20210629, 42, "art.10:caput", .altera, false⟩
+    ⟨500, 20210629, 42, "art.10:inc.III", .revoga, false⟩ = false := by decide
+example : colisaoNormativaSimultanea
+    ⟨10352, 20210629, 42, "art.10", .altera, false⟩
+    ⟨10353, 20210629, 42, "art.10", .revoga, false⟩ = true := by decide
 
 end BrLaw.Regras
