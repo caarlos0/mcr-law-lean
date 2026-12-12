@@ -364,7 +364,7 @@ Art. 3º Esta lei entra em vigor na data de sua publicação.
             self.assertIn("BrLaw/Achados/Mcr.lean#L", site["data_js"])
             self.assertIn("remissao_norma_revogada", site["data_js"])
             self.assertIn("verificada_no_kernel", site["data_js"])
-            self.assertIn("evidence-quote", site["app_js"])
+            self.assertIn("modal-excerpt-quote", site["app_js"])
 
             node = shutil.which("node")
             if node:
@@ -3200,7 +3200,7 @@ III - terceiro.
             self.assertIn("Uma mesma norma pode ter múltiplos achados.", audit_html)
             self.assertNotIn("Por padrão, o Lean prova", findings_html)
             self.assertIn(
-                'Por padrão, a regra se aplica a valores extraídos pelo parser Python, com trecho e hash da fonte exibidos quando registrados para auditoria; a verificação pelo kernel do Lean só é confirmada nas execuções que passam pela etapa de verificação e exibem esse selo. Achados com decodificação do trecho no kernel trazem selo próprio (pendente ou verificada). Nenhum selo garante a fidelidade do <abbr title="Portable Document Format">PDF</abbr>, <abbr title="Reconhecimento Óptico de Caracteres">OCR</abbr> ou dos metadados do <abbr title="Sistema de Apoio ao Processo Legislativo">SAPL</abbr>.',
+                'Por padrão, a regra se aplica a valores extraídos pelo parser Python; a verificação no kernel do Lean confirma a proposição codificada, mas não garante a fidelidade do <abbr title="Portable Document Format">PDF</abbr>, <abbr title="Reconhecimento Óptico de Caracteres">OCR</abbr> ou dos metadados do <abbr title="Sistema de Apoio ao Processo Legislativo">SAPL</abbr>. Clique em qualquer achado para ver detalhes, trechos e hash da fonte.',
                 findings_html,
             )
             self.assertIn('<option value="ELO">Emenda à Lei Orgânica (ELO)</option>', html)
@@ -4228,10 +4228,10 @@ function fireHash(nextHash) {{
   for (const fn of winListeners.get("hashchange") || []) fn();
 }}
 
-// 1. Achados table renders native 'Ver trecho na norma' links with cross-law source_id
+// 1. Achados table renders compact full-row links (no inline 'Ver trecho na norma' in the list)
 const tbodyHtml = getEl("tbody").innerHTML;
-assert.match(tbodyHtml, /data-open-id="101" data-finding-id="MCR-00001"/);
-assert.match(tbodyHtml, /data-open-id="102" data-evidence-key="MCR-00001:3"[^>]*>Ver trecho na norma</);
+assert.match(tbodyHtml, /<li class="finding-row"><a class="finding-row-link"[^>]*data-open-id="101" data-finding-id="MCR-00001"/);
+assert.doesNotMatch(tbodyHtml, /Ver trecho na norma/);
 assert.doesNotMatch(tbodyHtml, /data-evidence-key="MCR-00001:4"/);
 
 // 2. Open law 101 from catalog with active search token overlapping findings + astral char + hostile HTML
@@ -4265,19 +4265,27 @@ assert.ok(overlapMark.classList.contains("law-mark-search"));
 const adjMark = marks.find(m => (m.getAttribute("data-finding-ids") || "") === "MCR-00001,MCR-00002");
 assert.equal(adjMark.textContent, " e sobreposta.");
 
-// Jump list has 4 verified spans wrapped in <li><button type="button"> without overriding button role
-const jumpItems = getEl("modal-jump-list").children;
-assert.equal(jumpItems.length, 4);
-const jumpButtons = jumpItems.map(li => {{
-  assert.equal(li.tagName, "LI");
-  assert.equal(li.children.length, 1);
-  const btn = li.children[0];
-  assert.equal(btn.tagName, "BUTTON");
+// Sidebar groups findings per law (2 finding groups) with 4 clickable jump buttons + 1 cross-law link
+function collectNodes(root, pred, out = []) {{
+  if (!root || typeof root !== "object") return out;
+  if (pred(root)) out.push(root);
+  for (const c of root.children || []) collectNodes(c, pred, out);
+  return out;
+}}
+const jumpGroups = getEl("modal-jump-list").children;
+assert.equal(jumpGroups.length, 5);
+const jumpButtons = collectNodes(getEl("modal-jump-list"), n => n.tagName === "BUTTON" && (n.className || "").includes("jump-item"));
+assert.equal(jumpButtons.length, 4);
+for (const btn of jumpButtons) {{
   assert.equal(btn.type, "button");
   assert.equal(btn.getAttribute("role"), null);
   assert.ok(btn.textContent.trim().length > 0, "jump button must have accessible name text");
-  return btn;
-}});
+}}
+const crossLawLinks = collectNodes(
+  getEl("modal-jump-list"),
+  n => n.tagName === "A" && n.getAttribute("data-open-id") === "102" && n.getAttribute("data-evidence-key") === "MCR-00001:3"
+);
+assert.equal(crossLawLinks.length, 1);
 assert.equal(jumpButtons[0].getAttribute("aria-current"), "true");
 // Activating another jump button selects and focuses its passage mark
 jumpButtons[1].dispatchEvent("click");
@@ -4373,44 +4381,43 @@ await pClosing;
 assert.equal(getEl("law-modal").open, false);
 assert.equal(getEl("modal-findings").hidden, true);
 
-// 9. Achados card norm anchors: native modal hash links (no target="_blank"), repeated-target suppression, external/plain fallbacks, zero arrows
+// 9. Achados compact row links: native modal hash links (no target="_blank"), finding-only button fallback for uncataloged rows, zero arrows
 fireHash("#achados");
 const cardsHtml = getEl("tbody").innerHTML;
 assert.doesNotMatch(cardsHtml, /[↗→]/);
-// Metadata-only same-origin/target finding (11401): native hash href, no target=_blank, repeated target suppressed
+// Metadata-only cataloged finding (11401): native hash href, no target=_blank
 assert.match(
   cardsHtml,
-  /<span class="finding-laws"><a href="#achados\\?norma=11401&amp;achado=MCR-00060" data-open-id="11401" data-finding-id="MCR-00060" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11401">LO 5585\\/2025<\\/a><\\/span>/
+  /<a class="finding-row-link" href="#achados\\?norma=11401&amp;achado=MCR-00060" data-open-id="11401" data-finding-id="MCR-00060" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11401">/
 );
-// Cross-law finding with cataloged metadata-only target (101 -> 11402): both native modal links, no target=_blank
+// Cross-law finding with cataloged origin (101)
 assert.match(
   cardsHtml,
-  /<span class="finding-laws"><a href="#achados\\?norma=101&amp;achado=MCR-00061" data-open-id="101" data-finding-id="MCR-00061" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101">LO 101\\/2020<\\/a> para <a href="#achados\\?norma=11402&amp;achado=MCR-00061" data-open-id="11402" data-finding-id="MCR-00061" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11402">LO 5586\\/2025<\\/a><\\/span>/
+  /<a class="finding-row-link" href="#achados\\?norma=101&amp;achado=MCR-00061" data-open-id="101" data-finding-id="MCR-00061" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101">/
 );
-// Same label but distinct catalog IDs (11401 -> 11403): target is NOT suppressed
+// Same label but distinct catalog IDs (origin 11401)
 assert.match(
   cardsHtml,
-  /<span class="finding-laws"><a href="#achados\\?norma=11401&amp;achado=MCR-00062" data-open-id="11401" data-finding-id="MCR-00062" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11401">LO 5585\\/2025<\\/a> para <a href="#achados\\?norma=11403&amp;achado=MCR-00062" data-open-id="11403" data-finding-id="MCR-00062" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11403">LO 5585\\/2025<\\/a><\\/span>/
+  /<a class="finding-row-link" href="#achados\\?norma=11401&amp;achado=MCR-00062" data-open-id="11401" data-finding-id="MCR-00062" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11401">/
 );
-// Truly unresolved external target keeps external href + target=_blank
+// Cataloged origin with external/plain targets still opens origin modal from row
 assert.match(
   cardsHtml,
-  /<span class="finding-laws"><a href="#achados\\?norma=101&amp;achado=MCR-00063" data-open-id="101" data-finding-id="MCR-00063" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101">LO 101\\/2020<\\/a> para <a href="https:\\/\\/external\\.example\\.org\\/norma\\/999" target="_blank" rel="noopener noreferrer">LO 999\\/1999<\\/a><\\/span>/
+  /<a class="finding-row-link" href="#achados\\?norma=101&amp;achado=MCR-00063" data-open-id="101" data-finding-id="MCR-00063" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101">/
 );
-// Unresolved target with no URL renders plain text
 assert.match(
   cardsHtml,
-  /<span class="finding-laws"><a href="#achados\\?norma=101&amp;achado=MCR-00064" data-open-id="101" data-finding-id="MCR-00064" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101">LO 101\\/2020<\\/a> para LO 888\\/1998<\\/span>/
+  /<a class="finding-row-link" href="#achados\\?norma=101&amp;achado=MCR-00064" data-open-id="101" data-finding-id="MCR-00064" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101">/
 );
-// Exact-URL fallback resolves origin (11401) and target (11402) modal links
+// Exact-URL fallback resolves origin (11401) modal link
 assert.match(
   cardsHtml,
-  /<span class="finding-laws"><a href="#achados\\?norma=11401&amp;achado=MCR-00065" data-open-id="11401" data-finding-id="MCR-00065" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11401">LO 5585\\/2025<\\/a> para <a href="#achados\\?norma=11402&amp;achado=MCR-00065" data-open-id="11402" data-finding-id="MCR-00065" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11402">LO 5586\\/2025<\\/a><\\/span>/
+  /<a class="finding-row-link" href="#achados\\?norma=11401&amp;achado=MCR-00065" data-open-id="11401" data-finding-id="MCR-00065" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11401">/
 );
-// Ambiguous URN and shared catalog URL fall back to external links (never guessed)
+// Ambiguous URN and shared catalog URL (no resolved catalog law ID) render a finding-only fallback button
 assert.match(
   cardsHtml,
-  /<span class="finding-laws"><a href="https:\\/\\/example\\.org\\/norma\\/11401" target="_blank" rel="noopener noreferrer">LO 9000\\/2025<\\/a> para <a href="https:\\/\\/example\\.org\\/norma\\/shared" target="_blank" rel="noopener noreferrer">LO 9001\\/2025<\\/a><\\/span>/
+  /<button type="button" class="finding-row-link" data-finding-only="MCR-00066" data-row-index="\\d+">/
 );
 
 // 10. Plain click, in-place open preserving filters/page & #tbody, user close stripping norma/achado, Back, same-hash reopen, modified clicks, cold load, invalid IDs
@@ -5152,10 +5159,10 @@ const plain = v => JSON.parse(JSON.stringify(v));
             self.assertIn('<div class="findings-list" id="tbody"></div>', html)
             self.assertRegex(
                 css,
-                r"\.evidence-list\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);[^}]*gap:\s*10px;",
+                r"\.finding-row-link\s*\{[^}]*display:\s*grid;",
             )
-            self.assertNotRegex(css, r"\.evidence-list\s*\{[^}]*auto-fit")
-            self.assertRegex(css, r"\.evidence-item\s*\{[^}]*min-width:\s*0;")
+            self.assertRegex(css, r"\.finding-summary\s*\{[^}]*min-width:\s*0;")
+            self.assertRegex(css, r"\.modal-layout\.has-sidebar\s*\{[^}]*grid-template-columns:")
             self.assertIn('<tr class="law-row" data-open-id=', site["app_js"])
 
             # Editorial landing hero: unboxed, fluid headline, 44px CTAs, card-backed Home stats
@@ -5686,7 +5693,7 @@ const qEl = getEl("q");
 qEl.value = "termo-sem-correspondencia-xyz";
 qEl.dispatchEvent("input", {{ target: qEl }});
 assert.equal(getEl("match-count").textContent, "0 / 2");
-assert.doesNotMatch(getEl("tbody").innerHTML, /31 de novembro de 1989/);
+assert.doesNotMatch(getEl("tbody").innerHTML, /31\\/11\\/1989/);
 
 // 2. Return to Home
 loc.hash = "#inicio";
@@ -5701,7 +5708,7 @@ assert.equal(getEl("view-findings").style.display, "");
 assert.equal(getEl("view-audit").style.display, "none");
 assert.equal(qEl.value, "");
 assert.equal(getEl("match-count").textContent, "1 / 2");
-assert.match(getEl("tbody").innerHTML, /31 de novembro de 1989/);
+assert.match(getEl("tbody").innerHTML, /Data inexistente: 31\\/11\\/1989/);
 assert.match(getEl("tbody").innerHTML, /LO 2157\\/1989/);
 assert.doesNotMatch(getEl("tbody").innerHTML, /MCR-99999/);
 """
@@ -7023,6 +7030,9 @@ function makeEl(id) {{
     disabled: false,
     placeholder: "",
     parentElement: {{ clientWidth: 600 }},
+    children: [],
+    dataset: {{}},
+    appendChild(child) {{ el.children.push(child); return child; }},
     classList: {{
       toggle(name, force) {{
         if (force) classes.add(name);
@@ -7073,6 +7083,7 @@ const sandbox = {{
   document: {{
     activeElement: null,
     getElementById: getEl,
+    createElement: tag => makeEl(tag),
     addEventListener() {{}},
   }},
   window: {{
@@ -7094,13 +7105,14 @@ const ctx = vm.createContext(sandbox);
 vm.runInContext({json.dumps(site["data_js"])}, ctx);
 vm.runInContext({json.dumps(site["app_js"])}, ctx);
 
-// 1. Audit origin/target separator has no → and uses modal hash link for cataloged origin while keeping external link for unresolved target
+// 1. Audit compact row has no → and uses a single full-width modal hash link for cataloged origin
 const auditHtml = getEl("tbody").innerHTML;
 assert.doesNotMatch(auditHtml, /→/);
 assert.match(
   auditHtml,
-  /<a href="#achados\\?norma=101&amp;achado=MCR-00001" data-open-id="101" data-finding-id="MCR-00001" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101">LO 100\\/2020<\\/a> para <a href="https:\\/\\/example\\.org\\/norma\\/10" target="_blank" rel="noopener noreferrer">LO 10\\/2010<\\/a>/
+  /<li class="finding-row"><a class="finding-row-link" href="#achados\\?norma=101&amp;achado=MCR-00001" data-open-id="101" data-finding-id="MCR-00001" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101">/
 );
+assert.match(auditHtml, /<span class="finding-norm" title="LO 100\\/2020">LO 100\\/2020<\\/span>/);
 
 // 2. Catálogo renders NORMA anchor with catalog-law-link class
 vm.runInContext("setView('catalog')", ctx);
@@ -8268,7 +8280,14 @@ class TestNegativeControlsAndEvidence(unittest.TestCase):
             self.assertNotIn("Teoremas verificados", html)
             self.assertNotIn("Ver proposição em Lean", html)
             self.assertIn("Evidência não registrada", json.dumps(site["payload"], ensure_ascii=False))
-            self.assertIn("ev-badge", site["styles_css"])
+            self.assertNotIn("ev-badge", site["styles_css"])
+            for removed_text in (
+                "O kernel do Lean aceitou a proposição sobre os valores codificados. Isso não confirma que esses valores correspondam ao texto ou aos metadados da fonte.",
+                "Proposição codificada verificada pelo Lean",
+                "Extração verificada no kernel",
+            ):
+                self.assertNotIn(removed_text, site["app_js"])
+                self.assertNotIn(removed_text, html)
 
             payload = site["payload"]
             self.assertEqual(set(payload["evidence"].keys()), set(EVIDENCIA_VALUES))
@@ -8553,92 +8572,26 @@ const sandbox = {{
 const ctx = vm.createContext(sandbox);
 vm.runInContext({json.dumps(site["data_js"])}, ctx);
 vm.runInContext({json.dumps(site["app_js"])}, ctx);
-const cards = [...getEl("tbody").innerHTML.matchAll(/<article class="finding-card">([\\s\\S]*?)<\\/article>/g)].map(m => m[1]);
-const byCardId = Object.fromEntries(cards.map(c => [c.match(/finding-id num">([^<]+)</)[1], c]));
+const rowsHtml = getEl("tbody").innerHTML;
+const rowItems = [...rowsHtml.matchAll(/<li class="finding-row">([\\s\\S]*?)<\\/li>/g)].map(m => m[1]);
+const byRowId = Object.fromEntries(rowItems.map(c => [c.match(/finding-id num">([^<]+)</)[1], c]));
 
-// source_extracted, kernel_verified, legacy missing, and unknown keep ev-badge + ev-desc
-for (const id of ["MCR-00001", "MCR-00002", "MCR-00003", "MCR-00004"]) {{
-  assert.match(byCardId[id], /<footer class="finding-foot">/);
-  assert.match(byCardId[id], /class="badge ev-badge /);
-  assert.match(byCardId[id], /class="ev-desc"/);
+// All persisted evidencia/extracao combinations render as compact single-line rows without Lean verification badges or removed strings
+for (const id of ["MCR-00001", "MCR-00002", "MCR-00003", "MCR-00004", "MCR-00005", "MCR-00006", "MCR-00007", "MCR-00008", "MCR-00009"]) {{
+  assert.ok(byRowId[id], `missing compact row for ${{id}}`);
+  assert.doesNotMatch(byRowId[id], /<footer class="finding-foot">/);
+  assert.doesNotMatch(byRowId[id], /ev-badge|ev-desc/);
+  assert.doesNotMatch(
+    byRowId[id],
+    /O kernel do Lean aceitou a proposição sobre os valores codificados|Proposição codificada verificada pelo Lean|Extração verificada no kernel|Decodificação no kernel pendente/
+  );
 }}
-// structurally_checked without scope omits footer, ev-badge, and ev-desc completely
-assert.doesNotMatch(byCardId["MCR-00005"], /<footer class="finding-foot">/);
-assert.doesNotMatch(byCardId["MCR-00005"], /ev-badge|ev-desc/);
-// structurally_checked with verificada_no_kernel keeps footer and pending scope badge, omits ev-badge and ev-desc
-assert.match(byCardId["MCR-00006"], /<footer class="finding-foot">/);
-assert.match(byCardId["MCR-00006"], /Decodificação no kernel pendente/);
-assert.doesNotMatch(byCardId["MCR-00006"], /ev-badge|ev-desc/);
-// structurally_checked with default nao_verificada omits footer and redundant scope badge
-assert.doesNotMatch(byCardId["MCR-00007"], /<footer class="finding-foot">/);
-assert.doesNotMatch(byCardId["MCR-00007"], /Escopo: regra sobre dados extraídos|Regra sobre dados extraídos/);
-// kernel_verified with default nao_verificada keeps ev-badge, omits redundant scope badge
-assert.match(byCardId["MCR-00008"], /<footer class="finding-foot">/);
-assert.match(byCardId["MCR-00008"], /class="badge ev-badge ok"/);
-assert.doesNotMatch(byCardId["MCR-00008"], /Regra sobre dados extraídos|Escopo: regra sobre dados extraídos/);
-// kernel_verified with verificada_no_kernel keeps both ev-badge and verified kernel decoding badge
-assert.match(byCardId["MCR-00009"], /<footer class="finding-foot">/);
-assert.match(byCardId["MCR-00009"], /class="badge ev-badge ok"/);
-assert.match(byCardId["MCR-00009"], /Extração verificada no kernel/);
 """,
                     encoding="utf-8",
                 )
                 res = subprocess.run([node, str(probe)], capture_output=True, text=True)
                 self.assertEqual(res.returncode, 0, res.stderr)
             self.assertEqual(legacy_row["evidencias"], [])
-
-            node = shutil.which("node")
-            if node:
-                snippets = []
-                for fn_name in (
-                    "esc",
-                    "evMeta",
-                    "evLabel",
-                    "extracaoClass",
-                    "extracaoLabel",
-                    "extracaoDesc",
-                    "renderScopeBadge",
-                ):
-                    m = re.search(
-                        rf"function {fn_name}\([^)]*\)\s*\{{.*?\n    \}}|function {fn_name}\([^)]*\)\s*\{{[^\n]*\}}",
-                        site["app_js"],
-                        re.S,
-                    )
-                    self.assertIsNotNone(m, f"Missing JS helper {fn_name}")
-                    snippets.append(m.group(0))
-                probe_js = (
-                    f"const DATA = {json.dumps({'evidence': payload['evidence'], 'evidence_unknown': payload['evidence_unknown']})};\n"
-                    "const EVIDENCE = DATA.evidence || {};\n"
-                    "const EVIDENCE_FALLBACK = DATA.evidence_unknown;\n"
-                    + "\n".join(snippets)
-                    + "\n"
-                    + f"const legacyRow = {json.dumps(legacy_row)};\n"
-                    + "const scopedNoEv = {evidencia: 'structurally_checked', extracao: 'nao_verificada', evidencias: []};\n"
-                    + "const scopedWithEv = {evidencia: 'kernel_verified', extracao: 'nao_verificada', evidencias: [{trecho_exato: 'x', sha256: 'abc'}]};\n"
-                    + "const kernelPending = {evidencia: 'structurally_checked', extracao: 'verificada_no_kernel', evidencias: [{trecho_exato: 'x', sha256: 'abc'}]};\n"
-                    + "const kernelVerified = {evidencia: 'kernel_verified', extracao: 'verificada_no_kernel', evidencias: [{trecho_exato: 'x', sha256: 'abc'}]};\n"
-                    + "console.log(JSON.stringify({\n"
-                    + "  legacyEvLabel: evLabel(legacyRow.evidencia),\n"
-                    + "  legacyScopeHtml: renderScopeBadge(legacyRow),\n"
-                    + "  scopedNoEvHtml: renderScopeBadge(scopedNoEv),\n"
-                    + "  scopedWithEvHtml: renderScopeBadge(scopedWithEv),\n"
-                    + "  kernelPendingHtml: renderScopeBadge(kernelPending),\n"
-                    + "  kernelVerifiedHtml: renderScopeBadge(kernelVerified),\n"
-                    + "}));\n"
-                )
-                probe_file = root / "probe_legacy_row.js"
-                probe_file.write_text(probe_js, encoding="utf-8")
-                res = subprocess.run([node, str(probe_file)], capture_output=True, text=True)
-                self.assertEqual(res.returncode, 0, res.stderr)
-                got = json.loads(res.stdout)
-                self.assertEqual(got["legacyEvLabel"], "Evidência não registrada")
-                self.assertEqual(got["legacyScopeHtml"], "")
-                self.assertEqual(got["scopedNoEvHtml"], "")
-                self.assertEqual(got["scopedWithEvHtml"], "")
-                self.assertIn("Decodificação no kernel pendente", got["kernelPendingHtml"])
-                self.assertIn("badge muted", got["kernelPendingHtml"])
-                self.assertIn("Extração verificada no kernel", got["kernelVerifiedHtml"])
-                self.assertIn("badge ok", got["kernelVerifiedHtml"])
 
     def test_verify_lean_serializes_concurrent_runs_and_rejects_mid_build_swap(self) -> None:
         meta_a = _make_meta(601, "LO", "601", "2024-03-01", data_publicacao="2024-03-02")
@@ -8897,38 +8850,6 @@ assert.match(byCardId["MCR-00009"], /Extração verificada no kernel/);
         def _extract_embedded_rows(html_path: Path) -> list[dict]:
             return _extract_embedded_data(html_path)["rows"]
 
-        def _probe_row_badges(html_path: Path, row: dict, scratch_dir: Path) -> dict | None:
-            node = shutil.which("node")
-            if not node:
-                return None
-            site = _load_generated_site(html_path)
-            app_js = site["app_js"]
-            data = site["payload"]
-            snippets = []
-            for fn_name in ("evMeta", "evLabel", "evClass", "extracaoClass", "extracaoLabel", "extracaoDesc"):
-                m = re.search(rf"function {fn_name}\([^)]*\)\s*\{{.*?\n    \}}|function {fn_name}\([^)]*\)\s*\{{[^\n]*\}}", app_js, re.S)
-                self.assertIsNotNone(m, f"Missing JS helper {fn_name} in generated dashboard")
-                snippets.append(m.group(0))
-            probe_js = (
-                f"const DATA = {json.dumps({'evidence': data.get('evidence', {})})};\n"
-                "const EVIDENCE = DATA.evidence || {};\n"
-                + "\n".join(snippets)
-                + "\n"
-                + f"const r = {json.dumps(row)};\n"
-                + "console.log(JSON.stringify({\n"
-                + "  evLabel: evLabel(r.evidencia),\n"
-                + "  evClass: evClass(r.evidencia),\n"
-                + "  scopeClass: extracaoClass(r.extracao, r.evidencia),\n"
-                + "  scopeLabel: extracaoLabel(r.extracao, r.evidencia),\n"
-                + "  scopeDesc: extracaoDesc(r.extracao, r.evidencia),\n"
-                + "}));\n"
-            )
-            probe_file = scratch_dir / "probe_badges.js"
-            probe_file.write_text(probe_js, encoding="utf-8")
-            res = subprocess.run([node, str(probe_file)], capture_output=True, text=True)
-            self.assertEqual(res.returncode, 0, res.stderr)
-            return json.loads(res.stdout)
-
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             out_dir = root / "resultados"
@@ -8942,14 +8863,6 @@ assert.match(byCardId["MCR-00009"], /Extração verificada no kernel/);
             self.assertEqual(rows[0]["evidencia"], "structurally_checked")
             self.assertEqual(rows[0]["extracao"], "verificada_no_kernel")
             self.assertIn("BrLaw/Achados/Mcr.lean#L", rows[0]["url_prova"])
-            badges_default = _probe_row_badges(html_path, rows[0], root)
-            if badges_default is not None:
-                self.assertEqual(badges_default["evLabel"], "")
-                self.assertEqual(badges_default["evClass"], "muted")
-                self.assertEqual(badges_default["scopeClass"], "muted")
-                self.assertEqual(badges_default["scopeLabel"], "Decodificação no kernel pendente")
-                self.assertNotIn("verificada no kernel", badges_default["scopeLabel"].lower())
-                self.assertIn("ainda não verificada", badges_default["scopeDesc"].lower())
 
             # 2. --verify-lean success: promotes JSON, CSV, and dashboard to kernel_verified
             achados, summary = _run_fixture([(meta, text)])
@@ -8970,11 +8883,6 @@ assert.match(byCardId["MCR-00009"], /Extração verificada no kernel/);
                 self.assertEqual(next(csv.DictReader(fp))["evidencia"], "kernel_verified")
             verified_rows = _extract_embedded_rows(html_path)
             self.assertEqual(verified_rows[0]["evidencia"], "kernel_verified")
-            badges_verified = _probe_row_badges(html_path, verified_rows[0], root)
-            if badges_verified is not None:
-                self.assertEqual(badges_verified["evLabel"], EVIDENCE_META["kernel_verified"][0])
-                self.assertEqual(badges_verified["scopeClass"], "ok")
-                self.assertEqual(badges_verified["scopeLabel"], "Extração verificada no kernel")
 
             # 3. --verify-lean build failure reusing previously verified rows: demotes before build,
             # returns nonzero, no promotion, and refreshes stale verified JSON/CSV/dashboard
@@ -9015,13 +8923,6 @@ assert.match(byCardId["MCR-00009"], /Extração verificada no kernel/);
                 self.assertEqual(next(csv.DictReader(fp))["evidencia"], "structurally_checked")
             failed_rows = _extract_embedded_rows(html_path)
             self.assertEqual(failed_rows[0]["evidencia"], "structurally_checked")
-            badges_failed = _probe_row_badges(html_path, failed_rows[0], root)
-            if badges_failed is not None:
-                self.assertEqual(badges_failed["evLabel"], "")
-                self.assertEqual(badges_failed["evClass"], "muted")
-                self.assertEqual(badges_failed["scopeClass"], "muted")
-                self.assertEqual(badges_failed["scopeLabel"], "Decodificação no kernel pendente")
-                self.assertNotIn("verificada no kernel", badges_failed["scopeLabel"].lower())
 
             # 3b. No-verify rerun with previously verified row demotes kernel_verified, preserves source_extracted
             achados[0].evidencia = "kernel_verified"
@@ -9972,10 +9873,11 @@ function runApp(opts = {{}}) {{
   assert.match(sevSel.innerHTML, /Médio \\(34\\)/);
   assert.match(sevSel.innerHTML, /Baixo \\(35\\)/);
 
-  // Cards render visible severity label next to sev-dot and category without altering ev-badge
+  // Compact rows render visible severity label next to sev-dot and category without Lean verification badges
   const cardsHtml = app.getEl("tbody").innerHTML;
   assert.match(cardsHtml, /sev-dot sev-high[^>]*><\\/span>\\s*<span class="sev-label sev-text-high">Crítico<\\/span>/);
-  assert.match(cardsHtml, /badge ev-badge ok/);
+  assert.doesNotMatch(cardsHtml, /ev-badge/);
+  assert.doesNotMatch(cardsHtml, /Proposição codificada verificada pelo Lean|Extração verificada no kernel/);
 
   // Advance to page 2, then select severity -> resets to page 1, filters rows, and writes #achados?sev=high
   app.getEl("next-btn").dispatchEvent("click");
@@ -13860,11 +13762,13 @@ function makeEl(id) {{
     value: "",
     href: "",
     className: "",
+    children: [],
     hidden: false,
     open: false,
     disabled: false,
     style: {{}},
     dataset: {{}},
+    appendChild(child) {{ el.children.push(child); return child; }},
     classList: {{
       _set: new Set(),
       add(...cs) {{ for (const c of cs) this._set.add(c); }},
@@ -13909,6 +13813,7 @@ const sandbox = {{
   document: {{
     activeElement: null,
     getElementById: getEl,
+    createElement: tag => makeEl(tag),
     addEventListener() {{}},
   }},
   window: {{
@@ -13934,29 +13839,24 @@ vm.runInContext({json.dumps(site["data_js"])}, ctx);
 vm.runInContext({json.dumps(site["app_js"])}, ctx);
 
 // 1. Findings view:
-// - MCR-01620 (texto_extraido on 13663) shows low-quality OCR warning + official PDF/SAPL links
-// - MCR-00060 (metadata-only catalogo_sapl on low-quality 11401) must NOT show OCR warning
-// - MCR-00099 (legacy without evidencias on low-quality 13663) keeps origin fallback warning
-// - MCR-00001 (clean 15507) does not show OCR warning
+// - Compact rows render all 4 findings without inline OCR warnings or arrows
+// - low_quality_sources excludes metadata-only 11401 and includes texto_extraido 13663
 const embeddedData = sandbox.MCR_SITE_DATA;
 assert.equal("11401" in (embeddedData.low_quality_sources || {{}}), false);
 assert.equal("13663" in (embeddedData.low_quality_sources || {{}}), true);
 
-function cardById(html, id) {{
-  const found = html.split('<article class="finding-card">').slice(1).find(c => c.includes(id));
-  assert.ok(found, `missing finding card ${{id}}`);
+function rowById(html, id) {{
+  const found = html.split('<li class="finding-row">').slice(1).find(c => c.includes(id));
+  assert.ok(found, `missing finding row ${{id}}`);
   return found;
 }}
 const auditHtml = getEl("tbody").innerHTML;
-assert.equal(auditHtml.split('<article class="finding-card">').slice(1).length, 4);
-const card1620 = cardById(auditHtml, "MCR-01620");
-assert.match(card1620, /finding-quality-warning/);
-assert.match(card1620, /data-source-id="13663"/);
-assert.match(card1620, /https:\\/\\/sapl\\.example\\.org\\/media\\/13663\\.pdf/);
-assert.match(card1620, /PDF oficial/);
-assert.doesNotMatch(cardById(auditHtml, "MCR-00060"), /finding-quality-warning/);
-assert.match(cardById(auditHtml, "MCR-00099"), /finding-quality-warning/);
-assert.doesNotMatch(cardById(auditHtml, "MCR-00001"), /finding-quality-warning/);
+assert.equal(auditHtml.split('<li class="finding-row">').slice(1).length, 4);
+assert.ok(rowById(auditHtml, "MCR-01620"));
+assert.ok(rowById(auditHtml, "MCR-00060"));
+assert.ok(rowById(auditHtml, "MCR-00099"));
+assert.ok(rowById(auditHtml, "MCR-00001"));
+assert.doesNotMatch(auditHtml, /finding-quality-warning/);
 assert.doesNotMatch(auditHtml, /[→↗]/);
 
 // 2. Catálogo view: renders Alta/Média/Baixa/Sem texto badges and filters by #law-qualidade
@@ -13977,9 +13877,9 @@ const lowOnlyIds = [...getEl("law-tbody").innerHTML.matchAll(/data-open-id="(\\d
 assert.deepEqual([...new Set(lowOnlyIds)].sort((a, b) => a - b), [11401, 13663]);
 
 // Re-render findings after catalog loaded (catalogLawsById now has 11401 as baixa):
-// MCR-00060 must STILL not show OCR warning
+// MCR-00060 (metadata-only) must STILL not have a low-quality source entry
 vm.runInContext("setView('auditoria'); render();", ctx);
-assert.doesNotMatch(cardById(getEl("tbody").innerHTML, "MCR-00060"), /finding-quality-warning/);
+assert.equal(vm.runInContext("getLowQualityForFinding(DATA.rows.find(r => r.id === 'MCR-00060'))", ctx), null);
 vm.runInContext("setView('catalog')", ctx);
 
 qualSelect.value = "sem_texto";
@@ -13990,16 +13890,20 @@ assert.deepEqual([...new Set(noTextIds)], [9999]);
 qualSelect.value = "";
 qualSelect.dispatchEvent("change");
 
-// 3. Law modal: shows score/band, plain-Portuguese reasons, and official PDF/SAPL links
+// 3. Law modal: sidebar shows score/band and plain-Portuguese reasons without duplicating header PDF/SAPL links
 await vm.runInContext("openLawModal(13663, {{ fromCatalog: true }})", ctx);
 const modalQualityLow = getEl("modal-quality");
 assert.equal(modalQualityLow.hidden, false);
 assert.match(modalQualityLow.className, /is-low/);
 assert.match(modalQualityLow.innerHTML, /Baixa \\(\\d+\\/100\\)/);
 assert.match(modalQualityLow.innerHTML, /modal-quality-reasons/);
-assert.match(modalQualityLow.innerHTML, /https:\\/\\/sapl\\.example\\.org\\/media\\/13663\\.pdf/);
-assert.match(modalQualityLow.innerHTML, /https:\\/\\/sapl\\.example\\.org\\/norma\\/13663/);
+assert.doesNotMatch(modalQualityLow.innerHTML, /Conferir no PDF oficial|Abrir registro no SAPL/);
+assert.equal(getEl("modal-pdf").href, "https://sapl.example.org/media/13663.pdf");
+assert.equal(getEl("modal-sapl").href, "https://sapl.example.org/norma/13663");
 assert.doesNotMatch(modalQualityLow.innerHTML, /[→↗]/);
+assert.equal(getEl("modal-sidebar").hidden, false);
+assert.equal(getEl("modal-findings").hidden, false);
+assert.equal(getEl("modal-jump-list").children.length, 2);
 
 await vm.runInContext("openLawModal(15507, {{ fromCatalog: true }})", ctx);
 const modalQualityHigh = getEl("modal-quality");
@@ -14392,6 +14296,8 @@ function makeDom(initialHash = "#achados") {{
         return [];
       }},
       closest() {{ return null; }},
+      children: [],
+      appendChild(child) {{ el.children.push(child); return child; }},
       focus() {{}},
       scrollIntoView() {{}},
       getBoundingClientRect() {{ return {{ width: 720, height: 240 }}; }},
@@ -14425,6 +14331,7 @@ function makeDom(initialHash = "#achados") {{
       activeElement: null,
       body: {{ style: {{ overflow: "" }} }},
       getElementById: getEl,
+      createElement: tag => makeEl(tag),
       querySelector() {{ return null; }},
       querySelectorAll() {{ return []; }},
       addEventListener() {{}},
@@ -14466,10 +14373,10 @@ function makeDom(initialHash = "#achados") {{
 
   function renderedKeys() {{
     const htmlStr = getEl("tbody").innerHTML;
-    const cards = [...htmlStr.matchAll(/<article class="finding-card">([\s\S]*?)<\/article>/g)];
-    return cards.map(m => {{
+    const rows = [...htmlStr.matchAll(/<li class="finding-row">([\s\S]*?)<\/li>/g)];
+    return rows.map(m => {{
       const id = (m[1].match(/<span class="finding-id num">([^<]+)<\/span>/) || [])[1] || "";
-      const det = (m[1].match(/<p class="finding-detail">([^<]+)<\/p>/) || [])[1] || "";
+      const det = (m[1].match(/<span class="finding-summary"[^>]*>([^<]+)<\/span>/) || [])[1] || "";
       return id === "MCR-DUP" ? `${{id}}:${{det.includes("primeiro") ? "1" : "2"}}` : id;
     }});
   }}
@@ -14676,7 +14583,6 @@ const ov = makeDom("#achados?sort=ano&dir=asc");
 assert.equal(ov.getEl("audit-sort").value, "ano:asc");
 const tbodyHtml = ov.getEl("tbody").innerHTML;
 assert.match(tbodyHtml, /href="#achados\?sort=ano&amp;dir=asc&amp;norma=901&amp;achado=MCR-10"/);
-assert.match(tbodyHtml, /href="#achados\?sort=ano&amp;dir=asc&amp;trecho=MCR-10%3A0&amp;rev=[0-9a-f]+"/);
 
 // Go to page 2, open overlay with same list state, close modal -> preserves page 2 and sort/dir!
 ov.getEl("next-btn").dispatch("click");
@@ -14718,6 +14624,397 @@ assert.equal(vm.runInContext("state.sort + ':' + state.dir", ov.ctx), "ano:asc")
 ov.locationObj.hash = "#achados?sort=ano&dir=asc";
 assert.equal(ov.getEl("audit-sort").value, "ano:asc");
 assert.equal(vm.runInContext("catState.sort + ':' + catState.dir", ov.ctx), "norma:desc");
+""",
+                encoding="utf-8",
+            )
+            res = subprocess.run([node, str(harness)], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr or res.stdout)
+
+    def test_compact_achados_rows_and_modal_sidebar_details(self) -> None:
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not available")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out_dir = root / "resultados"
+            out_dir.mkdir()
+            data_dir = root / "data"
+            (data_dir / "txt").mkdir(parents=True)
+
+            text_101 = "Art. 1º Prazo vence em 31 de novembro de 2020.\nArt. 2º Aplica-se a LO 10/2010."
+            text_102 = self.LO_870_NOISY_SAMPLE
+            sha_101 = hashlib.sha256(text_101.encode("utf-8")).hexdigest()
+            sha_102 = hashlib.sha256(text_102.encode("utf-8")).hexdigest()
+            span_101 = "31 de novembro de 2020"
+            span_102 = "Cr$ 45560,00 (QUATRO MIL, QUINHENTOS E SESSENTA CRUZEIROS)"
+            s1 = text_101.index(span_101)
+            s2 = text_102.index(span_102)
+
+            catalog = [
+                {
+                    "urn": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2020-01-10;100",
+                    "source_id": 101,
+                    "tipo_sigla": "LO",
+                    "numero": "100",
+                    "ano": 2020,
+                    "data": "2020-01-10",
+                    "ementa": "Norma 101 limpa.",
+                    "url_norma": "https://sapl.example.org/norma/101",
+                    "url_pdf": "https://sapl.example.org/media/101.pdf",
+                },
+                {
+                    "urn": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2010-05-01;10",
+                    "source_id": 102,
+                    "tipo_sigla": "LO",
+                    "numero": "10",
+                    "ano": 2010,
+                    "data": "2010-05-01",
+                    "ementa": "Norma 102 com OCR ruim.",
+                    "url_norma": "https://sapl.example.org/norma/102",
+                    "url_pdf": "https://sapl.example.org/media/102.pdf",
+                },
+            ]
+            (data_dir / "catalog.json").write_text(json.dumps(catalog), encoding="utf-8")
+            (data_dir / "txt" / "101.txt").write_text(text_101, encoding="utf-8")
+            (data_dir / "txt" / "102.txt").write_text(text_102, encoding="utf-8")
+
+            achados = [
+                {
+                    "id": "MCR-00001",
+                    "categoria": "remissao_norma_revogada",
+                    "grau": "certeza",
+                    "urn_origem": catalog[0]["urn"],
+                    "norma_origem": "LO 100/2020",
+                    "url_origem": "https://sapl.example.org/norma/101",
+                    "urn_alvo": catalog[1]["urn"],
+                    "norma_alvo": "LO 10/2010",
+                    "url_alvo": "https://sapl.example.org/norma/102",
+                    "ano_origem": 2020,
+                    "topico": "administrativo",
+                    "detalhe": "Cita norma revogada em outro texto.",
+                    "teorema": "achado_MCR_00001",
+                    "url_prova": "https://github.com/example/repo/blob/main/BrLaw/Achados/Mcr.lean#L10",
+                    "evidencia": "kernel_verified",
+                    "extracao": "verificada_no_kernel",
+                    "evidencias": [
+                        {
+                            "tipo_fonte": "texto_extraido",
+                            "source_id": 101,
+                            "trecho_exato": span_101,
+                            "inicio": s1,
+                            "fim": s1 + len(span_101),
+                            "sha256": sha_101,
+                        },
+                        {
+                            "tipo_fonte": "texto_extraido",
+                            "source_id": 102,
+                            "trecho_exato": span_102,
+                            "inicio": s2,
+                            "fim": s2 + len(span_102),
+                            "sha256": sha_102,
+                        },
+                    ],
+                },
+                {
+                    "id": "MCR-00002",
+                    "categoria": "publicacao_anterior_sancao",
+                    "grau": "certeza",
+                    "urn_origem": catalog[0]["urn"],
+                    "norma_origem": "LO 100/2020",
+                    "url_origem": "https://sapl.example.org/norma/101",
+                    "urn_alvo": catalog[0]["urn"],
+                    "norma_alvo": "LO 100/2020",
+                    "url_alvo": "https://sapl.example.org/norma/101",
+                    "ano_origem": 2020,
+                    "topico": "administrativo",
+                    "detalhe": "Publicada antes da sanção no catálogo.",
+                    "teorema": "achado_MCR_00002",
+                    "url_prova": "https://github.com/example/repo/blob/main/BrLaw/Achados/Mcr.lean#L20",
+                    "evidencia": "kernel_verified",
+                    "extracao": "nao_verificada",
+                    "evidencias": [
+                        {
+                            "tipo_fonte": "catalogo_sapl",
+                            "source_id": 101,
+                            "trecho_exato": "data=2020-01-10; publicacao=2020-01-05",
+                            "sha256": "deadbeef" * 8,
+                        },
+                    ],
+                },
+                {
+                    "id": "MCR-00003",
+                    "categoria": "data_impossivel",
+                    "grau": "certeza",
+                    "norma_origem": "LO 999/1999",
+                    "url_origem": "https://sapl.example.org/norma/999",
+                    "norma_alvo": "LO 999/1999",
+                    "ano_origem": 1999,
+                    "topico": "tributario",
+                    "detalhe": "Achado sem norma no catálogo para validar modal fallback.",
+                    "teorema": "achado_MCR_00003",
+                    "url_prova": "https://github.com/example/repo/blob/main/BrLaw/Achados/Mcr.lean#L30",
+                    "evidencia": "kernel_verified",
+                    "extracao": "verificada_no_kernel",
+                    "evidencias": [
+                        {
+                            "tipo_fonte": "texto_extraido",
+                            "source_id": 999,
+                            "trecho_exato": "31 de fevereiro de 1999",
+                            "sha256": "cafebabe" * 8,
+                        },
+                    ],
+                },
+            ]
+            (out_dir / "achados.json").write_text(json.dumps(achados), encoding="utf-8")
+            (out_dir / "resumo.json").write_text(
+                json.dumps({"normas_no_catalogo": 2, "normas_com_texto": 2, "total_achados": 3}),
+                encoding="utf-8",
+            )
+
+            out_html = root / "docs" / "index.html"
+            generate_site(out_dir, out_html, data_dir=data_dir)
+            site = _load_generated_site(out_html)
+            laws_json = (root / "docs" / "laws.json").read_text(encoding="utf-8")
+            txt_2020 = (root / "docs" / "txt" / "2020.json").read_text(encoding="utf-8")
+            txt_2010 = (root / "docs" / "txt" / "2010.json").read_text(encoding="utf-8")
+
+            harness = root / "test_compact_and_sidebar.mjs"
+            harness.write_text(
+                f"""
+import assert from "node:assert/strict";
+import vm from "node:vm";
+import {{ webcrypto }} from "node:crypto";
+
+function makeNode(tagName = "DIV", id = "") {{
+  const listeners = new Map();
+  const attrs = new Map();
+  const classes = new Set();
+  const node = {{
+    nodeType: 1,
+    tagName: tagName.toUpperCase(),
+    id,
+    type: "",
+    href: "",
+    target: "",
+    rel: "",
+    title: "",
+    className: "",
+    hidden: false,
+    open: false,
+    disabled: false,
+    value: "",
+    style: {{}},
+    dataset: {{}},
+    children: [],
+    focusCalls: 0,
+    _text: "",
+    _html: "",
+    get textContent() {{
+      if (node.children.length) return node.children.map(c => c.textContent ?? "").join("");
+      return node._text;
+    }},
+    set textContent(v) {{
+      node.children = [];
+      node._html = "";
+      node._text = String(v ?? "");
+    }},
+    get innerHTML() {{ return node._html; }},
+    set innerHTML(v) {{
+      node.children = [];
+      node._text = "";
+      node._html = String(v ?? "");
+    }},
+    appendChild(child) {{
+      if (child && child.nodeType === 11) {{
+        for (const c of child.children) node.children.push(c);
+        child.children = [];
+        return child;
+      }}
+      node.children.push(child);
+      return child;
+    }},
+    classList: {{
+      add(...cs) {{ for (const c of cs) classes.add(c); }},
+      remove(...cs) {{ for (const c of cs) classes.delete(c); }},
+      toggle(name, force) {{
+        if (force) classes.add(name);
+        else classes.delete(name);
+      }},
+      contains(name) {{ return classes.has(name); }},
+    }},
+    addEventListener(type, fn) {{
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    }},
+    dispatchEvent(type, ev = {{}}) {{
+      for (const fn of listeners.get(type) || []) fn({{ currentTarget: node, ...ev }});
+    }},
+    contains() {{ return true; }},
+    querySelectorAll() {{ return []; }},
+    setAttribute(k, v) {{ attrs.set(k, String(v)); }},
+    getAttribute(k) {{ return attrs.has(k) ? attrs.get(k) : null; }},
+    removeAttribute(k) {{ attrs.delete(k); }},
+    getBoundingClientRect() {{ return {{ width: 600 }}; }},
+    blur() {{}},
+    focus() {{ node.focusCalls++; doc.activeElement = node; }},
+    scrollIntoView() {{}},
+    showModal() {{ node.open = true; }},
+    close() {{
+      if (!node.open) return;
+      node.open = false;
+      node.dispatchEvent("close");
+    }},
+  }};
+  return node;
+}}
+
+const elements = new Map();
+function getEl(id) {{
+  if (!elements.has(id)) elements.set(id, makeNode("DIV", id));
+  return elements.get(id);
+}}
+getEl("site-assets").textContent = {json.dumps(site["asset_urls_raw"])};
+
+const locationObj = {{ hash: "#achados" }};
+const doc = {{
+  activeElement: null,
+  documentElement: {{ dataset: {{}} }},
+  getElementById: getEl,
+  createTextNode(text) {{ return {{ nodeType: 3, textContent: String(text ?? "") }}; }},
+  createElement(tag) {{ return makeNode(tag); }},
+  createDocumentFragment() {{
+    return {{ nodeType: 11, children: [], appendChild(c) {{ this.children.push(c); return c; }} }};
+  }},
+  addEventListener() {{}},
+}};
+
+const winListeners = new Map();
+const sandbox = {{
+  console,
+  URLSearchParams,
+  TextEncoder,
+  crypto: webcrypto,
+  setTimeout,
+  clearTimeout,
+  location: locationObj,
+  history: {{ replaceState(_s, _t, url) {{ locationObj.hash = url; }} }},
+  document: doc,
+  window: {{
+    matchMedia() {{ return {{ matches: true }}; }},
+    addEventListener(type, fn) {{
+      if (!winListeners.has(type)) winListeners.set(type, []);
+      winListeners.get(type).push(fn);
+    }},
+  }},
+  fetch: async (url) => {{
+    if (url === {json.dumps(site["asset_urls"]["laws"])}) {{
+      return {{ ok: true, json: async () => JSON.parse({json.dumps(laws_json)}) }};
+    }}
+    if (url === {json.dumps(site["asset_urls"]["txt"]["2020"])}) {{
+      return {{ ok: true, json: async () => JSON.parse({json.dumps(txt_2020)}) }};
+    }}
+    if (url === {json.dumps(site["asset_urls"]["txt"]["2010"])}) {{
+      return {{ ok: true, json: async () => JSON.parse({json.dumps(txt_2010)}) }};
+    }}
+    return {{ ok: false, status: 404, json: async () => ({{}}) }};
+  }},
+}};
+
+const ctx = vm.createContext(sandbox);
+vm.runInContext({json.dumps(site["data_js"])}, ctx);
+vm.runInContext({json.dumps(site["app_js"])}, ctx);
+
+const REMOVED = [
+  "O kernel do Lean aceitou a proposição sobre os valores codificados. Isso não confirma que esses valores correspondam ao texto ou aos metadados da fonte.",
+  "Proposição codificada verificada pelo Lean",
+  "Extração verificada no kernel",
+];
+
+// 1. Compact single-line rows: 2 cataloged <a> rows + 1 finding-only <button> row; none of the 3 removed strings
+const tbodyHtml = getEl("tbody").innerHTML;
+for (const s of REMOVED) assert.equal(tbodyHtml.includes(s), false, `tbody must not contain ${{s}}`);
+assert.match(tbodyHtml, /<a class="finding-row-link"[^>]*data-open-id="101" data-finding-id="MCR-00001"/);
+assert.match(tbodyHtml, /<button type="button" class="finding-row-link" data-finding-only="MCR-00003" data-row-index="2">/);
+
+// 2. Modified click on cataloged row does not intercept; plain click opens modal and focus returns on close
+const catalogRow = makeNode("A");
+catalogRow.className = "finding-row-link";
+catalogRow.dataset.openId = "101";
+catalogRow.dataset.findingId = "MCR-00001";
+catalogRow.setAttribute("href", "#achados?norma=101&achado=MCR-00001");
+catalogRow.closest = sel => (sel.includes("a[data-open-id]") ? catalogRow : null);
+
+let modPrevented = false;
+getEl("tbody").dispatchEvent("click", {{
+  button: 0, ctrlKey: true, metaKey: false, shiftKey: false, altKey: false, defaultPrevented: false,
+  target: catalogRow, preventDefault() {{ modPrevented = true; }},
+}});
+assert.equal(modPrevented, false);
+assert.equal(getEl("law-modal").open, false);
+
+let clickPrevented = false;
+doc.activeElement = catalogRow;
+getEl("tbody").dispatchEvent("click", {{
+  button: 0, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, defaultPrevented: false,
+  target: catalogRow, preventDefault() {{ clickPrevented = true; }},
+}});
+assert.equal(clickPrevented, false);
+locationObj.hash = catalogRow.getAttribute("href");
+for (const fn of winListeners.get("hashchange") || []) fn();
+await new Promise(r => setTimeout(r, 25));
+assert.equal(getEl("law-modal").open, true);
+assert.equal(getEl("modal-sidebar").hidden, false);
+assert.equal(getEl("modal-layout").classList.contains("has-sidebar"), true);
+
+// Sidebar groups MCR-00001 and MCR-00002 cleanly, includes per-finding OCR warning ONLY for other law 102, and none of the 3 removed strings
+const sidebarText = getEl("modal-jump-list").textContent;
+for (const s of REMOVED) assert.equal(sidebarText.includes(s), false, `sidebar must not contain ${{s}}`);
+assert.equal(getEl("modal-jump-list").children.length, 2);
+assert.match(sidebarText, /Cita norma revogada em outro texto/);
+assert.match(sidebarText, /Publicada antes da sanção no catálogo/);
+assert.match(sidebarText, /achado_MCR_00001/);
+assert.match(sidebarText, /Baixa qualidade do texto \\(\\d+\\/100\\)/);
+assert.doesNotMatch(getEl("modal-quality").innerHTML, /Conferir no PDF oficial|Abrir registro no SAPL/);
+
+getEl("law-modal").close();
+assert.equal(getEl("law-modal").open, false);
+assert.equal(catalogRow.focusCalls, 1);
+
+// 3. Space key on focused cataloged row link activates modal and prevents default scroll
+let spacePrevented = false;
+catalogRow.closest = sel => (sel.includes("a.finding-row-link[data-open-id]") ? catalogRow : null);
+getEl("tbody").dispatchEvent("keydown", {{
+  key: " ", target: catalogRow, preventDefault() {{ spacePrevented = true; }},
+}});
+assert.equal(spacePrevented, true);
+assert.equal(locationObj.hash, "#achados?norma=101&achado=MCR-00001");
+for (const fn of winListeners.get("hashchange") || []) fn();
+await new Promise(r => setTimeout(r, 25));
+assert.equal(getEl("law-modal").open, true);
+getEl("law-modal").close();
+
+// 4. Finding-only fallback button opens modal with finding details, excerpt, and hash (without needing a catalog law ID)
+const fallbackBtn = makeNode("BUTTON");
+fallbackBtn.className = "finding-row-link";
+fallbackBtn.dataset.findingOnly = "MCR-00003";
+fallbackBtn.dataset.rowIndex = "2";
+fallbackBtn.closest = sel => (sel.includes("button[data-finding-only]") ? fallbackBtn : null);
+doc.activeElement = fallbackBtn;
+getEl("tbody").dispatchEvent("click", {{
+  button: 0, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, defaultPrevented: false,
+  target: fallbackBtn, preventDefault() {{}},
+}});
+assert.equal(getEl("law-modal").open, true);
+assert.equal(getEl("modal-title").textContent, "MCR-00003 · LO 999/1999");
+assert.equal(getEl("modal-sidebar").hidden, false);
+assert.equal(getEl("modal-quality").hidden, true);
+assert.equal(getEl("modal-findings").hidden, false);
+assert.match(getEl("modal-jump-list").textContent, /Achado sem norma no catálogo/);
+assert.match(getEl("modal-jump-list").textContent, /31 de fevereiro de 1999/);
+assert.match(getEl("modal-jump-list").textContent, /cafebabe/);
+for (const s of REMOVED) assert.equal(getEl("modal-jump-list").textContent.includes(s), false);
+getEl("law-modal").close();
+assert.equal(fallbackBtn.focusCalls, 1);
 """,
                 encoding="utf-8",
             )
