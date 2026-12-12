@@ -16066,6 +16066,28 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
                 _make_meta(9311, "LO", "9311", "2023-11-01", data_publicacao="2023-11-02"),
                 "Art. 1º O valor da multa será fixado por Decreto entre 0,5% e 2,5% do valor da operação.\n",
             ),
+            # Cross-article paragraph mismatch: § 1º range must NOT suppress delegation referencing § 2º do art. 1º
+            (
+                _make_meta(9312, "LO", "9312", "2023-11-01", data_publicacao="2023-11-02"),
+                "Art. 1º São infrações administrativas.\n"
+                "§ 1º Obstruir via pública, com multa de 10 a 100 UFM.\n"
+                "§ 2º Fraudar licença.\n"
+                "Art. 2º O valor da multa pela infração prevista no § 2º do art. 1º será fixado por Decreto.\n",
+            ),
+            # Guardrail: cross-article paragraph match (§ 1º do art. 1º) DOES suppress delegation
+            (
+                _make_meta(9313, "LO", "9313", "2023-11-01", data_publicacao="2023-11-02"),
+                "Art. 1º São infrações administrativas.\n"
+                "§ 1º Obstruir via pública, com multa de 10 a 100 UFM.\n"
+                "§ 2º Fraudar licença.\n"
+                "Art. 2º O valor da multa pela infração prevista no § 1º do art. 1º será fixado por Decreto.\n",
+            ),
+            # Revoked range must NOT suppress delegation on surviving clause
+            (
+                _make_meta(9314, "LO", "9314", "2023-11-01", data_publicacao="2023-11-02"),
+                "Art. 1º A infração sujeita o infrator à multa de 10 a 100 UFM. (Revogado)\n"
+                "Art. 2º O valor da multa prevista no art. 1º será fixado por Decreto.\n",
+            ),
             # Guardrail: IPTU update tied to official INPC index
             (
                 _make_meta(9305, "LO", "9305", "2023-11-01", data_publicacao="2023-11-02"),
@@ -16074,10 +16096,18 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
         ]
         achados, _ = _run_fixture(entries)
         delegs = [a for a in achados if a.categoria == "delegacao_decreto_reserva_legal"]
-        self.assertEqual(len(delegs), 5, f"Expected 5 delegation findings, got {delegs}")
+        self.assertEqual(len(delegs), 7, f"Expected 7 delegation findings, got {delegs}")
         self.assertEqual(
             {a.norma_origem for a in delegs},
-            {"LO 9301/2023", "LC 9302/2019", "LO 9303/2020", "LO 9308/2023", "LO 9309/2023"},
+            {
+                "LO 9301/2023",
+                "LC 9302/2019",
+                "LO 9303/2020",
+                "LO 9308/2023",
+                "LO 9309/2023",
+                "LO 9312/2023",
+                "LO 9314/2023",
+            },
         )
         self.assertEqual(
             {a.payload["materia"] for a in delegs},

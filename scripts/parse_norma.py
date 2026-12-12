@@ -2239,7 +2239,7 @@ _RE_CLAUSE_INC_HEAD = re.compile(
     r"^\s*([IVXLCDM]{1,8})(?:\s*-\s*([A-Za-z]))?\s*[-–—.)]\s+",
 )
 _RE_REF_PAR_DELEG = re.compile(
-    r"\b(?:par[áa]grafo\s+[úu]nico|(?:§|par[áa]grafo)\s*(\d{1,3})(?:\s*[º°o])?(?:\s*-\s*([A-Za-z]))?)\b",
+    r"(?:\bpar[áa]grafo\s+[úu]nico\b|(?:§|\bpar[áa]grafo)\s*(\d{1,3})(?:\s*[º°o])?(?:\s*-\s*([A-Za-z]))?)",
     re.IGNORECASE,
 )
 _RE_REF_INC_DELEG = re.compile(
@@ -2278,6 +2278,65 @@ def _clause_subdivision(
     return par_desig, inc_desig
 
 
+def _extract_cross_article_refs(
+    quote: str,
+    art_desig: int,
+    artigo_ocorrencias: list[ParsedArtigoOccurrence],
+) -> list[tuple[int, int, int]]:
+    """Extract `(artigo, paragrafo, inciso)` tuples for cross-article references in `quote`."""
+    refs: list[tuple[int, int, int]] = []
+
+    def _parse_subdiv(window: str) -> tuple[int, int]:
+        par = 0
+        inc = 0
+        # Use the closest paragraph/inciso mention in the attached window.
+        pm_list = list(_RE_REF_PAR_DELEG.finditer(window))
+        if pm_list:
+            pm = pm_list[-1]
+            par = encode_paragrafo(unico=True) if pm.group(1) is None else encode_paragrafo(int(pm.group(1)), pm.group(2))
+        im_list = list(_RE_REF_INC_DELEG.finditer(window))
+        if im_list:
+            im = im_list[-1]
+            enc = encode_inciso(im.group(1).upper(), im.group(2))
+            if enc is not None:
+                inc = enc
+        return par, inc
+
+    def _subdiv_for_match(m_start: int, m_end: int) -> tuple[int, int]:
+        # Check prefix ("§ 2º do art. 1º", "inciso II do § 1º do art. 1º") first,
+        # then suffix ("art. 1º, § 2º, inciso II").
+        pre_window = quote[max(0, m_start - 48) : m_start]
+        par, inc = _parse_subdiv(pre_window)
+        if par == 0 and inc == 0:
+            post_window = quote[m_end : min(len(quote), m_end + 40)]
+            # Only inspect suffix immediately following the article ref (comma/space separated, before a verb/clause break)
+            post_head = re.split(r"[.;:]|\b(?:sera|serao|fica|podera|devera|desta|deste)\b", post_window, maxsplit=1, flags=re.IGNORECASE)[0]
+            par, inc = _parse_subdiv(post_head)
+        return par, inc
+
+    for m in _RE_REF_ARTIGO_DELEG.finditer(quote):
+        if m.start() == 0:
+            continue
+        ref_desig = encode_artigo(int(m.group(1)), m.group(2))
+        if ref_desig and ref_desig != art_desig:
+            par, inc = _subdiv_for_match(m.start(), m.end())
+            refs.append((ref_desig, par, inc))
+
+    for m in _RE_ARTIGO_ANTERIOR_DELEG.finditer(quote):
+        if not art_desig:
+            continue
+        prev_desig = 0
+        for occ in artigo_ocorrencias:
+            if occ.desig == art_desig:
+                break
+            prev_desig = occ.desig
+        if prev_desig:
+            par, inc = _subdiv_for_match(m.start(), m.end())
+            refs.append((prev_desig, par, inc))
+
+    return refs
+
+
 def _has_linked_fine_range(
     quote: str,
     art_desig: int,
@@ -2286,11 +2345,14 @@ def _has_linked_fine_range(
     faixas_multa: list[ParsedFineRange],
     artigo_ocorrencias: list[ParsedArtigoOccurrence],
 ) -> bool:
-    if not faixas_multa:
+    active_ranges = [fr for fr in faixas_multa if not fr.revogado]
+    if not active_ranges:
         return False
 
     ref_pars: set[int] = set()
     for pm in _RE_REF_PAR_DELEG.finditer(quote):
+        if pm.start() == 0:
+            continue
         if pm.group(1) is None:
             ref_pars.add(encode_paragrafo(unico=True))
         else:
@@ -2301,10 +2363,10 @@ def _has_linked_fine_range(
         if enc is not None:
             ref_incs.add(enc)
 
-    # 1. Ranges inside the same article: caput ranges apply broadly;
+    # 1. Active ranges inside the same article: caput ranges apply broadly;
     #    paragraph- or inciso-scoped ranges apply only to the same subdivision or explicit ref.
     if art_desig:
-        for fr in faixas_multa:
+        for fr in active_ranges:
             if fr.artigo != art_desig:
                 continue
             if fr.paragrafo == 0 and fr.inciso == 0:
@@ -2316,27 +2378,23 @@ def _has_linked_fine_range(
                 if clause_paragrafo == fr.paragrafo or fr.paragrafo in ref_pars:
                     return True
 
-    # 2. Explicit reference to another article that defines an applicable fine range
-    ref_articles: set[int] = set()
-    for m in _RE_REF_ARTIGO_DELEG.finditer(quote):
-        ref_desig = encode_artigo(int(m.group(1)), m.group(2))
-        if ref_desig and ref_desig != art_desig:
-            ref_articles.add(ref_desig)
-    if _RE_ARTIGO_ANTERIOR_DELEG.search(quote) and art_desig:
-        prev_desig = 0
-        for occ in artigo_ocorrencias:
-            if occ.desig == art_desig:
-                break
-            prev_desig = occ.desig
-        if prev_desig:
-            ref_articles.add(prev_desig)
-
-    if ref_articles:
-        for fr in faixas_multa:
-            if fr.artigo not in ref_articles:
+    # 2. Explicit cross-article reference matched as a full (artigo, paragrafo, inciso) tuple.
+    cross_refs = _extract_cross_article_refs(quote, art_desig, artigo_ocorrencias)
+    for ref_art, ref_par, ref_inc in cross_refs:
+        for fr in active_ranges:
+            if fr.artigo != ref_art:
                 continue
-            if fr.inciso == 0 or fr.inciso in ref_incs:
+            # Caput range on the referenced article bounds any subdivision of that article.
+            if fr.paragrafo == 0 and fr.inciso == 0:
                 return True
+            # Paragraph-scoped range matches only when the same paragraph is referenced.
+            if fr.inciso == 0:
+                if ref_par != 0 and fr.paragrafo == ref_par:
+                    return True
+            # Inciso-scoped range matches only when both paragraph and inciso match.
+            else:
+                if ref_inc != 0 and fr.inciso == ref_inc and fr.paragrafo == ref_par:
+                    return True
     return False
 
 
