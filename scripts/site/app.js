@@ -848,13 +848,106 @@
       return `${pct.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
     }
 
-    const DONUT_DETAIL_PLACEHOLDER = "Passe o cursor ou navegue com Tab sobre um item para ver os detalhes.";
     const donutControllers = new Map();
+    let activeDonutOwner = null;
+    let donutGlobalEventsBound = false;
 
-    function clearAllDonutDetails(fromEscape = false) {
+    function positionFloatingTooltip(tip, anchorEl, clientX, clientY) {
+      if (!tip) return;
+      const pad = 10;
+      const vw = typeof window.innerWidth === "number" && window.innerWidth > 0 ? window.innerWidth : 1024;
+      const vh = typeof window.innerHeight === "number" && window.innerHeight > 0 ? window.innerHeight : 768;
+      const tipRect = typeof tip.getBoundingClientRect === "function" ? tip.getBoundingClientRect() : {};
+      const tipW = tipRect.width || 220;
+      const tipH = tipRect.height || 104;
+      const anchorRect = anchorEl && typeof anchorEl.getBoundingClientRect === "function"
+        ? anchorEl.getBoundingClientRect()
+        : { left: 0, top: 0, width: 0, height: 0 };
+      const hasPointer = typeof clientX === "number" && Number.isFinite(clientX)
+        && typeof clientY === "number" && Number.isFinite(clientY);
+      const ax = hasPointer ? clientX : (anchorRect.left || 0) + (anchorRect.width || 0) / 2;
+      const ay = hasPointer ? clientY : (anchorRect.top || 0);
+
+      let left = hasPointer ? ax + 14 : ax - tipW / 2;
+      if (left + tipW + pad > vw) left = hasPointer ? ax - tipW - 14 : vw - tipW - pad;
+      left = Math.max(pad, Math.min(vw - tipW - pad, left));
+
+      let top = ay - tipH - 12;
+      if (top < pad) top = (hasPointer ? ay + 16 : (anchorRect.top || 0) + (anchorRect.height || 0) + 10);
+      top = Math.max(pad, Math.min(vh - tipH - pad, top));
+
+      tip.style.left = `${Math.round(left)}px`;
+      tip.style.top = `${Math.round(top)}px`;
+    }
+
+    function formatDonutTooltip(slice) {
+      const descHtml = slice.description
+        ? `<div class="chart-tooltip-desc">${esc(slice.description)}</div>`
+        : "";
+      const noteHtml = slice.href
+        ? `<div class="chart-tooltip-note">Clique ou pressione Enter para filtrar achados</div>`
+        : "";
+      return `
+        <div class="chart-tooltip-head">
+          <span class="donut-tooltip-title">
+            <span class="donut-swatch" style="background:${slice.color}" aria-hidden="true"></span>
+            <span class="donut-tooltip-label">${esc(slice.label)}</span>
+          </span>
+        </div>
+        <div class="chart-tooltip-row">
+          <span class="chart-tooltip-label">Total</span>
+          <span class="chart-tooltip-val">${esc(slice.valText)}</span>
+        </div>
+        <div class="chart-tooltip-row">
+          <span class="chart-tooltip-label">Participação</span>
+          <span class="chart-tooltip-val">${esc(slice.pctText)}</span>
+        </div>
+        ${descHtml}
+        ${noteHtml}
+      `;
+    }
+
+    function hideDonutTooltip(ownerEl = null) {
+      if (ownerEl && activeDonutOwner && activeDonutOwner !== ownerEl) return;
+      const tip = document.getElementById("donut-tooltip");
+      if (tip) {
+        tip.hidden = true;
+        tip.removeAttribute("data-active-key");
+      }
+      if (!ownerEl || activeDonutOwner === ownerEl) {
+        activeDonutOwner = null;
+      }
+    }
+
+    function showDonutTooltip(ownerEl, slice, anchorEl, clientX, clientY) {
+      const tip = document.getElementById("donut-tooltip");
+      if (!tip || !slice) return;
+      activeDonutOwner = ownerEl || null;
+      tip.innerHTML = formatDonutTooltip(slice);
+      tip.setAttribute("data-active-key", slice.key);
+      tip.hidden = false;
+      positionFloatingTooltip(tip, anchorEl, clientX, clientY);
+    }
+
+    function bindDonutGlobalEvents() {
+      if (donutGlobalEventsBound) return;
+      donutGlobalEventsBound = true;
+      window.addEventListener("scroll", () => clearAllDonutTooltips(false), { passive: true });
+      document.addEventListener("pointerdown", e => {
+        const target = e && e.target;
+        for (const [el, ctrl] of donutControllers.entries()) {
+          if (!target || (typeof el.contains === "function" && !el.contains(target))) {
+            ctrl.clear(false);
+          }
+        }
+      });
+    }
+
+    function clearAllDonutTooltips(fromEscape = false) {
       for (const ctrl of donutControllers.values()) {
         ctrl.clear(fromEscape);
       }
+      hideDonutTooltip(null);
     }
 
     function buildDonutArcPath(cx, cy, r, startAngle, sweep) {
@@ -870,6 +963,7 @@
 
     function renderDonutChart(el, config) {
       if (!el) return;
+      bindDonutGlobalEvents();
       if (donutControllers.has(el)) {
         donutControllers.get(el).clear(false);
         donutControllers.delete(el);
@@ -892,63 +986,56 @@
       const r = 56;
       const cx = 76;
       const cy = 76;
+      const sliceByKey = new Map();
       const sliceEntries = positiveSlices.map((s, idx) => {
         const key = String(s.key !== undefined && s.key !== null ? s.key : idx);
-        return {
+        const entry = {
           key,
           label: s.label,
           value: Number(s.value),
           color: s.color,
           href: s.href || "",
-          title: s.title || "",
+          description: s.description || s.title || "",
           valText: fmt(s.value),
           pctText: formatPctPtBr(s.value, total),
         };
+        sliceByKey.set(key, entry);
+        return entry;
       });
+
+      function wrapDonutSlice(s, shapeHtml) {
+        const ariaLabel = `${s.label}: ${s.valText} (${s.pctText})`;
+        const ariaDescAttr = s.description ? ` aria-description="${esc(s.description)}"` : "";
+        if (s.href) {
+          return `<a class="donut-slice-target donut-slice-link" data-donut-key="${esc(s.key)}" href="${esc(s.href)}" aria-label="${esc(ariaLabel)}"${ariaDescAttr}>${shapeHtml}</a>`;
+        }
+        return `<g class="donut-slice-target" data-donut-key="${esc(s.key)}" tabindex="0" role="img" aria-label="${esc(ariaLabel)}"${ariaDescAttr}>${shapeHtml}</g>`;
+      }
 
       const svgSegments = [];
       if (sliceEntries.length === 1) {
         const s = sliceEntries[0];
-        svgSegments.push(
-          `<circle class="donut-segment" data-donut-key="${esc(s.key)}" cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${s.color}" stroke-width="22" pointer-events="stroke" />`
-        );
+        const shapeHtml = `<circle class="donut-segment" data-donut-key="${esc(s.key)}" cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${s.color}" stroke-width="22" pointer-events="stroke" aria-hidden="true" />`;
+        svgSegments.push(wrapDonutSlice(s, shapeHtml));
       } else {
         let angle = -Math.PI / 2;
         for (const s of sliceEntries) {
           const frac = Math.max(0, Math.min(1, s.value / total));
           const sweep = frac * 2 * Math.PI;
           const d = buildDonutArcPath(cx, cy, r, angle, sweep);
-          svgSegments.push(
-            `<path class="donut-segment" data-donut-key="${esc(s.key)}" d="${d}" fill="none" stroke="${s.color}" stroke-width="22" stroke-linecap="butt" pointer-events="stroke" />`
-          );
+          const shapeHtml = `<path class="donut-segment" data-donut-key="${esc(s.key)}" d="${d}" fill="none" stroke="${s.color}" stroke-width="22" stroke-linecap="butt" pointer-events="stroke" aria-hidden="true" />`;
+          svgSegments.push(wrapDonutSlice(s, shapeHtml));
           angle += sweep;
         }
       }
 
-      const sliceByKey = new Map();
-      const legendItemsHtml = sliceEntries.map(s => {
-        sliceByKey.set(s.key, s);
-        const inner = `
-          <span class="donut-swatch" style="background:${s.color}" aria-hidden="true"></span>
-          <span class="donut-label">${esc(s.label)}</span>
-          <span class="donut-val">${s.valText}</span>
-          <span class="donut-pct">${s.pctText}</span>
-        `;
-        if (s.href) {
-          const titleAttr = s.title ? ` title="${esc(s.title)}"` : "";
-          return `<li class="donut-legend-item"><a class="donut-legend-link donut-legend-row" data-donut-key="${esc(s.key)}" href="${esc(s.href)}"${titleAttr}>${inner}</a></li>`;
-        }
-        return `<li class="donut-legend-item"><div class="donut-legend-static donut-legend-row" data-donut-key="${esc(s.key)}" tabindex="0">${inner}</div></li>`;
-      }).join("");
-
-      const figureClass = config.stacked ? "donut-figure donut-figure--stacked" : "donut-figure";
       el.innerHTML = `
-        <figure class="${figureClass}" aria-label="${esc(config.ariaLabel || "")}">
+        <figure class="donut-figure" aria-label="${esc(config.ariaLabel || "")}">
           ${warningHtml}
           <div class="donut-layout">
             <div class="donut-wrap">
-              <svg class="donut-svg" viewBox="0 0 152 152" aria-hidden="true">
-                <circle class="donut-track" cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="var(--surface-subtle)" stroke-width="22" />
+              <svg class="donut-svg" viewBox="0 0 152 152" role="group" aria-label="${esc(config.ariaLabel || "")}">
+                <circle class="donut-track" cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="var(--surface-subtle)" stroke-width="22" aria-hidden="true" />
                 ${svgSegments.join("")}
               </svg>
               <div class="donut-center" aria-hidden="true">
@@ -956,128 +1043,162 @@
                 <span class="donut-total-label">${esc(config.totalLabel || "")}</span>
               </div>
             </div>
-            <div class="donut-detail is-empty" data-donut-detail aria-hidden="true">
-              <span class="donut-detail-placeholder">${esc(DONUT_DETAIL_PLACEHOLDER)}</span>
-            </div>
-            <ul class="donut-legend">${legendItemsHtml}</ul>
           </div>
           ${noteHtml}
         </figure>
       `;
 
       const figure = typeof el.querySelector === "function" ? el.querySelector(".donut-figure") : null;
-      const detailEl = typeof el.querySelector === "function" ? el.querySelector("[data-donut-detail]") : null;
       const segments = typeof el.querySelectorAll === "function" ? [...el.querySelectorAll(".donut-segment")] : [];
-      const rowEls = typeof el.querySelectorAll === "function" ? [...el.querySelectorAll(".donut-legend-row")] : [];
-      if (!figure || !detailEl) return;
+      const targets = typeof el.querySelectorAll === "function" ? [...el.querySelectorAll(".donut-slice-target")] : [];
+      if (!figure) return;
 
       const segByKey = new Map();
       for (const seg of segments) {
         const k = seg.getAttribute("data-donut-key");
         if (k !== null) segByKey.set(k, seg);
       }
-      const rowByKey = new Map();
-      for (const rowEl of rowEls) {
-        const k = rowEl.getAttribute("data-donut-key");
-        if (k !== null) rowByKey.set(k, rowEl);
+      const targetByKey = new Map();
+      for (const t of targets) {
+        const k = t.getAttribute("data-donut-key");
+        if (k !== null) targetByKey.set(k, t);
       }
 
       let hoveredKey = null;
+      let hoveredCoords = null;
       let focusedKey = null;
       let dismissedByEscape = false;
       let activeKey = null;
 
-      function setActive(nextKey) {
+      function clearActiveClasses() {
+        if (activeKey === null) return;
+        const prevSeg = segByKey.get(activeKey);
+        const prevTarget = targetByKey.get(activeKey);
+        if (prevSeg) prevSeg.classList.remove("is-active");
+        if (prevTarget) {
+          prevTarget.classList.remove("is-active");
+          prevTarget.removeAttribute("aria-describedby");
+        }
+      }
+
+      function setActive(nextKey, anchorEl, clientX, clientY) {
         const resolved = nextKey !== null && sliceByKey.has(nextKey) ? nextKey : null;
-        if (resolved === activeKey) return;
-        if (activeKey !== null) {
-          const prevSeg = segByKey.get(activeKey);
-          const prevRow = rowByKey.get(activeKey);
-          if (prevSeg) prevSeg.classList.remove("is-active");
-          if (prevRow) prevRow.classList.remove("is-active");
+        if (resolved === null) {
+          clearActiveClasses();
+          activeKey = null;
+          figure.classList.remove("has-active");
+          hideDonutTooltip(el);
+          return;
         }
-        activeKey = resolved;
-        figure.classList.toggle("has-active", activeKey !== null);
-        if (activeKey !== null) {
-          const s = sliceByKey.get(activeKey);
+        if (resolved !== activeKey) {
+          clearActiveClasses();
+          activeKey = resolved;
+          figure.classList.add("has-active");
           const nextSeg = segByKey.get(activeKey);
-          const nextRow = rowByKey.get(activeKey);
+          const nextTarget = targetByKey.get(activeKey);
           if (nextSeg) nextSeg.classList.add("is-active");
-          if (nextRow) nextRow.classList.add("is-active");
-          detailEl.classList.remove("is-empty");
-          detailEl.classList.add("is-active");
-          detailEl.setAttribute("data-active-key", activeKey);
-          detailEl.innerHTML = `
-            <div class="donut-detail-head">
-              <span class="donut-swatch" style="background:${s.color}" aria-hidden="true"></span>
-              <span class="donut-detail-label">${esc(s.label)}</span>
-            </div>
-            <div class="donut-detail-metrics">
-              <span class="donut-detail-val">${s.valText}</span>
-              <span class="donut-detail-pct">${s.pctText}</span>
-            </div>
-          `;
-        } else {
-          detailEl.classList.add("is-empty");
-          detailEl.classList.remove("is-active");
-          detailEl.removeAttribute("data-active-key");
-          detailEl.innerHTML = `<span class="donut-detail-placeholder">${esc(DONUT_DETAIL_PLACEHOLDER)}</span>`;
+          if (nextTarget) nextTarget.classList.add("is-active");
         }
+        const activeTarget = anchorEl || targetByKey.get(activeKey);
+        if (activeTarget) activeTarget.setAttribute("aria-describedby", "donut-tooltip");
+        showDonutTooltip(el, sliceByKey.get(activeKey), activeTarget, clientX, clientY);
       }
 
       function clearHoverFor(k) {
         if (hoveredKey === k) {
           hoveredKey = null;
-          setActive(focusedKey !== null && !dismissedByEscape ? focusedKey : null);
+          hoveredCoords = null;
+          if (focusedKey !== null && !dismissedByEscape) {
+            setActive(focusedKey, targetByKey.get(focusedKey));
+          } else {
+            setActive(null);
+          }
         }
       }
 
-      for (const seg of segments) {
-        const k = seg.getAttribute("data-donut-key");
+      for (const targetEl of targets) {
+        const k = targetEl.getAttribute("data-donut-key");
         if (k === null) continue;
-        seg.addEventListener("mouseenter", () => {
+        const slice = sliceByKey.get(k);
+        targetEl.addEventListener("mouseenter", e => {
           hoveredKey = k;
+          hoveredCoords = { x: e && e.clientX, y: e && e.clientY };
           dismissedByEscape = false;
-          setActive(k);
+          setActive(k, targetEl, hoveredCoords.x, hoveredCoords.y);
         });
-        seg.addEventListener("mouseleave", () => {
+        targetEl.addEventListener("mousemove", e => {
+          if (hoveredKey === k && activeKey === k && activeDonutOwner === el) {
+            hoveredCoords = { x: e && e.clientX, y: e && e.clientY };
+            positionFloatingTooltip(document.getElementById("donut-tooltip"), targetEl, hoveredCoords.x, hoveredCoords.y);
+          }
+        });
+        targetEl.addEventListener("mouseleave", () => {
           clearHoverFor(k);
         });
-      }
-
-      for (const rowEl of rowEls) {
-        const k = rowEl.getAttribute("data-donut-key");
-        if (k === null) continue;
-        rowEl.addEventListener("mouseenter", () => {
-          hoveredKey = k;
-          dismissedByEscape = false;
-          setActive(k);
-        });
-        rowEl.addEventListener("mouseleave", () => {
-          clearHoverFor(k);
-        });
-        rowEl.addEventListener("focus", () => {
+        targetEl.addEventListener("focus", () => {
           focusedKey = k;
           dismissedByEscape = false;
-          setActive(k);
+          setActive(k, targetEl);
         });
-        rowEl.addEventListener("blur", () => {
+        targetEl.addEventListener("blur", () => {
           if (focusedKey === k) {
             focusedKey = null;
             dismissedByEscape = false;
           }
-          setActive(hoveredKey);
+          if (hoveredKey !== null) {
+            setActive(
+              hoveredKey,
+              targetByKey.get(hoveredKey),
+              hoveredCoords && hoveredCoords.x,
+              hoveredCoords && hoveredCoords.y
+            );
+          } else {
+            setActive(null);
+          }
+        });
+        targetEl.addEventListener("touchstart", () => {
+          dismissedByEscape = false;
+          setActive(k, targetEl);
+        }, { passive: true });
+        targetEl.addEventListener("click", e => {
+          if (slice && slice.href) {
+            if (e && (e.defaultPrevented || (typeof e.button === "number" && e.button !== 0) || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) {
+              return;
+            }
+            clearAllDonutTooltips(false);
+            pendingFocusFindingsHeading = true;
+            if (location.hash === slice.href) {
+              if (e && typeof e.preventDefault === "function") e.preventDefault();
+              applyHashRoute(slice.href);
+            }
+          } else {
+            dismissedByEscape = false;
+            setActive(k, targetEl);
+          }
+        });
+        targetEl.addEventListener("keydown", e => {
+          if (e && e.key === "Escape") {
+            if (typeof e.preventDefault === "function") e.preventDefault();
+            const ctrl = donutControllers.get(el);
+            if (ctrl) ctrl.clear(true);
+          }
         });
       }
 
       figure.addEventListener("mouseleave", () => {
         hoveredKey = null;
-        setActive(focusedKey !== null && !dismissedByEscape ? focusedKey : null);
+        hoveredCoords = null;
+        if (focusedKey !== null && !dismissedByEscape) {
+          setActive(focusedKey, targetByKey.get(focusedKey));
+        } else {
+          setActive(null);
+        }
       });
 
       donutControllers.set(el, {
         clear(fromEscape) {
           hoveredKey = null;
+          hoveredCoords = null;
           if (fromEscape && focusedKey !== null) {
             dismissedByEscape = true;
           } else {
@@ -1155,7 +1276,7 @@
         value: n,
         color: categoryColor(cat),
         href: buildFindingsHash({ cat }),
-        title: catDesc(cat),
+        description: catDesc(cat),
       }));
       const note = entries.length > 0
         ? "Selecione qualquer categoria para filtrar os achados."
@@ -1166,7 +1287,6 @@
         total,
         totalLabel: total === 1 ? "achado" : "achados",
         slices,
-        stacked: true,
         note,
         emptyMessage: "Nenhum achado registrado.",
       });
@@ -1283,32 +1403,7 @@
     }
 
     function positionYearTooltip(groupEl, clientX, clientY) {
-      const tip = document.getElementById("year-tooltip");
-      if (!tip) return;
-      const pad = 10;
-      const vw = typeof window.innerWidth === "number" && window.innerWidth > 0 ? window.innerWidth : 1024;
-      const vh = typeof window.innerHeight === "number" && window.innerHeight > 0 ? window.innerHeight : 768;
-      const tipRect = typeof tip.getBoundingClientRect === "function" ? tip.getBoundingClientRect() : {};
-      const tipW = tipRect.width || 220;
-      const tipH = tipRect.height || 104;
-      const anchorRect = groupEl && typeof groupEl.getBoundingClientRect === "function"
-        ? groupEl.getBoundingClientRect()
-        : { left: 0, top: 0, width: 0, height: 0 };
-      const hasPointer = typeof clientX === "number" && Number.isFinite(clientX)
-        && typeof clientY === "number" && Number.isFinite(clientY);
-      const ax = hasPointer ? clientX : (anchorRect.left || 0) + (anchorRect.width || 0) / 2;
-      const ay = hasPointer ? clientY : (anchorRect.top || 0);
-
-      let left = hasPointer ? ax + 14 : ax - tipW / 2;
-      if (left + tipW + pad > vw) left = hasPointer ? ax - tipW - 14 : vw - tipW - pad;
-      left = Math.max(pad, Math.min(vw - tipW - pad, left));
-
-      let top = ay - tipH - 12;
-      if (top < pad) top = (hasPointer ? ay + 16 : (anchorRect.top || 0) + (anchorRect.height || 0) + 10);
-      top = Math.max(pad, Math.min(vh - tipH - pad, top));
-
-      tip.style.left = `${Math.round(left)}px`;
-      tip.style.top = `${Math.round(top)}px`;
+      positionFloatingTooltip(document.getElementById("year-tooltip"), groupEl, clientX, clientY);
     }
 
     function showYearTooltip(point, hasLawsSeries, groupEl, clientX, clientY) {
@@ -3223,7 +3318,7 @@
       setNavState("tab-catalog", isCatalog);
       if (!isAudit) {
         hideYearTooltip();
-        clearAllDonutDetails(false);
+        clearAllDonutTooltips(false);
       }
       if (!isFindings) {
         setAuditRouteStatus("");
@@ -3606,7 +3701,7 @@
     document.addEventListener("keydown", e => {
       if (e.key === "Escape") {
         hideYearTooltip();
-        clearAllDonutDetails(true);
+        clearAllDonutTooltips(true);
         return;
       }
       if (activeView !== "findings" && activeView !== "catalog") return;

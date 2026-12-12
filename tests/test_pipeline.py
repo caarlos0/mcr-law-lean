@@ -4567,10 +4567,12 @@ for (const badHash of [
             self.assertNotIn("renderLawsByYearChart", html)
             self.assertNotIn("renderBarChart", html)
 
-            # Tooltip must live outside clipping .panel containers (after </main> / .shell)
+            # Tooltips must live outside clipping .panel containers (after </main> / .shell)
             tooltip_pos = html.find('id="year-tooltip"')
+            donut_tooltip_pos = html.find('id="donut-tooltip"')
             shell_end_pos = html.find('id="law-modal"')
-            self.assertTrue(0 < audit_match.end() < tooltip_pos < shell_end_pos)
+            self.assertTrue(0 < audit_match.end() < tooltip_pos < donut_tooltip_pos < shell_end_pos)
+            self.assertRegex(html, r'<div class="chart-tooltip" id="donut-tooltip" role="tooltip" hidden></div>')
 
             grid_css = re.search(r"\.charts-grid\s*\{([^}]*)\}", styles_css)
             self.assertIsNotNone(grid_css)
@@ -4624,32 +4626,23 @@ for (const badHash of [
                 r"\.charts-grid[^{]*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\);",
             )
 
-            donut_label_css = re.search(r"\.donut-label\s*\{([^}]*)\}", styles_css)
-            self.assertIsNotNone(donut_label_css)
-            self.assertIn("overflow-wrap: anywhere;", donut_label_css.group(1))
-            self.assertNotIn("white-space: nowrap", donut_label_css.group(1))
-            self.assertNotIn("text-overflow: ellipsis", donut_label_css.group(1))
+            donut_tooltip_label_css = re.search(r"\.donut-tooltip-label\s*\{([^}]*)\}", styles_css)
+            self.assertIsNotNone(donut_tooltip_label_css)
+            self.assertIn("overflow-wrap: anywhere;", donut_tooltip_label_css.group(1))
+            self.assertNotIn("white-space: nowrap", donut_tooltip_label_css.group(1))
+            self.assertNotIn("text-overflow: ellipsis", donut_tooltip_label_css.group(1))
 
-            # Extraction donut places legend beside ring (row 1, col 2) and detail below both (row 2)
-            donut_wrap_css = re.search(r"\.donut-wrap\s*\{([^}]*)\}", styles_css)
-            self.assertIsNotNone(donut_wrap_css)
-            self.assertIn("grid-column: 1;", donut_wrap_css.group(1))
-            self.assertIn("grid-row: 1;", donut_wrap_css.group(1))
+            donut_layout_css = re.search(r"\.donut-layout\s*\{([^}]*)\}", styles_css)
+            self.assertIsNotNone(donut_layout_css)
+            self.assertIn("justify-content: center;", donut_layout_css.group(1))
 
-            donut_legend_css = re.search(r"\n    \.donut-legend\s*\{([^}]*)\}", styles_css)
-            self.assertIsNotNone(donut_legend_css)
-            self.assertIn("grid-column: 2;", donut_legend_css.group(1))
-            self.assertIn("grid-row: 1;", donut_legend_css.group(1))
+            donut_focus_css = re.search(r"\.donut-slice-target:focus-visible\s*\{([^}]*)\}", styles_css)
+            self.assertIsNotNone(donut_focus_css)
+            self.assertIn("outline:", donut_focus_css.group(1))
 
-            donut_detail_css = re.search(r"\n    \.donut-detail\s*\{([^}]*)\}", styles_css)
-            self.assertIsNotNone(donut_detail_css)
-            self.assertIn("grid-column: 1 / -1;", donut_detail_css.group(1))
-            self.assertIn("grid-row: 2;", donut_detail_css.group(1))
-
-            media_640 = re.search(r"@media\s*\(max-width:\s*640px\)\s*\{(.*?)\n    \}", styles_css, re.S)
-            self.assertIsNotNone(media_640)
-            self.assertIn("grid-column: 1;", media_640.group(1))
-            self.assertIn("grid-row: auto;", media_640.group(1))
+            self.assertNotIn(".donut-legend", styles_css)
+            self.assertNotIn(".donut-detail", styles_css)
+            self.assertNotIn(".donut-figure--stacked", styles_css)
 
     def test_combined_year_chart_behavior(self) -> None:
         node = shutil.which("node")
@@ -11237,6 +11230,10 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
   const docListeners = new Map();
   const replaceCalls = [];
   const locationObj = {{ hash: initialHash }};
+  function fireHash(h) {{
+    locationObj.hash = h;
+    for (const fn of winListeners.get("hashchange") || []) fn();
+  }}
   let activeEl = null;
 
   function makeEl(id) {{
@@ -11246,12 +11243,14 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
     let _html = "";
     let _clearBtns = [];
     let _donutFigure = null;
-    let _donutDetail = null;
     let _donutSegments = [];
-    let _donutRows = [];
+    let _donutTargets = [];
+    let _rect = id === "year-tooltip" || id === "donut-tooltip"
+      ? {{ width: 220, height: 100, left: 0, top: 0 }}
+      : {{ width: 720, height: 240, left: 0, top: 0 }};
     const el = {{
       id,
-      hidden: false,
+      hidden: id === "year-tooltip" || id === "donut-tooltip",
       disabled: false,
       value: "",
       textContent: "",
@@ -11265,32 +11264,36 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
         }});
         if (_html.includes('class="donut-figure')) {{
           _donutFigure = makeEl(`${{id}}-figure`);
-          _donutDetail = makeEl(`${{id}}-detail`);
-          _donutDetail.classList.add("is-empty");
           _donutSegments = [..._html.matchAll(/<(path|circle)[^>]*class="donut-segment"[^>]*data-donut-key="([^"]+)"[^>]*>/g)].map(m => {{
             const s = makeEl(`${{id}}-seg-${{m[2]}}`);
             s.setAttribute("data-donut-key", m[2]);
             s.tagName = m[1].toUpperCase();
             return s;
           }});
-          _donutRows = [..._html.matchAll(/<(a|div)[^>]*class="[^"]*donut-legend-row[^"]*"[^>]*data-donut-key="([^"]+)"([^>]*)>/g)].map(m => {{
-            const r = makeEl(`${{id}}-row-${{m[2]}}`);
-            r.setAttribute("data-donut-key", m[2]);
-            r.tagName = m[1].toUpperCase();
+          _donutTargets = [..._html.matchAll(/<(a|g)[^>]*class="[^"]*donut-slice-target[^"]*"[^>]*data-donut-key="([^"]+)"([^>]*)>/g)].map((m, idx) => {{
+            const t = makeEl(`${{id}}-target-${{m[2]}}`);
+            t.setAttribute("data-donut-key", m[2]);
+            t.tagName = m[1].toUpperCase();
             const hrefM = m[3].match(/href="([^"]+)"/);
-            if (hrefM) r.setAttribute("href", hrefM[1]);
+            if (hrefM) t.setAttribute("href", hrefM[1]);
             const tabM = m[3].match(/tabindex="([^"]+)"/);
-            if (tabM) r.setAttribute("tabindex", tabM[1]);
-            return r;
+            if (tabM) t.setAttribute("tabindex", tabM[1]);
+            const roleM = m[3].match(/role="([^"]+)"/);
+            if (roleM) t.setAttribute("role", roleM[1]);
+            const ariaLabelM = m[3].match(/aria-label="([^"]+)"/);
+            if (ariaLabelM) t.setAttribute("aria-label", ariaLabelM[1]);
+            const ariaDescM = m[3].match(/aria-description="([^"]+)"/);
+            if (ariaDescM) t.setAttribute("aria-description", ariaDescM[1]);
+            t.setRect({{ left: 200 + idx * 10, top: 240, width: 40, height: 40 }});
+            return t;
           }});
         }} else {{
           _donutFigure = null;
-          _donutDetail = null;
           _donutSegments = [];
-          _donutRows = [];
+          _donutTargets = [];
         }}
       }},
-      style: {{ display: "" }},
+      style: {{ display: "", left: "", top: "" }},
       dataset: {{}},
       focusCalls: 0,
       parentElement: {{ clientWidth: 720 }},
@@ -11308,21 +11311,39 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
         listeners.get(type).push(fn);
       }},
       dispatchEvent(type, ev = {{}}) {{
-        for (const fn of listeners.get(type) || []) fn(ev);
+        let prevented = !!ev.defaultPrevented;
+        const eventObj = Object.assign({{}}, ev, {{
+          get defaultPrevented() {{ return prevented; }},
+          preventDefault() {{
+            prevented = true;
+            if (typeof ev.preventDefault === "function") ev.preventDefault();
+          }},
+          currentTarget: el,
+          target: ev.target || el,
+        }});
+        for (const fn of listeners.get(type) || []) fn(eventObj);
+        if (!prevented && el.tagName === "A" && el.getAttribute("href")) {{
+          if (type === "click" || (type === "keydown" && eventObj.key === "Enter")) {{
+            fireHash(el.getAttribute("href"));
+          }}
+        }}
       }},
       querySelector(sel) {{
         if (sel === ".donut-figure") return _donutFigure;
-        if (sel === "[data-donut-detail]") return _donutDetail;
         return null;
       }},
       querySelectorAll(sel) {{
         if (sel === "button[data-clear]") return _clearBtns;
         if (sel === ".donut-segment") return _donutSegments;
-        if (sel === ".donut-legend-row") return _donutRows;
+        if (sel === ".donut-slice-target") return _donutTargets;
         return [];
       }},
-      contains() {{ return false; }},
-      getBoundingClientRect() {{ return {{ width: 720, height: 240, left: 0, top: 0 }}; }},
+      contains(node) {{
+        if (!node) return false;
+        return node === el || node === _donutFigure || _donutTargets.includes(node) || _donutSegments.includes(node);
+      }},
+      setRect(r) {{ _rect = Object.assign({{ left: 0, top: 0, width: 0, height: 0 }}, r); }},
+      getBoundingClientRect() {{ return _rect; }},
       focus() {{ el.focusCalls += 1; activeEl = el; }},
       blur() {{ if (activeEl === el) activeEl = null; }},
       scrollIntoView() {{}},
@@ -11426,145 +11447,211 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
 
   const catEl = app.getEl("cat-chart");
   const catHtml = catEl.innerHTML;
-  assert.match(catHtml, /<svg class="donut-svg"[^>]*aria-hidden="true"/);
+  const donutTip = app.getEl("donut-tooltip");
+  assert.equal(donutTip.hidden, true);
+  assert.match(catHtml, /<svg class="donut-svg"[^>]*role="group"/);
+  assert.doesNotMatch(catHtml, /<svg class="donut-svg"[^>]*aria-hidden=/);
+  assert.match(catHtml, /<circle class="donut-track"[^>]*aria-hidden="true"/);
+  assert.match(catHtml, /<div class="donut-center" aria-hidden="true">/);
+  assert.match(catHtml, /<p class="donut-note">Selecione qualquer categoria para filtrar os achados\.<\/p>/);
   assert.doesNotMatch(catHtml, /Outras categorias/);
   assert.doesNotMatch(catHtml, /<details/);
   assert.doesNotMatch(catHtml, /stroke-dasharray=/);
+  assert.doesNotMatch(catHtml, /donut-legend/);
+  assert.doesNotMatch(catHtml, /data-donut-detail/);
+  assert.doesNotMatch(catHtml, /Passe o cursor ou navegue com Tab/);
+  assert.doesNotMatch(catHtml, /\stitle="/);
   assert.equal([...catHtml.matchAll(/<path class="donut-segment"/g)].length, 6);
   assert.equal([...catHtml.matchAll(/stroke-linecap="butt"/g)].length, 6);
   assert.equal([...catHtml.matchAll(/pointer-events="stroke"/g)].length, 6);
-  assert.equal([...catHtml.matchAll(/<a class="donut-legend-link donut-legend-row"/g)].length, 6);
+  assert.equal([...catHtml.matchAll(/<a class="donut-slice-target donut-slice-link"/g)].length, 6);
   assert.match(catHtml, /href="#achados\?cat=remissao_norma_revogada"/);
   assert.match(catHtml, /href="#achados\?cat=data_impossivel"/);
   assert.match(catHtml, /href="#achados\?cat=lacuna_numeracao"/);
   assert.match(catHtml, /href="#achados\?cat=alteracao_lei_revogada"/);
   assert.match(catHtml, /href="#achados\?cat=vigencia_inconsistente"/);
   assert.match(catHtml, /href="#achados\?cat=multa_contraditoria"/);
-  assert.match(catHtml, /30,0%/);
-  assert.match(catHtml, /10,0%/);
-  // SVG segments must not be in tab order (no duplicate tab targets)
+  assert.match(catHtml, /aria-label="[^"]*30,0%\)"/);
+  assert.match(catHtml, /aria-label="[^"]*10,0%\)"/);
+  // SVG decorative shapes must not be in tab order (one Tab stop per positive slice on <a>)
   assert.doesNotMatch(catHtml, /<path[^>]*tabindex=/);
+  assert.doesNotMatch(catHtml, /<circle[^>]*tabindex=/);
 
-  // Bidirectional hover & focus on category donut
+  // Floating tooltip hover, positioning, focus precedence, and dismissal on category donut
   const catFigure = catEl.querySelector(".donut-figure");
-  const catDetail = catEl.querySelector("[data-donut-detail]");
   const catSegs = catEl.querySelectorAll(".donut-segment");
-  const catRows = catEl.querySelectorAll(".donut-legend-row");
+  const catTargets = catEl.querySelectorAll(".donut-slice-target");
   assert.equal(catSegs.length, 6);
-  assert.equal(catRows.length, 6);
-  assert.equal(catDetail.classList.contains("is-empty"), true);
+  assert.equal(catTargets.length, 6);
+  assert.equal(catTargets[0].tagName, "A");
+  assert.match(catTargets[0].getAttribute("aria-label"), /Norma revogada: 3 \(30,0%\)/);
+  assert.ok(catTargets[0].getAttribute("aria-description"));
 
-  // Segment -> legend row activation, then slice-to-hole mouseleave without focus clears to placeholder
+  // Pointer hover shows floating tooltip +14px right and 12px above, flips left at right edge
+  const target0 = catTargets[0];
   const seg0 = catSegs[0];
-  const row0 = catRows[0];
-  seg0.dispatchEvent("mouseenter");
+  target0.dispatchEvent("mouseenter", {{ clientX: 300, clientY: 260 }});
   assert.equal(catFigure.classList.contains("has-active"), true);
   assert.equal(seg0.classList.contains("is-active"), true);
-  assert.equal(row0.classList.contains("is-active"), true);
-  assert.equal(catDetail.getAttribute("data-active-key"), "remissao_norma_revogada");
-  assert.match(catDetail.innerHTML, /Norma revogada/);
-  assert.match(catDetail.innerHTML, /30,0%/);
-  seg0.dispatchEvent("mouseleave");
+  assert.equal(donutTip.hidden, false);
+  assert.equal(donutTip.getAttribute("data-active-key"), "remissao_norma_revogada");
+  assert.match(donutTip.innerHTML, /Norma revogada/);
+  assert.match(donutTip.innerHTML, /30,0%/);
+  assert.match(donutTip.innerHTML, /chart-tooltip-desc/);
+  assert.equal(donutTip.style.left, "314px");
+  assert.equal(donutTip.style.top, "148px");
+
+  // Mousemove near right edge flips left (-tipW - 14)
+  target0.dispatchEvent("mousemove", {{ clientX: 1100, clientY: 260 }});
+  assert.equal(donutTip.style.left, "866px");
+  target0.dispatchEvent("mouseleave");
   assert.equal(catFigure.classList.contains("has-active"), false);
   assert.equal(seg0.classList.contains("is-active"), false);
-  assert.equal(row0.classList.contains("is-active"), false);
-  assert.equal(catDetail.classList.contains("is-empty"), true);
-  assert.equal(catDetail.getAttribute("data-active-key"), null);
+  assert.equal(donutTip.hidden, true);
+  assert.equal(donutTip.getAttribute("data-active-key"), null);
 
-  // Legend row -> segment activation, then row mouseleave clears to placeholder
-  const seg5 = catSegs[5];
-  const row5 = catRows[5];
-  row5.dispatchEvent("mouseenter");
-  assert.equal(seg5.classList.contains("is-active"), true);
-  assert.equal(row5.classList.contains("is-active"), true);
-  assert.equal(catDetail.getAttribute("data-active-key"), "vigencia_inconsistente");
-  assert.match(catDetail.innerHTML, /vigencia_inconsistente/);
-  assert.match(catDetail.innerHTML, /10,0%/);
-  row5.dispatchEvent("mouseleave");
-  assert.equal(catFigure.classList.contains("has-active"), false);
-  assert.equal(catDetail.classList.contains("is-empty"), true);
-
-  // Focus on row1, hover slice5, then slice-to-hole mouseleave restores focused row1 without leaving figure
+  // Focus on target1 centers tooltip above slice; near top edge falls back below with 10px clamp
   const seg1 = catSegs[1];
-  const row1 = catRows[1];
-  row1.dispatchEvent("focus");
-  assert.equal(catDetail.getAttribute("data-active-key"), "data_impossivel");
-  seg5.dispatchEvent("mouseenter");
-  assert.equal(catDetail.getAttribute("data-active-key"), "vigencia_inconsistente");
-  seg5.dispatchEvent("mouseleave");
-  assert.equal(catDetail.getAttribute("data-active-key"), "data_impossivel");
+  const target1 = catTargets[1];
+  const seg5 = catSegs[5];
+  const target5 = catTargets[5];
+  target1.setRect({{ left: 300, top: 240, width: 40, height: 40 }});
+  target1.dispatchEvent("focus");
+  assert.equal(donutTip.hidden, false);
+  assert.equal(donutTip.getAttribute("data-active-key"), "data_impossivel");
+  assert.equal(donutTip.style.left, "210px");
+  assert.equal(donutTip.style.top, "128px");
+  target1.setRect({{ left: 20, top: 20, width: 40, height: 40 }});
+  target1.dispatchEvent("focus");
+  assert.equal(donutTip.style.left, "10px");
+  assert.equal(donutTip.style.top, "70px");
+
+  // Focus on target1, hover target5, then mouseleave target5 restores focused target1
+  target5.dispatchEvent("mouseenter", {{ clientX: 400, clientY: 300 }});
+  assert.equal(donutTip.getAttribute("data-active-key"), "vigencia_inconsistente");
+  assert.match(donutTip.innerHTML, /vigencia_inconsistente/);
+  assert.match(donutTip.innerHTML, /10,0%/);
+  target5.dispatchEvent("mouseleave");
+  assert.equal(donutTip.getAttribute("data-active-key"), "data_impossivel");
   assert.equal(seg1.classList.contains("is-active"), true);
-  assert.equal(row1.classList.contains("is-active"), true);
   assert.equal(seg5.classList.contains("is-active"), false);
 
-  // Figure mouseleave also restores focused row1
-  row5.dispatchEvent("mouseenter");
-  assert.equal(catDetail.getAttribute("data-active-key"), "vigencia_inconsistente");
+  // Figure mouseleave also restores focused target1
+  target5.dispatchEvent("mouseenter", {{ clientX: 400, clientY: 300 }});
+  assert.equal(donutTip.getAttribute("data-active-key"), "vigencia_inconsistente");
   catFigure.dispatchEvent("mouseleave");
-  assert.equal(catDetail.getAttribute("data-active-key"), "data_impossivel");
+  assert.equal(donutTip.getAttribute("data-active-key"), "data_impossivel");
   assert.equal(seg1.classList.contains("is-active"), true);
-  assert.equal(row1.classList.contains("is-active"), true);
 
-  // Escape dismisses active detail and mouseleave does NOT resurrect dismissed focus
+  // Escape dismisses tooltip and mouseleave does NOT resurrect dismissed focus
   app.sandbox.document.dispatchEvent("keydown", {{ key: "Escape" }});
   assert.equal(catFigure.classList.contains("has-active"), false);
-  assert.equal(catDetail.classList.contains("is-empty"), true);
-  assert.equal(catDetail.getAttribute("data-active-key"), null);
+  assert.equal(donutTip.hidden, true);
+  assert.equal(donutTip.getAttribute("data-active-key"), null);
   catFigure.dispatchEvent("mouseleave");
-  assert.equal(catDetail.classList.contains("is-empty"), true);
+  assert.equal(donutTip.hidden, true);
 
   // Blur clears focus cleanly
-  row1.dispatchEvent("focus");
-  assert.equal(catDetail.getAttribute("data-active-key"), "data_impossivel");
-  row1.dispatchEvent("blur");
-  assert.equal(catDetail.classList.contains("is-empty"), true);
+  target1.dispatchEvent("focus");
+  assert.equal(donutTip.hidden, false);
+  target1.dispatchEvent("blur");
+  assert.equal(donutTip.hidden, true);
 
-  // Extraction donut: static rows are focusable and support bidirectional hover/focus
+  // Extraction donut: non-link focusable targets reveal floating tooltip on hover/focus/tap without navigating
   const extEl = app.getEl("extraction-chart");
   const extHtml = extEl.innerHTML;
-  assert.match(extHtml, /<svg class="donut-svg"[^>]*aria-hidden="true"/);
-  assert.match(extHtml, /Texto extraído/);
-  assert.match(extHtml, /PDF sem texto \/ ilegível/);
-  assert.match(extHtml, /PDF indisponível no SAPL/);
-  assert.match(extHtml, /Stub de migração/);
-  assert.match(extHtml, /Sem link de PDF/);
+  assert.match(extHtml, /<svg class="donut-svg"[^>]*role="group"/);
+  assert.doesNotMatch(extHtml, /<svg class="donut-svg"[^>]*aria-hidden=/);
+  assert.doesNotMatch(extHtml, /<a\b/);
+  assert.doesNotMatch(extHtml, /donut-legend/);
+  assert.doesNotMatch(extHtml, /data-donut-detail/);
+  assert.match(extHtml, /Texto extraído: 70 \(70,0%\)/);
+  assert.match(extHtml, /PDF sem texto \/ ilegível: 12 \(12,0%\)/);
+  assert.match(extHtml, /PDF indisponível no SAPL: 10 \(10,0%\)/);
+  assert.match(extHtml, /Stub de migração: 3 \(3,0%\)/);
+  assert.match(extHtml, /Sem link de PDF: 5 \(5,0%\)/);
   assert.doesNotMatch(extHtml, /motivo não informado/);
 
   const extFigure = extEl.querySelector(".donut-figure");
-  const extDetail = extEl.querySelector("[data-donut-detail]");
   const extSegs = extEl.querySelectorAll(".donut-segment");
-  const extRows = extEl.querySelectorAll(".donut-legend-row");
+  const extTargets = extEl.querySelectorAll(".donut-slice-target");
   assert.equal(extSegs.length, 5);
-  assert.equal(extRows.length, 5);
-  assert.equal(extRows[0].getAttribute("tabindex"), "0");
-  extRows[1].dispatchEvent("focus");
+  assert.equal(extTargets.length, 5);
+  assert.equal(extTargets[0].tagName, "G");
+  assert.equal(extTargets[0].getAttribute("tabindex"), "0");
+  extTargets[1].dispatchEvent("focus");
   assert.equal(extFigure.classList.contains("has-active"), true);
   assert.equal(extSegs[1].classList.contains("is-active"), true);
-  assert.equal(extRows[1].classList.contains("is-active"), true);
-  assert.match(extDetail.innerHTML, /PDF sem texto \/ ilegível/);
-  assert.match(extDetail.innerHTML, /12,0%/);
-  // Slice-to-hole mouseleave on extraction donut restores focused row
-  extSegs[0].dispatchEvent("mouseenter");
-  assert.match(extDetail.innerHTML, /Texto extraído/);
-  extSegs[0].dispatchEvent("mouseleave");
+  assert.equal(donutTip.hidden, false);
+  assert.match(donutTip.innerHTML, /PDF sem texto \/ ilegível/);
+  assert.match(donutTip.innerHTML, /12,0%/);
+  assert.doesNotMatch(donutTip.innerHTML, /filtrar achados/i);
+
+  // Tap/click on extraction slice keeps tooltip visible without changing hash
+  extTargets[2].dispatchEvent("touchstart");
+  extTargets[2].dispatchEvent("click");
+  assert.equal(app.locationObj.hash, "#auditoria");
+  assert.equal(donutTip.hidden, false);
+  assert.match(donutTip.innerHTML, /PDF indisponível no SAPL/);
+
+  // Slice-to-hole mouseleave on extraction donut restores focused slice
+  extTargets[0].dispatchEvent("mouseenter", {{ clientX: 320, clientY: 260 }});
+  assert.match(donutTip.innerHTML, /Texto extraído/);
+  extTargets[0].dispatchEvent("mouseleave");
   assert.equal(extSegs[1].classList.contains("is-active"), true);
-  assert.equal(extRows[1].classList.contains("is-active"), true);
-  assert.match(extDetail.innerHTML, /PDF sem texto \/ ilegível/);
+  assert.match(donutTip.innerHTML, /PDF sem texto \/ ilegível/);
 
-  // Rerender resets previous donut state cleanly
+  // Rerendering cat-chart resets cat-chart WITHOUT hiding extraction-chart's active tooltip
   app.evalExpr("renderCatChart()");
-  const freshCatDetail = app.getEl("cat-chart").querySelector("[data-donut-detail]");
-  assert.equal(freshCatDetail.classList.contains("is-empty"), true);
+  assert.equal(donutTip.hidden, false);
+  assert.match(donutTip.innerHTML, /PDF sem texto \/ ilegível/);
 
-  // Route change leaving #auditoria clears active donut details and filters findings via category link href
-  app.getEl("cat-chart").querySelectorAll(".donut-segment")[0].dispatchEvent("mouseenter");
-  assert.equal(app.getEl("cat-chart").querySelector("[data-donut-detail]").classList.contains("is-active"), true);
-  app.fireHash("#achados?cat=multa_contraditoria");
+  // Empty data on cat-chart also does NOT hide extraction-chart's active tooltip
+  app.evalExpr('renderDonutChart(document.getElementById("cat-chart"), {{ total: 0, slices: [] }})');
+  assert.equal(donutTip.hidden, false);
+  assert.match(donutTip.innerHTML, /PDF sem texto \/ ilegível/);
+  app.evalExpr("renderCatChart()");
+
+  // Scroll and outside pointerdown hide active tooltip; inside pointerdown preserves it
+  app.sandbox.document.dispatchEvent("pointerdown", {{ target: extTargets[1] }});
+  assert.equal(donutTip.hidden, false);
+  app.sandbox.document.dispatchEvent("pointerdown", {{ target: app.getEl("view-audit") }});
+  assert.equal(donutTip.hidden, true);
+  extTargets[1].dispatchEvent("focus");
+  assert.equal(donutTip.hidden, false);
+  app.sandbox.window.dispatchEvent("scroll");
+  assert.equal(donutTip.hidden, true);
+
+  // Real click on category slice <a> navigates, filters findings, and hides tooltip
+  const freshCatTargets = app.getEl("cat-chart").querySelectorAll(".donut-slice-target");
+  const multaTarget = freshCatTargets.find(t => t.getAttribute("data-donut-key") === "multa_contraditoria");
+  assert.ok(multaTarget);
+  multaTarget.dispatchEvent("mouseenter", {{ clientX: 300, clientY: 260 }});
+  assert.equal(donutTip.hidden, false);
+  multaTarget.dispatchEvent("click", {{ button: 0 }});
   assert.equal(app.evalExpr("activeView"), "findings");
   assert.equal(app.evalExpr("state.cat"), "multa_contraditoria");
   assert.equal(app.evalExpr("filteredRows().length"), 1);
-  assert.equal(app.getEl("cat-chart").querySelector("[data-donut-detail]").classList.contains("is-empty"), true);
-  assert.equal(extDetail.classList.contains("is-empty"), true);
+  assert.equal(donutTip.hidden, true);
+
+  // Return to #auditoria and test Enter activation on category slice <a>
+  app.fireHash("#auditoria");
+  assert.equal(app.evalExpr("activeView"), "audit");
+  const dataTarget = app.getEl("cat-chart").querySelectorAll(".donut-slice-target").find(t => t.getAttribute("data-donut-key") === "data_impossivel");
+  assert.ok(dataTarget);
+  dataTarget.dispatchEvent("focus");
+  assert.equal(donutTip.hidden, false);
+  dataTarget.dispatchEvent("keydown", {{ key: "Enter" }});
+  assert.equal(app.evalExpr("activeView"), "findings");
+  assert.equal(app.evalExpr("state.cat"), "data_impossivel");
+  assert.equal(donutTip.hidden, true);
+
+  // Route exit from #auditoria clears active donut tooltip
+  app.fireHash("#auditoria");
+  app.getEl("extraction-chart").querySelectorAll(".donut-slice-target")[0].dispatchEvent("mouseenter", {{ clientX: 300, clientY: 260 }});
+  assert.equal(donutTip.hidden, false);
+  app.fireHash("#achados");
+  assert.equal(donutTip.hidden, true);
 
   // Return to #auditoria for remaining routing checks
   app.fireHash("#auditoria");
@@ -12122,9 +12209,9 @@ const freshHtml = renderExtractionHtml({json.dumps(str(html_fresh))});
 assert.doesNotMatch(freshHtml, /inconsistente/i);
 assert.doesNotMatch(freshHtml, /PDF indisponível no SAPL/);
 assert.doesNotMatch(freshHtml, /Sem PDF disponível/);
-assert.match(freshHtml, /Texto extraído<\/span>\s*<span class="donut-val">1<\/span>/);
-assert.match(freshHtml, /PDF ausente localmente<\/span>\s*<span class="donut-val">1<\/span>/);
-assert.match(freshHtml, /Sem link de PDF<\/span>\s*<span class="donut-val">1<\/span>/);
+assert.match(freshHtml, /aria-label="Texto extraído: 1 \(33,3%\)"/);
+assert.match(freshHtml, /aria-label="PDF ausente localmente: 1 \(33,3%\)"/);
+assert.match(freshHtml, /aria-label="Sem link de PDF: 1 \(33,3%\)"/);
 
 // Legacy artifacts without persisted no_pdf_sem_url (no catalog OR changed cache) keep no_pdf combined
 for (const htmlPath of [{json.dumps(str(html_legacy_no_catalog))}, {json.dumps(str(html_legacy_changed_cache))}]) {{
@@ -12132,8 +12219,8 @@ for (const htmlPath of [{json.dumps(str(html_legacy_no_catalog))}, {json.dumps(s
   assert.doesNotMatch(legacyHtml, /inconsistente/i);
   assert.doesNotMatch(legacyHtml, /PDF indisponível no SAPL/);
   assert.doesNotMatch(legacyHtml, /Sem link de PDF/);
-  assert.match(legacyHtml, /Texto extraído<\/span>\s*<span class="donut-val">1<\/span>/);
-  assert.match(legacyHtml, /Sem PDF disponível<\/span>\s*<span class="donut-val">2<\/span>/);
+  assert.match(legacyHtml, /aria-label="Texto extraído: 1 \(33,3%\)"/);
+  assert.match(legacyHtml, /aria-label="Sem PDF disponível: 2 \(66,7%\)"/);
 }}
 """,
                 encoding="utf-8",
