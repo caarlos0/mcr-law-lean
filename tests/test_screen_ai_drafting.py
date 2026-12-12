@@ -83,18 +83,17 @@ class TestRedactionAndYears(unittest.TestCase):
             "(publicado em março de 2026, vigência em 05/03/2026, ISO 2025-11-30, ponto 14.07.2023). "
             "O plano plurianual de 2022 a 2026 e o censo de 1995 embasam esta proposta."
         )
+        expected = (
+            "A [NORMA] e a [NORMA] alteram a [NORMA]. "
+            "Conforme o [PROPOSICAO], o [PROPOSICAO] e o [PROPOSICAO], "
+            "encaminhados pela [PROPOSICAO] em [DATA] e [DATA] "
+            "(publicado em [DATA], vigência em [DATA], ISO [DATA], ponto [DATA]). "
+            "O plano plurianual de [ANO] a [ANO] e o censo de [ANO] embasam esta proposta."
+        )
         redacted, count = sad.redact_temporal_and_law_ids(sample)
+        self.assertEqual(redacted, expected)
         self.assertGreaterEqual(count, 10)
-        self.assertIn("[NORMA]", redacted)
-        self.assertIn("[PROPOSICAO]", redacted)
-        self.assertIn("[DATA]", redacted)
-        self.assertIn("[ANO]", redacted)
-        # No 19xx or 20xx year may survive redaction.
-        self.assertIsNone(re.search(r"(?<!\d)(?:19|20)\d{2}(?!\d)", redacted), redacted)
-        self.assertNotIn("5.707", redacted)
-        self.assertNotIn("12/2026", redacted)
-        self.assertNotIn("dezembro de 2025", redacted)
-        self.assertNotIn("05/03/2026", redacted)
+        self.assertIsNone(re.search(r"\d", redacted), redacted)
 
 
 class TestJustificationExtraction(unittest.TestCase):
@@ -253,9 +252,11 @@ class TestCacheApiAndDryRun(unittest.TestCase):
                     "ocr_artifacts",
                 },
             )
-            # Ensure redacted text was sent to the API without years/law IDs.
-            self.assertNotIn("5.707", payload["state"])
-            self.assertNotIn("2026", payload["state"])
+            # Ensure redacted text was sent to the API without years/law IDs or trailing digits.
+            self.assertEqual(
+                payload["state"],
+                "JUSTIFICATIVA\nA [NORMA] de [DATA] propõe melhoria contínua.",
+            )
 
             # Second call must hit disk cache and not invoke the API again.
             second = sad.score_item(
@@ -371,6 +372,35 @@ class TestCalibrationAndIsolation(unittest.TestCase):
             rc = sad.main(["--years", "2025", "--limit", "1"])
         self.assertEqual(rc, 2)
         self.assertIn("TYPESAFE_AI_API_KEY", buf.getvalue())
+
+    def test_cli_rejects_protected_lean_output_paths_without_overwriting(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            protected = Path(tmp) / "resultados" / "achados.json"
+            protected.parent.mkdir(parents=True, exist_ok=True)
+            sentinel = '{"achados": ["preserved"]}\n'
+            protected.write_text(sentinel, encoding="utf-8")
+
+            buf = io.StringIO()
+            with (
+                mock.patch.dict(os.environ, {"TYPESAFE_AI_API_KEY": "ts-dummy"}, clear=True),
+                mock.patch.object(sad, "collect_materias_for_years", side_effect=AssertionError("must not fetch")),
+                contextlib.redirect_stderr(buf),
+            ):
+                rc = sad.main(["--years", "2025", "--out", str(protected)])
+
+            self.assertEqual(rc, 2)
+            self.assertIn("protected", buf.getvalue().lower())
+            self.assertEqual(protected.read_text(encoding="utf-8"), sentinel)
+
+        for bad in (
+            Path("resultados/achados.json"),
+            Path("resultados/achados.csv"),
+            Path("resultados/resumo.json"),
+            REPO_ROOT / "BrLaw" / "Achados.lean",
+        ):
+            with self.assertRaises(ValueError):
+                sad.validate_output_path(bad)
+        sad.validate_output_path(Path("resultados/ai_drafting.json"))
 
     def test_isolated_from_lean_pipeline_and_site(self) -> None:
         for rel in ("scripts/analyze.py", "scripts/gen_lean.py", "scripts/run_mcr.py", "scripts/gen_site.py"):

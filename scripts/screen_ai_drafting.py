@@ -114,7 +114,7 @@ _MONTHS_PT = (
 )
 
 _NUM_MARKER = r"(?:n[\.\s]*[º°o]|n\.?|n[úu]mero)?\s*"
-_DOC_NUM = r"\d{1,3}(?:\.\d{3})*(?:[-–]\d+)?(?:/(?:\d{2}|\d{4}))?"
+_DOC_NUM = r"(?:\d{1,3}(?:\.\d{3})+|\d+)(?:[-–]\d+)?(?:/(?:\d{4}|\d{2}))?(?!\d)"
 
 # Ordered from most specific compound patterns to general standalone years.
 _REDACTION_RULES: tuple[tuple[str, re.Pattern[str], str], ...] = (
@@ -928,8 +928,34 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+_PROTECTED_RESULT_FILES = frozenset({
+    "achados.json",
+    "achados.csv",
+    "faixas_multa.json",
+    "resumo.json",
+    "quorum.json",
+})
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def validate_output_path(out_path: Path) -> None:
+    """Reject output paths that target protected Lean or main-pipeline artifacts."""
+    resolved = out_path.resolve()
+    if resolved.name in _PROTECTED_RESULT_FILES and resolved.parent.name == "resultados":
+        raise ValueError(f"Refusing to overwrite protected pipeline artifact: {out_path}")
+    for root in {_REPO_ROOT.resolve(), Path.cwd().resolve()}:
+        for protected_dir in (root / "BrLaw",):
+            if resolved == protected_dir or protected_dir in resolved.parents:
+                raise ValueError(f"Refusing to write heuristic output inside protected directory: {out_path}")
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
+    try:
+        validate_output_path(args.out)
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
     years = parse_years_spec(args.years)
 
     api_key = os.environ.get("TYPESAFE_AI_API_KEY")
