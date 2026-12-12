@@ -1619,7 +1619,8 @@ const CAT_DONUT_COLOR_BY_ID = {
   credito_adicional_sem_fonte_ou_ilimitado: "var(--cat-31)",
   delegacao_decreto_reserva_legal: "var(--cat-32)",
   anexo_normativo_ausente: "var(--cat-33)",
-  despesa_pessoal_periodo_eleitoral_lrf: "var(--cat-34)",
+  comando_alterador_divergente: "var(--cat-34)",
+  despesa_pessoal_periodo_eleitoral_lrf: "var(--cat-35)",
 };
 
 function categoryColor(cat) {

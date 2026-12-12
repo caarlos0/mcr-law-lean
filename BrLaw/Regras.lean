@@ -362,6 +362,23 @@ instance (c : ClausulaDelegacao) : Decidable (violaReservaLegal c) := by
   unfold violaReservaLegal
   infer_instance
 
+/-- Comando alterador de artigo singular e o artigo transcrito imediatamente abaixo
+    (LC 95/1998, art. 12, III; CF/88, art. 5º, caput e XXXVI). -/
+structure ComandoAlterador where
+  artComando : Desig
+  artTranscrito : Desig
+  textoComando : String
+  textoTranscrito : String
+deriving Repr, DecidableEq
+
+/-- Divergência entre o dispositivo declarado no comando alterador e o dispositivo transcrito. -/
+def comandoDivergente (c : ComandoAlterador) : Prop :=
+  c.artComando ≠ c.artTranscrito
+
+instance (c : ComandoAlterador) : Decidable (comandoDivergente c) := by
+  unfold comandoDivergente
+  infer_instance
+
 example : podeAlterar .leiOrdinaria .leiComplementar = false := by decide
 example : podeAlterar .leiComplementar .leiOrdinaria = true := by decide
 example : conflitoParagrafoUnico [1, 100, 200] = true := by decide
@@ -475,5 +492,7 @@ example : violaReservaLegal { materia := .reducaoTributaria, instrumento := .dec
 example : violaReservaLegal { materia := .atualizacaoTabelaIptuSemIndice, instrumento := .decreto, possuiLimiteInflacaoOuFaixaLegal := false } := by decide
 example : ¬ violaReservaLegal { materia := .atualizacaoTabelaIptuSemIndice, instrumento := .decreto, possuiLimiteInflacaoOuFaixaLegal := true } := by decide
 example : ¬ violaReservaLegal { materia := .fixacaoMultaSemFaixa, instrumento := .leiOrdinaria, possuiLimiteInflacaoOuFaixaLegal := false } := by decide
+example : comandoDivergente ⟨12200, 8800, "Art. 1º O Art. 122 passa a vigorar:", "Art. 88."⟩ := by decide
+example : ¬ comandoDivergente ⟨12200, 12200, "Art. 1º O Art. 122 passa a vigorar:", "Art. 122."⟩ := by decide
 
 end BrLaw.Regras

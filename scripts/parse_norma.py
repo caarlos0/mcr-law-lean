@@ -147,6 +147,45 @@ RE_ALTERA_ARTIGO = re.compile(
     re.IGNORECASE,
 )
 
+# Divergent amending command (LC 95/1998, art. 12, III): Art. X declared, Art. Y transcribed
+RE_CMD_DIV_AMEND_HEAD = re.compile(
+    r"(?m)^[ \t]*Art(?:igo)?\.?[ \t]+(\d{1,4})(?:\.?[ \t]*[º°])?(?:[-–—]([A-Z])(?![A-Za-zÀ-ÖØ-öø-ÿ0-9]))?[ \t]*[.\-–—,:]?[ \t]*"
+)
+RE_CMD_DIV_END = re.compile(
+    r"(?:passa\s+a\s+(?:vigorar|ter)|com)\s+(?:a\s+)?seguinte\s+(?:reda[çc][ãa]o|altera[çc][ãa]o|teor)\s*:",
+    re.IGNORECASE,
+)
+RE_CMD_DIV_ART_REF = re.compile(
+    r"(?<![A-Za-zÀ-ÖØ-öø-ÿ0-9])(?:arts\.?|artigos|art(?:igo)?\.?)[ \t]*(\d{1,4})(?:\.?[ \t]*[º°])?(?:[-–—]([A-Z])(?![A-Za-zÀ-ÖØ-öø-ÿ0-9]))?",
+    re.IGNORECASE,
+)
+RE_CMD_DIV_GUARD = re.compile(
+    r"\b(?:arts\.?|artigos|passam|ficam|alteram|acrescentam|dispositivo|dispositivos"
+    r"|cap[íi]tulo|se[çc][ãa]o|subse[çc][ãa]o|t[íi]tulo|anexo|quadro|tabela"
+    r"|ap[óo]s|antes|depois|seguida|subsequente|posterior|anterior)\b",
+    re.IGNORECASE,
+)
+RE_CMD_DIV_MULTI_AFTER = re.compile(
+    r"^[ \t\r\n\u00a0]*(?:,[ \t\r\n\u00a0]*\d|(?:e|a|at[ée])[ \t\r\n\u00a0]+\d)",
+    re.IGNORECASE,
+)
+RE_CMD_DIV_BAD_ATTACHED_DASH = re.compile(r"^[-–—][A-Za-zÀ-ÖØ-öø-ÿ0-9\-–—]")
+RE_CMD_DIV_SENTENCE_BREAK = re.compile(
+    r"(?<!\bArt)(?<!\bart)(?<!\bART)(?<!\bInc)(?<!\binc)(?<!\bPar)(?<!\bpar)(?<!\bFls)(?<!\bfls)(?<!\bn)(?<!\bN)\.[ \t\r\n]+[A-ZÁÉÍÓÚÂÊÔÃÕÇ]"
+)
+RE_CMD_DIV_TRANSCRIBED = re.compile(
+    r"""^[ \t]*(?P<q>["“«])?[ \t]*(?P<pref>Art\.|Artigo[ \t]+)[ \t]*(?P<num>\d{1,4})(?:\.?[ \t]*[º°])?(?:[-–—](?P<suf>[A-Z])(?![A-Za-zÀ-ÖØ-öø-ÿ0-9]))?(?P<after>.*)$"""
+)
+RE_CMD_DIV_UNQUOTED_HEAD = re.compile(
+    r"^[ \t]*Art(?:igo)?(?:\.|[ \t]+)[ \t]*(\d{1,4})(?:\.?[ \t]*[º°])?(?:[-–—]([A-Z])(?![A-Za-zÀ-ÖØ-öø-ÿ0-9]))?"
+)
+RE_CMD_DIV_META_ARTICLE = re.compile(
+    r"\b(?:esta\s+lei|revogam-se|entra\s+em\s+vigor|fica(?:m)?\s+revogad)\b",
+    re.IGNORECASE,
+)
+RE_CMD_DIV_DELIM_AFTER = re.compile(r"^[ \t]*(?:[.\-–—,:]|[ \t]+|$)")
+RE_CMD_DIV_COMMA_CIT = re.compile(r"^[ \t]*,[ \t]*(?:§|par\b|inciso\b|al[íi]nea\b)", re.IGNORECASE)
+
 # Fine range parsing (BRL / UFM / VR normalized to 2-decimal scaled integers)
 _VALID_SCALED_NUM = re.compile(r"^(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{1,2}))?$")
 _FINE_UNIT_POST = (
@@ -1278,6 +1317,16 @@ class ParsedDelegacaoDecreto:
 
 
 @dataclass
+class ParsedComandoAlteradorDivergente:
+    art_comando: int
+    art_transcrito: int
+    texto_comando: str
+    texto_transcrito: str
+    snippet: str
+    span: TextSpan
+
+
+@dataclass
 class ParsedNorma:
     artigos: list[ParsedArtigo] = field(default_factory=list)
     artigos_ordem: list[int] = field(default_factory=list)
@@ -1293,6 +1342,7 @@ class ParsedNorma:
     vigencia_data: str | None = None
     vigencia_dias: int | None = None
     vigencia_span: TextSpan | None = None
+    comandos_alteradores_divergentes: list[ParsedComandoAlteradorDivergente] = field(default_factory=list)
     creditos_orcamentarios: list[ParsedCredito] = field(default_factory=list)
     creditos_legais: list[ParsedCreditoLegal] = field(default_factory=list)
     numerais: list[ParsedNumeralPair] = field(default_factory=list)
@@ -3407,6 +3457,105 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
                 data_assinatura_texto=sig_int,
                 assinatura_snippet=sig_snip,
                 assinatura_span=sig_span,
+            )
+
+    # 7c. Divergent amending command (LC 95/1998, art. 12, III): Art. X declared, Art. Y transcribed
+    for m_cmd in RE_CMD_DIV_END.finditer(body_text):
+        win_start = max(0, m_cmd.start() - 600)
+        prefix = body_text[win_start : m_cmd.start()]
+        art_heads = list(RE_CMD_DIV_AMEND_HEAD.finditer(prefix))
+        if not art_heads:
+            continue
+        last_head = art_heads[-1]
+        amend_num = int(last_head.group(1))
+        cmd_abs_start = win_start + last_head.start()
+        cmd_text = body_text[cmd_abs_start : m_cmd.end()]
+        cmd_body = body_text[win_start + last_head.end() : m_cmd.end()]
+
+        if RE_CMD_DIV_SENTENCE_BREAK.search(cmd_body):
+            continue
+        if RE_CMD_DIV_GUARD.search(cmd_body):
+            continue
+        refs = list(RE_CMD_DIV_ART_REF.finditer(cmd_body))
+        if len(refs) != 1:
+            continue
+        ref = refs[0]
+        if ref.group(0).lower().startswith(("arts", "artigos")):
+            continue
+        if RE_CMD_DIV_MULTI_AFTER.match(cmd_body[ref.end() :]):
+            continue
+        if not ref.group(2) and RE_CMD_DIV_BAD_ATTACHED_DASH.match(cmd_body[ref.end() :]):
+            continue
+        declared_num = int(ref.group(1))
+        if declared_num == 0:
+            continue
+        declared = encode_artigo(declared_num, ref.group(2))
+
+        scan_end = min(len(body_text), m_cmd.end() + 1500)
+        pos = m_cmd.end()
+        transcribed: int | None = None
+        trans_line = ""
+        trans_abs_end = 0
+        while pos < scan_end:
+            nl = body_text.find("\n", pos, scan_end)
+            line_end = nl if nl != -1 else scan_end
+            raw_line = body_text[pos:line_end].rstrip("\r")
+            lm = RE_CMD_DIV_TRANSCRIBED.match(raw_line)
+            if lm:
+                q = lm.group("q")
+                t_num = int(lm.group("num"))
+                t_suf = lm.group("suf")
+                after = lm.group("after")
+                if (
+                    t_num > 0
+                    and not (not t_suf and RE_CMD_DIV_BAD_ATTACHED_DASH.match(after))
+                    and RE_CMD_DIV_DELIM_AFTER.match(after)
+                    and not RE_CMD_DIV_COMMA_CIT.match(after)
+                ):
+                    if not q:
+                        if t_num == amend_num + 1 and not t_suf:
+                            break
+                        if RE_CMD_DIV_META_ARTICLE.search(raw_line):
+                            break
+                        rest_slice = body_text[pos:scan_end]
+                        next_own = re.search(
+                            rf"(?m)^[ \t]*Art(?:igo)?(?:\.|[ \t]+)[ \t]*{amend_num + 1}\b",
+                            rest_slice,
+                        )
+                        check_slice = rest_slice[: next_own.start()] if next_own else rest_slice
+                        if not re.search(r'["”»]', check_slice):
+                            break
+                    transcribed = encode_artigo(t_num, t_suf)
+                    trans_line = raw_line.strip()
+                    trans_abs_end = line_end
+                    break
+            stripped_line = raw_line.strip()
+            if stripped_line:
+                after_leading_quote = stripped_line[1:] if stripped_line.startswith('"') else stripped_line
+                if (
+                    RE_CMD_DIV_UNQUOTED_HEAD.match(raw_line)
+                    or "”" in stripped_line
+                    or "»" in stripped_line
+                    or '"' in after_leading_quote
+                    or stripped_line.startswith("§")
+                    or stripped_line.endswith(":")
+                ):
+                    break
+            if nl == -1:
+                break
+            pos = nl + 1
+
+        if transcribed is not None and transcribed != declared:
+            recorte_span = _make_span(text, line_starts, cmd_abs_start, trans_abs_end)
+            parsed.comandos_alteradores_divergentes.append(
+                ParsedComandoAlteradorDivergente(
+                    art_comando=declared,
+                    art_transcrito=transcribed,
+                    texto_comando=cmd_text,
+                    texto_transcrito=trans_line,
+                    snippet=f"{' '.join(cmd_text.split())} -> {trans_line}",
+                    span=recorte_span,
+                )
             )
 
     # 8. Budget credit arithmetic (Lei 4.320/1964, art. 43): leaf dotações vs declared total

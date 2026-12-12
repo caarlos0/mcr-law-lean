@@ -1646,6 +1646,133 @@ def is_complete_closing_strict(quote: str) -> bool:
     return has_vigencia and has_assinatura and sem_truncamento
 
 
+_CMD_DIV_GUARD_WORDS = frozenset(
+    {
+        "arts", "artigos", "passam", "ficam", "alteram", "acrescentam", "dispositivo", "dispositivos",
+        "capitulo", "secao", "subsecao", "titulo", "anexo", "quadro", "tabela",
+        "apos", "antes", "depois", "seguida", "subsequente", "posterior", "anterior",
+    }
+)
+_RE_CMD_DIV_HEAD_STRICT = re.compile(
+    r"^[ \t\u00a0]*(?:Artigo(?:\.|[ \t\u00a0]+)|Art(?:\.|[ \t\u00a0]+))[ \t\u00a0]*(\d{1,4})(?:\.?[ \t\u00a0]*[º°])?(?:[-–—]([A-Z])(?![A-Za-zÀ-ÖØ-öø-ÿ0-9]))?(?=[.,:; \t\u00a0\r–—-]|$)"
+)
+_RE_CMD_DIV_END_STRICT = re.compile(
+    r"\bseguinte\s+(?:reda[çc][ãa]o|altera[çc][ãa]o|teor)\s*:\s*$",
+    re.IGNORECASE,
+)
+_RE_CMD_DIV_ART_BODY_STRICT = re.compile(
+    r"(?<![A-Za-zÀ-ÖØ-öø-ÿ0-9])(?:artigo|art)(?:\.|[ \t\r\n\u00a0]+)[ \t\u00a0]*(\d{1,4})(?:\.?[ \t\u00a0]*[º°])?(?:[-–—]([A-Z])(?![A-Za-zÀ-ÖØ-öø-ÿ0-9]))?",
+    re.IGNORECASE,
+)
+_RE_CMD_DIV_MULTI_CONT = re.compile(
+    r"^[ \t\r\n\u00a0]*(?:,[ \t\r\n\u00a0]*\d|(?:e|a|at[ée])[ \t\r\n\u00a0]+\d)",
+    re.IGNORECASE,
+)
+_RE_CMD_DIV_BAD_ATTACHED_DASH = re.compile(r"^[-–—][A-Za-zÀ-ÖØ-öø-ÿ0-9\-–—]")
+_RE_CMD_DIV_TRANS_STRICT = re.compile(
+    r"""^[ \t\u00a0]*(?P<q>["“«])?[ \t\u00a0]*(?:Art\.|Artigo[ \t\u00a0]+)[ \t\u00a0]*(?P<num>\d{1,4})(?:\.?[ \t\u00a0]*[º°])?(?:[-–—](?P<suf>[A-Z])(?![A-Za-zÀ-ÖØ-öø-ÿ0-9]))?(?P<after>.*)$"""
+)
+_RE_CMD_DIV_DELIM_STRICT = re.compile(r"^[ \t\u00a0]*(?:[.,:;–—-]|[ \t\u00a0\r]|$)")
+_RE_CMD_DIV_COMMA_CIT_STRICT = re.compile(
+    r"^[ \t\u00a0]*,[ \t\u00a0]*(?:§|par\b|inciso\b|al[íi]nea\b)",
+    re.IGNORECASE,
+)
+_RE_CMD_DIV_META_STRICT = re.compile(
+    r"(?:esta\s+lei|revogam-se|entra\s+em\s+vigor|fica\s+revogad)",
+    re.IGNORECASE,
+)
+
+
+def _strip_accents_lower(s: str) -> str:
+    return "".join(
+        ch for ch in unicodedata.normalize("NFD", s.lower()) if unicodedata.category(ch) != "Mn"
+    )
+
+
+def verify_comando_alterador_divergente_strict(
+    trecho_exato: str,
+    art_comando: int,
+    art_transcrito: int,
+    texto_comando: str,
+    texto_transcrito: str,
+) -> bool:
+    """Strict Python mirror of BrLaw.Evidencia.verificarComandoAlteradorDivergente."""
+    if not trecho_exato or not texto_comando or not texto_transcrito:
+        return False
+    if len(trecho_exato) > MAX_RECORTE_CODEPOINTS:
+        return False
+    if art_comando == art_transcrito or art_comando <= 0 or art_transcrito <= 0:
+        return False
+    pos_cmd = trecho_exato.find(texto_comando)
+    pos_trans = trecho_exato.find(texto_transcrito)
+    if pos_cmd < 0 or pos_trans < 0:
+        return False
+    fim_cmd = pos_cmd + len(texto_comando)
+    if not (pos_cmd < pos_trans and fim_cmd <= pos_trans):
+        return False
+    meio = trecho_exato[fim_cmd:pos_trans]
+    for ln in meio.split("\n"):
+        stripped = ln.strip()
+        if not stripped:
+            continue
+        after_leading_quote = stripped[1:] if stripped.startswith('"') else stripped
+        if (
+            decode_article_header_strict(ln) is not None
+            or "”" in stripped
+            or "»" in stripped
+            or '"' in after_leading_quote
+            or stripped.startswith("§")
+            or stripped.endswith(":")
+        ):
+            return False
+    hm = _RE_CMD_DIV_HEAD_STRICT.match(texto_comando)
+    if not hm:
+        return False
+    art_lei_num = int(hm.group(1))
+    if art_lei_num == 0:
+        return False
+    resto = texto_comando[hm.end() :]
+    if not _RE_CMD_DIV_END_STRICT.search(resto):
+        return False
+    words = re.findall(r"[a-z]+", _strip_accents_lower(resto))
+    if any(w in _CMD_DIV_GUARD_WORDS for w in words):
+        return False
+    refs: list[int] = []
+    for rm in _RE_CMD_DIV_ART_BODY_STRICT.finditer(resto):
+        rnum = int(rm.group(1))
+        if rnum == 0:
+            return False
+        if not rm.group(2) and _RE_CMD_DIV_BAD_ATTACHED_DASH.match(resto[rm.end() :]):
+            return False
+        if _RE_CMD_DIV_MULTI_CONT.match(resto[rm.end() :]):
+            return False
+        refs.append(encode_artigo(rnum, rm.group(2)))
+    if refs != [art_comando]:
+        return False
+    tm = _RE_CMD_DIV_TRANS_STRICT.match(texto_transcrito)
+    if not tm:
+        return False
+    t_num = int(tm.group("num"))
+    t_suf = tm.group("suf")
+    after = tm.group("after")
+    if (
+        t_num == 0
+        or (not t_suf and _RE_CMD_DIV_BAD_ATTACHED_DASH.match(after))
+        or not _RE_CMD_DIV_DELIM_STRICT.match(after)
+        or _RE_CMD_DIV_COMMA_CIT_STRICT.match(after)
+    ):
+        return False
+    decoded_trans = encode_artigo(t_num, t_suf)
+    if decoded_trans != art_transcrito:
+        return False
+    if not tm.group("q"):
+        if t_num == art_lei_num + 1 and not t_suf:
+            return False
+        if _RE_CMD_DIV_META_STRICT.search(_strip_accents_lower(texto_transcrito)):
+            return False
+    return True
+
+
 def decode_catalog_date_field_strict(field_name: str, quote: str) -> int | None:
     """Decode exact canonical JSON date fragment `"field":"YYYY-MM-DD"` matching Lean."""
     prefix = f'"{field_name}":"'
@@ -3557,6 +3684,47 @@ def analyze_corpus(
                     },
                     evidencias=evidencias,
                     extracao="verificada_no_kernel" if deleg_verified else "nao_verificada",
+                )
+            )
+
+        # 1d-ter. Divergent amending command (LC 95/1998, art. 12, III): Art. X declared, Art. Y transcribed
+        for cmd in parsed.comandos_alteradores_divergentes:
+            aid, thm = next_id("cmd_div")
+            ev_cmd = text_span_evidence(meta, parsed, cmd.span, "comando_alterador_divergente")
+            cmd_verified = verify_comando_alterador_divergente_strict(
+                ev_cmd.trecho_exato,
+                cmd.art_comando,
+                cmd.art_transcrito,
+                cmd.texto_comando,
+                cmd.texto_transcrito,
+            )
+            achados.append(
+                Achado(
+                    id=aid,
+                    categoria="comando_alterador_divergente",
+                    grau="certo",
+                    urn_origem=meta.urn,
+                    norma_origem=label_origem,
+                    url_origem=meta.url_norma,
+                    urn_alvo=meta.urn,
+                    norma_alvo=label_origem,
+                    url_alvo=meta.url_norma,
+                    artigo=cmd.art_comando,
+                    paragrafo=0,
+                    detalhe=(
+                        f"Comando alterador declara o {decode_artigo(cmd.art_comando)}, "
+                        f"mas transcreve o {decode_artigo(cmd.art_transcrito)}"
+                    ),
+                    trecho=cmd.snippet,
+                    teorema=thm,
+                    payload={
+                        "art_comando": cmd.art_comando,
+                        "art_transcrito": cmd.art_transcrito,
+                        "texto_comando": cmd.texto_comando,
+                        "texto_transcrito": cmd.texto_transcrito,
+                    },
+                    evidencias=[ev_cmd],
+                    extracao="verificada_no_kernel" if cmd_verified else "nao_verificada",
                 )
             )
 

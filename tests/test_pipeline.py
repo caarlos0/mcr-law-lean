@@ -7435,6 +7435,7 @@ EXPECTED_CATEGORIES = {
     "remissao_dispositivo_duplicado",
     "vinculacao_salario_minimo",
     "anexo_normativo_ausente",
+    "comando_alterador_divergente",
 }
 
 _TIPO_INFO = {
@@ -8804,6 +8805,50 @@ def _build_negative_control_cases() -> list[dict]:
                     "instrumento": "decreto",
                     "possui_limite_inflacao_ou_faixa_legal": False,
                 },
+            },
+        },
+        {
+            "name": "comando_alterador_divergente",
+            "categoria": "comando_alterador_divergente",
+            "lean_token": "ComandoAlteradorDivergenteConfere",
+            "bad": [
+                (
+                    _make_meta(953, "LC", "953", "2025-05-01", data_publicacao="2025-05-02"),
+                    "Art. 1º O Art. 122 da Lei Complementar nº 154/2024 passa a vigorar com a seguinte redação:\n"
+                    "“Art. 88. Ao ocupante do cargo de Diretor fica assegurada gratificação.”\n"
+                    "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n",
+                )
+            ],
+            "clean": [
+                [
+                    (
+                        _make_meta(953, "LC", "953", "2025-05-01", data_publicacao="2025-05-02"),
+                        "Art. 1º O Art. 122 da Lei Complementar nº 154/2024 passa a vigorar com a seguinte redação:\n"
+                        "“Art. 122. Ao ocupante do cargo de Diretor fica assegurada gratificação.”\n"
+                        "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n",
+                    )
+                ],
+                [
+                    (
+                        _make_meta(953, "LC", "953", "2025-05-01", data_publicacao="2025-05-02"),
+                        "Art. 1º Os arts. 122 e 123 da Lei Complementar nº 154/2024 passam a vigorar com a seguinte redação:\n"
+                        "“Art. 88. Ao ocupante do cargo de Diretor fica assegurada gratificação.”\n"
+                        "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n",
+                    )
+                ],
+                [
+                    (
+                        _make_meta(953, "LC", "953", "2025-05-01", data_publicacao="2025-05-02"),
+                        "Art. 1º O Art. 122 da Lei Complementar nº 154/2024 passa a vigorar com a seguinte redação:\n"
+                        "Texto sem cabeçalho de artigo transcrito.\n"
+                        "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n",
+                    )
+                ],
+            ],
+            "expect": {
+                "norma_origem": "LC 953/2025",
+                "artigo": 12200,
+                "payload_subset": {"art_comando": 12200, "art_transcrito": 8800},
             },
         },
     ]
@@ -17274,6 +17319,263 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
                         0,
                         f"Tampered DelegacaoDecretoReservaLegalConfere ({mut_name}) unexpectedly compiled",
                     )
+
+    def test_comando_alterador_divergente_tampering_under_lean(self) -> None:
+        lake = _require_lean_fixture_lake(self, "verify Lean kernel proofs and tampering for comando_alterador_divergente")
+        repo_root = Path(__file__).resolve().parent.parent
+        with tempfile.TemporaryDirectory() as tmp:
+            # Divergent amending command positive + negative tampering controls under Lean kernel.
+            cmd_meta = _make_meta(9203, "LC", "9203", "2025-05-10", data_publicacao="2025-05-11")
+            cmd_text = (
+                "Art. 1º O Art. 122 da Lei Complementar nº 154/2024 passa a vigorar com a seguinte alteração:\n"
+                "“Art. 88. Ao ocupante do cargo fica assegurada a vantagem.”\n"
+                "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n"
+            )
+            cmd_achados, _ = _run_fixture([(cmd_meta, cmd_text)])
+            cmd_f = next(a for a in cmd_achados if a.categoria == "comando_alterador_divergente")
+            cmd_f.id = "CD-00001"
+            cmd_f.teorema = "cd_00001"
+            cd_content, _ = _render_module("CmdDivCheck", [asdict(cmd_f)])
+            cd_good = Path(tmp) / "cmd_div_good.lean"
+            cd_good.write_text(cd_content, encoding="utf-8")
+            cd_ok = subprocess.run([lake, "env", "lean", str(cd_good)], cwd=repo_root, capture_output=True, text=True)
+            self.assertEqual(cd_ok.returncode, 0, cd_ok.stdout + "\n" + cd_ok.stderr)
+
+            for mut_name, repls in (
+                ("equal_articles", [("“Art. 88.", "“Art. 122."), ("artTranscrito := 8800", "artTranscrito := 12200")]),
+                ("plural_command", [("O Art. 122", "Os Arts. 122")]),
+                ("insertion_anchor", [("O Art. 122", "Fica acrescido, após o Art. 122")]),
+                ("missing_art_prefix", [("“Art. 88.", "“Art 88.")]),
+                ("mismatched_art_transcrito", [("artTranscrito := 8800", "artTranscrito := 9900")]),
+                (
+                    "intervening_unquoted_art",
+                    [("alteração:\\n“Art. 88.", "alteração:\\nArt. 2º Outro.\\n“Art. 88.")],
+                ),
+            ):
+                with self.subTest(comando_alterador_mutation=mut_name):
+                    mut_code = cd_content
+                    for old_tok, new_tok in repls:
+                        updated = mut_code.replace(old_tok, new_tok, 1)
+                        self.assertNotEqual(updated, mut_code, f"Token {old_tok!r} not found")
+                        mut_code = updated
+                    mut_file = Path(tmp) / f"cmd_div_{mut_name}.lean"
+                    mut_file.write_text(mut_code, encoding="utf-8")
+                    mut_res = subprocess.run([lake, "env", "lean", str(mut_file)], cwd=repo_root, capture_output=True, text=True)
+                    self.assertNotEqual(
+                        mut_res.returncode,
+                        0,
+                        f"Tampered ComandoAlteradorDivergenteConfere ({mut_name}) unexpectedly compiled",
+                    )
+
+            # Real suffix mismatch with coupled en-dash compiles cleanly under Lean kernel.
+            dash_meta = _make_meta(9204, "LC", "9204", "2025-05-12", data_publicacao="2025-05-13")
+            dash_text = (
+                "Art. 1º O art. 10-A da Lei nº 100/2020 passa a vigorar com a seguinte redação:\n"
+                "“Art. 10–B. Novo texto.”\n"
+            )
+            dash_achados, _ = _run_fixture([(dash_meta, dash_text)])
+            dash_f = next(a for a in dash_achados if a.categoria == "comando_alterador_divergente")
+            dash_f.id = "CD-00002"
+            dash_f.teorema = "cd_00002"
+            dash_content, _ = _render_module("CmdDivDashCheck", [asdict(dash_f)])
+            dash_good = Path(tmp) / "cmd_div_dash_good.lean"
+            dash_good.write_text(dash_content, encoding="utf-8")
+            dash_ok = subprocess.run([lake, "env", "lean", str(dash_good)], cwd=repo_root, capture_output=True, text=True)
+            self.assertEqual(dash_ok.returncode, 0, dash_ok.stdout + "\n" + dash_ok.stderr)
+
+    def test_comando_alterador_divergente_extraction_validation_and_guards(self) -> None:
+        # Positive cases: quoted, unquoted with OCR noise, coupled letter suffixes.
+        pos_cases = [
+            (
+                "quoted_lc162_style",
+                "Art. 17. Acrescenta o parágrafo único ao art. 257 da Lei Complementar nº 026, de 23 de dezembro de 2002, que passa a vigorar com a seguinte redação:\n"
+                "“Art. 297. Parágrafo único. Texto alterado.”\n",
+                25700,
+                29700,
+            ),
+            (
+                "unquoted_lc168_style",
+                "Art. 1º O Art. 122, da Lei Complementar nº 154/2024 passa a vigorar com a seguinte alteração:\n"
+                "fa)\n"
+                "Art. 88. Ao ocupante do cargo fica assegurada a gratificação.\n"
+                "”\n"
+                "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n",
+                12200,
+                8800,
+            ),
+            (
+                "coupled_suffix_mismatch",
+                "Art. 1º O art. 10-A da Lei nº 100/2020 passa a vigorar com a seguinte redação:\n"
+                "“Art. 10-B. Novo texto.”\n",
+                1001,
+                1002,
+            ),
+            (
+                "coupled_suffix_en_dash_mismatch",
+                "Art. 1º O art. 10-A da Lei nº 100/2020 passa a vigorar com a seguinte redação:\n"
+                "“Art. 10–B. Novo texto.”\n",
+                1001,
+                1002,
+            ),
+            (
+                "spaced_hyphen_not_suffix",
+                "Art. 1º O art. 24 da Lei nº 100/2020 passa a vigorar com a seguinte redação:\n"
+                "“Art. 25 - A concessão será regulamentada.”\n",
+                2400,
+                2500,
+            ),
+        ]
+        for name, text, exp_decl, exp_trans in pos_cases:
+            with self.subTest(positive=name):
+                meta = _make_meta(9301, "LC", "9301", "2025-05-01", data_publicacao="2025-05-02")
+                achados, _ = _run_fixture([(meta, text)])
+                hits = [a for a in achados if a.categoria == "comando_alterador_divergente"]
+                self.assertEqual(len(hits), 1, f"{name}: got {hits}")
+                self.assertEqual(hits[0].extracao, "verificada_no_kernel")
+                self.assertEqual(hits[0].payload["art_comando"], exp_decl)
+                self.assertEqual(hits[0].payload["art_transcrito"], exp_trans)
+                content, count = _render_module("CmdDivPos", [asdict(hits[0])])
+                self.assertEqual(count, 1)
+                self.assertIn("BrLaw.Evidencia.ComandoAlteradorDivergenteConfere", content)
+                self.assertNotIn("BrLaw.Evidencia.RegraSobreDadosExtraidos", content)
+
+        # Negative guardrails: must emit zero comando_alterador_divergente findings.
+        neg_cases = [
+            (
+                "equal_articles",
+                "Art. 1º O Art. 24 da Lei nº 100/2020 passa a vigorar com a seguinte redação:\n"
+                "“Art. 24 - A concessão será regulamentada.”\n",
+            ),
+            (
+                "same_suffix_en_dash",
+                "Art. 1º O art. 10-A da Lei nº 100/2020 passa a vigorar com a seguinte redação:\n"
+                "“Art. 10–A. Novo texto.”\n",
+            ),
+            (
+                "same_suffix_em_dash",
+                "Art. 1º O art. 10-A da Lei nº 100/2020 passa a vigorar com a seguinte redação:\n"
+                "“Art. 10—A. Novo texto.”\n",
+            ),
+            (
+                "insertion_anchor_apos",
+                "Art. 1º Fica acrescido, após o art. 10 da Lei nº 100/2020, o seguinte dispositivo, com a seguinte redação:\n"
+                "“Art. 10-A. O benefício será concedido na forma do regulamento.”\n",
+            ),
+            (
+                "insertion_anchor_antes",
+                "Art. 1º Fica inserido, antes do art. 10 da Lei nº 100/2020, novo artigo com a seguinte redação:\n"
+                "“Art. 9º-A. Novo texto.”\n",
+            ),
+            (
+                "plural_command",
+                "Art. 1º Os arts. 10 e 11 da Lei nº 100/2020 passam a vigorar com a seguinte redação:\n"
+                "“Art. 11. Texto.”\n",
+            ),
+            (
+                "structural_chapter_command",
+                "Art. 1º O Capítulo II da Lei nº 100/2020 passa a vigorar com a seguinte redação:\n"
+                "“Art. 10. Texto.”\n",
+            ),
+            (
+                "missing_art_dot_prefix",
+                "Art. 7º Altera o art. 19 da Lei nº 100/2020, que passa a vigorar com a seguinte redação:\n"
+                "“Art 197. Texto com OCR corrompido.”\n",
+            ),
+            (
+                "next_unquoted_amending_article",
+                "Art. 19. Altera o art. 275 da Lei nº 100/2020, que passa a vigorar com a seguinte redação:\n"
+                "CA 27S. Texto ilegível.\n"
+                "Art. 20. Ficam alterados outros dispositivos.\n",
+            ),
+            (
+                "sentence_break_ocr_merged_articles",
+                "Art. 2º Fica revogado o art. 6º da Lei nº 100/2020. Fica alterado o dispositivo seguinte, que passa a vigorar com a seguinte redação:\n"
+                "“Art. 7º Novo texto.”\n",
+            ),
+            (
+                "two_target_articles_in_command",
+                "Art. 1º O art. 10 e o art. 11 da Lei nº 100/2020 passam a vigorar com a seguinte redação:\n"
+                "“Art. 11. Texto.”\n",
+            ),
+            (
+                "wrapped_article_list_newline_e",
+                "Art. 1º Dá-se nova redação ao art. 10 e\n"
+                "11 da Lei nº 100/2020, com a seguinte redação:\n"
+                "“Art. 11. Novo texto.”\n",
+            ),
+            (
+                "wrapped_article_list_newline_e_ordinal",
+                "Art. 1º Dá-se nova redação ao art. 8º e\n"
+                "9º da Lei nº 100/2020, com a seguinte redação:\n"
+                "“Art. 9º. Novo texto.”\n",
+            ),
+            (
+                "wrapped_article_list_newline_comma",
+                "Art. 1º Dá-se nova redação ao art. 10,\n"
+                "11 da Lei nº 100/2020, com a seguinte redação:\n"
+                "“Art. 11. Novo texto.”\n",
+            ),
+            (
+                "later_quotation_after_completed_quote_and_introducer",
+                "Art. 1º O art. 10 da Lei nº 100/2020 passa a vigorar com a seguinte redação:\n"
+                "“Parágrafo único. Texto novo.”\n"
+                "§ 1º Para fins de comparação, transcreve-se o seguinte dispositivo:\n"
+                "“Art. 11. Texto anterior.”\n",
+            ),
+            (
+                "later_quotation_after_completed_quote_only",
+                "Art. 1º O art. 10 da Lei nº 100/2020 passa a vigorar com a seguinte redação:\n"
+                "“Parágrafo único. Texto novo.”\n"
+                "“Art. 11. Outro texto.”\n",
+            ),
+            (
+                "later_quotation_after_new_introducer",
+                "Art. 1º O art. 10 da Lei nº 100/2020 passa a vigorar com a seguinte redação:\n"
+                "§ 1º Para fins de comparação, transcreve-se o seguinte dispositivo:\n"
+                "“Art. 11. Texto anterior.”\n",
+            ),
+        ]
+        for name, text in neg_cases:
+            with self.subTest(negative=name):
+                meta = _make_meta(9302, "LO", "9302", "2025-05-01", data_publicacao="2025-05-02")
+                achados, _ = _run_fixture([(meta, text)])
+                hits = [a for a in achados if a.categoria == "comando_alterador_divergente"]
+                self.assertEqual(hits, [], f"{name}: unexpectedly emitted {hits}")
+
+        # Python validation rejects tampered verified evidence.
+        meta = _make_meta(9303, "LC", "9303", "2025-05-01", data_publicacao="2025-05-02")
+        text = (
+            "Art. 1º O Art. 122 da Lei Complementar nº 154/2024 passa a vigorar com a seguinte redação:\n"
+            "“Art. 88. Novo texto.”\n"
+        )
+        achados, _ = _run_fixture([(meta, text)])
+        base_dict = asdict(next(a for a in achados if a.categoria == "comando_alterador_divergente"))
+
+        forged_equal = json.loads(json.dumps(base_dict))
+        forged_equal["payload"]["art_transcrito"] = 12200
+        with self.assertRaises(ValueError):
+            _render_module("CmdDivBadEqual", [forged_equal])
+
+        forged_plural = json.loads(json.dumps(base_dict))
+        forged_plural["evidencias"][0]["trecho_exato"] = forged_plural["evidencias"][0]["trecho_exato"].replace("O Art. 122", "Os Arts. 122")
+        forged_plural["evidencias"][0]["fim"] = (
+            forged_plural["evidencias"][0]["inicio"] + len(forged_plural["evidencias"][0]["trecho_exato"])
+        )
+        with self.assertRaises(ValueError):
+            _render_module("CmdDivBadPlural", [forged_plural])
+
+        forged_trans = json.loads(json.dumps(base_dict))
+        forged_trans["payload"]["art_transcrito"] = 9900
+        with self.assertRaises(ValueError):
+            _render_module("CmdDivBadTrans", [forged_trans])
+
+        # Fallback non-verified generation uses RegraSobreDadosExtraidos + comandoDivergente.
+        fallback = json.loads(json.dumps(base_dict))
+        fallback["extracao"] = "nao_verificada"
+        fb_content, fb_count = _render_module("CmdDivFallback", [fallback])
+        self.assertEqual(fb_count, 1)
+        self.assertIn("BrLaw.Evidencia.RegraSobreDadosExtraidos", fb_content)
+        self.assertIn("comandoDivergente", fb_content)
 
 
 class TestSiteStaticAssetSplit(unittest.TestCase):
