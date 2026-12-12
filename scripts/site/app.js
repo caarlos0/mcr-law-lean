@@ -494,8 +494,8 @@ function syncModalSidebarVisibility() {
   const findingsEl = document.getElementById("modal-findings");
   const show = Boolean(
     (qualityEl && !qualityEl.hidden) ||
-      (aiEl && !aiEl.hidden) ||
-      (findingsEl && !findingsEl.hidden),
+    (aiEl && !aiEl.hidden) ||
+    (findingsEl && !findingsEl.hidden),
   );
   if (sidebar) sidebar.hidden = !show;
   if (layout && layout.classList) layout.classList.toggle("has-sidebar", show);
@@ -520,7 +520,9 @@ function renderModalAi(law) {
     signals.push(`Estilo de prosa LLM: ${Math.round(ai.p)}%`);
   }
   if (typeof ai.t === "number" && Number.isFinite(ai.t)) {
-    signals.push(`Modelo federal ou padrão institucional: ${Math.round(ai.t)}%`);
+    signals.push(
+      `Modelo federal ou padrão institucional: ${Math.round(ai.t)}%`,
+    );
   }
   if (typeof ai.o === "number" && Number.isFinite(ai.o)) {
     signals.push(`Artefatos de OCR/extração: ${Math.round(ai.o)}%`);
@@ -3115,7 +3117,9 @@ function toggleFindingDetail(rowKey, restoreFocus = false) {
   if (restoreFocus) {
     const tbodyEl = document.getElementById("tbody");
     if (tbodyEl && typeof tbodyEl.querySelectorAll === "function") {
-      for (const btn of tbodyEl.querySelectorAll("button[data-toggle-detail]")) {
+      for (const btn of tbodyEl.querySelectorAll(
+        "button[data-toggle-detail]",
+      )) {
         const k =
           (btn.dataset && btn.dataset.toggleDetail) ||
           (typeof btn.getAttribute === "function"
@@ -3279,11 +3283,7 @@ for (const [key, defaultDir] of FINDINGS_SORT_DEFAULTS) {
   if (!btn) continue;
   btn.addEventListener("click", () => {
     const nextDir =
-      state.sort === key
-        ? state.dir === "asc"
-          ? "desc"
-          : "asc"
-        : defaultDir;
+      state.sort === key ? (state.dir === "asc" ? "desc" : "asc") : defaultDir;
     setFindingsSort(key, nextDir);
   });
 }

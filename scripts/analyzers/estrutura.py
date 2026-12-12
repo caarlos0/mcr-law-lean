@@ -37,18 +37,26 @@ def analyze_paragrafo_unico_com_numerado(
     for art in parsed.artigos:
         if art.revogado:
             continue
-        active_pars = sorted({p for p in art.paragrafos if p not in art.paragrafos_revogados})
+        active_pars = sorted(
+            {p for p in art.paragrafos if p not in art.paragrafos_revogados}
+        )
         if 1 in active_pars and any(p >= 100 for p in active_pars):
             evidencias: list[EvidenciaFonte] = []
             if art.span is not None:
-                evidencias.append(text_span_evidence(meta, parsed, art.span, "artigo_conflitante"))
+                evidencias.append(
+                    text_span_evidence(meta, parsed, art.span, "artigo_conflitante")
+                )
             evidencias.append(
-                text_span_evidence(meta, parsed, art.paragrafo_spans.get(1), "paragrafo_unico")
+                text_span_evidence(
+                    meta, parsed, art.paragrafo_spans.get(1), "paragrafo_unico"
+                )
             )
             for p in active_pars:
                 if p >= 100 and p in art.paragrafo_spans:
                     evidencias.append(
-                        text_span_evidence(meta, parsed, art.paragrafo_spans[p], "paragrafo_numerado")
+                        text_span_evidence(
+                            meta, parsed, art.paragrafo_spans[p], "paragrafo_numerado"
+                        )
                     )
             trecho = " | ".join(ev.trecho_exato for ev in evidencias[:3])
             extracao_mode = "nao_verificada"
@@ -60,7 +68,10 @@ def analyze_paragrafo_unico_com_numerado(
                     if occ.closing_boundary_span is not None
                     else len(parsed._source_text)
                 )
-                while occ_end > occ.span.inicio and parsed._source_text[occ_end - 1].isspace():
+                while (
+                    occ_end > occ.span.inicio
+                    and parsed._source_text[occ_end - 1].isspace()
+                ):
                     occ_end -= 1
                 extracao_mode = _try_append_structural_slice(
                     meta,
@@ -68,7 +79,9 @@ def analyze_paragrafo_unico_com_numerado(
                     evidencias,
                     occ.span.inicio,
                     occ_end,
-                    lambda q, ps=active_pars: verify_coexistencia_paragrafo_unico_strict(q, ps),
+                    lambda q, ps=active_pars: (
+                        verify_coexistencia_paragrafo_unico_strict(q, ps)
+                    ),
                 )
                 if extracao_mode == "verificada_no_kernel":
                     break
@@ -120,7 +133,9 @@ def analyze_norma_estrutura(
             if (desig % 100) == 0:
                 if n >= 10 and (n % 10) in (0, 2, 8, 9):
                     base = n // 10
-                    if (prev_n and base == prev_n + 1) or (next_n and base == next_n - 1):
+                    if (prev_n and base == prev_n + 1) or (
+                        next_n and base == next_n - 1
+                    ):
                         is_ocr_misread = True
                     elif idx == 0 and base in (1, 4) and next_n and next_n <= 5:
                         is_ocr_misread = True
@@ -131,7 +146,11 @@ def analyze_norma_estrutura(
         for idx, (desig, sp) in enumerate(filtered_pairs):
             n = desig // 100
             prev_n = (filtered_pairs[idx - 1][0] // 100) if idx > 0 else 0
-            next_n = (filtered_pairs[idx + 1][0] // 100) if idx + 1 < len(filtered_pairs) else 0
+            next_n = (
+                (filtered_pairs[idx + 1][0] // 100)
+                if idx + 1 < len(filtered_pairs)
+                else 0
+            )
             if (prev_n and n < prev_n) or (next_n and n > next_n):
                 continue
             mono_ordem_spans.append((desig, sp))
@@ -149,8 +168,7 @@ def analyze_norma_estrutura(
         dup_set = set(dups)
         dup_spans = [sp for d, sp in mono_ordem_spans if d in dup_set]
         evidencias = [
-            text_span_evidence(meta, parsed, sp, "artigo_duplicado")
-            for sp in dup_spans
+            text_span_evidence(meta, parsed, sp, "artigo_duplicado") for sp in dup_spans
         ]
         trecho = " | ".join(ev.trecho_exato for ev in evidencias[:3])
         extracao_mode = _try_append_structural_slice(
@@ -201,7 +219,8 @@ def analyze_norma_estrutura(
         if occ.suspect_ocr or occ.has_ocr_noise or occ.numero == 0:
             continue
         valid_fmt = occ.usa_prefixo_art and (
-            (occ.numero <= 9 and occ.usa_ordinal) or (occ.numero >= 10 and not occ.usa_ordinal)
+            (occ.numero <= 9 and occ.usa_ordinal)
+            or (occ.numero >= 10 and not occ.usa_ordinal)
         )
         if valid_fmt:
             continue
@@ -215,16 +234,14 @@ def analyze_norma_estrutura(
                 f"em vez de '{occ.prefix}'"
             )
         elif occ.numero <= 9:
-            detalhe_fmt = (
-                f"{occ.raw_head}: LC 95/1998, art. 10, I prevê numeração ordinal até o 9º"
-            )
+            detalhe_fmt = f"{occ.raw_head}: LC 95/1998, art. 10, I prevê numeração ordinal até o 9º"
         else:
-            detalhe_fmt = (
-                f"{occ.raw_head}: LC 95/1998, art. 10, I prevê numeração cardinal a partir do 10"
-            )
+            detalhe_fmt = f"{occ.raw_head}: LC 95/1998, art. 10, I prevê numeração cardinal a partir do 10"
         evidencias_fmt: list[EvidenciaFonte] = []
         if occ.span is not None:
-            evidencias_fmt.append(text_span_evidence(meta, parsed, occ.span, "artigo_formatacao"))
+            evidencias_fmt.append(
+                text_span_evidence(meta, parsed, occ.span, "artigo_formatacao")
+            )
         sancao_ev = catalog_field_evidence(meta, "data", "metadado_sancao")
         evidencias_fmt.append(sancao_ev)
         decoded_head = (
@@ -355,12 +372,20 @@ def analyze_norma_estrutura(
             continue
 
         # Lone numbered paragraph (LC 95/1998, art. 10, II)
-        if not occ.revogado and not occ.has_unparsed_paragrafo and not occ.has_truncation:
+        if (
+            not occ.revogado
+            and not occ.has_unparsed_paragrafo
+            and not occ.has_truncation
+        ):
             ativos = [p.desig for p in occ.paragrafos if not p.revogado]
             revogados = [p.desig for p in occ.paragrafos if p.revogado]
             if not revogados and (1 not in ativos) and ativos == [100]:
                 lone_par_evs = (
-                    [text_span_evidence(meta, parsed, occ.paragrafos[0].span, "paragrafo_isolado")]
+                    [
+                        text_span_evidence(
+                            meta, parsed, occ.paragrafos[0].span, "paragrafo_isolado"
+                        )
+                    ]
                     if occ.paragrafos[0].span is not None
                     else []
                 )
@@ -372,7 +397,9 @@ def analyze_norma_estrutura(
                     occ.closing_boundary_span.fim
                     if occ.closing_boundary_span is not None
                     else None,
-                    lambda q, art_d=occ.desig: verify_paragrafo_unico_numerado_strict(q, art_d),
+                    lambda q, art_d=occ.desig: verify_paragrafo_unico_numerado_strict(
+                        q, art_d
+                    ),
                 )
                 achados.append(
                     Achado(
@@ -406,11 +433,15 @@ def analyze_norma_estrutura(
             dup_par_evs = [
                 text_span_evidence(meta, parsed, p.span, f"paragrafo_duplicado_{i + 1}")
                 for i, p in enumerate(
-                    p for p in num_par_occs if p.desig == par_dups[0] and p.span is not None
+                    p
+                    for p in num_par_occs
+                    if p.desig == par_dups[0] and p.span is not None
                 )
             ]
             all_dup_par_spans = [
-                p.span for p in num_par_occs if p.desig in set(par_dups) and p.span is not None
+                p.span
+                for p in num_par_occs
+                if p.desig in set(par_dups) and p.span is not None
             ]
             extracao_mode = _try_append_structural_slice(
                 meta,
@@ -418,7 +449,9 @@ def analyze_norma_estrutura(
                 dup_par_evs,
                 min((sp.inicio for sp in all_dup_par_spans), default=None),
                 max((sp.fim for sp in all_dup_par_spans), default=None),
-                lambda q, ds=par_dups: verify_duplicado_recorte_strict(q, "paragrafo", ds),
+                lambda q, ds=par_dups: verify_duplicado_recorte_strict(
+                    q, "paragrafo", ds
+                ),
             )
             achados.append(
                 Achado(
@@ -444,18 +477,30 @@ def analyze_norma_estrutura(
                 )
             )
 
-        if not occ.has_unparsed_paragrafo and not occ.has_truncation and not parsed.has_truncation:
+        if (
+            not occ.has_unparsed_paragrafo
+            and not occ.has_truncation
+            and not parsed.has_truncation
+        ):
             for a, b in _find_bounded_gaps(num_pars, max_step=10):
                 gap_par_evs: list[EvidenciaFonte] = []
                 gap_par_start: int | None = None
                 gap_par_end: int | None = None
-                for p1, p2 in zip(num_par_occs, num_par_occs[1:]):
+                for p1, p2 in zip(num_par_occs, num_par_occs[1:], strict=False):
                     if p1.desig == a and p2.desig == b:
                         if p1.span is not None:
-                            gap_par_evs.append(text_span_evidence(meta, parsed, p1.span, "paragrafo_anterior"))
+                            gap_par_evs.append(
+                                text_span_evidence(
+                                    meta, parsed, p1.span, "paragrafo_anterior"
+                                )
+                            )
                             gap_par_start = p1.span.inicio
                         if p2.span is not None:
-                            gap_par_evs.append(text_span_evidence(meta, parsed, p2.span, "paragrafo_posterior"))
+                            gap_par_evs.append(
+                                text_span_evidence(
+                                    meta, parsed, p2.span, "paragrafo_posterior"
+                                )
+                            )
                             gap_par_end = p2.span.fim
                         break
                 extracao_mode = _try_append_structural_slice(
@@ -464,7 +509,9 @@ def analyze_norma_estrutura(
                     gap_par_evs,
                     gap_par_start,
                     gap_par_end,
-                    lambda q, ant=a, post=b: verify_salto_recorte_strict(q, "paragrafo", ant, post),
+                    lambda q, ant=a, post=b: verify_salto_recorte_strict(
+                        q, "paragrafo", ant, post
+                    ),
                 )
                 achados.append(
                     Achado(
@@ -492,14 +539,35 @@ def analyze_norma_estrutura(
 
         # Inciso scopes: article caput + each paragraph separately
         inciso_scopes = [
-            (0, occ.incisos, occ.has_unparsed_inciso, occ.has_truncation, occ.has_ocr_noise, occ.snippet)
+            (
+                0,
+                occ.incisos,
+                occ.has_unparsed_inciso,
+                occ.has_truncation,
+                occ.has_ocr_noise,
+                occ.snippet,
+            )
         ]
         for par in occ.paragrafos:
             inciso_scopes.append(
-                (par.desig, par.incisos, par.has_unparsed_inciso, par.has_truncation, par.has_ocr_noise, par.snippet)
+                (
+                    par.desig,
+                    par.incisos,
+                    par.has_unparsed_inciso,
+                    par.has_truncation,
+                    par.has_ocr_noise,
+                    par.snippet,
+                )
             )
 
-        for par_desig, scope_incs, scope_unparsed, scope_trunc, scope_ocr, scope_snip in inciso_scopes:
+        for (
+            par_desig,
+            scope_incs,
+            scope_unparsed,
+            scope_trunc,
+            scope_ocr,
+            scope_snip,
+        ) in inciso_scopes:
             if scope_ocr:
                 continue
             inc_seq = [inc.desig for inc in scope_incs]
@@ -508,13 +576,19 @@ def analyze_norma_estrutura(
             inc_dups = _find_dups(inc_seq)
             if inc_dups:
                 dup_inc_evs = [
-                    text_span_evidence(meta, parsed, inc.span, f"inciso_duplicado_{i + 1}")
+                    text_span_evidence(
+                        meta, parsed, inc.span, f"inciso_duplicado_{i + 1}"
+                    )
                     for i, inc in enumerate(
-                        inc for inc in scope_incs if inc.desig == inc_dups[0] and inc.span is not None
+                        inc
+                        for inc in scope_incs
+                        if inc.desig == inc_dups[0] and inc.span is not None
                     )
                 ]
                 all_dup_inc_spans = [
-                    inc.span for inc in scope_incs if inc.desig in set(inc_dups) and inc.span is not None
+                    inc.span
+                    for inc in scope_incs
+                    if inc.desig in set(inc_dups) and inc.span is not None
                 ]
                 extracao_mode = _try_append_structural_slice(
                     meta,
@@ -522,7 +596,9 @@ def analyze_norma_estrutura(
                     dup_inc_evs,
                     min((sp.inicio for sp in all_dup_inc_spans), default=None),
                     max((sp.fim for sp in all_dup_inc_spans), default=None),
-                    lambda q, ds=inc_dups: verify_duplicado_recorte_strict(q, "inciso", ds),
+                    lambda q, ds=inc_dups: verify_duplicado_recorte_strict(
+                        q, "inciso", ds
+                    ),
                 )
                 achados.append(
                     Achado(
@@ -553,13 +629,21 @@ def analyze_norma_estrutura(
                     gap_inc_evs: list[EvidenciaFonte] = []
                     gap_inc_start: int | None = None
                     gap_inc_end: int | None = None
-                    for i1, i2 in zip(scope_incs, scope_incs[1:]):
+                    for i1, i2 in zip(scope_incs, scope_incs[1:], strict=False):
                         if i1.desig == a and i2.desig == b:
                             if i1.span is not None:
-                                gap_inc_evs.append(text_span_evidence(meta, parsed, i1.span, "inciso_anterior"))
+                                gap_inc_evs.append(
+                                    text_span_evidence(
+                                        meta, parsed, i1.span, "inciso_anterior"
+                                    )
+                                )
                                 gap_inc_start = i1.span.inicio
                             if i2.span is not None:
-                                gap_inc_evs.append(text_span_evidence(meta, parsed, i2.span, "inciso_posterior"))
+                                gap_inc_evs.append(
+                                    text_span_evidence(
+                                        meta, parsed, i2.span, "inciso_posterior"
+                                    )
+                                )
                                 gap_inc_end = i2.span.fim
                             break
                     extracao_mode = _try_append_structural_slice(
@@ -568,7 +652,9 @@ def analyze_norma_estrutura(
                         gap_inc_evs,
                         gap_inc_start,
                         gap_inc_end,
-                        lambda q, ant=a, post=b: verify_salto_recorte_strict(q, "inciso", ant, post),
+                        lambda q, ant=a, post=b: verify_salto_recorte_strict(
+                            q, "inciso", ant, post
+                        ),
                     )
                     achados.append(
                         Achado(
@@ -588,7 +674,11 @@ def analyze_norma_estrutura(
                                 f"{decode_inciso(a)} seguido de {decode_inciso(b)}"
                             ),
                             trecho=scope_snip,
-                            payload={"sequencia": inc_seq, "anterior": a, "posterior": b},
+                            payload={
+                                "sequencia": inc_seq,
+                                "anterior": a,
+                                "posterior": b,
+                            },
                             evidencias=gap_inc_evs,
                             extracao=extracao_mode,
                         )
@@ -604,13 +694,19 @@ def analyze_norma_estrutura(
                 ali_dups = _find_dups(ali_seq)
                 if ali_dups:
                     dup_ali_evs = [
-                        text_span_evidence(meta, parsed, al.span, f"alinea_duplicada_{i + 1}")
+                        text_span_evidence(
+                            meta, parsed, al.span, f"alinea_duplicada_{i + 1}"
+                        )
                         for i, al in enumerate(
-                            al for al in inc.alineas if al.desig == ali_dups[0] and al.span is not None
+                            al
+                            for al in inc.alineas
+                            if al.desig == ali_dups[0] and al.span is not None
                         )
                     ]
                     all_dup_ali_spans = [
-                        al.span for al in inc.alineas if al.desig in set(ali_dups) and al.span is not None
+                        al.span
+                        for al in inc.alineas
+                        if al.desig in set(ali_dups) and al.span is not None
                     ]
                     extracao_mode = _try_append_structural_slice(
                         meta,
@@ -618,7 +714,9 @@ def analyze_norma_estrutura(
                         dup_ali_evs,
                         min((sp.inicio for sp in all_dup_ali_spans), default=None),
                         max((sp.fim for sp in all_dup_ali_spans), default=None),
-                        lambda q, ds=ali_dups: verify_duplicado_recorte_strict(q, "alinea", ds),
+                        lambda q, ds=ali_dups: verify_duplicado_recorte_strict(
+                            q, "alinea", ds
+                        ),
                     )
                     achados.append(
                         Achado(
@@ -644,18 +742,30 @@ def analyze_norma_estrutura(
                         )
                     )
 
-                if not inc.has_unparsed_alinea and not inc.has_truncation and not parsed.has_truncation:
+                if (
+                    not inc.has_unparsed_alinea
+                    and not inc.has_truncation
+                    and not parsed.has_truncation
+                ):
                     for a, b in _find_bounded_gaps(ali_seq, max_step=10):
                         gap_ali_evs: list[EvidenciaFonte] = []
                         gap_ali_start: int | None = None
                         gap_ali_end: int | None = None
-                        for a1, a2 in zip(inc.alineas, inc.alineas[1:]):
+                        for a1, a2 in zip(inc.alineas, inc.alineas[1:], strict=False):
                             if a1.desig == a and a2.desig == b:
                                 if a1.span is not None:
-                                    gap_ali_evs.append(text_span_evidence(meta, parsed, a1.span, "alinea_anterior"))
+                                    gap_ali_evs.append(
+                                        text_span_evidence(
+                                            meta, parsed, a1.span, "alinea_anterior"
+                                        )
+                                    )
                                     gap_ali_start = a1.span.inicio
                                 if a2.span is not None:
-                                    gap_ali_evs.append(text_span_evidence(meta, parsed, a2.span, "alinea_posterior"))
+                                    gap_ali_evs.append(
+                                        text_span_evidence(
+                                            meta, parsed, a2.span, "alinea_posterior"
+                                        )
+                                    )
                                     gap_ali_end = a2.span.fim
                                 break
                         extracao_mode = _try_append_structural_slice(
@@ -664,7 +774,9 @@ def analyze_norma_estrutura(
                             gap_ali_evs,
                             gap_ali_start,
                             gap_ali_end,
-                            lambda q, ant=a, post=b: verify_salto_recorte_strict(q, "alinea", ant, post),
+                            lambda q, ant=a, post=b: verify_salto_recorte_strict(
+                                q, "alinea", ant, post
+                            ),
                         )
                         achados.append(
                             Achado(
@@ -684,7 +796,11 @@ def analyze_norma_estrutura(
                                     f"{decode_alinea(a)} seguida de {decode_alinea(b)}"
                                 ),
                                 trecho=inc.snippet,
-                                payload={"sequencia": ali_seq, "anterior": a, "posterior": b},
+                                payload={
+                                    "sequencia": ali_seq,
+                                    "anterior": a,
+                                    "posterior": b,
+                                },
                                 evidencias=gap_ali_evs,
                                 extracao=extracao_mode,
                             )

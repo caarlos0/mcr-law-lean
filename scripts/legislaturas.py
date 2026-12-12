@@ -5,20 +5,20 @@ Offline snapshot sourced from SAPL API; never performs live network requests.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
-import re
 
-SAPL_LEGISLATURAS_SOURCE_URL = (
-    "https://sapl.marechalcandidorondon.pr.leg.br/api/parlamentares/legislatura/?format=json&page_size=30"
-)
+SAPL_LEGISLATURAS_SOURCE_URL = "https://sapl.marechalcandidorondon.pr.leg.br/api/parlamentares/legislatura/?format=json&page_size=30"
 SAPL_LEGISLATURAS_SOURCE_NAME = "SAPL Câmara Municipal de Marechal Cândido Rondon"
 SAPL_LEGISLATURAS_CAPTURED_AT = "2026-12-11"
 PREFEITURA_PREFEITOS_SOURCE_URL = (
     "https://www.mcr.pr.gov.br/cidadao/pagina/prefeitos-de-marechal-candido-rondon"
 )
-PREFEITURA_PREFEITOS_SOURCE_NAME = "Prefeitura de Marechal Cândido Rondon (Galeria de Prefeitos)"
+PREFEITURA_PREFEITOS_SOURCE_NAME = (
+    "Prefeitura de Marechal Cândido Rondon (Galeria de Prefeitos)"
+)
 PREFEITURA_PREFEITOS_CAPTURED_AT = "2026-12-11"
 UNIDENTIFIED_PERIOD_LABEL = "Período não identificado"
 
@@ -103,21 +103,91 @@ OFFICIAL_LEGISLATURAS: tuple[Legislatura, ...] = (
 )
 
 OFFICIAL_PREFEITOS: tuple[PrefeitoMandato, ...] = (
-    PrefeitoMandato("Arlindo Alberto Lamb", "1961-12-02", "1965-12-01", "eleito", ("prefeitura", "unioeste", "lamb_posse")),
-    PrefeitoMandato("Werner Wanderer", "1965-12-02", "1970-02-20", "eleito", ("prefeitura", "unioeste", "poersch_posse", "lei_597")),
-    PrefeitoMandato("Dealmo Selmiro Poersch", "1970-02-21", "1972-08-17", "nomeado", ("poersch_posse", "unioeste", "lei_599", "lei_871", "prefeitura")),
-    PrefeitoMandato("Almiro Bauermann", "1972-08-18", "1978-04-16", "nomeado", ("prefeitura", "unioeste", "exoneracao_bauermann", "lei_1281")),
-    PrefeitoMandato("Verno Scherer", "1978-04-17", "1979-02-28", "interino", ("unioeste", "lei_1294")),
-    PrefeitoMandato("Verno Scherer", "1979-03-01", "1985-05-30", "nomeado", ("prefeitura", "unioeste", "dieter_posse")),
-    PrefeitoMandato("Dieter Leonhard Seyboth", "1985-05-31", "1985-12-31", "interino", ("dieter_posse", "lei_1511", "lei_1526")),
-    PrefeitoMandato("Ilmar Priesnitz", "1986-01-01", "1988-12-31", "eleito", ("prefeitura", "dieter_posse")),
-    PrefeitoMandato("Dieter Leonhard Seyboth", "1989-01-01", "1992-12-31", "eleito", ("prefeitura", "lei_1526")),
-    PrefeitoMandato("Ademir Bier", "1993-01-01", "1996-12-31", "eleito", ("prefeitura",)),
-    PrefeitoMandato("Aríston Limberger", "1997-01-01", "2000-12-31", "eleito", ("prefeitura",)),
-    PrefeitoMandato("Edson Wasem", "2001-01-01", "2008-12-31", "eleito", ("prefeitura",)),
-    PrefeitoMandato("Moacir Froehlich", "2009-01-01", "2016-12-31", "eleito", ("prefeitura",)),
-    PrefeitoMandato("Marcio Rauber", "2017-01-01", "2024-12-31", "eleito", ("prefeitura",)),
-    PrefeitoMandato("Adriano Backes", "2025-01-01", "2028-12-31", "eleito_em_exercicio_fim_previsto", ("prefeitura", "prefeito_atual")),
+    PrefeitoMandato(
+        "Arlindo Alberto Lamb",
+        "1961-12-02",
+        "1965-12-01",
+        "eleito",
+        ("prefeitura", "unioeste", "lamb_posse"),
+    ),
+    PrefeitoMandato(
+        "Werner Wanderer",
+        "1965-12-02",
+        "1970-02-20",
+        "eleito",
+        ("prefeitura", "unioeste", "poersch_posse", "lei_597"),
+    ),
+    PrefeitoMandato(
+        "Dealmo Selmiro Poersch",
+        "1970-02-21",
+        "1972-08-17",
+        "nomeado",
+        ("poersch_posse", "unioeste", "lei_599", "lei_871", "prefeitura"),
+    ),
+    PrefeitoMandato(
+        "Almiro Bauermann",
+        "1972-08-18",
+        "1978-04-16",
+        "nomeado",
+        ("prefeitura", "unioeste", "exoneracao_bauermann", "lei_1281"),
+    ),
+    PrefeitoMandato(
+        "Verno Scherer",
+        "1978-04-17",
+        "1979-02-28",
+        "interino",
+        ("unioeste", "lei_1294"),
+    ),
+    PrefeitoMandato(
+        "Verno Scherer",
+        "1979-03-01",
+        "1985-05-30",
+        "nomeado",
+        ("prefeitura", "unioeste", "dieter_posse"),
+    ),
+    PrefeitoMandato(
+        "Dieter Leonhard Seyboth",
+        "1985-05-31",
+        "1985-12-31",
+        "interino",
+        ("dieter_posse", "lei_1511", "lei_1526"),
+    ),
+    PrefeitoMandato(
+        "Ilmar Priesnitz",
+        "1986-01-01",
+        "1988-12-31",
+        "eleito",
+        ("prefeitura", "dieter_posse"),
+    ),
+    PrefeitoMandato(
+        "Dieter Leonhard Seyboth",
+        "1989-01-01",
+        "1992-12-31",
+        "eleito",
+        ("prefeitura", "lei_1526"),
+    ),
+    PrefeitoMandato(
+        "Ademir Bier", "1993-01-01", "1996-12-31", "eleito", ("prefeitura",)
+    ),
+    PrefeitoMandato(
+        "Aríston Limberger", "1997-01-01", "2000-12-31", "eleito", ("prefeitura",)
+    ),
+    PrefeitoMandato(
+        "Edson Wasem", "2001-01-01", "2008-12-31", "eleito", ("prefeitura",)
+    ),
+    PrefeitoMandato(
+        "Moacir Froehlich", "2009-01-01", "2016-12-31", "eleito", ("prefeitura",)
+    ),
+    PrefeitoMandato(
+        "Marcio Rauber", "2017-01-01", "2024-12-31", "eleito", ("prefeitura",)
+    ),
+    PrefeitoMandato(
+        "Adriano Backes",
+        "2025-01-01",
+        "2028-12-31",
+        "eleito_em_exercicio_fim_previsto",
+        ("prefeitura", "prefeito_atual"),
+    ),
 )
 
 DATE_OVERRIDES: dict[int, DateOverride] = {
@@ -160,7 +230,11 @@ def validate_legislaturas(
     seen_ids: set[int] = set()
     parsed_intervals: list[tuple[date, date, int]] = []
     for leg in legislaturas:
-        if isinstance(leg.numero, bool) or not isinstance(leg.numero, int) or leg.numero <= 0:
+        if (
+            isinstance(leg.numero, bool)
+            or not isinstance(leg.numero, int)
+            or leg.numero <= 0
+        ):
             raise ValueError(f"Invalid legislature number: {leg.numero!r}")
         if leg.numero in seen_ids:
             raise ValueError(f"Duplicate legislature number: {leg.numero}")
@@ -194,11 +268,17 @@ def validate_legislaturas(
             if isinstance(key, bool) or not isinstance(key, int) or key <= 0:
                 raise ValueError(f"Invalid override source_id key: {key!r}")
             if ov.source_id != key:
-                raise ValueError(f"Override key {key} does not match override.source_id {ov.source_id}.")
+                raise ValueError(
+                    f"Override key {key} does not match override.source_id {ov.source_id}."
+                )
             if parse_strict_iso_date(ov.data_efetiva) is None:
-                raise ValueError(f"Invalid override effective date for source_id={key}: {ov.data_efetiva!r}")
+                raise ValueError(
+                    f"Invalid override effective date for source_id={key}: {ov.data_efetiva!r}"
+                )
             if ov.data_catalogo and parse_strict_iso_date(ov.data_catalogo) is None:
-                raise ValueError(f"Invalid override catalog date for source_id={key}: {ov.data_catalogo!r}")
+                raise ValueError(
+                    f"Invalid override catalog date for source_id={key}: {ov.data_catalogo!r}"
+                )
 
 
 def _field(obj: object, name: str) -> object:
@@ -262,7 +342,11 @@ def resolve_norm_date(
     raw_data = _field(meta, "data")
     data_str = raw_data.strip() if isinstance(raw_data, str) else ""
 
-    if isinstance(raw_sid, int) and not isinstance(raw_sid, bool) and raw_sid in active_overrides:
+    if (
+        isinstance(raw_sid, int)
+        and not isinstance(raw_sid, bool)
+        and raw_sid in active_overrides
+    ):
         ov = active_overrides[raw_sid]
         if not ov.data_catalogo or data_str == ov.data_catalogo:
             return parse_strict_iso_date(ov.data_efetiva), ov
@@ -312,7 +396,9 @@ def validate_prefeitos(prefeitos: Sequence[PrefeitoMandato]) -> None:
                 f"Mayor {item.nome!r} start date {item.data_inicio} is after end date {item.data_fim}."
             )
         if not item.fontes:
-            raise ValueError(f"Mayor interval {item.nome!r} must cite at least one source.")
+            raise ValueError(
+                f"Mayor interval {item.nome!r} must cite at least one source."
+            )
         parsed.append((start, end, item.nome))
 
     parsed.sort(key=lambda entry: (entry[0], entry[1], entry[2]))
@@ -433,17 +519,27 @@ def compute_legislature_aggregates(
         for leg in legislaturas
     ]
 
-    catalog_sids_by_bucket: dict[int | None, set[int]] = {leg.numero: set() for leg in legislaturas}
+    catalog_sids_by_bucket: dict[int | None, set[int]] = {
+        leg.numero: set() for leg in legislaturas
+    }
     catalog_sids_by_bucket[None] = set()
-    usable_sids_by_bucket: dict[int | None, set[int]] = {leg.numero: set() for leg in legislaturas}
+    usable_sids_by_bucket: dict[int | None, set[int]] = {
+        leg.numero: set() for leg in legislaturas
+    }
     usable_sids_by_bucket[None] = set()
-    affected_sids_by_bucket: dict[int | None, set[int]] = {leg.numero: set() for leg in legislaturas}
+    affected_sids_by_bucket: dict[int | None, set[int]] = {
+        leg.numero: set() for leg in legislaturas
+    }
     affected_sids_by_bucket[None] = set()
     findings_by_bucket: dict[int | None, int] = {leg.numero: 0 for leg in legislaturas}
     findings_by_bucket[None] = 0
-    cat_by_bucket: dict[int | None, dict[str, int]] = {leg.numero: {} for leg in legislaturas}
+    cat_by_bucket: dict[int | None, dict[str, int]] = {
+        leg.numero: {} for leg in legislaturas
+    }
     cat_by_bucket[None] = {}
-    grau_by_bucket: dict[int | None, dict[str, int]] = {leg.numero: {} for leg in legislaturas}
+    grau_by_bucket: dict[int | None, dict[str, int]] = {
+        leg.numero: {} for leg in legislaturas
+    }
     grau_by_bucket[None] = {}
 
     bucket_by_sid: dict[int, int | None] = {}
@@ -473,7 +569,9 @@ def compute_legislature_aggregates(
                 }
             )
 
-        if eff_date is not None and (max_effective_date is None or eff_date > max_effective_date):
+        if eff_date is not None and (
+            max_effective_date is None or eff_date > max_effective_date
+        ):
             max_effective_date = eff_date
 
         bucket: int | None = None
@@ -490,7 +588,7 @@ def compute_legislature_aggregates(
 
     origin_ids = resolve_origin_law_ids(achados, catalog)
     unlinked_findings = 0
-    for item, sid in zip(achados, origin_ids):
+    for item, sid in zip(achados, origin_ids, strict=True):
         if sid is None or sid not in bucket_by_sid:
             unlinked_findings += 1
             continue
@@ -503,7 +601,9 @@ def compute_legislature_aggregates(
         grau_by_bucket[bucket][grau] = grau_by_bucket[bucket].get(grau, 0) + 1
 
     legislaturas_rows: list[dict] = []
-    for leg, start, end in sorted(leg_bounds, key=lambda item: item[0].numero, reverse=True):
+    for leg, start, end in sorted(
+        leg_bounds, key=lambda item: item[0].numero, reverse=True
+    ):
         cat_n = len(catalog_sids_by_bucket[leg.numero])
         txt_n = len(usable_sids_by_bucket[leg.numero])
         aff_n = len(affected_sids_by_bucket[leg.numero])
@@ -517,7 +617,9 @@ def compute_legislature_aggregates(
                 "rotulo": leg.rotulo,
                 "data_inicio": leg.data_inicio,
                 "data_fim": leg.data_fim,
-                "prefeitos": prefeitos_for_interval(leg.data_inicio, leg.data_fim, prefeitos),
+                "prefeitos": prefeitos_for_interval(
+                    leg.data_inicio, leg.data_fim, prefeitos
+                ),
                 "em_andamento": em_andamento,
                 "normas_catalogo": cat_n,
                 "normas_com_texto": txt_n,
@@ -545,10 +647,15 @@ def compute_legislature_aggregates(
     }
 
     reconciliacao = {
-        "normas_catalogo_total": sum(r["normas_catalogo"] for r in legislaturas_rows) + unid_cat,
-        "normas_com_texto_total": sum(r["normas_com_texto"] for r in legislaturas_rows) + unid_txt,
-        "normas_afetadas_total": sum(r["normas_afetadas"] for r in legislaturas_rows) + unid_aff,
-        "achados_total": sum(r["achados"] for r in legislaturas_rows) + unid_f + unlinked_findings,
+        "normas_catalogo_total": sum(r["normas_catalogo"] for r in legislaturas_rows)
+        + unid_cat,
+        "normas_com_texto_total": sum(r["normas_com_texto"] for r in legislaturas_rows)
+        + unid_txt,
+        "normas_afetadas_total": sum(r["normas_afetadas"] for r in legislaturas_rows)
+        + unid_aff,
+        "achados_total": sum(r["achados"] for r in legislaturas_rows)
+        + unid_f
+        + unlinked_findings,
         "achados_nao_vinculados": unlinked_findings,
     }
 
@@ -560,7 +667,9 @@ def compute_legislature_aggregates(
             "capturado_em": SAPL_LEGISLATURAS_CAPTURED_AT,
         },
         "fonte_prefeitos": mayor_source_metadata(),
-        "dados_ate": max_effective_date.isoformat() if max_effective_date is not None else None,
+        "dados_ate": max_effective_date.isoformat()
+        if max_effective_date is not None
+        else None,
         "overrides_aplicados": sorted(applied_overrides, key=lambda o: o["source_id"]),
         "legislaturas": legislaturas_rows,
         "periodo_nao_identificado": periodo_nao_identificado,

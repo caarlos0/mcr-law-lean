@@ -2,133 +2,28 @@
 
 from __future__ import annotations
 
-import csv
-from dataclasses import asdict
 import hashlib
-from html import unescape as html_unescape
-from html.parser import HTMLParser
 import json
-import os
-import re
-import select
-import shutil
-import struct
 import subprocess
 import sys
 import tempfile
-import threading
-import time
-import unicodedata
 import unittest
-import warnings
-import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest import mock
 
-from scripts.analyze import (
-    EVIDENCIA_VALUES,
-    analyze_corpus,
-    canonical_catalog_record,
-    catalog_record_evidence,
-    decode_brl_value_strict,
-    decode_delegation_clause_strict,
-    decode_device_citation_strict,
-    decode_fixed_vigencia_clause_strict,
-    decode_repeated_word_pair_strict,
-    decode_signature_date_strict,
-    decode_sm_multiplier_bps_strict,
-    decode_written_date_dia_strict,
-    is_generic_repeal_clause_strict,
-    is_sanction_formula_strict,
-    is_sm_indexation_clause_strict,
-    resolve_catalog_evidence,
-    resolve_quorum_config_evidence,
-    resolve_vote_evidence,
-    verify_coexistencia_paragrafo_unico_strict,
-    verify_duplicado_recorte_strict,
-    verify_paragrafo_unico_numerado_strict,
-    verify_salto_recorte_strict,
-    violates_lrf_art21,
-    write_results,
-)
-from scripts.categorize import categorize_law
-from scripts.desig import (
-    decode_alinea,
-    decode_artigo,
-    decode_inciso,
-    decode_paragrafo,
-    encode_alinea,
-    encode_artigo,
-    encode_inciso,
-    encode_paragrafo,
-    is_canonical_roman,
-    roman_to_int,
-)
-from scripts.extract_text import has_ocr_noise, is_placeholder_text, looks_like_bad_ocr
-from scripts.gen_lean import _render_module, generate_lean
-from scripts.gen_site import (
-    CATEGORY_META,
-    EVIDENCE_META,
-    SITE_APP_JS_PATH,
-    SITE_DESCRIPTION,
-    SITE_NAME,
-    SITE_SOCIAL_IMAGE_ALT,
-    SITE_SOCIAL_IMAGE_HEIGHT,
-    SITE_SOCIAL_IMAGE_URL,
-    SITE_SOCIAL_IMAGE_WIDTH,
-    SITE_STYLES_PATH,
-    SITE_TITLE,
-    SITE_URL,
-    _compact_evidence,
-    _evidence_snapshot_fingerprint,
-    _extract_theme_bg_colors,
-    _fnv1a32,
-    _index_lean_theorems,
-    generate_catalog_assets,
-    generate_site,
-)
-from scripts.text_quality import SCORE_VERSION, score_text_quality
-from scripts.legislaturas import (
-    DATE_OVERRIDES,
-    OFFICIAL_LEGISLATURAS,
-    OFFICIAL_PREFEITOS,
-    PREFEITURA_PREFEITOS_SOURCE_URL,
-    SAPL_LEGISLATURAS_CAPTURED_AT,
-    SAPL_LEGISLATURAS_SOURCE_URL,
-    DateOverride,
-    Legislatura,
-    PrefeitoMandato,
-    assign_legislatura,
-    backfill_legislature_mayors,
-    compute_legislature_aggregates,
-    parse_strict_iso_date,
-    prefeitos_for_interval,
-    resolve_origin_law_ids,
-    validate_legislaturas,
-    validate_prefeitos,
-)
-from scripts.parse_norma import parse_norma_text
-from scripts.run_mcr import emit_and_verify_outputs, extract_corpus_texts
-from scripts.sources.sapl import NormaMeta, save_catalog, save_votacoes_cache
-from scripts.urn import build_urn
-from tests._fixtures import (
-    EXPECTED_CATEGORIES,
-    _HeadParser,
-    _TIPO_INFO,
-    _build_negative_control_cases,
-    _extract_css_block,
-    _load_generated_site,
-    _make_meta,
-    _normalize_html_ws,
-    _parse_data_js_payload,
-    _resolve_site_asset_path,
-    _run_fixture,
-)
+from scripts.extract_text import looks_like_bad_ocr
+from scripts.sources.sapl import NormaMeta
 
 
 class TestOcrPipelineUpgrade(unittest.TestCase):
-    def test_looks_like_bad_ocr_catches_lo_870_1972_patterns_and_avoids_clean_false_positives(self) -> None:
-        from scripts.extract_text import count_digit_letter_swaps, count_mixed_case_ocr_words, score_ocr_quality
+    def test_looks_like_bad_ocr_catches_lo_870_1972_patterns_and_avoids_clean_false_positives(
+        self,
+    ) -> None:
+        from scripts.extract_text import (
+            count_digit_letter_swaps,
+            count_mixed_case_ocr_words,
+            score_ocr_quality,
+        )
 
         lo_870_mixed_case = (
             "GABINETE PreFetTO MuniGiPAL DE MARECHAL CÂNDIDO RONDON, EM 17 DE AGOSTO DE 1972.\n"
@@ -156,14 +51,17 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
         self.assertGreaterEqual(score_ocr_quality(clean_law).score, 95)
 
     def test_vision_swift_removes_unsupported_pt_locale(self) -> None:
-        swift_path = Path(__file__).resolve().parent.parent / "scripts" / "vision_ocr.swift"
+        swift_path = (
+            Path(__file__).resolve().parent.parent / "scripts" / "vision_ocr.swift"
+        )
         src = swift_path.read_text(encoding="utf-8")
         self.assertIn('["pt-BR", "en-US"]', src)
         self.assertNotIn('"pt",', src)
         self.assertNotIn(', "pt"', src)
 
-    def test_vision_error_and_incomplete_pages_fallback_to_tesseract_with_warnings(self) -> None:
-        from unittest import mock
+    def test_vision_error_and_incomplete_pages_fallback_to_tesseract_with_warnings(
+        self,
+    ) -> None:
         from scripts import extract_text
 
         clean_text = (
@@ -184,14 +82,24 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
                 pages_expected=1,
                 pages_processed=1,
                 pages_with_text=0,
-                warnings=["vision_error: page 1 (.up): nilError", "vision_incomplete_pages: 0/1 pages with text"],
+                warnings=[
+                    "vision_error: page 1 (.up): nilError",
+                    "vision_incomplete_pages: 0/1 pages with text",
+                ],
                 complete=False,
             )
             tess_ok_attempt = extract_text._OcrAttempt(
                 text=clean_text,
                 engine="tesseract",
                 engine_version="tesseract 5.5.5",
-                settings={"lang": "por", "dpi": 220, "psm": 6, "grayscale": False, "max_pages": 30, "allow_eng_fallback": False},
+                settings={
+                    "lang": "por",
+                    "dpi": 220,
+                    "psm": 6,
+                    "grayscale": False,
+                    "max_pages": 30,
+                    "allow_eng_fallback": False,
+                },
                 pages_total=1,
                 pages_expected=1,
                 pages_processed=1,
@@ -202,20 +110,34 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
 
             with (
                 mock.patch.object(extract_text.sys, "platform", "darwin"),
-                mock.patch.object(extract_text, "_vision_ocr_pdf", return_value=vision_err_attempt),
-                mock.patch.object(extract_text, "_tesseract_ocr_pdf", return_value=tess_ok_attempt),
+                mock.patch.object(
+                    extract_text, "_vision_ocr_pdf", return_value=vision_err_attempt
+                ),
+                mock.patch.object(
+                    extract_text, "_tesseract_ocr_pdf", return_value=tess_ok_attempt
+                ),
             ):
-                res = extract_text.extract_pdf_text_with_provenance(pdf_path, force_ocr=True)
+                res = extract_text.extract_pdf_text_with_provenance(
+                    pdf_path, force_ocr=True
+                )
                 self.assertEqual(res.method, "ocr")
                 self.assertEqual(res.text, clean_text)
                 self.assertEqual(res.provenance.engine, "tesseract")
                 self.assertEqual(res.provenance.pages_expected, 1)
                 self.assertEqual(res.provenance.pages_processed, 1)
                 self.assertEqual(res.provenance.pages_with_text, 1)
-                self.assertIn("vision_error: page 1 (.up): nilError", res.provenance.warnings)
+                self.assertIn(
+                    "vision_error: page 1 (.up): nilError", res.provenance.warnings
+                )
                 self.assertIn("vision_fallback_to_tesseract", res.provenance.warnings)
-                self.assertEqual(res.provenance.source_pdf_sha256, hashlib.sha256(b"%PDF-1.4\nfake-pdf-bytes\n").hexdigest())
-                self.assertEqual(res.provenance.text_sha256, hashlib.sha256(clean_text.encode("utf-8")).hexdigest())
+                self.assertEqual(
+                    res.provenance.source_pdf_sha256,
+                    hashlib.sha256(b"%PDF-1.4\nfake-pdf-bytes\n").hexdigest(),
+                )
+                self.assertEqual(
+                    res.provenance.text_sha256,
+                    hashlib.sha256(clean_text.encode("utf-8")).hexdigest(),
+                )
 
             vision_partial_attempt = extract_text._OcrAttempt(
                 text=clean_text,
@@ -231,33 +153,49 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
             )
             with (
                 mock.patch.object(extract_text.sys, "platform", "darwin"),
-                mock.patch.object(extract_text, "_vision_ocr_pdf", return_value=vision_partial_attempt),
-                mock.patch.object(extract_text, "_tesseract_ocr_pdf", return_value=tess_ok_attempt) as tess_mock,
+                mock.patch.object(
+                    extract_text, "_vision_ocr_pdf", return_value=vision_partial_attempt
+                ),
+                mock.patch.object(
+                    extract_text, "_tesseract_ocr_pdf", return_value=tess_ok_attempt
+                ) as tess_mock,
             ):
-                res2 = extract_text.extract_pdf_text_with_provenance(pdf_path, force_ocr=True)
+                res2 = extract_text.extract_pdf_text_with_provenance(
+                    pdf_path, force_ocr=True
+                )
                 tess_mock.assert_called_once()
-                self.assertIn("vision_incomplete_pages: 1/2 pages with text", res2.provenance.warnings)
+                self.assertIn(
+                    "vision_incomplete_pages: 1/2 pages with text",
+                    res2.provenance.warnings,
+                )
                 self.assertIn("vision_fallback_to_tesseract", res2.provenance.warnings)
 
-    def test_tesseract_does_not_silently_fallback_to_eng_unless_opted_in_and_logged(self) -> None:
-        from unittest import mock
+    def test_tesseract_does_not_silently_fallback_to_eng_unless_opted_in_and_logged(
+        self,
+    ) -> None:
         from scripts import extract_text
 
         with tempfile.TemporaryDirectory() as tmp:
             pdf_path = Path(tmp) / "scan.pdf"
             pdf_path.write_bytes(b"%PDF-1.4\nfake\n")
 
-            def fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+            def fake_run(
+                cmd: list[str], **kwargs: object
+            ) -> subprocess.CompletedProcess[str]:
                 if cmd[0].endswith("pdftoppm"):
                     prefix = Path(cmd[-1])
                     Path(f"{prefix}-1.png").write_bytes(b"png")
                     return subprocess.CompletedProcess(cmd, 0, "", "")
                 if cmd[0].endswith("tesseract"):
                     if "--version" in cmd:
-                        return subprocess.CompletedProcess(cmd, 0, "tesseract 5.5.5\n", "")
+                        return subprocess.CompletedProcess(
+                            cmd, 0, "tesseract 5.5.5\n", ""
+                        )
                     lang = cmd[cmd.index("-l") + 1]
                     if lang == "por":
-                        return subprocess.CompletedProcess(cmd, 1, "", "Error opening data file por.traineddata")
+                        return subprocess.CompletedProcess(
+                            cmd, 1, "", "Error opening data file por.traineddata"
+                        )
                     return subprocess.CompletedProcess(
                         cmd,
                         0,
@@ -267,27 +205,57 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
                 return subprocess.CompletedProcess(cmd, 1, "", "")
 
             with (
-                mock.patch.object(extract_text.shutil, "which", side_effect=lambda name: f"/usr/bin/{name}" if name in ("pdftoppm", "tesseract") else None),
+                mock.patch.object(
+                    extract_text.shutil,
+                    "which",
+                    side_effect=lambda name: (
+                        f"/usr/bin/{name}"
+                        if name in ("pdftoppm", "tesseract")
+                        else None
+                    ),
+                ),
                 mock.patch.object(extract_text, "_pdf_page_count", return_value=1),
-                mock.patch.object(extract_text.subprocess, "run", side_effect=fake_run) as run_mock,
+                mock.patch.object(
+                    extract_text.subprocess, "run", side_effect=fake_run
+                ) as run_mock,
             ):
-                attempt_default = extract_text._tesseract_ocr_pdf(pdf_path, lang="por", allow_eng_fallback=False)
+                attempt_default = extract_text._tesseract_ocr_pdf(
+                    pdf_path, lang="por", allow_eng_fallback=False
+                )
                 self.assertIsNone(attempt_default.text)
-                self.assertTrue(any("tesseract_page_failed: page 1 lang=por" in w for w in attempt_default.warnings))
-                eng_calls = [c for c in run_mock.call_args_list if "-l" in c.args[0] and "eng" in c.args[0]]
+                self.assertTrue(
+                    any(
+                        "tesseract_page_failed: page 1 lang=por" in w
+                        for w in attempt_default.warnings
+                    )
+                )
+                eng_calls = [
+                    c
+                    for c in run_mock.call_args_list
+                    if "-l" in c.args[0] and "eng" in c.args[0]
+                ]
                 self.assertEqual(len(eng_calls), 0)
 
-                attempt_opt_in = extract_text._tesseract_ocr_pdf(pdf_path, lang="por", allow_eng_fallback=True)
+                attempt_opt_in = extract_text._tesseract_ocr_pdf(
+                    pdf_path, lang="por", allow_eng_fallback=True
+                )
                 self.assertIsNotNone(attempt_opt_in.text)
                 self.assertEqual(attempt_opt_in.settings.get("fallback_lang"), "eng")
-                self.assertTrue(any("tesseract_fallback_eng: page 1 lang=por failed" in w for w in attempt_opt_in.warnings))
+                self.assertTrue(
+                    any(
+                        "tesseract_fallback_eng: page 1 lang=por failed" in w
+                        for w in attempt_opt_in.warnings
+                    )
+                )
 
     def test_pypdf_fallback_runs_even_when_installed_pdftotext_fails(self) -> None:
         from types import SimpleNamespace
-        from unittest import mock
+
         from scripts import extract_text
 
-        expected = "Art. 1º Fica instituído o programa municipal de transparência legislativa."
+        expected = (
+            "Art. 1º Fica instituído o programa municipal de transparência legislativa."
+        )
 
         class FakeReader:
             def __init__(self, _path: str) -> None:
@@ -300,8 +268,20 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
             pdf_path.write_bytes(b"%PDF-1.4\nfake\n")
 
             with (
-                mock.patch.object(extract_text.shutil, "which", side_effect=lambda name: "/usr/bin/pdftotext" if name == "pdftotext" else None),
-                mock.patch.object(extract_text.subprocess, "run", return_value=subprocess.CompletedProcess(["pdftotext"], 1, "", "Syntax Error")),
+                mock.patch.object(
+                    extract_text.shutil,
+                    "which",
+                    side_effect=lambda name: (
+                        "/usr/bin/pdftotext" if name == "pdftotext" else None
+                    ),
+                ),
+                mock.patch.object(
+                    extract_text.subprocess,
+                    "run",
+                    return_value=subprocess.CompletedProcess(
+                        ["pdftotext"], 1, "", "Syntax Error"
+                    ),
+                ),
                 mock.patch.dict(sys.modules, {"pypdf": fake_pypdf}),
             ):
                 res = extract_text.extract_pdf_text_with_provenance(pdf_path, ocr=False)
@@ -309,12 +289,17 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
                 self.assertEqual(res.text, expected)
                 self.assertEqual(res.provenance.engine, "pypdf")
                 self.assertEqual(res.provenance.engine_version, "pypdf 7.3.1")
-                self.assertTrue(any("pdftotext_failed" in w for w in res.provenance.warnings))
+                self.assertTrue(
+                    any("pdftotext_failed" in w for w in res.provenance.warnings)
+                )
 
     def test_run_mcr_targeted_reocr_dry_run_gating_and_provenance(self) -> None:
-        from unittest import mock
         from scripts import run_mcr
-        from scripts.extract_text import ExtractionProvenance, ExtractionResult, provenance_path_for
+        from scripts.extract_text import (
+            ExtractionProvenance,
+            ExtractionResult,
+            provenance_path_for,
+        )
 
         meta = NormaMeta(
             urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei:1972-08-17;870",
@@ -345,10 +330,14 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
             "Art. 1º Fica autorizada a criação de cargo de auxiliar de escritório com vencimentos mensais de Cr$ 880,00.\n"
             "Art. 2º Fica aberto crédito adicional especial no valor de Cr$ 4.560,00 (quatro mil, quinhentos e sessenta cruzeiros)."
         )
-        truncated_candidate = "Art. 1º Texto truncado curto demais para substituir a lei completa."
+        truncated_candidate = (
+            "Art. 1º Texto truncado curto demais para substituir a lei completa."
+        )
         verified_fields = ["Cr$ 4.560,00", "17 de agosto de 1972"]
 
-        self.assertEqual(run_mcr._parse_source_ids(["13663", "10, 20"]), {13663, 10, 20})
+        self.assertEqual(
+            run_mcr._parse_source_ids(["13663", "10, 20"]), {13663, 10, 20}
+        )
 
         with tempfile.TemporaryDirectory() as tmp:
             pdf_dir = Path(tmp) / "pdfs"
@@ -374,7 +363,9 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
                     pages_processed=1,
                     pages_with_text=1,
                     warnings=[],
-                    text_sha256=hashlib.sha256(clean_candidate.encode("utf-8")).hexdigest(),
+                    text_sha256=hashlib.sha256(
+                        clean_candidate.encode("utf-8")
+                    ).hexdigest(),
                 ),
             )
             mutated_salary_result = ExtractionResult(
@@ -391,7 +382,9 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
                     pages_processed=1,
                     pages_with_text=1,
                     warnings=[],
-                    text_sha256=hashlib.sha256(mutated_salary_candidate.encode("utf-8")).hexdigest(),
+                    text_sha256=hashlib.sha256(
+                        mutated_salary_candidate.encode("utf-8")
+                    ).hexdigest(),
                 ),
             )
             truncated_result = ExtractionResult(
@@ -425,7 +418,9 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
 
             # 1) Unverified legal value change is rejected even when overall score improves
             unverified_report: list[dict[str, object]] = []
-            with mock.patch.object(run_mcr, "extract_pdf_text_with_provenance", return_value=good_result):
+            with mock.patch.object(
+                run_mcr, "extract_pdf_text_with_provenance", return_value=good_result
+            ):
                 _urn, text, method = run_mcr._process_one(
                     meta,
                     pdf_dir,
@@ -439,11 +434,17 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
                 self.assertEqual(method, "reocr_rejected")
                 self.assertEqual(text, bad_cached)
                 self.assertEqual(txt_path.read_text(encoding="utf-8"), bad_cached)
-                self.assertEqual(unverified_report[0]["reason"], "unverified_legal_value_change")
+                self.assertEqual(
+                    unverified_report[0]["reason"], "unverified_legal_value_change"
+                )
 
             # 2) Candidate mutating a correct legal value (Cr$ 380,00 -> Cr$ 880,00) is rejected
             mutated_report: list[dict[str, object]] = []
-            with mock.patch.object(run_mcr, "extract_pdf_text_with_provenance", return_value=mutated_salary_result):
+            with mock.patch.object(
+                run_mcr,
+                "extract_pdf_text_with_provenance",
+                return_value=mutated_salary_result,
+            ):
                 _urn, text, method = run_mcr._process_one(
                     meta,
                     pdf_dir,
@@ -458,13 +459,19 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
                 self.assertEqual(method, "reocr_rejected")
                 self.assertEqual(text, bad_cached)
                 self.assertEqual(txt_path.read_text(encoding="utf-8"), bad_cached)
-                self.assertEqual(mutated_report[0]["reason"], "unverified_legal_value_change")
+                self.assertEqual(
+                    mutated_report[0]["reason"], "unverified_legal_value_change"
+                )
 
             # 3) Dry-run with verified fields must not modify cached txt or write provenance sidecar or refetch PDF
             dry_report: list[dict[str, object]] = []
             with (
                 mock.patch.object(run_mcr, "download_pdf") as dl_mock,
-                mock.patch.object(run_mcr, "extract_pdf_text_with_provenance", return_value=good_result),
+                mock.patch.object(
+                    run_mcr,
+                    "extract_pdf_text_with_provenance",
+                    return_value=good_result,
+                ),
             ):
                 _urn, text, method = run_mcr._process_one(
                     meta,
@@ -487,18 +494,38 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
                 self.assertEqual(dry_report[0]["action"], "accept")
 
             # 4) Truncated candidate is rejected without overwriting cache
-            with mock.patch.object(run_mcr, "extract_pdf_text_with_provenance", return_value=truncated_result):
+            with mock.patch.object(
+                run_mcr,
+                "extract_pdf_text_with_provenance",
+                return_value=truncated_result,
+            ):
                 _urn, text, method = run_mcr._process_one(
-                    meta, pdf_dir, txt_dir, skip_download=True, ocr=True, ocr_max_pages=30, reocr_bad=True
+                    meta,
+                    pdf_dir,
+                    txt_dir,
+                    skip_download=True,
+                    ocr=True,
+                    ocr_max_pages=30,
+                    reocr_bad=True,
                 )
                 self.assertEqual(method, "reocr_rejected")
                 self.assertEqual(text, bad_cached)
                 self.assertEqual(txt_path.read_text(encoding="utf-8"), bad_cached)
 
             # 5) Incomplete page coverage candidate is rejected without overwriting cache
-            with mock.patch.object(run_mcr, "extract_pdf_text_with_provenance", return_value=incomplete_result):
+            with mock.patch.object(
+                run_mcr,
+                "extract_pdf_text_with_provenance",
+                return_value=incomplete_result,
+            ):
                 _urn, text, method = run_mcr._process_one(
-                    meta, pdf_dir, txt_dir, skip_download=True, ocr=True, ocr_max_pages=30, reocr_bad=True
+                    meta,
+                    pdf_dir,
+                    txt_dir,
+                    skip_download=True,
+                    ocr=True,
+                    ocr_max_pages=30,
+                    reocr_bad=True,
                 )
                 self.assertEqual(method, "reocr_rejected")
                 self.assertEqual(txt_path.read_text(encoding="utf-8"), bad_cached)
@@ -506,7 +533,11 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
             # 6) Strictly better complete-page candidate with verified fields promotes atomically and writes provenance sidecar
             with (
                 mock.patch.object(run_mcr, "download_pdf") as dl_mock,
-                mock.patch.object(run_mcr, "extract_pdf_text_with_provenance", return_value=good_result),
+                mock.patch.object(
+                    run_mcr,
+                    "extract_pdf_text_with_provenance",
+                    return_value=good_result,
+                ),
             ):
                 _urn, text, method = run_mcr._process_one(
                     meta,
@@ -561,7 +592,7 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
     def test_run_mcr_live_reports_missing_por_ocr_error(self) -> None:
         import contextlib
         import io
-        from unittest import mock
+
         from scripts import run_mcr
         from scripts.extract_text import ExtractionProvenance, ExtractionResult
 
@@ -626,7 +657,9 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
                     "url_pdf": "https://sapl.marechalcandidorondon.pr.leg.br/media/13664.pdf",
                 },
             ]
-            (data_dir / "catalog.json").write_text(json.dumps(catalog_rows), encoding="utf-8")
+            (data_dir / "catalog.json").write_text(
+                json.dumps(catalog_rows), encoding="utf-8"
+            )
             (pdf_dir / "13663.pdf").write_bytes(b"%PDF-1.4\n13663\n")
             (pdf_dir / "13664.pdf").write_bytes(b"%PDF-1.4\n13664\n")
             (txt_dir / "13663.txt").write_text(cached_bad, encoding="utf-8")
@@ -635,7 +668,11 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
             stderr_buf = io.StringIO()
             stdout_buf = io.StringIO()
             with (
-                mock.patch.object(run_mcr, "extract_pdf_text_with_provenance", return_value=missing_por_result),
+                mock.patch.object(
+                    run_mcr,
+                    "extract_pdf_text_with_provenance",
+                    return_value=missing_por_result,
+                ),
                 contextlib.redirect_stdout(stdout_buf),
                 contextlib.redirect_stderr(stderr_buf),
             ):
@@ -657,14 +694,20 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
             self.assertEqual(ctx.exception.code, 1)
             self.assertIn("source_id=13663", stderr_buf.getvalue())
             self.assertIn("por.traineddata", stderr_buf.getvalue())
-            self.assertEqual((txt_dir / "13663.txt").read_text(encoding="utf-8"), cached_bad)
+            self.assertEqual(
+                (txt_dir / "13663.txt").read_text(encoding="utf-8"), cached_bad
+            )
             self.assertFalse((txt_dir / "13663.notext").exists())
 
             # 2) Live uncached --ocr does not write .notext on OCR engine failure and surfaces stderr diagnostic
             stderr_buf = io.StringIO()
             stdout_buf = io.StringIO()
             with (
-                mock.patch.object(run_mcr, "extract_pdf_text_with_provenance", return_value=missing_por_result),
+                mock.patch.object(
+                    run_mcr,
+                    "extract_pdf_text_with_provenance",
+                    return_value=missing_por_result,
+                ),
                 contextlib.redirect_stdout(stdout_buf),
                 contextlib.redirect_stderr(stderr_buf),
             ):
@@ -707,7 +750,11 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
             stderr_buf = io.StringIO()
             stdout_buf = io.StringIO()
             with (
-                mock.patch.object(run_mcr, "extract_pdf_text_with_provenance", return_value=partial_failure_result),
+                mock.patch.object(
+                    run_mcr,
+                    "extract_pdf_text_with_provenance",
+                    return_value=partial_failure_result,
+                ),
                 contextlib.redirect_stdout(stdout_buf),
                 contextlib.redirect_stderr(stderr_buf),
             ):
@@ -762,7 +809,9 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
             stdout_buf = io.StringIO()
             with (
                 mock.patch.object(
-                    run_mcr, "extract_pdf_text_with_provenance", return_value=embedded_fallback_result
+                    run_mcr,
+                    "extract_pdf_text_with_provenance",
+                    return_value=embedded_fallback_result,
                 ),
                 contextlib.redirect_stdout(stdout_buf),
                 contextlib.redirect_stderr(stderr_buf),
@@ -779,14 +828,22 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
                     repo_root=root,
                 )
             self.assertIn("source_id=13664", stderr_buf.getvalue())
-            self.assertEqual((txt_dir / "13664.txt").read_text(encoding="utf-8"), embedded_text)
+            self.assertEqual(
+                (txt_dir / "13664.txt").read_text(encoding="utf-8"), embedded_text
+            )
             self.assertTrue((txt_dir / "13664.meta.json").exists())
-            laws_json = json.loads((root / "docs" / "laws.json").read_text(encoding="utf-8"))
+            laws_json = json.loads(
+                (root / "docs" / "laws.json").read_text(encoding="utf-8")
+            )
             law_13664 = next(row for row in laws_json if row["id"] == 13664)
             self.assertEqual(law_13664["x"], 1)
-            year_txt = json.loads((root / "docs" / "txt" / "1972.json").read_text(encoding="utf-8"))
+            year_txt = json.loads(
+                (root / "docs" / "txt" / "1972.json").read_text(encoding="utf-8")
+            )
             self.assertIn("R$ 100,00 (duzentos reais)", year_txt["13664"])
-            achados_json = json.loads((root / "resultados" / "achados.json").read_text(encoding="utf-8"))
+            achados_json = json.loads(
+                (root / "resultados" / "achados.json").read_text(encoding="utf-8")
+            )
             self.assertTrue(
                 any(
                     ev.get("snapshot") == "txt/13664.txt"
@@ -820,7 +877,9 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
             )
             rejected_retry_report: list[dict[str, object]] = []
             with mock.patch.object(
-                run_mcr, "extract_pdf_text_with_provenance", return_value=unverified_retry_result
+                run_mcr,
+                "extract_pdf_text_with_provenance",
+                return_value=unverified_retry_result,
             ) as rejected_retry_mock:
                 _urn, text, method = run_mcr._process_one(
                     embedded_meta,
@@ -835,16 +894,27 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
             rejected_retry_mock.assert_called_once()
             self.assertEqual(method, "reocr_rejected")
             self.assertEqual(text, embedded_text)
-            self.assertEqual((txt_dir / "13664.txt").read_text(encoding="utf-8"), embedded_text)
-            self.assertEqual(rejected_retry_report[0]["reason"], "unverified_legal_value_change")
-            sidecar_after_reject = json.loads((txt_dir / "13664.meta.json").read_text(encoding="utf-8"))
+            self.assertEqual(
+                (txt_dir / "13664.txt").read_text(encoding="utf-8"), embedded_text
+            )
+            self.assertEqual(
+                rejected_retry_report[0]["reason"], "unverified_legal_value_change"
+            )
+            sidecar_after_reject = json.loads(
+                (txt_dir / "13664.meta.json").read_text(encoding="utf-8")
+            )
             self.assertEqual(sidecar_after_reject["method"], "pdftotext")
             self.assertTrue(sidecar_after_reject["ocr_retry_completed"])
-            self.assertEqual(sidecar_after_reject["ocr_retry_resolution"], "unverified_legal_value_change")
+            self.assertEqual(
+                sidecar_after_reject["ocr_retry_resolution"],
+                "unverified_legal_value_change",
+            )
 
             # 6) Next ordinary fetch hits cache without re-running OCR
             with mock.patch.object(
-                run_mcr, "extract_pdf_text_with_provenance", side_effect=AssertionError("should use cache")
+                run_mcr,
+                "extract_pdf_text_with_provenance",
+                side_effect=AssertionError("should use cache"),
             ):
                 _urn, text, method = run_mcr._process_one(
                     embedded_meta,
@@ -880,7 +950,9 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
                 ),
             )
             with mock.patch.object(
-                run_mcr, "extract_pdf_text_with_provenance", return_value=restored_ocr_result
+                run_mcr,
+                "extract_pdf_text_with_provenance",
+                return_value=restored_ocr_result,
             ) as retry_extract_mock:
                 _urn, text, method = run_mcr._process_one(
                     embedded_meta,
@@ -894,11 +966,15 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
             retry_extract_mock.assert_called_once()
             self.assertEqual(method, "reocr")
             self.assertEqual(text, restored_ocr_text)
-            self.assertEqual((txt_dir / "13664.txt").read_text(encoding="utf-8"), restored_ocr_text)
+            self.assertEqual(
+                (txt_dir / "13664.txt").read_text(encoding="utf-8"), restored_ocr_text
+            )
 
             # 8) Once OCR succeeds and replaces provenance, a subsequent normal run uses cache
             with mock.patch.object(
-                run_mcr, "extract_pdf_text_with_provenance", side_effect=AssertionError("should use cache")
+                run_mcr,
+                "extract_pdf_text_with_provenance",
+                side_effect=AssertionError("should use cache"),
             ):
                 _urn, text, method = run_mcr._process_one(
                     embedded_meta,
@@ -945,7 +1021,9 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
             )
             unchanged_report: list[dict[str, object]] = []
             with mock.patch.object(
-                run_mcr, "extract_pdf_text_with_provenance", return_value=unchanged_ocr_result
+                run_mcr,
+                "extract_pdf_text_with_provenance",
+                return_value=unchanged_ocr_result,
             ) as unchanged_retry_mock:
                 _urn, text, method = run_mcr._process_one(
                     unchanged_meta,
@@ -961,13 +1039,22 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
             self.assertEqual(method, "reocr_rejected")
             self.assertEqual(text, embedded_text)
             self.assertEqual(unchanged_report[0]["reason"], "no_quality_improvement")
-            unchanged_sidecar = json.loads((txt_dir / "13665.meta.json").read_text(encoding="utf-8"))
+            unchanged_sidecar = json.loads(
+                (txt_dir / "13665.meta.json").read_text(encoding="utf-8")
+            )
             self.assertEqual(unchanged_sidecar["method"], "pdftotext")
-            self.assertEqual(unchanged_sidecar["warnings"], embedded_fallback_result.provenance.warnings)
+            self.assertEqual(
+                unchanged_sidecar["warnings"],
+                embedded_fallback_result.provenance.warnings,
+            )
             self.assertTrue(unchanged_sidecar["ocr_retry_completed"])
-            self.assertEqual(unchanged_sidecar["ocr_retry_resolution"], "no_quality_improvement")
+            self.assertEqual(
+                unchanged_sidecar["ocr_retry_resolution"], "no_quality_improvement"
+            )
             with mock.patch.object(
-                run_mcr, "extract_pdf_text_with_provenance", side_effect=AssertionError("should use cache")
+                run_mcr,
+                "extract_pdf_text_with_provenance",
+                side_effect=AssertionError("should use cache"),
             ):
                 _urn, text, method = run_mcr._process_one(
                     unchanged_meta,
@@ -995,7 +1082,9 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
                 }
             )
             incomplete_txt.write_text(embedded_text, encoding="utf-8")
-            run_mcr.write_provenance(incomplete_txt, embedded_fallback_result.provenance)
+            run_mcr.write_provenance(
+                incomplete_txt, embedded_fallback_result.provenance
+            )
             short_incomplete_ocr_result = ExtractionResult(
                 text=None,
                 method="none",
@@ -1014,7 +1103,9 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
             )
             incomplete_report: list[dict[str, object]] = []
             with mock.patch.object(
-                run_mcr, "extract_pdf_text_with_provenance", return_value=short_incomplete_ocr_result
+                run_mcr,
+                "extract_pdf_text_with_provenance",
+                return_value=short_incomplete_ocr_result,
             ) as incomplete_retry_mock:
                 _urn, text, method = run_mcr._process_one(
                     incomplete_meta,
@@ -1030,11 +1121,15 @@ class TestOcrPipelineUpgrade(unittest.TestCase):
             self.assertEqual(method, "reocr_rejected")
             self.assertEqual(text, embedded_text)
             self.assertEqual(incomplete_report[0]["reason"], "candidate_empty_or_short")
-            incomplete_sidecar = json.loads((txt_dir / "13666.meta.json").read_text(encoding="utf-8"))
+            incomplete_sidecar = json.loads(
+                (txt_dir / "13666.meta.json").read_text(encoding="utf-8")
+            )
             self.assertNotIn("ocr_retry_completed", incomplete_sidecar)
             self.assertTrue(run_mcr.has_pending_ocr_retry(incomplete_txt))
             with mock.patch.object(
-                run_mcr, "extract_pdf_text_with_provenance", return_value=restored_ocr_result
+                run_mcr,
+                "extract_pdf_text_with_provenance",
+                return_value=restored_ocr_result,
             ) as next_ordinary_retry_mock:
                 _urn, text, method = run_mcr._process_one(
                     incomplete_meta,

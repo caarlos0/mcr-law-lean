@@ -4,20 +4,21 @@ from __future__ import annotations
 
 import argparse
 from datetime import date
+
 try:
     import fcntl
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None  # type: ignore[assignment]
 import hashlib
-from html import escape as html_escape
 import json
 import math
 import os
 import re
 import sqlite3
-from string import Template
 import time
+from html import escape as html_escape
 from pathlib import Path
+from string import Template
 
 from scripts.categorize import TOPIC_LABELS, categorize_law
 from scripts.extract_text import is_placeholder_text
@@ -292,11 +293,48 @@ RE_TOKEN = re.compile(r"[a-z0-9]{3,}")
 SEARCH_SHARDS = 64
 STOPWORDS = frozenset(
     {
-        "que", "para", "com", "dos", "das", "nos", "nas", "por", "uma", "uns",
-        "umas", "pelo", "pela", "pelos", "pelas", "como", "mais", "mas", "nao",
-        "seu", "sua", "seus", "suas", "esta", "este", "isto", "isso", "aquele",
-        "aquela", "entre", "sobre", "ate", "sem", "sob", "aos", "foi", "sao",
-        "ser", "tem", "ter", "num", "numa",
+        "que",
+        "para",
+        "com",
+        "dos",
+        "das",
+        "nos",
+        "nas",
+        "por",
+        "uma",
+        "uns",
+        "umas",
+        "pelo",
+        "pela",
+        "pelos",
+        "pelas",
+        "como",
+        "mais",
+        "mas",
+        "nao",
+        "seu",
+        "sua",
+        "seus",
+        "suas",
+        "esta",
+        "este",
+        "isto",
+        "isso",
+        "aquele",
+        "aquela",
+        "entre",
+        "sobre",
+        "ate",
+        "sem",
+        "sob",
+        "aos",
+        "foi",
+        "sao",
+        "ser",
+        "tem",
+        "ter",
+        "num",
+        "numa",
     }
 )
 
@@ -320,7 +358,11 @@ def _resolve_norm_link_ids(
     base_ids: list[int | None] | None = None,
 ) -> list[int | None]:
     """Resolve norm link IDs via URN lookup with exact unique url_norma fallback when URN is not ambiguous."""
-    resolved = list(base_ids) if base_ids is not None else resolve_origin_law_ids(records, catalog)
+    resolved = (
+        list(base_ids)
+        if base_ids is not None
+        else resolve_origin_law_ids(records, catalog)
+    )
     if not catalog:
         return resolved
 
@@ -399,7 +441,7 @@ CREATE TABLE IF NOT EXISTS outputs (
 
 def _compute_cache_code_sig() -> str:
     h = hashlib.sha256()
-    h.update(f"schema={CACHE_SCHEMA_VERSION}\0".encode("utf-8"))
+    h.update(f"schema={CACHE_SCHEMA_VERSION}\0".encode())
     for path in _CACHE_CODE_FILES:
         h.update(path.name.encode("utf-8"))
         h.update(b"\0")
@@ -452,7 +494,9 @@ def _open_site_cache(cache_path: Path, code_sig: str) -> sqlite3.Connection | No
             conn = sqlite3.connect(cache_path, timeout=_CACHE_CONNECT_TIMEOUT)
             conn.execute("PRAGMA synchronous = NORMAL")
             conn.executescript(_CACHE_SCHEMA_SQL)
-            row = conn.execute("SELECT value FROM meta WHERE key = 'code_sig'").fetchone()
+            row = conn.execute(
+                "SELECT value FROM meta WHERE key = 'code_sig'"
+            ).fetchone()
             if row is None or row[0] != code_sig:
                 conn.execute("DELETE FROM laws")
                 conn.execute("DELETE FROM outputs")
@@ -468,13 +512,19 @@ def _open_site_cache(cache_path: Path, code_sig: str) -> sqlite3.Connection | No
                     conn.close()
                 except sqlite3.Error:
                     pass
-            if attempt == 0 and _is_sqlite_corrupt_error(exc) and _try_unlink_corrupt_cache(cache_path):
+            if (
+                attempt == 0
+                and _is_sqlite_corrupt_error(exc)
+                and _try_unlink_corrupt_cache(cache_path)
+            ):
                 continue
             return None
     return None
 
 
-def _is_output_valid_on_disk(path: Path, expected_size: int, expected_mtime_ns: int) -> bool:
+def _is_output_valid_on_disk(
+    path: Path, expected_size: int, expected_mtime_ns: int
+) -> bool:
     try:
         st = path.stat()
     except OSError:
@@ -571,7 +621,11 @@ def _load_ai_drafting(resultados_dir: Path) -> tuple[dict[int, dict], dict | Non
 
     model = str(raw.get("model") or "jev-1.14.0").strip() or "jev-1.14.0"
     threshold_val = _finite_float(raw.get("threshold"))
-    threshold = threshold_val if threshold_val is not None and 0.0 <= threshold_val <= 1.0 else 0.5
+    threshold = (
+        threshold_val
+        if threshold_val is not None and 0.0 <= threshold_val <= 1.0
+        else 0.5
+    )
 
     by_sid: dict[int, dict] = {}
     for item in items:
@@ -695,7 +749,9 @@ def generate_catalog_assets(
             except sqlite3.DatabaseError as exc:
                 conn.close()
                 conn = None
-                if _is_sqlite_corrupt_error(exc) and _try_unlink_corrupt_cache(cache_path):
+                if _is_sqlite_corrupt_error(exc) and _try_unlink_corrupt_cache(
+                    cache_path
+                ):
                     conn = _open_site_cache(cache_path, _compute_cache_code_sig())
                 cached_laws.clear()
                 cached_outputs.clear()
@@ -746,7 +802,7 @@ def generate_catalog_assets(
                 recomputed_tokens[sid] = tokens
                 topic = categorize_law(ementa, text)
             else:
-                meta_sig = hashlib.sha256(f"{numero}\0{ementa}".encode("utf-8")).hexdigest()
+                meta_sig = hashlib.sha256(f"{numero}\0{ementa}".encode()).hexdigest()
                 meta_sig_by_sid[sid] = meta_sig
                 cached = cached_laws.get(sid)
                 stat_info = txt_stats.get(sid)
@@ -775,10 +831,16 @@ def generate_catalog_assets(
                     else:
                         raw_bytes = txt_path.read_bytes()
                         txt_sha256 = hashlib.sha256(raw_bytes).hexdigest()
-                        if cached is not None and cached[2] == 1 and cached[7] == txt_sha256:
+                        if (
+                            cached is not None
+                            and cached[2] == 1
+                            and cached[7] == txt_sha256
+                        ):
                             txt_changed = False
                             if not stat_matches:
-                                law_stat_updates.append((mtime_ns, size, ctime_ns, ino, sid))
+                                law_stat_updates.append(
+                                    (mtime_ns, size, ctime_ns, ino, sid)
+                                )
                         else:
                             txt_changed = True
                             raw = (
@@ -804,7 +866,9 @@ def generate_catalog_assets(
                             raw_by_sid[sid] = raw
 
                     quality = compact_quality(score_text_quality(raw))
-                    quality_json = json.dumps(quality, ensure_ascii=False, separators=(",", ":"))
+                    quality_json = json.dumps(
+                        quality, ensure_ascii=False, separators=(",", ":")
+                    )
                     tokens = _tokenize(f"{numero} {ementa}")
                     if text:
                         tokens.update(_tokenize(text))
@@ -902,7 +966,9 @@ def generate_catalog_assets(
         output_upserts: list[tuple] = []
         output_deletes: list[str] = []
 
-        laws_bytes = json.dumps(laws, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        laws_bytes = json.dumps(laws, ensure_ascii=False, separators=(",", ":")).encode(
+            "utf-8"
+        )
         laws_sha = hashlib.sha256(laws_bytes).hexdigest()
         laws_path = docs_dir / "laws.json"
         cached_laws_out = cached_outputs.get("laws.json")
@@ -910,7 +976,9 @@ def generate_catalog_assets(
             conn is not None
             and cached_laws_out is not None
             and cached_laws_out[0] == laws_sha
-            and _is_output_valid_on_disk(laws_path, cached_laws_out[2], cached_laws_out[3])
+            and _is_output_valid_on_disk(
+                laws_path, cached_laws_out[2], cached_laws_out[3]
+            )
         ):
             laws_hash = cached_laws_out[1]
         else:
@@ -918,7 +986,14 @@ def generate_catalog_assets(
             if conn is not None:
                 st = laws_path.stat()
                 output_upserts.append(
-                    (docs_key, "laws.json", laws_sha, laws_hash, st.st_size, st.st_mtime_ns)
+                    (
+                        docs_key,
+                        "laws.json",
+                        laws_sha,
+                        laws_hash,
+                        st.st_size,
+                        st.st_mtime_ns,
+                    )
                 )
 
         out_txt_dir = docs_dir / "txt"
@@ -935,14 +1010,18 @@ def generate_catalog_assets(
             if conn is not None:
                 sig_h = hashlib.sha256()
                 for ysid in sorted(set(year_sids)):
-                    sig_h.update(f"{ysid}:{txt_sha_by_sid.get(ysid, '')}\n".encode("ascii"))
+                    sig_h.update(
+                        f"{ysid}:{txt_sha_by_sid.get(ysid, '')}\n".encode("ascii")
+                    )
                 year_sig = sig_h.hexdigest()
                 cached_year_out = cached_outputs.get(rel_path)
                 if (
                     year not in dirty_years
                     and cached_year_out is not None
                     and cached_year_out[0] == year_sig
-                    and _is_output_valid_on_disk(year_path, cached_year_out[2], cached_year_out[3])
+                    and _is_output_valid_on_disk(
+                        year_path, cached_year_out[2], cached_year_out[3]
+                    )
                 ):
                     txt_urls[str(year)] = f"./txt/{year}.json?v={cached_year_out[1]}"
                     continue
@@ -953,7 +1032,9 @@ def generate_catalog_assets(
             for ysid in year_sids:
                 raw_text = raw_by_sid.get(ysid)
                 if raw_text is None:
-                    raw_text = (txt_dir / f"{ysid}.txt").read_text(encoding="utf-8", errors="replace")
+                    raw_text = (txt_dir / f"{ysid}.txt").read_text(
+                        encoding="utf-8", errors="replace"
+                    )
                 year_map[str(ysid)] = raw_text
             year_bytes = json.dumps(
                 year_map,
@@ -965,7 +1046,14 @@ def generate_catalog_assets(
             if conn is not None:
                 st = year_path.stat()
                 output_upserts.append(
-                    (docs_key, rel_path, year_sig, year_hash, st.st_size, st.st_mtime_ns)
+                    (
+                        docs_key,
+                        rel_path,
+                        year_sig,
+                        year_hash,
+                        st.st_size,
+                        st.st_mtime_ns,
+                    )
                 )
             txt_urls[str(year)] = f"./txt/{year}.json?v={year_hash}"
 
@@ -1005,7 +1093,9 @@ def generate_catalog_assets(
         if all_shards_clean:
             for i in range(SEARCH_SHARDS):
                 hex_key = f"{i:02x}"
-                search_urls[hex_key] = f"./search/{hex_key}.json?v={cached_outputs[f'search/{hex_key}.json'][1]}"
+                search_urls[hex_key] = (
+                    f"./search/{hex_key}.json?v={cached_outputs[f'search/{hex_key}.json'][1]}"
+                )
         else:
             postings: dict[str, list[int]] = {}
             for sid, tokens in recomputed_tokens.items():
@@ -1014,7 +1104,9 @@ def generate_catalog_assets(
             if conn is not None:
                 loaded_sids: set[int] = set(recomputed_tokens)
                 try:
-                    for row_sid, blob in conn.execute("SELECT sid, tokens_blob FROM laws"):
+                    for row_sid, blob in conn.execute(
+                        "SELECT sid, tokens_blob FROM laws"
+                    ):
                         sid_int = int(row_sid)
                         if sid_int in loaded_sids or sid_int not in current_sids:
                             continue
@@ -1039,7 +1131,9 @@ def generate_catalog_assets(
                         if raw_text is None:
                             txt_path = txt_dir / f"{sid_int}.txt"
                             if txt_path.exists():
-                                raw_text = txt_path.read_text(encoding="utf-8", errors="replace")
+                                raw_text = txt_path.read_text(
+                                    encoding="utf-8", errors="replace"
+                                )
                         if raw_text:
                             trimmed = raw_text.strip()
                             if trimmed and not is_placeholder_text(trimmed):
@@ -1052,22 +1146,35 @@ def generate_catalog_assets(
                 rel_path = f"search/{hex_key}.json"
                 shard_path = out_search_dir / f"{hex_key}.json"
                 compact = {k: bucket[k] for k in sorted(bucket)}
-                shard_bytes = json.dumps(compact, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+                shard_bytes = json.dumps(
+                    compact, ensure_ascii=False, separators=(",", ":")
+                ).encode("utf-8")
                 shard_sha = hashlib.sha256(shard_bytes).hexdigest()
                 cached_shard = cached_outputs.get(rel_path)
                 if (
                     conn is not None
                     and cached_shard is not None
                     and cached_shard[0] == shard_sha
-                    and _is_output_valid_on_disk(shard_path, cached_shard[2], cached_shard[3])
+                    and _is_output_valid_on_disk(
+                        shard_path, cached_shard[2], cached_shard[3]
+                    )
                 ):
-                    search_urls[hex_key] = f"./search/{hex_key}.json?v={cached_shard[1]}"
+                    search_urls[hex_key] = (
+                        f"./search/{hex_key}.json?v={cached_shard[1]}"
+                    )
                     continue
                 shard_hash = _write_versioned_bytes(shard_path, shard_bytes)
                 if conn is not None:
                     st = shard_path.stat()
                     output_upserts.append(
-                        (docs_key, rel_path, shard_sha, shard_hash, st.st_size, st.st_mtime_ns)
+                        (
+                            docs_key,
+                            rel_path,
+                            shard_sha,
+                            shard_hash,
+                            st.st_size,
+                            st.st_mtime_ns,
+                        )
                     )
                 search_urls[hex_key] = f"./search/{hex_key}.json?v={shard_hash}"
             if conn is not None:
@@ -1098,9 +1205,13 @@ def generate_catalog_assets(
                         law_stat_updates,
                     )
                 if law_ano_updates:
-                    conn.executemany("UPDATE laws SET ano = ? WHERE sid = ?", law_ano_updates)
+                    conn.executemany(
+                        "UPDATE laws SET ano = ? WHERE sid = ?", law_ano_updates
+                    )
                 if removed_sids:
-                    conn.executemany("DELETE FROM laws WHERE sid = ?", [(s,) for s in removed_sids])
+                    conn.executemany(
+                        "DELETE FROM laws WHERE sid = ?", [(s,) for s in removed_sids]
+                    )
                 if output_upserts:
                     conn.executemany(
                         "INSERT OR REPLACE INTO outputs ("
@@ -1172,7 +1283,9 @@ def _extract_theme_bg_colors(styles_css: str) -> tuple[str, str]:
     """Extract and validate light and dark --bg hex colors from styles.css."""
     dark_match = RE_DARK_MEDIA_ROOT.search(styles_css)
     if not dark_match:
-        raise ValueError("Missing @media (prefers-color-scheme: dark) :root block in styles.css")
+        raise ValueError(
+            "Missing @media (prefers-color-scheme: dark) :root block in styles.css"
+        )
     without_dark = styles_css[: dark_match.start()] + styles_css[dark_match.end() :]
     light_match = RE_ROOT_BLOCK.search(without_dark)
     if not light_match:
@@ -1353,7 +1466,9 @@ def _pipeline_example_audit_href(rows: list[dict], root_prefix: str = "./") -> s
         tipo = str(row.get("tipo") or "")
         ano = row.get("ano")
         if tipo and isinstance(ano, int) and ano > 0:
-            return f"{root_prefix}achados?categoria=data_impossivel&tipo={tipo}&ano={ano}"
+            return (
+                f"{root_prefix}achados?categoria=data_impossivel&tipo={tipo}&ano={ano}"
+            )
         return f"{root_prefix}achados?categoria=data_impossivel"
     return f"{root_prefix}achados"
 
@@ -1370,7 +1485,9 @@ def _index_lean_theorems(repo_root: Path) -> dict[str, str]:
         ):
             m = RE_THEOREM_DEF.match(line)
             if m:
-                urls[m.group(1)] = f"{REPO_URL}/blob/main/BrLaw/Achados/{path.name}#L{lineno}"
+                urls[m.group(1)] = (
+                    f"{REPO_URL}/blob/main/BrLaw/Achados/{path.name}#L{lineno}"
+                )
     return urls
 
 
@@ -1392,7 +1509,11 @@ def _compact_evidence(evidencias: list[dict] | None) -> list[dict]:
         }
         if tipo_fonte == "texto_extraido":
             raw_sid = ev.get("source_id")
-            if isinstance(raw_sid, int) and not isinstance(raw_sid, bool) and raw_sid > 0:
+            if (
+                isinstance(raw_sid, int)
+                and not isinstance(raw_sid, bool)
+                and raw_sid > 0
+            ):
                 item["source_id"] = raw_sid
         out.append(item)
     return out
@@ -1406,16 +1527,18 @@ def _evidence_snapshot_fingerprint(rows: list[dict]) -> str:
             if ev.get("tipo_fonte") != "texto_extraido" or "source_id" not in ev:
                 continue
             h.update(
-                f"{row_id}|{idx}|{ev['source_id']}|{ev.get('sha256', '')}|{ev.get('inicio', 0)}|{ev.get('fim', 0)}\n".encode(
-                    "utf-8"
-                )
+                f"{row_id}|{idx}|{ev['source_id']}|{ev.get('sha256', '')}|{ev.get('inicio', 0)}|{ev.get('fim', 0)}\n".encode()
             )
     return h.hexdigest()[:12]
 
 
 def _build_legislatura_by_sid(catalog_entries: list[dict]) -> dict[int, int]:
     leg_bounds = [
-        (leg.numero, date.fromisoformat(leg.data_inicio), date.fromisoformat(leg.data_fim))
+        (
+            leg.numero,
+            date.fromisoformat(leg.data_inicio),
+            date.fromisoformat(leg.data_fim),
+        )
         for leg in OFFICIAL_LEGISLATURAS
     ]
     out: dict[int, int] = {}
@@ -1470,7 +1593,9 @@ def _compact_rows(
             if target_link_ids is not None and idx < len(target_link_ids)
             else None
         )
-        leg_num = legislatura_by_sid.get(origin_law_id) if origin_law_id is not None else None
+        leg_num = (
+            legislatura_by_sid.get(origin_law_id) if origin_law_id is not None else None
+        )
         rows.append(
             {
                 "id": item.get("id", ""),
@@ -1547,7 +1672,9 @@ def generate_site(
         for item in achados
     ]
     target_link_ids = _resolve_norm_link_ids(target_records, catalog_entries)
-    legislatura_by_sid = _build_legislatura_by_sid(catalog_entries) if catalog_entries else {}
+    legislatura_by_sid = (
+        _build_legislatura_by_sid(catalog_entries) if catalog_entries else {}
+    )
     rows = _compact_rows(
         achados,
         theorem_urls,
@@ -1593,7 +1720,9 @@ def generate_site(
         and len(persisted_leg["legislaturas"]) > 0
     )
     if has_persisted_leg:
-        resumo_embed["achados_por_legislatura"] = backfill_legislature_mayors(persisted_leg)
+        resumo_embed["achados_por_legislatura"] = backfill_legislature_mayors(
+            persisted_leg
+        )
     elif catalog_entries:
         resumo_embed["achados_por_legislatura"] = compute_legislature_aggregates(
             catalog_entries,
@@ -1620,8 +1749,12 @@ def generate_site(
         ensure_ascii=True,
         separators=(",", ":"),
     )
-    payload_js_literal = json.dumps(payload_json, ensure_ascii=True).replace("<", "\\u003c")
-    data_js_bytes = f"globalThis.MCR_SITE_DATA = JSON.parse({payload_js_literal});\n".encode("utf-8")
+    payload_js_literal = json.dumps(payload_json, ensure_ascii=True).replace(
+        "<", "\\u003c"
+    )
+    data_js_bytes = (
+        f"globalThis.MCR_SITE_DATA = JSON.parse({payload_js_literal});\n".encode()
+    )
 
     template_text = SITE_TEMPLATE_PATH.read_text(encoding="utf-8")
     styles_bytes = SITE_STYLES_PATH.read_bytes()
@@ -1668,7 +1801,9 @@ def generate_site(
         return template.substitute(
             **common_ctx,
             favicon_url=html_escape(f"{root_prefix}favicon.svg", quote=True),
-            styles_css_url=html_escape(f"{root_prefix}assets/styles.css?v={styles_hash}", quote=True),
+            styles_css_url=html_escape(
+                f"{root_prefix}assets/styles.css?v={styles_hash}", quote=True
+            ),
             home_href=html_escape(root_prefix, quote=True),
             audit_href=html_escape(f"{root_prefix}auditoria", quote=True),
             findings_href=html_escape(f"{root_prefix}achados", quote=True),
@@ -1677,8 +1812,12 @@ def generate_site(
                 _pipeline_example_audit_href(rows, root_prefix=root_prefix),
                 quote=True,
             ),
-            data_js_url=html_escape(f"{root_prefix}assets/data.js?v={data_hash}", quote=True),
-            app_js_url=html_escape(f"{root_prefix}assets/app.js?v={app_hash}", quote=True),
+            data_js_url=html_escape(
+                f"{root_prefix}assets/data.js?v={data_hash}", quote=True
+            ),
+            app_js_url=html_escape(
+                f"{root_prefix}assets/app.js?v={app_hash}", quote=True
+            ),
         )
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1688,12 +1827,16 @@ def generate_site(
         route_path = out_path.parent / route_name / "index.html"
         route_path.parent.mkdir(parents=True, exist_ok=True)
         route_path.write_text(route_shell_html, encoding="utf-8")
-    (out_path.parent / "404.html").write_text(_render_404_fallback(SITE_TITLE), encoding="utf-8")
+    (out_path.parent / "404.html").write_text(
+        _render_404_fallback(SITE_TITLE), encoding="utf-8"
+    )
     return len(rows)
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description="Generate the static dashboard bundle.")
+    parser = argparse.ArgumentParser(
+        description="Generate the static dashboard bundle."
+    )
     parser.add_argument(
         "--no-cache",
         action="store_true",

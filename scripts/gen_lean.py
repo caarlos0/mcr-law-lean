@@ -7,7 +7,7 @@ import json
 from collections.abc import Iterator
 from pathlib import Path
 
-from scripts.analyze import (
+from scripts.analyze import (  # noqa: F401
     CF88_EFFECTIVE_DATE,
     LC95_EFFECTIVE_DATE,
     VALID_TAX_SPECIES,
@@ -48,8 +48,8 @@ from scripts.analyze import (
     verify_salto_recorte_strict,
     violates_lrf_art21,
 )
-from scripts.lean_handlers import CATEGORY_HANDLERS, CategoryHandler
-from scripts.lean_handlers.common import (
+from scripts.lean_handlers import CATEGORY_HANDLERS, CategoryHandler  # noqa: F401
+from scripts.lean_handlers.common import (  # noqa: F401
     _CAT_REQUIRED_FIELDS,
     _CHUNKABLE_EVIDENCE_ROLES,
     _DUP_CATEGORY_TIPO,
@@ -185,11 +185,15 @@ def _render_module(mod: str, items: list[dict]) -> tuple[str, int]:
         cat = item["categoria"]
         thm = item.get("teorema") or ""
         if not thm or thm in seen:
-            raise ValueError(f"Teorema duplicado ou vazio: {thm!r} (achado {item.get('id', '?')})")
+            raise ValueError(
+                f"Teorema duplicado ou vazio: {thm!r} (achado {item.get('id', '?')})"
+            )
         seen.add(thm)
         payload = item["payload"]
         extracao, evidencias = _validate_item_evidence(item)
-        comment = " ".join(f"{item['norma_origem']} | {extracao} | {item['detalhe']}".split())
+        comment = " ".join(
+            f"{item['norma_origem']} | {extracao} | {item['detalhe']}".split()
+        )
         lines.append(f"-- {comment}")
 
         handler = CATEGORY_HANDLERS.get(cat)
@@ -201,7 +205,9 @@ def _render_module(mod: str, items: list[dict]) -> tuple[str, int]:
             count += 1
         else:
             ev_list = ", ".join(_fonte_trecho_lit(ev) for ev in evidencias)
-            lines.append(f"def {thm}_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ev_list}]")
+            lines.append(
+                f"def {thm}_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ev_list}]"
+            )
             if handler is None or handler.render_unverified is None:
                 raise ValueError(
                     f"Categoria desconhecida para geração Lean: {cat!r} (achado {item.get('id', '?')})"
@@ -223,7 +229,9 @@ def _render_module(mod: str, items: list[dict]) -> tuple[str, int]:
 def _render_fine_witnesses(mod: str, fine_audit: dict) -> tuple[str, int]:
     """Render passing-witness theorems for ordered fine ranges and compatible pairs."""
     ordered_ranges = [
-        r for r in fine_audit.get("ranges", []) if r.get("operative") and r.get("ordered")
+        r
+        for r in fine_audit.get("ranges", [])
+        if r.get("operative") and r.get("ordered")
     ]
     compat_pairs = [p for p in fine_audit.get("pairs", []) if p.get("compatible")]
     if not ordered_ranges and not compat_pairs:
@@ -293,7 +301,9 @@ def _proof_shards(
         return
 
     # Only an overflowing bucket splits; names in other buckets stay put.
-    def split(name: str, bucket: list[dict], depth: int) -> Iterator[tuple[str, list[dict]]]:
+    def split(
+        name: str, bucket: list[dict], depth: int
+    ) -> Iterator[tuple[str, list[dict]]]:
         if _fits_shard(bucket, shard_size):
             yield name, bucket
             return
@@ -311,7 +321,9 @@ def _proof_shards(
     for item in items:
         thm = item.get("teorema")
         if not thm or thm in hashes:
-            raise ValueError(f"Teorema duplicado ou vazio: {thm!r} (achado {item.get('id', '?')})")
+            raise ValueError(
+                f"Teorema duplicado ou vazio: {thm!r} (achado {item.get('id', '?')})"
+            )
         hashes[thm] = int.from_bytes(hashlib.sha256(thm.encode()).digest(), "big")
         groups.setdefault(item["categoria"], []).append(item)
     for cat, group in sorted(groups.items()):
@@ -344,7 +356,9 @@ def generate_lean(
         total += n
 
     if total != len(achados):
-        raise ValueError(f"Contagem de teoremas gerados ({total}) difere dos achados ({len(achados)})")
+        raise ValueError(
+            f"Contagem de teoremas gerados ({total}) difere dos achados ({len(achados)})"
+        )
 
     faixas_path = achados_path.parent / "faixas_multa.json"
     if faixas_path.exists():
@@ -372,7 +386,9 @@ def generate_lean(
     out_dir.mkdir(parents=True, exist_ok=True)
     for old in out_dir.glob(f"{module_name}*.lean"):
         suffix = old.stem.removeprefix(module_name)
-        if old.stem not in modules and (suffix in ("", "Faixas") or suffix.isdigit() or suffix.startswith("_")):
+        if old.stem not in modules and (
+            suffix in ("", "Faixas") or suffix.isdigit() or suffix.startswith("_")
+        ):
             old.unlink()
 
     for mod, content in rendered_modules:

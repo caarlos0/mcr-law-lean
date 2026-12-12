@@ -39,7 +39,9 @@ def _validate_despesa_pessoal_lrf(
     _check_same_source(ev_sancao, ev_valor_novo, True, item_id)
     _check_same_source(ev_valor_ant, ev_data_ant, False, item_id)
     if str(ev_valor_ant.get("urn") or "") == str(ev_valor_novo.get("urn") or ""):
-        raise ValueError(f"Verified claim {item_id} baseline norm must differ from target norm")
+        raise ValueError(
+            f"Verified claim {item_id} baseline norm must differ from target norm"
+        )
     if not is_sanction_formula_strict(str(ev_sancao["trecho_exato"])):
         raise ValueError(
             f"Verified claim {item_id} formula_sancao {ev_sancao['trecho_exato']!r} is not a strict sanction formula"
@@ -53,7 +55,9 @@ def _validate_despesa_pessoal_lrf(
             f"Verified claim {item_id} invalid/non-earlier baseline date ({d_ant}, {d_sancao})"
         )
     if v_novo is None or v_ant is None:
-        raise ValueError(f"Verified claim {item_id} invalid BRL value ({v_ant}, {v_novo})")
+        raise ValueError(
+            f"Verified claim {item_id} invalid BRL value ({v_ant}, {v_novo})"
+        )
     if ev_eff is not None:
         _check_ev_kind(ev_eff, "texto_extraido", "", item_id)
         _check_same_source(ev_sancao, ev_eff, True, item_id)
@@ -84,7 +88,12 @@ def _validate_despesa_pessoal_lrf(
 
 
 def _render_verified_despesa_pessoal_lrf(
-    lines: list[str], item: dict, thm: str, payload: dict, evidencias: list[dict], by_papel: dict[str, dict]
+    lines: list[str],
+    item: dict,
+    thm: str,
+    payload: dict,
+    evidencias: list[dict],
+    by_papel: dict[str, dict],
 ) -> None:
     ev_sancao = _find_unique_ev(evidencias, "formula_sancao", item["id"])
     ev_data = _find_unique_ev(evidencias, "data_norma", item["id"])

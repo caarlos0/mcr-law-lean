@@ -2,73 +2,19 @@
 
 from __future__ import annotations
 
-import csv
-from dataclasses import asdict
-import hashlib
-from html import unescape as html_unescape
-from html.parser import HTMLParser
 import json
-import os
 import re
-import select
 import shutil
 import struct
 import subprocess
-import sys
 import tempfile
-import threading
-import time
-import unicodedata
 import unittest
 import warnings
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from unittest import mock
 
-from scripts.analyze import (
-    EVIDENCIA_VALUES,
-    analyze_corpus,
-    canonical_catalog_record,
-    catalog_record_evidence,
-    decode_brl_value_strict,
-    decode_delegation_clause_strict,
-    decode_device_citation_strict,
-    decode_fixed_vigencia_clause_strict,
-    decode_repeated_word_pair_strict,
-    decode_signature_date_strict,
-    decode_sm_multiplier_bps_strict,
-    decode_written_date_dia_strict,
-    is_generic_repeal_clause_strict,
-    is_sanction_formula_strict,
-    is_sm_indexation_clause_strict,
-    resolve_catalog_evidence,
-    resolve_quorum_config_evidence,
-    resolve_vote_evidence,
-    verify_coexistencia_paragrafo_unico_strict,
-    verify_duplicado_recorte_strict,
-    verify_paragrafo_unico_numerado_strict,
-    verify_salto_recorte_strict,
-    violates_lrf_art21,
-    write_results,
-)
-from scripts.categorize import categorize_law
-from scripts.desig import (
-    decode_alinea,
-    decode_artigo,
-    decode_inciso,
-    decode_paragrafo,
-    encode_alinea,
-    encode_artigo,
-    encode_inciso,
-    encode_paragrafo,
-    is_canonical_roman,
-    roman_to_int,
-)
-from scripts.extract_text import has_ocr_noise, is_placeholder_text, looks_like_bad_ocr
-from scripts.gen_lean import _render_module, generate_lean
 from scripts.gen_site import (
     CATEGORY_META,
-    EVIDENCE_META,
     SITE_APP_JS_PATH,
     SITE_DESCRIPTION,
     SITE_NAME,
@@ -79,50 +25,14 @@ from scripts.gen_site import (
     SITE_STYLES_PATH,
     SITE_TITLE,
     SITE_URL,
-    _compact_evidence,
-    _evidence_snapshot_fingerprint,
     _extract_theme_bg_colors,
     _fnv1a32,
-    _index_lean_theorems,
-    generate_catalog_assets,
     generate_site,
 )
-from scripts.text_quality import SCORE_VERSION, score_text_quality
-from scripts.legislaturas import (
-    DATE_OVERRIDES,
-    OFFICIAL_LEGISLATURAS,
-    OFFICIAL_PREFEITOS,
-    PREFEITURA_PREFEITOS_SOURCE_URL,
-    SAPL_LEGISLATURAS_CAPTURED_AT,
-    SAPL_LEGISLATURAS_SOURCE_URL,
-    DateOverride,
-    Legislatura,
-    PrefeitoMandato,
-    assign_legislatura,
-    backfill_legislature_mayors,
-    compute_legislature_aggregates,
-    parse_strict_iso_date,
-    prefeitos_for_interval,
-    resolve_origin_law_ids,
-    validate_legislaturas,
-    validate_prefeitos,
-)
-from scripts.parse_norma import parse_norma_text
-from scripts.run_mcr import emit_and_verify_outputs, extract_corpus_texts
-from scripts.sources.sapl import NormaMeta, save_catalog, save_votacoes_cache
-from scripts.urn import build_urn
 from tests._fixtures import (
     EXPECTED_CATEGORIES,
     _HeadParser,
-    _TIPO_INFO,
-    _build_negative_control_cases,
-    _extract_css_block,
     _load_generated_site,
-    _make_meta,
-    _normalize_html_ws,
-    _parse_data_js_payload,
-    _resolve_site_asset_path,
-    _run_fixture,
 )
 
 
@@ -164,7 +74,10 @@ class TestSiteSocialMetaTags(unittest.TestCase):
                 by_prop.setdefault(m["property"], []).append(m)
 
         self.assertEqual(len(by_name.get("viewport", [])), 1)
-        self.assertEqual(by_name.get("description"), [{"name": "description", "content": SITE_DESCRIPTION}])
+        self.assertEqual(
+            by_name.get("description"),
+            [{"name": "description", "content": SITE_DESCRIPTION}],
+        )
 
         expected_light_bg, expected_dark_bg = _extract_theme_bg_colors(
             SITE_STYLES_PATH.read_text(encoding="utf-8")
@@ -187,7 +100,9 @@ class TestSiteSocialMetaTags(unittest.TestCase):
         self.assertEqual(SITE_URL, "https://mcr.lean.caarlos0.dev/")
 
         icons = [lnk for lnk in parser.links if lnk.get("rel") == "icon"]
-        self.assertEqual(icons, [{"rel": "icon", "href": "./favicon.svg", "type": "image/svg+xml"}])
+        self.assertEqual(
+            icons, [{"rel": "icon", "href": "./favicon.svg", "type": "image/svg+xml"}]
+        )
 
         expected_og = {
             "og:type": "website",
@@ -235,7 +150,9 @@ class TestSiteSocialMetaTags(unittest.TestCase):
         self.assertEqual(raw[:8], b"\x89PNG\r\n\x1a\n")
         self.assertEqual(raw[12:16], b"IHDR")
         width, height = struct.unpack(">II", raw[16:24])
-        self.assertEqual((width, height), (SITE_SOCIAL_IMAGE_WIDTH, SITE_SOCIAL_IMAGE_HEIGHT))
+        self.assertEqual(
+            (width, height), (SITE_SOCIAL_IMAGE_WIDTH, SITE_SOCIAL_IMAGE_HEIGHT)
+        )
         self.assertEqual((width, height), (1200, 630))
 
         svg_path = repo_root / "docs" / "favicon.svg"
@@ -247,7 +164,9 @@ class TestSiteSocialMetaTags(unittest.TestCase):
         self.assertTrue(root_el.tag.endswith("}svg") or root_el.tag == "svg")
 
     def test_gen_site_compiles_without_invalid_escape_warnings(self) -> None:
-        gen_site_path = Path(__file__).resolve().parent.parent / "scripts" / "gen_site.py"
+        gen_site_path = (
+            Path(__file__).resolve().parent.parent / "scripts" / "gen_site.py"
+        )
         source_bytes = gen_site_path.read_bytes()
         with warnings.catch_warnings():
             warnings.simplefilter("error", SyntaxWarning)
@@ -263,7 +182,9 @@ class TestSiteSocialMetaTags(unittest.TestCase):
             capture_output=True,
             text=True,
         )
-        self.assertEqual(res.returncode, 0, f"node --check failed:\n{res.stdout}\n{res.stderr}")
+        self.assertEqual(
+            res.returncode, 0, f"node --check failed:\n{res.stdout}\n{res.stderr}"
+        )
 
     def test_extract_theme_bg_colors_rejects_missing_or_invalid_tokens(self) -> None:
         for bad_css in (
@@ -276,7 +197,11 @@ class TestSiteSocialMetaTags(unittest.TestCase):
                 _extract_theme_bg_colors(bad_css)
 
     def test_category_metadata_and_color_token_parity(self) -> None:
-        from scripts.gen_lean import _EVIDENCE_FAMILY, _RULE_ONLY_FAMILY, VERIFIED_CATEGORIES
+        from scripts.gen_lean import (
+            _EVIDENCE_FAMILY,
+            _RULE_ONLY_FAMILY,
+            VERIFIED_CATEGORIES,
+        )
 
         expected_slot_by_cat = {
             "formatacao_artigo_lc95": 1,
@@ -333,7 +258,9 @@ class TestSiteSocialMetaTags(unittest.TestCase):
 
         actual_slot_by_cat: dict[str, int] = {}
         for cat, meta in CATEGORY_META.items():
-            self.assertEqual(len(meta), 4, f"CATEGORY_META[{cat!r}] must have 4 elements")
+            self.assertEqual(
+                len(meta), 4, f"CATEGORY_META[{cat!r}] must have 4 elements"
+            )
             slot = meta[3]
             self.assertIs(type(slot), int, f"CATEGORY_META[{cat!r}][3] must be an int")
             actual_slot_by_cat[cat] = slot
@@ -348,8 +275,12 @@ class TestSiteSocialMetaTags(unittest.TestCase):
         dark_root_m = re.search(r":root\s*\{([^}]*)\}", css_text[dark_idx:], re.S)
         self.assertIsNotNone(light_root_m, "Missing light :root block in styles.css")
         self.assertIsNotNone(dark_root_m, "Missing dark :root block in styles.css")
-        light_tokens = {int(n) for n in re.findall(r"--cat-(\d+)\s*:", light_root_m.group(1))}
-        dark_tokens = {int(n) for n in re.findall(r"--cat-(\d+)\s*:", dark_root_m.group(1))}
+        light_tokens = {
+            int(n) for n in re.findall(r"--cat-(\d+)\s*:", light_root_m.group(1))
+        }
+        dark_tokens = {
+            int(n) for n in re.findall(r"--cat-(\d+)\s*:", dark_root_m.group(1))
+        }
         self.assertEqual(light_tokens, expected_slots)
         self.assertEqual(dark_tokens, expected_slots)
 
@@ -453,7 +384,11 @@ const fallback = vm.runInContext('categoryColor("categoria_desconhecida")', ctx)
 assert.match(fallback, /^hsl\\(\\d+ 52% var\\(--cat-fallback-l\\)\\)$/);
 """
             res = subprocess.run([node], input=harness, capture_output=True, text=True)
-            self.assertEqual(res.returncode, 0, f"node categoryColor check failed:\n{res.stdout}\n{res.stderr}")
+            self.assertEqual(
+                res.returncode,
+                0,
+                f"node categoryColor check failed:\n{res.stdout}\n{res.stderr}",
+            )
 
     def test_stopwords_emitted_in_site_data_without_app_js_duplication(self) -> None:
         from scripts.gen_site import STOPWORDS
@@ -482,7 +417,9 @@ assert.match(fallback, /^hsl\\(\\d+ 52% var\\(--cat-fallback-l\\)\\)$/);
 
             payload = site["payload"]
             self.assertEqual(payload.get("stopwords"), sorted(STOPWORDS))
-            self.assertEqual(set(payload["categories"].keys()), set(CATEGORY_META.keys()))
+            self.assertEqual(
+                set(payload["categories"].keys()), set(CATEGORY_META.keys())
+            )
             for cat, meta in CATEGORY_META.items():
                 self.assertEqual(payload["categories"][cat][3], meta[3])
 
@@ -637,7 +574,11 @@ function boot(payloadObj) {{
 }});
 """
             res = subprocess.run([node], input=harness, capture_output=True, text=True)
-            self.assertEqual(res.returncode, 0, f"node stopwords runtime check failed:\n{res.stdout}\n{res.stderr}")
+            self.assertEqual(
+                res.returncode,
+                0,
+                f"node stopwords runtime check failed:\n{res.stdout}\n{res.stderr}",
+            )
 
 
 if __name__ == "__main__":

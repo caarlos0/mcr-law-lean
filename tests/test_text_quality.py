@@ -2,127 +2,22 @@
 
 from __future__ import annotations
 
-import csv
-from dataclasses import asdict
 import hashlib
-from html import unescape as html_unescape
-from html.parser import HTMLParser
 import json
-import os
 import re
-import select
 import shutil
-import struct
 import subprocess
-import sys
 import tempfile
-import threading
-import time
 import unicodedata
 import unittest
-import warnings
-import xml.etree.ElementTree as ET
 from pathlib import Path
-from unittest import mock
 
-from scripts.analyze import (
-    EVIDENCIA_VALUES,
-    analyze_corpus,
-    canonical_catalog_record,
-    catalog_record_evidence,
-    decode_brl_value_strict,
-    decode_delegation_clause_strict,
-    decode_device_citation_strict,
-    decode_fixed_vigencia_clause_strict,
-    decode_repeated_word_pair_strict,
-    decode_signature_date_strict,
-    decode_sm_multiplier_bps_strict,
-    decode_written_date_dia_strict,
-    is_generic_repeal_clause_strict,
-    is_sanction_formula_strict,
-    is_sm_indexation_clause_strict,
-    resolve_catalog_evidence,
-    resolve_quorum_config_evidence,
-    resolve_vote_evidence,
-    verify_coexistencia_paragrafo_unico_strict,
-    verify_duplicado_recorte_strict,
-    verify_paragrafo_unico_numerado_strict,
-    verify_salto_recorte_strict,
-    violates_lrf_art21,
-    write_results,
-)
-from scripts.categorize import categorize_law
-from scripts.desig import (
-    decode_alinea,
-    decode_artigo,
-    decode_inciso,
-    decode_paragrafo,
-    encode_alinea,
-    encode_artigo,
-    encode_inciso,
-    encode_paragrafo,
-    is_canonical_roman,
-    roman_to_int,
-)
-from scripts.extract_text import has_ocr_noise, is_placeholder_text, looks_like_bad_ocr
-from scripts.gen_lean import _render_module, generate_lean
 from scripts.gen_site import (
-    CATEGORY_META,
-    EVIDENCE_META,
-    SITE_APP_JS_PATH,
-    SITE_DESCRIPTION,
-    SITE_NAME,
-    SITE_SOCIAL_IMAGE_ALT,
-    SITE_SOCIAL_IMAGE_HEIGHT,
-    SITE_SOCIAL_IMAGE_URL,
-    SITE_SOCIAL_IMAGE_WIDTH,
-    SITE_STYLES_PATH,
-    SITE_TITLE,
-    SITE_URL,
-    _compact_evidence,
-    _evidence_snapshot_fingerprint,
-    _extract_theme_bg_colors,
-    _fnv1a32,
-    _index_lean_theorems,
-    generate_catalog_assets,
     generate_site,
 )
 from scripts.text_quality import SCORE_VERSION, score_text_quality
-from scripts.legislaturas import (
-    DATE_OVERRIDES,
-    OFFICIAL_LEGISLATURAS,
-    OFFICIAL_PREFEITOS,
-    PREFEITURA_PREFEITOS_SOURCE_URL,
-    SAPL_LEGISLATURAS_CAPTURED_AT,
-    SAPL_LEGISLATURAS_SOURCE_URL,
-    DateOverride,
-    Legislatura,
-    PrefeitoMandato,
-    assign_legislatura,
-    backfill_legislature_mayors,
-    compute_legislature_aggregates,
-    parse_strict_iso_date,
-    prefeitos_for_interval,
-    resolve_origin_law_ids,
-    validate_legislaturas,
-    validate_prefeitos,
-)
-from scripts.parse_norma import parse_norma_text
-from scripts.run_mcr import emit_and_verify_outputs, extract_corpus_texts
-from scripts.sources.sapl import NormaMeta, save_catalog, save_votacoes_cache
-from scripts.urn import build_urn
 from tests._fixtures import (
-    EXPECTED_CATEGORIES,
-    _HeadParser,
-    _TIPO_INFO,
-    _build_negative_control_cases,
-    _extract_css_block,
     _load_generated_site,
-    _make_meta,
-    _normalize_html_ws,
-    _parse_data_js_payload,
-    _resolve_site_asset_path,
-    _run_fixture,
 )
 
 
@@ -241,7 +136,9 @@ class TestTextQualityIndexAndUI(unittest.TestCase):
         self.assertNotEqual(short_res["band"], "alta")
         self.assertIn("short_text", short_res["reasons"])
 
-    def test_laws_json_serialization_and_ui_quality_badges_filter_modal_and_warning(self) -> None:
+    def test_laws_json_serialization_and_ui_quality_badges_filter_modal_and_warning(
+        self,
+    ) -> None:
         node = shutil.which("node")
         if not node:
             self.skipTest("node not installed")
@@ -255,10 +152,18 @@ class TestTextQualityIndexAndUI(unittest.TestCase):
             res_dir.mkdir(parents=True)
             docs_dir = root / "docs"
 
-            (txt_dir / "13663.txt").write_text(self.LO_870_NOISY_SAMPLE, encoding="utf-8")
-            (txt_dir / "11401.txt").write_text(self.LO_870_NOISY_SAMPLE, encoding="utf-8")
-            (txt_dir / "15507.txt").write_text(self.CLEAN_NATIVE_SAMPLE, encoding="utf-8")
-            (txt_dir / "1656.txt").write_text(self.MEDIUM_QUALITY_SAMPLE, encoding="utf-8")
+            (txt_dir / "13663.txt").write_text(
+                self.LO_870_NOISY_SAMPLE, encoding="utf-8"
+            )
+            (txt_dir / "11401.txt").write_text(
+                self.LO_870_NOISY_SAMPLE, encoding="utf-8"
+            )
+            (txt_dir / "15507.txt").write_text(
+                self.CLEAN_NATIVE_SAMPLE, encoding="utf-8"
+            )
+            (txt_dir / "1656.txt").write_text(
+                self.MEDIUM_QUALITY_SAMPLE, encoding="utf-8"
+            )
             (txt_dir / "9999.txt").write_text(
                 "Lei proveniente do(a) PROJETO DE LEI 44/2009",
                 encoding="utf-8",
@@ -321,9 +226,13 @@ class TestTextQualityIndexAndUI(unittest.TestCase):
                     "url_pdf": "https://sapl.example.org/media/9999.pdf",
                 },
             ]
-            (data_dir / "catalog.json").write_text(json.dumps(catalog), encoding="utf-8")
+            (data_dir / "catalog.json").write_text(
+                json.dumps(catalog), encoding="utf-8"
+            )
 
-            sha_13663 = hashlib.sha256(self.LO_870_NOISY_SAMPLE.encode("utf-8")).hexdigest()
+            sha_13663 = hashlib.sha256(
+                self.LO_870_NOISY_SAMPLE.encode("utf-8")
+            ).hexdigest()
             snippet_13663 = "Cr$ 45560,00 (QUATRO MIL, QUINHENTOS E SESSENTA CRUZEIROS)"
             start_13663 = self.LO_870_NOISY_SAMPLE.index(snippet_13663)
             achados = [
@@ -471,8 +380,12 @@ class TestTextQualityIndexAndUI(unittest.TestCase):
             self.assertNotIn("11401", embedded["low_quality_sources"])
             self.assertNotIn("15507", embedded["low_quality_sources"])
             rows_by_id = {row["id"]: row for row in embedded["rows"]}
-            self.assertEqual(rows_by_id["MCR-01620"]["evidencias"][0]["sha256"], sha_13663)
-            self.assertEqual(rows_by_id["MCR-01620"]["evidencia"], "structurally_checked")
+            self.assertEqual(
+                rows_by_id["MCR-01620"]["evidencias"][0]["sha256"], sha_13663
+            )
+            self.assertEqual(
+                rows_by_id["MCR-01620"]["evidencia"], "structurally_checked"
+            )
             self.assertEqual(rows_by_id["MCR-00001"]["evidencia"], "kernel_verified")
 
             laws_json = (docs_dir / "laws.json").read_text(encoding="utf-8")
@@ -740,9 +653,13 @@ assert.match(modalQualityEmpty.innerHTML, /Sem texto/);
                     "url_pdf": None,
                 },
             ]
-            (data_dir / "catalog.json").write_text(json.dumps(catalog), encoding="utf-8")
+            (data_dir / "catalog.json").write_text(
+                json.dumps(catalog), encoding="utf-8"
+            )
             for law in catalog:
-                (data_dir / "txt" / f"{law['source_id']}.txt").write_text(sample_txt, encoding="utf-8")
+                (data_dir / "txt" / f"{law['source_id']}.txt").write_text(
+                    sample_txt, encoding="utf-8"
+                )
 
             # 12 deliberately shuffled rows (>10) with:
             # - inverted grau vs category severity (high category with grau="baixo", low category with grau="certo")
@@ -908,8 +825,12 @@ assert.match(modalQualityEmpty.innerHTML, /Sem texto/);
                 r'<main class="content" id="view-findings"[\s\S]*?</main>', html
             )
             self.assertIsNotNone(findings_section_match)
-            self.assertIn('id="audit-th-norma" aria-sort="none"', findings_section_match.group(0))
-            self.assertIn('id="audit-th-cat" aria-sort="none"', findings_section_match.group(0))
+            self.assertIn(
+                'id="audit-th-norma" aria-sort="none"', findings_section_match.group(0)
+            )
+            self.assertIn(
+                'id="audit-th-cat" aria-sort="none"', findings_section_match.group(0)
+            )
             self.assertNotIn("↗", html)
             self.assertNotIn("→", html)
 
@@ -1439,7 +1360,9 @@ assert.equal(vm.runInContext("catState.sort + ':' + catState.dir", ov.ctx), "nor
                     "url_pdf": "https://sapl.example.org/media/102.pdf",
                 },
             ]
-            (data_dir / "catalog.json").write_text(json.dumps(catalog), encoding="utf-8")
+            (data_dir / "catalog.json").write_text(
+                json.dumps(catalog), encoding="utf-8"
+            )
             (data_dir / "txt" / "101.txt").write_text(text_101, encoding="utf-8")
             (data_dir / "txt" / "102.txt").write_text(text_102, encoding="utf-8")
 
@@ -1532,7 +1455,9 @@ assert.equal(vm.runInContext("catState.sort + ':' + catState.dir", ov.ctx), "nor
             ]
             (out_dir / "achados.json").write_text(json.dumps(achados), encoding="utf-8")
             (out_dir / "resumo.json").write_text(
-                json.dumps({"normas_no_catalogo": 2, "normas_com_texto": 2, "total_achados": 3}),
+                json.dumps(
+                    {"normas_no_catalogo": 2, "normas_com_texto": 2, "total_achados": 3}
+                ),
                 encoding="utf-8",
             )
 
@@ -1540,14 +1465,19 @@ assert.equal(vm.runInContext("catState.sort + ':' + catState.dir", ov.ctx), "nor
             generate_site(out_dir, out_html, data_dir=data_dir)
             site = _load_generated_site(out_html)
             # Achados uses a semantic <table> wrapped in .table-scroll with fixed column sizing
-            self.assertIn('<div class="table-scroll" id="findings-results">', site["html"])
+            self.assertIn(
+                '<div class="table-scroll" id="findings-results">', site["html"]
+            )
             self.assertIn('<table class="findings-table">', site["html"])
             self.assertIn('<th scope="col">ID</th>', site["html"])
             self.assertIn('id="audit-th-norma"', site["html"])
             self.assertIn('id="audit-th-cat"', site["html"])
             self.assertIn('<th scope="col">Descrição</th>', site["html"])
             self.assertIn('<tbody id="tbody"></tbody>', site["html"])
-            self.assertRegex(site["styles_css"], r"\.tag\.finding-cat\s*\{[^}]*white-space:\s*nowrap;")
+            self.assertRegex(
+                site["styles_css"],
+                r"\.tag\.finding-cat\s*\{[^}]*white-space:\s*nowrap;",
+            )
             laws_json = (root / "docs" / "laws.json").read_text(encoding="utf-8")
             txt_2020 = (root / "docs" / "txt" / "2020.json").read_text(encoding="utf-8")
             txt_2010 = (root / "docs" / "txt" / "2010.json").read_text(encoding="utf-8")

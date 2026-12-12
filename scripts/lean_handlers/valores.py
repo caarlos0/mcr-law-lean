@@ -14,10 +14,10 @@ from scripts.analyze import (
     is_supported_numeral_quote_strict,
 )
 from scripts.lean_handlers.common import (
-    CategoryHandler,
     _MOEDA_LEAN,
     _UNIDADE_MULTA_LEAN,
     _VALID_UNIDADES_NUMERAL,
+    CategoryHandler,
     _check_ev_kind,
     _check_same_source,
     _escape_lean_str,
@@ -31,7 +31,9 @@ def _validate_data_impossivel(
     item: dict, payload: dict, evidencias: list[dict], item_id: str
 ) -> None:
     if len(evidencias) != 1:
-        raise ValueError(f"Verified claim {item_id} expected 1 evidence, got {len(evidencias)}")
+        raise ValueError(
+            f"Verified claim {item_id} expected 1 evidence, got {len(evidencias)}"
+        )
     ev0 = _find_unique_ev(evidencias, "data_citada", item_id)
     _check_ev_kind(ev0, "texto_extraido", "", item_id)
     quote = str(ev0.get("trecho_exato") or "")
@@ -44,7 +46,12 @@ def _validate_data_impossivel(
 
 
 def _render_verified_data_impossivel(
-    lines: list[str], item: dict, thm: str, payload: dict, evidencias: list[dict], by_papel: dict[str, dict]
+    lines: list[str],
+    item: dict,
+    thm: str,
+    payload: dict,
+    evidencias: list[dict],
+    by_papel: dict[str, dict],
 ) -> None:
     ev_lit = _fonte_trecho_lit(evidencias[0])
     lines.append(f"def {thm}_evidencia : BrLaw.Evidencia.FonteTrecho := {ev_lit}")
@@ -64,22 +71,33 @@ def _validate_publicacao_anterior_sancao(
     item: dict, payload: dict, evidencias: list[dict], item_id: str
 ) -> None:
     if len(evidencias) != 2:
-        raise ValueError(f"Verified claim {item_id} expected 2 evidences, got {len(evidencias)}")
+        raise ValueError(
+            f"Verified claim {item_id} expected 2 evidences, got {len(evidencias)}"
+        )
     ev_sancao = _find_unique_ev(evidencias, "metadado_sancao", item_id)
     ev_pub = _find_unique_ev(evidencias, "metadado_publicacao", item_id)
     _check_ev_kind(ev_sancao, "catalogo_sapl", "/data", item_id)
     _check_ev_kind(ev_pub, "catalogo_sapl", "/data_publicacao", item_id)
     _check_same_source(ev_sancao, ev_pub, True, item_id)
     d_sancao = decode_catalog_date_field_strict("data", str(ev_sancao["trecho_exato"]))
-    d_pub = decode_catalog_date_field_strict("data_publicacao", str(ev_pub["trecho_exato"]))
-    if d_sancao != int(payload["data_sancao"]) or d_pub != int(payload["data_publicacao"]):
+    d_pub = decode_catalog_date_field_strict(
+        "data_publicacao", str(ev_pub["trecho_exato"])
+    )
+    if d_sancao != int(payload["data_sancao"]) or d_pub != int(
+        payload["data_publicacao"]
+    ):
         raise ValueError(
             f"Verified claim {item_id} catalog dates ({d_sancao}, {d_pub}) do not match payload"
         )
 
 
 def _render_verified_publicacao_anterior_sancao(
-    lines: list[str], item: dict, thm: str, payload: dict, evidencias: list[dict], by_papel: dict[str, dict]
+    lines: list[str],
+    item: dict,
+    thm: str,
+    payload: dict,
+    evidencias: list[dict],
+    by_papel: dict[str, dict],
 ) -> None:
     ev_sancao = _find_unique_ev(evidencias, "metadado_sancao", item["id"])
     ev_pub = _find_unique_ev(evidencias, "metadado_publicacao", item["id"])
@@ -109,7 +127,9 @@ def _validate_vigencia_anterior_sancao(
     item: dict, payload: dict, evidencias: list[dict], item_id: str
 ) -> None:
     if len(evidencias) != 3:
-        raise ValueError(f"Verified claim {item_id} expected 3 evidences, got {len(evidencias)}")
+        raise ValueError(
+            f"Verified claim {item_id} expected 3 evidences, got {len(evidencias)}"
+        )
     ev_vig = _find_unique_ev(evidencias, "clausula_vigencia", item_id)
     ev_ass = _find_unique_ev(evidencias, "data_assinatura_texto", item_id)
     ev_san = _find_unique_ev(evidencias, "data_sancao_catalogo", item_id)
@@ -137,14 +157,21 @@ def _validate_vigencia_anterior_sancao(
         raise ValueError(
             f"Verified claim {item_id} vigência/assinatura/sanção ({decoded_vig}, {d_ass}, {d_san}) do not match payload"
         )
-    if expected_retro or not (expected_vig < expected_san and expected_vig < expected_ass):
+    if expected_retro or not (
+        expected_vig < expected_san and expected_vig < expected_ass
+    ):
         raise ValueError(
             f"Verified claim {item_id} does not satisfy vigenciaAnteriorSancao"
         )
 
 
 def _render_verified_vigencia_anterior_sancao(
-    lines: list[str], item: dict, thm: str, payload: dict, evidencias: list[dict], by_papel: dict[str, dict]
+    lines: list[str],
+    item: dict,
+    thm: str,
+    payload: dict,
+    evidencias: list[dict],
+    by_papel: dict[str, dict],
 ) -> None:
     ev_vig = _find_unique_ev(evidencias, "clausula_vigencia", item["id"])
     ev_ass = _find_unique_ev(evidencias, "data_assinatura_texto", item["id"])
@@ -182,14 +209,18 @@ def _validate_prazo_vencido_na_publicacao(
     item: dict, payload: dict, evidencias: list[dict], item_id: str
 ) -> None:
     if len(evidencias) != 2:
-        raise ValueError(f"Verified claim {item_id} expected 2 evidences, got {len(evidencias)}")
+        raise ValueError(
+            f"Verified claim {item_id} expected 2 evidences, got {len(evidencias)}"
+        )
     ev_prazo = _find_unique_ev(evidencias, "prazo_citado", item_id)
     ev_pub = _find_unique_ev(evidencias, "data_publicacao", item_id)
     _check_ev_kind(ev_prazo, "texto_extraido", "", item_id)
     _check_ev_kind(ev_pub, "catalogo_sapl", "/data_publicacao", item_id)
     _check_same_source(ev_prazo, ev_pub, False, item_id)
     d_prazo = decode_deadline_strict(str(ev_prazo["trecho_exato"]))
-    d_pub = decode_catalog_date_field_strict("data_publicacao", str(ev_pub["trecho_exato"]))
+    d_pub = decode_catalog_date_field_strict(
+        "data_publicacao", str(ev_pub["trecho_exato"])
+    )
     if d_prazo != int(payload["prazo"]) or d_pub != int(payload["publicacao"]):
         raise ValueError(
             f"Verified claim {item_id} deadline/pub ({d_prazo}, {d_pub}) do not match payload"
@@ -197,7 +228,12 @@ def _validate_prazo_vencido_na_publicacao(
 
 
 def _render_verified_prazo_vencido_na_publicacao(
-    lines: list[str], item: dict, thm: str, payload: dict, evidencias: list[dict], by_papel: dict[str, dict]
+    lines: list[str],
+    item: dict,
+    thm: str,
+    payload: dict,
+    evidencias: list[dict],
+    by_papel: dict[str, dict],
 ) -> None:
     ev_prazo = _find_unique_ev(evidencias, "prazo_citado", item["id"])
     ev_pub = _find_unique_ev(evidencias, "data_publicacao", item["id"])
@@ -232,26 +268,46 @@ def _validate_numeral_extenso_divergente(
     if ev_data is not None:
         _check_ev_kind(ev_data, "catalogo_sapl", "/data", item_id)
         _check_same_source(ev_num, ev_data, False, item_id)
-        if decode_catalog_date_field_strict("data", str(ev_data["trecho_exato"])) is None:
-            raise ValueError(f"Verified claim {item_id} has invalid data_norma catalog date")
+        if (
+            decode_catalog_date_field_strict("data", str(ev_data["trecho_exato"]))
+            is None
+        ):
+            raise ValueError(
+                f"Verified claim {item_id} has invalid data_norma catalog date"
+            )
     unidade = payload.get("unidade")
     if unidade not in _VALID_UNIDADES_NUMERAL:
-        raise ValueError(f"Verified claim {item_id} has unsupported unidade {unidade!r}")
+        raise ValueError(
+            f"Verified claim {item_id} has unsupported unidade {unidade!r}"
+        )
     quote = str(ev_num["trecho_exato"])
     if not is_supported_numeral_quote_strict(quote):
-        raise ValueError(f"Verified claim {item_id} quote is not kernel-decodable: {quote!r}")
+        raise ValueError(
+            f"Verified claim {item_id} quote is not kernel-decodable: {quote!r}"
+        )
     if unidade == "centavos":
         if payload.get("moeda") not in _MOEDA_LEAN:
-            raise ValueError(f"Verified claim {item_id} has unsupported moeda {payload.get('moeda')!r}")
+            raise ValueError(
+                f"Verified claim {item_id} has unsupported moeda {payload.get('moeda')!r}"
+            )
         if quote.startswith(("Cr$", "CR$")) and ev_data is None:
-            raise ValueError(f"Verified claim {item_id} contextual currency requires data_norma evidence")
+            raise ValueError(
+                f"Verified claim {item_id} contextual currency requires data_norma evidence"
+            )
     else:
         if payload.get("moeda") is not None or ev_data is not None:
-            raise ValueError(f"Verified claim {item_id} percent claim cannot carry moeda/data_norma")
+            raise ValueError(
+                f"Verified claim {item_id} percent claim cannot carry moeda/data_norma"
+            )
 
 
 def _render_verified_numeral_extenso_divergente(
-    lines: list[str], item: dict, thm: str, payload: dict, evidencias: list[dict], by_papel: dict[str, dict]
+    lines: list[str],
+    item: dict,
+    thm: str,
+    payload: dict,
+    evidencias: list[dict],
+    by_papel: dict[str, dict],
 ) -> None:
     ev_num = _find_unique_ev(evidencias, "numeral_extenso", item["id"])
     data_evs = [ev for ev in evidencias if ev.get("papel") == "data_norma"]
@@ -289,12 +345,21 @@ def _validate_credito_adicional_soma_incorreta(
     _check_ev_kind(ev_bloco, "texto_extraido", "", item_id)
     declarado = int(payload["declarado"])
     parcelas = [int(x) for x in payload["parcelas"]]
-    if not is_supported_credit_block_strict(str(ev_bloco["trecho_exato"]), declarado, parcelas):
-        raise ValueError(f"Verified claim {item_id} bloco_credito does not match declared/parcelas")
+    if not is_supported_credit_block_strict(
+        str(ev_bloco["trecho_exato"]), declarado, parcelas
+    ):
+        raise ValueError(
+            f"Verified claim {item_id} bloco_credito does not match declared/parcelas"
+        )
 
 
 def _render_verified_credito_adicional_soma_incorreta(
-    lines: list[str], item: dict, thm: str, payload: dict, evidencias: list[dict], by_papel: dict[str, dict]
+    lines: list[str],
+    item: dict,
+    thm: str,
+    payload: dict,
+    evidencias: list[dict],
+    by_papel: dict[str, dict],
 ) -> None:
     ev_bloco = _find_unique_ev(evidencias, "bloco_credito", item["id"])
     ps = ", ".join(str(x) for x in payload["parcelas"])
@@ -347,17 +412,28 @@ def _validate_multa_faixa_invertida(
     item: dict, payload: dict, evidencias: list[dict], item_id: str
 ) -> None:
     if len(evidencias) != 1:
-        raise ValueError(f"Verified claim {item_id} expected 1 evidence, got {len(evidencias)}")
+        raise ValueError(
+            f"Verified claim {item_id} expected 1 evidence, got {len(evidencias)}"
+        )
     ev_faixa = _find_unique_ev(evidencias, "faixa_multa", item_id)
     _check_ev_kind(ev_faixa, "texto_extraido", "", item_id)
     if payload.get("unit") not in _UNIDADE_MULTA_LEAN:
-        raise ValueError(f"Verified claim {item_id} has unsupported fine unit {payload.get('unit')!r}")
+        raise ValueError(
+            f"Verified claim {item_id} has unsupported fine unit {payload.get('unit')!r}"
+        )
     if not is_supported_fine_range_strict(str(ev_faixa["trecho_exato"])):
-        raise ValueError(f"Verified claim {item_id} faixa_multa is not kernel-decodable")
+        raise ValueError(
+            f"Verified claim {item_id} faixa_multa is not kernel-decodable"
+        )
 
 
 def _render_verified_multa_faixa_invertida(
-    lines: list[str], item: dict, thm: str, payload: dict, evidencias: list[dict], by_papel: dict[str, dict]
+    lines: list[str],
+    item: dict,
+    thm: str,
+    payload: dict,
+    evidencias: list[dict],
+    by_papel: dict[str, dict],
 ) -> None:
     ev_faixa = _find_unique_ev(evidencias, "faixa_multa", item["id"])
     unit_lean = _UNIDADE_MULTA_LEAN[payload["unit"]]
@@ -390,13 +466,20 @@ def _validate_palavra_repetida(
     item: dict, payload: dict, evidencias: list[dict], item_id: str
 ) -> None:
     ev0 = evidencias[0]
-    if ev0.get("tipo_fonte") != "texto_extraido" or ev0.get("papel") != "palavra_repetida":
-        raise ValueError(f"Verified claim {item_id} has invalid palavra_repetida evidence")
+    if (
+        ev0.get("tipo_fonte") != "texto_extraido"
+        or ev0.get("papel") != "palavra_repetida"
+    ):
+        raise ValueError(
+            f"Verified claim {item_id} has invalid palavra_repetida evidence"
+        )
     _validate_text_source_locator(ev0, item, item_id, "palavra_repetida")
     quote = str(ev0.get("trecho_exato") or "")
     palavras = payload.get("palavras") or []
     if len(palavras) != 2 or not palavras[0] or palavras[0] != palavras[1]:
-        raise ValueError(f"Verified claim {item_id} has invalid palavras payload: {palavras!r}")
+        raise ValueError(
+            f"Verified claim {item_id} has invalid palavras payload: {palavras!r}"
+        )
     decoded_pair = decode_repeated_word_pair_strict(quote)
     if decoded_pair != (str(palavras[0]), str(palavras[1])):
         raise ValueError(
@@ -405,14 +488,19 @@ def _validate_palavra_repetida(
 
 
 def _render_verified_palavra_repetida(
-    lines: list[str], item: dict, thm: str, payload: dict, evidencias: list[dict], by_papel: dict[str, dict]
+    lines: list[str],
+    item: dict,
+    thm: str,
+    payload: dict,
+    evidencias: list[dict],
+    by_papel: dict[str, dict],
 ) -> None:
     ev_lit = _fonte_trecho_lit(evidencias[0])
     p1 = _escape_lean_str(str(payload["palavras"][0]))
     p2 = _escape_lean_str(str(payload["palavras"][1]))
     lines.append(f"def {thm}_evidencia : BrLaw.Evidencia.FonteTrecho := {ev_lit}")
     lines.append(
-        f'theorem {thm} : BrLaw.Evidencia.PalavraRepetidaExtraidaConfere {thm}_evidencia '
+        f"theorem {thm} : BrLaw.Evidencia.PalavraRepetidaExtraidaConfere {thm}_evidencia "
         f'"{p1}" "{p2}" := by decide +kernel'
     )
 

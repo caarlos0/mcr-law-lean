@@ -2,92 +2,22 @@
 
 from __future__ import annotations
 
-import csv
-from dataclasses import asdict
-import hashlib
-from html import unescape as html_unescape
-from html.parser import HTMLParser
 import json
-import os
 import re
-import select
 import shutil
-import struct
 import subprocess
-import sys
 import tempfile
-import threading
-import time
-import unicodedata
 import unittest
-import warnings
-import xml.etree.ElementTree as ET
+from dataclasses import asdict
 from pathlib import Path
-from unittest import mock
 
 from scripts.analyze import (
-    EVIDENCIA_VALUES,
     analyze_corpus,
-    canonical_catalog_record,
-    catalog_record_evidence,
-    decode_brl_value_strict,
-    decode_delegation_clause_strict,
-    decode_device_citation_strict,
-    decode_fixed_vigencia_clause_strict,
-    decode_repeated_word_pair_strict,
-    decode_signature_date_strict,
-    decode_sm_multiplier_bps_strict,
-    decode_written_date_dia_strict,
-    is_generic_repeal_clause_strict,
-    is_sanction_formula_strict,
-    is_sm_indexation_clause_strict,
-    resolve_catalog_evidence,
-    resolve_quorum_config_evidence,
-    resolve_vote_evidence,
-    verify_coexistencia_paragrafo_unico_strict,
-    verify_duplicado_recorte_strict,
-    verify_paragrafo_unico_numerado_strict,
-    verify_salto_recorte_strict,
-    violates_lrf_art21,
     write_results,
 )
-from scripts.categorize import categorize_law
-from scripts.desig import (
-    decode_alinea,
-    decode_artigo,
-    decode_inciso,
-    decode_paragrafo,
-    encode_alinea,
-    encode_artigo,
-    encode_inciso,
-    encode_paragrafo,
-    is_canonical_roman,
-    roman_to_int,
-)
-from scripts.extract_text import has_ocr_noise, is_placeholder_text, looks_like_bad_ocr
-from scripts.gen_lean import _render_module, generate_lean
 from scripts.gen_site import (
-    CATEGORY_META,
-    EVIDENCE_META,
-    SITE_APP_JS_PATH,
-    SITE_DESCRIPTION,
-    SITE_NAME,
-    SITE_SOCIAL_IMAGE_ALT,
-    SITE_SOCIAL_IMAGE_HEIGHT,
-    SITE_SOCIAL_IMAGE_URL,
-    SITE_SOCIAL_IMAGE_WIDTH,
-    SITE_STYLES_PATH,
-    SITE_TITLE,
-    SITE_URL,
-    _compact_evidence,
-    _evidence_snapshot_fingerprint,
-    _extract_theme_bg_colors,
-    _fnv1a32,
-    _index_lean_theorems,
-    generate_catalog_assets,
     generate_site,
 )
-from scripts.text_quality import SCORE_VERSION, score_text_quality
 from scripts.legislaturas import (
     DATE_OVERRIDES,
     OFFICIAL_LEGISLATURAS,
@@ -108,21 +38,11 @@ from scripts.legislaturas import (
     validate_prefeitos,
 )
 from scripts.parse_norma import parse_norma_text
-from scripts.run_mcr import emit_and_verify_outputs, extract_corpus_texts
-from scripts.sources.sapl import NormaMeta, save_catalog, save_votacoes_cache
-from scripts.urn import build_urn
+from scripts.run_mcr import extract_corpus_texts
+from scripts.sources.sapl import NormaMeta, save_catalog
 from tests._fixtures import (
-    EXPECTED_CATEGORIES,
-    _HeadParser,
-    _TIPO_INFO,
-    _build_negative_control_cases,
-    _extract_css_block,
     _load_generated_site,
-    _make_meta,
     _normalize_html_ws,
-    _parse_data_js_payload,
-    _resolve_site_asset_path,
-    _run_fixture,
 )
 
 
@@ -140,7 +60,8 @@ class TestLegislatureRankings(unittest.TestCase):
         tipo_sigla: str = "LO",
     ) -> NormaMeta:
         return NormaMeta(
-            urn=urn or f"urn:lex:br;parana;marechal.candido.rondon:municipal:lei:{data or f'{ano}-01-01'};{numero}",
+            urn=urn
+            or f"urn:lex:br;parana;marechal.candido.rondon:municipal:lei:{data or f'{ano}-01-01'};{numero}",
             source_id=source_id,
             tipo_id=1,
             tipo_sigla=tipo_sigla,
@@ -150,14 +71,21 @@ class TestLegislatureRankings(unittest.TestCase):
             data=data,
             data_publicacao=data_publicacao,
             ementa=f"Dispõe sobre norma {numero}/{ano}.",
-            url_norma=url_norma or f"https://sapl.marechalcandidorondon.pr.leg.br/norma/{source_id}",
+            url_norma=url_norma
+            or f"https://sapl.marechalcandidorondon.pr.leg.br/norma/{source_id}",
             url_pdf=None,
         )
 
     def test_official_snapshot_validation_and_rejection_cases(self) -> None:
         self.assertEqual(len(OFFICIAL_LEGISLATURAS), 16)
-        self.assertEqual([leg.numero for leg in OFFICIAL_LEGISLATURAS], list(range(1, 17)))
-        self.assertTrue(SAPL_LEGISLATURAS_SOURCE_URL.startswith("https://sapl.marechalcandidorondon.pr.leg.br/"))
+        self.assertEqual(
+            [leg.numero for leg in OFFICIAL_LEGISLATURAS], list(range(1, 17))
+        )
+        self.assertTrue(
+            SAPL_LEGISLATURAS_SOURCE_URL.startswith(
+                "https://sapl.marechalcandidorondon.pr.leg.br/"
+            )
+        )
         self.assertIsNotNone(parse_strict_iso_date(SAPL_LEGISLATURAS_CAPTURED_AT))
         self.assertIn(11292, DATE_OVERRIDES)
         validate_legislaturas(OFFICIAL_LEGISLATURAS, DATE_OVERRIDES)
@@ -201,7 +129,9 @@ class TestLegislatureRankings(unittest.TestCase):
                 },
             )
 
-    def test_interval_boundaries_transition_days_cross_year_and_unidentified(self) -> None:
+    def test_interval_boundaries_transition_days_cross_year_and_unidentified(
+        self,
+    ) -> None:
         boundary_cases = [
             ("1961-12-02", 1),
             ("1965-12-01", 1),
@@ -235,9 +165,15 @@ class TestLegislatureRankings(unittest.TestCase):
             data_publicacao="2025-01-04",
         )
         missing_date = self._meta(102, "5561", 2024, "", data_publicacao="2024-06-01")
-        invalid_date = self._meta(103, "5562", 2024, "2024-02-30", data_publicacao="2024-03-01")
-        before_first = self._meta(104, "1", 1961, "1961-12-01", data_publicacao="1961-12-05")
-        after_last = self._meta(105, "9999", 2029, "2029-01-01", data_publicacao="2029-01-02")
+        invalid_date = self._meta(
+            103, "5562", 2024, "2024-02-30", data_publicacao="2024-03-01"
+        )
+        before_first = self._meta(
+            104, "1", 1961, "1961-12-01", data_publicacao="1961-12-05"
+        )
+        after_last = self._meta(
+            105, "9999", 2029, "2029-01-01", data_publicacao="2029-01-02"
+        )
 
         agg = compute_legislature_aggregates(
             [cross_year, missing_date, invalid_date, before_first, after_last],
@@ -248,7 +184,9 @@ class TestLegislatureRankings(unittest.TestCase):
         self.assertEqual(by_num[15]["normas_catalogo"], 1)
         self.assertEqual(by_num[15]["normas_com_texto"], 1)
         self.assertEqual(by_num[16]["normas_catalogo"], 0)
-        self.assertEqual(agg["periodo_nao_identificado"]["rotulo"], "Período não identificado")
+        self.assertEqual(
+            agg["periodo_nao_identificado"]["rotulo"], "Período não identificado"
+        )
         self.assertEqual(agg["periodo_nao_identificado"]["normas_catalogo"], 4)
         self.assertEqual(agg["periodo_nao_identificado"]["normas_com_texto"], 1)
         self.assertEqual(agg["reconciliacao"]["normas_catalogo_total"], 5)
@@ -264,11 +202,17 @@ class TestLegislatureRankings(unittest.TestCase):
             urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2025-01-18;5553",
             url_norma="https://sapl.marechalcandidorondon.pr.leg.br/norma/11292",
         )
-        lo_2025 = self._meta(11300, "5600", 2025, "2025-06-10", data_publicacao="2025-06-11")
+        lo_2025 = self._meta(
+            11300, "5600", 2025, "2025-06-10", data_publicacao="2025-06-11"
+        )
 
         achados, summary = analyze_corpus(
             [lo_5553, lo_2025],
-            {lo_5553.urn: parse_norma_text("Art. 1º Fica autorizado.\n", norma_data=lo_5553.data)},
+            {
+                lo_5553.urn: parse_norma_text(
+                    "Art. 1º Fica autorizado.\n", norma_data=lo_5553.data
+                )
+            },
             usable_text_source_ids={11292},
         )
 
@@ -303,9 +247,15 @@ class TestLegislatureRankings(unittest.TestCase):
         self.assertEqual(by_num[16]["achados"], 0)
         self.assertTrue(by_num[16]["em_andamento"])
 
-    def test_duplicate_urns_multiple_findings_zero_denominators_and_reconciliation(self) -> None:
-        dup_urn = "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2022-05-10;400"
-        amb_urn = "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2023-05-10;401"
+    def test_duplicate_urns_multiple_findings_zero_denominators_and_reconciliation(
+        self,
+    ) -> None:
+        dup_urn = (
+            "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2022-05-10;400"
+        )
+        amb_urn = (
+            "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2023-05-10;401"
+        )
         n_dup_a = self._meta(
             2001,
             "400",
@@ -387,8 +337,12 @@ class TestLegislatureRankings(unittest.TestCase):
 
         # Shared resolver handles both NormaMeta and dict catalog inputs
         catalog_dicts = [asdict(m) for m in catalog]
-        self.assertEqual(resolve_origin_law_ids(achados, catalog), [2002, 2002, 2006, None])
-        self.assertEqual(resolve_origin_law_ids(achados, catalog_dicts), [2002, 2002, 2006, None])
+        self.assertEqual(
+            resolve_origin_law_ids(achados, catalog), [2002, 2002, 2006, None]
+        )
+        self.assertEqual(
+            resolve_origin_law_ids(achados, catalog_dicts), [2002, 2002, 2006, None]
+        )
 
         # Only source_id 2002 and 2005 have usable analysis text (not 2001 despite same URN)
         agg = compute_legislature_aggregates(
@@ -420,8 +374,12 @@ class TestLegislatureRankings(unittest.TestCase):
 
         # Every bucket's category and certainty maps sum to its achados count
         for bucket_row in [*agg["legislaturas"], unid_bucket]:
-            self.assertEqual(sum(bucket_row["por_categoria"].values()), bucket_row["achados"])
-            self.assertEqual(sum(bucket_row["por_grau"].values()), bucket_row["achados"])
+            self.assertEqual(
+                sum(bucket_row["por_categoria"].values()), bucket_row["achados"]
+            )
+            self.assertEqual(
+                sum(bucket_row["por_grau"].values()), bucket_row["achados"]
+            )
 
         # Target norm n_term16 was never credited with origin findings
         self.assertEqual(by_num[16]["normas_catalogo"], 1)
@@ -457,23 +415,49 @@ class TestLegislatureRankings(unittest.TestCase):
         )
 
     def test_mayor_intervals_split_legislatures_dedup_and_backfill(self) -> None:
-        self.assertTrue(PREFEITURA_PREFEITOS_SOURCE_URL.startswith("https://www.mcr.pr.gov.br/"))
+        self.assertTrue(
+            PREFEITURA_PREFEITOS_SOURCE_URL.startswith("https://www.mcr.pr.gov.br/")
+        )
         validate_prefeitos(OFFICIAL_PREFEITOS)
         with self.assertRaises(ValueError):
             validate_prefeitos([])
         with self.assertRaises(ValueError):
-            validate_prefeitos([PrefeitoMandato("", "2021-01-01", "2024-12-31", "eleito", ("prefeitura",))])
-        with self.assertRaises(ValueError):
-            validate_prefeitos([PrefeitoMandato("A", "2024-12-31", "2021-01-01", "eleito", ("prefeitura",))])
-        with self.assertRaises(ValueError):
-            validate_prefeitos([PrefeitoMandato("A", "2024-02-30", "2024-12-31", "eleito", ("prefeitura",))])
-        with self.assertRaises(ValueError):
-            validate_prefeitos([PrefeitoMandato("A", "2021-01-01", "2024-12-31", "eleito", ())])
+            validate_prefeitos(
+                [
+                    PrefeitoMandato(
+                        "", "2021-01-01", "2024-12-31", "eleito", ("prefeitura",)
+                    )
+                ]
+            )
         with self.assertRaises(ValueError):
             validate_prefeitos(
                 [
-                    PrefeitoMandato("A", "2021-01-01", "2024-12-31", "eleito", ("prefeitura",)),
-                    PrefeitoMandato("B", "2024-12-31", "2028-12-31", "eleito", ("prefeitura",)),
+                    PrefeitoMandato(
+                        "A", "2024-12-31", "2021-01-01", "eleito", ("prefeitura",)
+                    )
+                ]
+            )
+        with self.assertRaises(ValueError):
+            validate_prefeitos(
+                [
+                    PrefeitoMandato(
+                        "A", "2024-02-30", "2024-12-31", "eleito", ("prefeitura",)
+                    )
+                ]
+            )
+        with self.assertRaises(ValueError):
+            validate_prefeitos(
+                [PrefeitoMandato("A", "2021-01-01", "2024-12-31", "eleito", ())]
+            )
+        with self.assertRaises(ValueError):
+            validate_prefeitos(
+                [
+                    PrefeitoMandato(
+                        "A", "2021-01-01", "2024-12-31", "eleito", ("prefeitura",)
+                    ),
+                    PrefeitoMandato(
+                        "B", "2024-12-31", "2028-12-31", "eleito", ("prefeitura",)
+                    ),
                 ]
             )
 
@@ -547,7 +531,9 @@ class TestLegislatureRankings(unittest.TestCase):
             ],
         }
         backfilled = backfill_legislature_mayors(old_persisted)
-        self.assertEqual(backfilled["fonte_prefeitos"]["url"], PREFEITURA_PREFEITOS_SOURCE_URL)
+        self.assertEqual(
+            backfilled["fonte_prefeitos"]["url"], PREFEITURA_PREFEITOS_SOURCE_URL
+        )
         self.assertEqual(backfilled["legislaturas"][0]["prefeitos"], ["Marcio Rauber"])
         self.assertEqual(backfilled["legislaturas"][0]["achados"], 77)
         self.assertEqual(
@@ -559,7 +545,9 @@ class TestLegislatureRankings(unittest.TestCase):
         # Original dict was not mutated
         self.assertNotIn("prefeitos", old_persisted["legislaturas"][0])
 
-    def test_dashboard_legislature_panel_rendering_a11y_mobile_and_legacy_resumo(self) -> None:
+    def test_dashboard_legislature_panel_rendering_a11y_mobile_and_legacy_resumo(
+        self,
+    ) -> None:
         # Build fixture spanning 5 terms with distinct denominators and ties + 1 unidentified norm
         n12 = self._meta(301, "100", 2010, "2010-05-01")
         n13a = self._meta(302, "200", 2014, "2014-05-01")
@@ -613,22 +601,54 @@ class TestLegislatureRankings(unittest.TestCase):
             styles_css = site["styles_css"]
 
             # Persisted in resumo.json
-            persisted_resumo = json.loads((out_dir / "resumo.json").read_text(encoding="utf-8"))
+            persisted_resumo = json.loads(
+                (out_dir / "resumo.json").read_text(encoding="utf-8")
+            )
             self.assertIn("achados_por_legislatura", persisted_resumo)
             by_num = {
                 row["numero"]: row
                 for row in persisted_resumo["achados_por_legislatura"]["legislaturas"]
             }
-            self.assertEqual((by_num[15]["achados"], by_num[15]["normas_catalogo"], by_num[15]["achados_por_100_normas"]), (2, 4, 50.0))
-            self.assertEqual((by_num[16]["achados"], by_num[16]["normas_catalogo"], by_num[16]["achados_por_100_normas"]), (1, 1, 100.0))
-            self.assertEqual((by_num[14]["achados"], by_num[14]["normas_catalogo"], by_num[14]["achados_por_100_normas"]), (1, 1, 100.0))
-            self.assertEqual((by_num[13]["achados"], by_num[13]["normas_catalogo"], by_num[13]["achados_por_100_normas"]), (1, 2, 50.0))
+            self.assertEqual(
+                (
+                    by_num[15]["achados"],
+                    by_num[15]["normas_catalogo"],
+                    by_num[15]["achados_por_100_normas"],
+                ),
+                (2, 4, 50.0),
+            )
+            self.assertEqual(
+                (
+                    by_num[16]["achados"],
+                    by_num[16]["normas_catalogo"],
+                    by_num[16]["achados_por_100_normas"],
+                ),
+                (1, 1, 100.0),
+            )
+            self.assertEqual(
+                (
+                    by_num[14]["achados"],
+                    by_num[14]["normas_catalogo"],
+                    by_num[14]["achados_por_100_normas"],
+                ),
+                (1, 1, 100.0),
+            )
+            self.assertEqual(
+                (
+                    by_num[13]["achados"],
+                    by_num[13]["normas_catalogo"],
+                    by_num[13]["achados_por_100_normas"],
+                ),
+                (1, 2, 50.0),
+            )
 
             # Audit panel placement: after .charts-grid inside #view-audit; 4-tab nav
             html_norm = _normalize_html_ws(html)
             charts_idx = html_norm.index('<section class="charts-grid">')
             leg_idx = html_norm.index('<section class="panel" id="legislature-panel"')
-            findings_idx = html_norm.index('<section class="panel" id="audit-findings-panel">')
+            findings_idx = html_norm.index(
+                '<section class="panel" id="audit-findings-panel">'
+            )
             self.assertLess(charts_idx, leg_idx)
             self.assertLess(leg_idx, findings_idx)
             self.assertEqual(len(re.findall(r'class="nav-link(?:\s|")', html)), 4)
@@ -666,10 +686,19 @@ class TestLegislatureRankings(unittest.TestCase):
             self.assertIn(".legislature-chart", styles_css)
             self.assertIn(".legislature-bar-link", styles_css)
             self.assertIn(".legislature-bar-meta", styles_css)
-            self.assertRegex(styles_css, r"#legislature-panel\[hidden\],\s*#home-legislature-panel\[hidden\]\s*\{\s*display:\s*none;\s*\}")
+            self.assertRegex(
+                styles_css,
+                r"#legislature-panel\[hidden\],\s*#home-legislature-panel\[hidden\]\s*\{\s*display:\s*none;\s*\}",
+            )
             self.assertNotIn("box-shadow", styles_css)
-            self.assertIn('target="_blank" rel="noopener noreferrer">SAPL (legislaturas oficiais)</a>', site["app_js"])
-            self.assertIn('target="_blank" rel="noopener noreferrer">Prefeitura (galeria de prefeitos)</a>', site["app_js"])
+            self.assertIn(
+                'target="_blank" rel="noopener noreferrer">SAPL (legislaturas oficiais)</a>',
+                site["app_js"],
+            )
+            self.assertIn(
+                'target="_blank" rel="noopener noreferrer">Prefeitura (galeria de prefeitos)</a>',
+                site["app_js"],
+            )
             self.assertNotIn("SAPL (legislaturas oficiais) ↗", site["app_js"])
             self.assertNotIn("Prefeitura (galeria de prefeitos) ↗", site["app_js"])
             self.assertRegex(
@@ -686,7 +715,9 @@ class TestLegislatureRankings(unittest.TestCase):
             )
             legacy_resumo = dict(persisted_resumo)
             legacy_resumo.pop("achados_por_legislatura", None)
-            (legacy_out / "resumo.json").write_text(json.dumps(legacy_resumo), encoding="utf-8")
+            (legacy_out / "resumo.json").write_text(
+                json.dumps(legacy_resumo), encoding="utf-8"
+            )
             legacy_html_path = root / "docs_legacy" / "index.html"
             generate_site(legacy_out, legacy_html_path)
             legacy_embedded = _load_generated_site(legacy_html_path)["payload"]
@@ -766,7 +797,9 @@ class TestLegislatureRankings(unittest.TestCase):
                 (out_dir / "achados.json").read_text(encoding="utf-8"),
                 encoding="utf-8",
             )
-            old_persisted_resumo = json.loads((out_dir / "resumo.json").read_text(encoding="utf-8"))
+            old_persisted_resumo = json.loads(
+                (out_dir / "resumo.json").read_text(encoding="utf-8")
+            )
             old_leg = old_persisted_resumo["achados_por_legislatura"]
             old_leg.pop("fonte_prefeitos", None)
             for row in old_leg["legislaturas"]:
@@ -777,9 +810,15 @@ class TestLegislatureRankings(unittest.TestCase):
                 json.dumps(old_persisted_resumo), encoding="utf-8"
             )
             old_persisted_html_path = root / "docs_old_persisted" / "index.html"
-            generate_site(old_persisted_out, old_persisted_html_path, data_dir=conflict_data_dir)
-            old_persisted_embedded = _load_generated_site(old_persisted_html_path)["payload"]
-            old_embedded_leg = old_persisted_embedded["resumo"]["achados_por_legislatura"]
+            generate_site(
+                old_persisted_out, old_persisted_html_path, data_dir=conflict_data_dir
+            )
+            old_persisted_embedded = _load_generated_site(old_persisted_html_path)[
+                "payload"
+            ]
+            old_embedded_leg = old_persisted_embedded["resumo"][
+                "achados_por_legislatura"
+            ]
             self.assertEqual(
                 old_embedded_leg["fonte_prefeitos"]["url"],
                 PREFEITURA_PREFEITOS_SOURCE_URL,
@@ -797,12 +836,18 @@ class TestLegislatureRankings(unittest.TestCase):
             zero_out = root / "resultados_zero"
             zero_out.mkdir(parents=True)
             (zero_out / "achados.json").write_text("[]", encoding="utf-8")
-            zero_resumo = json.loads((out_dir / "resumo.json").read_text(encoding="utf-8"))
+            zero_resumo = json.loads(
+                (out_dir / "resumo.json").read_text(encoding="utf-8")
+            )
             zero_resumo["total_achados"] = 0
             for row in zero_resumo["achados_por_legislatura"]["legislaturas"]:
                 row["achados"] = 0
-                row["achados_por_100_normas"] = 0.0 if row["normas_catalogo"] > 0 else None
-            (zero_out / "resumo.json").write_text(json.dumps(zero_resumo), encoding="utf-8")
+                row["achados_por_100_normas"] = (
+                    0.0 if row["normas_catalogo"] > 0 else None
+                )
+            (zero_out / "resumo.json").write_text(
+                json.dumps(zero_resumo), encoding="utf-8"
+            )
             zero_html_path = root / "docs_zero" / "index.html"
             generate_site(zero_out, zero_html_path)
 
@@ -1015,9 +1060,13 @@ assert.ok(fallbackAuditItems[1].includes("Marcio Rauber"), fallbackAuditItems[1]
                     encoding="utf-8",
                 )
                 res = subprocess.run([node, str(probe)], capture_output=True, text=True)
-                self.assertEqual(res.returncode, 0, f"node probe failed:\n{res.stdout}\n{res.stderr}")
+                self.assertEqual(
+                    res.returncode, 0, f"node probe failed:\n{res.stdout}\n{res.stderr}"
+                )
 
-    def test_split_auditoria_achados_donuts_legislature_filter_and_routing(self) -> None:
+    def test_split_auditoria_achados_donuts_legislature_filter_and_routing(
+        self,
+    ) -> None:
         node = shutil.which("node")
         if not node:
             self.skipTest("node not installed")
@@ -1065,7 +1114,9 @@ assert.ok(fallbackAuditItems[1].includes("Marcio Rauber"), fallbackAuditItems[1]
                 },
             ]
             urn_by_sid = {law["source_id"]: law["urn"] for law in laws}
-            (catalog_dir / "catalog.json").write_text(json.dumps(laws), encoding="utf-8")
+            (catalog_dir / "catalog.json").write_text(
+                json.dumps(laws), encoding="utf-8"
+            )
 
             def build_site(
                 name: str,
@@ -1076,8 +1127,12 @@ assert.ok(fallbackAuditItems[1].includes("Marcio Rauber"), fallbackAuditItems[1]
                 out_res = root / f"res_{name}"
                 out_docs = root / f"docs_{name}"
                 out_res.mkdir(parents=True, exist_ok=True)
-                (out_res / "achados.json").write_text(json.dumps(achados), encoding="utf-8")
-                (out_res / "resumo.json").write_text(json.dumps(resumo), encoding="utf-8")
+                (out_res / "achados.json").write_text(
+                    json.dumps(achados), encoding="utf-8"
+                )
+                (out_res / "resumo.json").write_text(
+                    json.dumps(resumo), encoding="utf-8"
+                )
                 generate_site(
                     out_res,
                     out_docs / "index.html",
@@ -1225,7 +1280,12 @@ assert.ok(fallbackAuditItems[1].includes("Marcio Rauber"), fallbackAuditItems[1]
                 "total_achados": len(achados_18),
                 "por_categoria": dict(eighteen_counts),
                 "por_extracao": {"verificada_no_kernel": len(achados_18)},
-                "extracao": {"cached_none": 10, "none": 0, "no_pdf": 10, "placeholder": 0},
+                "extracao": {
+                    "cached_none": 10,
+                    "none": 0,
+                    "no_pdf": 10,
+                    "placeholder": 0,
+                },
             }
             html_18 = build_site("eighteen", achados_18, resumo_18)
 
@@ -1265,9 +1325,16 @@ assert.ok(fallbackAuditItems[1].includes("Marcio Rauber"), fallbackAuditItems[1]
                 "total_achados": len(achados_18_swapped),
                 "por_categoria": dict(swapped_counts),
                 "por_extracao": {"verificada_no_kernel": len(achados_18_swapped)},
-                "extracao": {"cached_none": 10, "none": 0, "no_pdf": 10, "placeholder": 0},
+                "extracao": {
+                    "cached_none": 10,
+                    "none": 0,
+                    "no_pdf": 10,
+                    "placeholder": 0,
+                },
             }
-            html_18_swapped = build_site("eighteen_swapped", achados_18_swapped, resumo_18_swapped)
+            html_18_swapped = build_site(
+                "eighteen_swapped", achados_18_swapped, resumo_18_swapped
+            )
 
             probe = root / "probe_split.mjs"
             probe.write_text(
@@ -1993,9 +2060,13 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
                 encoding="utf-8",
             )
             res = subprocess.run([node, str(probe)], capture_output=True, text=True)
-            self.assertEqual(res.returncode, 0, f"node probe failed:\n{res.stdout}\n{res.stderr}")
+            self.assertEqual(
+                res.returncode, 0, f"node probe failed:\n{res.stdout}\n{res.stderr}"
+            )
 
-    def test_legislature_drilldown_matches_aggregate_and_excludes_unidentified_year_rows(self) -> None:
+    def test_legislature_drilldown_matches_aggregate_and_excludes_unidentified_year_rows(
+        self,
+    ) -> None:
         node = shutil.which("node")
         if not node:
             self.skipTest("node not installed")
@@ -2228,7 +2299,9 @@ assert.deepEqual(reachedIds, ["MCR-2022-VALID"]);
                 encoding="utf-8",
             )
             res = subprocess.run([node, str(probe)], capture_output=True, text=True)
-            self.assertEqual(res.returncode, 0, f"node probe failed:\n{res.stdout}\n{res.stderr}")
+            self.assertEqual(
+                res.returncode, 0, f"node probe failed:\n{res.stdout}\n{res.stderr}"
+            )
 
     def test_extraction_donut_cache_hit_blank_url_and_skip_download_label(self) -> None:
         node = shutil.which("node")
@@ -2289,7 +2362,9 @@ assert.deepEqual(reachedIds, ["MCR-2022-VALID"]);
                 ),
             ]
             save_catalog(catalog, data_dir / "catalog.json")
-            (txt_dir / "3001.txt").write_text("Art. 1º Lei com texto em cache.", encoding="utf-8")
+            (txt_dir / "3001.txt").write_text(
+                "Art. 1º Lei com texto em cache.", encoding="utf-8"
+            )
 
             parsed_by_urn, usable_ids, counts = extract_corpus_texts(
                 catalog,
@@ -2307,7 +2382,9 @@ assert.deepEqual(reachedIds, ["MCR-2022-VALID"]);
             self.assertEqual(counts["no_pdf_sem_url"], 1)
             self.assertIs(counts["skip_download"], True)
 
-            def render_site(name: str, extracao: dict, *, site_data_dir: Path | None = data_dir) -> Path:
+            def render_site(
+                name: str, extracao: dict, *, site_data_dir: Path | None = data_dir
+            ) -> Path:
                 res_dir = root / f"res_{name}"
                 res_dir.mkdir(parents=True)
                 out_html = root / f"site_{name}" / "index.html"
@@ -2320,18 +2397,28 @@ assert.deepEqual(reachedIds, ["MCR-2022-VALID"]);
                     "extracao": extracao,
                 }
                 (res_dir / "achados.json").write_text("[]", encoding="utf-8")
-                (res_dir / "resumo.json").write_text(json.dumps(resumo), encoding="utf-8")
+                (res_dir / "resumo.json").write_text(
+                    json.dumps(resumo), encoding="utf-8"
+                )
                 generate_site(res_dir, out_html, data_dir=site_data_dir)
                 return out_html
 
             html_fresh = render_site("fresh", counts)
-            legacy_counts = {k: v for k, v in counts.items() if k not in {"no_pdf_sem_url", "skip_download"}}
+            legacy_counts = {
+                k: v
+                for k, v in counts.items()
+                if k not in {"no_pdf_sem_url", "skip_download"}
+            }
             empty_data_dir = root / "empty_data"
             empty_data_dir.mkdir(parents=True)
-            html_legacy_no_catalog = render_site("legacy_no_cat", legacy_counts, site_data_dir=empty_data_dir)
+            html_legacy_no_catalog = render_site(
+                "legacy_no_cat", legacy_counts, site_data_dir=empty_data_dir
+            )
             # Mutate local cache after analysis (delete cached txt for blank-URL law 3001)
             (txt_dir / "3001.txt").unlink()
-            html_legacy_changed_cache = render_site("legacy_changed_cache", legacy_counts, site_data_dir=data_dir)
+            html_legacy_changed_cache = render_site(
+                "legacy_changed_cache", legacy_counts, site_data_dir=data_dir
+            )
 
             probe = root / "probe_ext_cache.mjs"
             probe.write_text(
@@ -2442,7 +2529,9 @@ for (const htmlPath of [{json.dumps(str(html_legacy_no_catalog))}, {json.dumps(s
                 encoding="utf-8",
             )
             res = subprocess.run([node, str(probe)], capture_output=True, text=True)
-            self.assertEqual(res.returncode, 0, f"node probe failed:\n{res.stdout}\n{res.stderr}")
+            self.assertEqual(
+                res.returncode, 0, f"node probe failed:\n{res.stdout}\n{res.stderr}"
+            )
 
 
 if __name__ == "__main__":

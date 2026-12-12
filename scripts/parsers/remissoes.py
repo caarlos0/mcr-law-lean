@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import date
 import re
+from datetime import date
 from typing import TYPE_CHECKING
 
 from scripts.desig import (
@@ -62,7 +62,9 @@ _ACAO_PAR_NUM_RE = re.compile(
     r"(?:§|par[áa]grafo)\s*(\d{1,3})(?:\s*[º°o])?(?:\s*-\s*([A-Z]))?\b",
     re.IGNORECASE,
 )
-_ACAO_INCISO_RE = re.compile(r"\binciso\s+([IVXLCDMl|]+)(?:\s*-\s*([A-Z]))?\b", re.IGNORECASE)
+_ACAO_INCISO_RE = re.compile(
+    r"\binciso\s+([IVXLCDMl|]+)(?:\s*-\s*([A-Z]))?\b", re.IGNORECASE
+)
 _ACAO_ALINEA_RE = re.compile(r'\bal[íi]nea\s+["“\']?([a-z])["”\']?\)?\b', re.IGNORECASE)
 _ACAO_ITEM_RE = re.compile(r"\bitem\s+(\d+)(?:\s*-\s*([A-Z]))?\b", re.IGNORECASE)
 
@@ -80,7 +82,13 @@ _ORDINAL_DIV_MAP = {
 }
 
 _ACAO_DIV_PARTS = (
-    ("livro", re.compile(r"\blivro\s+(primeiro|segundo|terceiro|quarto|quinto|sexto|s[eé]timo|oitavo|nono|d[eé]cimo|[IVXLCDMl|]+|\d+)\b", re.IGNORECASE)),
+    (
+        "livro",
+        re.compile(
+            r"\blivro\s+(primeiro|segundo|terceiro|quarto|quinto|sexto|s[eé]timo|oitavo|nono|d[eé]cimo|[IVXLCDMl|]+|\d+)\b",
+            re.IGNORECASE,
+        ),
+    ),
     ("titulo", re.compile(r"\bt[íi]tulo\s+([IVXLCDMl|]+|\d+)\b", re.IGNORECASE)),
     ("capitulo", re.compile(r"\bcap[íi]tulo\s+([IVXLCDMl|]+|\d+)\b", re.IGNORECASE)),
     ("secao", re.compile(r"\bse[çc][ãa]o\s+([IVXLCDMl|]+|\d+)\b", re.IGNORECASE)),
@@ -114,12 +122,16 @@ _VIGENCIA_NA_PUB_RE = re.compile(
 )
 
 _RE_QUOTED_BLOCK = re.compile(r'"[^"\n]{4,}"|“[^”\n]{4,}”|^\s*["“][^\n]*', re.MULTILINE)
-_RE_ALINEA_QUOTE = re.compile(r'al[íi]nea\s+["\'“‘][a-z](?:\s*-\s*[A-Z])?["\'”’]', re.IGNORECASE)
+_RE_ALINEA_QUOTE = re.compile(
+    r'al[íi]nea\s+["\'“‘][a-z](?:\s*-\s*[A-Z])?["\'”’]', re.IGNORECASE
+)
 _RE_REM_DISP_EDITORIAL = re.compile(
     r"\(\s*(?:reda[çc][ãa]o\s+dada|acrescid[oa]|inclu[íi]d[oa]|alterad[oa]|revogad[oa]|suprimid[oa]|vetad[oa]|vide)\b",
     re.IGNORECASE,
 )
-_RE_REM_DISP_EXT_JURIS = re.compile(r"\b(?:federal|estadual|nacional|constitui[çc][ãa]o|org[âa]nica)\b", re.IGNORECASE)
+_RE_REM_DISP_EXT_JURIS = re.compile(
+    r"\b(?:federal|estadual|nacional|constitui[çc][ãa]o|org[âa]nica)\b", re.IGNORECASE
+)
 _RE_REM_DISP_POST_BAD = re.compile(
     r"^\s*(?:federal|estadual|nacional|org[âa]nica|e\s+(?:art|§|inciso|al[íi]nea|\d)|a\s+\d"
     r"|,\s*(?:§|par[áa]grafo|inciso|al[íi]nea|item|caput)\b)",
@@ -277,9 +289,14 @@ def _extract_vigencia_clause(
     art_norm = re.sub(r"\s+", " ", art_window).strip()
     if ";" in clause_norm:
         return "", None, None, None
-    if _VIGENCIA_QUALIFIER_RE.search(clause_norm) or _VIGENCIA_QUALIFIER_RE.search(art_norm):
+    if _VIGENCIA_QUALIFIER_RE.search(clause_norm) or _VIGENCIA_QUALIFIER_RE.search(
+        art_norm
+    ):
         return "", None, None, None
-    if len(re.findall(r"\bentra(?:r[áa])?\s+em\s+vigor\b", art_norm, re.IGNORECASE)) > 1:
+    if (
+        len(re.findall(r"\bentra(?:r[áa])?\s+em\s+vigor\b", art_norm, re.IGNORECASE))
+        > 1
+    ):
         return "", None, None, None
 
     span = _make_span(full_text, line_starts, m.start(), tail_end)
@@ -324,8 +341,8 @@ def _extract_acoes_dispositivo(
 ) -> list[ParsedAcaoDispositivo]:
     """Extract operative device-level amendment/repeal clauses from enacting text."""
     from scripts.parse_norma import (
-        ParsedAcaoDispositivo,
         RE_ARTIGO_HEAD,
+        ParsedAcaoDispositivo,
         _make_span,
         _norm_num,
         _norm_tipo,
@@ -341,7 +358,12 @@ def _extract_acoes_dispositivo(
     for m in _ACAO_TARGET_LAW_RE.finditer(body_text, enacting_start):
         pre25 = body_text[max(enacting_start, m.start() - 25) : m.start()].lower()
         post25 = body_text[m.end() : min(len(body_text), m.end() + 25)].lower()
-        if "federal" in pre25 or "estadual" in pre25 or "federal" in post25 or "estadual" in post25:
+        if (
+            "federal" in pre25
+            or "estadual" in pre25
+            or "federal" in post25
+            or "estadual" in post25
+        ):
             continue
         if _ACAO_PASSIVE_PRE_RE.search(pre25):
             continue
@@ -420,7 +442,9 @@ def _extract_acoes_dispositivo(
     return results
 
 
-def _clause_bounds(articles_text: str, seg_start: int, seg_end: int, abs_start: int, abs_end: int) -> tuple[int, int]:
+def _clause_bounds(
+    articles_text: str, seg_start: int, seg_end: int, abs_start: int, abs_end: int
+) -> tuple[int, int]:
     c_start = seg_start
     for pos in range(abs_start - 1, seg_start - 1, -1):
         ch = articles_text[pos]
@@ -429,7 +453,12 @@ def _clause_bounds(articles_text: str, seg_start: int, seg_end: int, abs_start: 
             break
         if ch == "." and pos + 1 < abs_start and articles_text[pos + 1].isspace():
             before = articles_text[max(seg_start, pos - 6) : pos].lower()
-            if not (before.endswith("art") or before.endswith("n") or before.endswith("no") or before[-1:].isdigit()):
+            if not (
+                before.endswith("art")
+                or before.endswith("n")
+                or before.endswith("no")
+                or before[-1:].isdigit()
+            ):
                 c_start = pos + 1
                 break
     c_end = seg_end
@@ -440,7 +469,12 @@ def _clause_bounds(articles_text: str, seg_start: int, seg_end: int, abs_start: 
             break
         if ch == "." and (pos + 1 == seg_end or articles_text[pos + 1].isspace()):
             before = articles_text[max(abs_end, pos - 6) : pos].lower()
-            if not (before.endswith("art") or before.endswith("n") or before.endswith("no") or before[-1:].isdigit()):
+            if not (
+                before.endswith("art")
+                or before.endswith("n")
+                or before.endswith("no")
+                or before[-1:].isdigit()
+            ):
                 c_end = pos + 1
                 break
     return c_start, c_end
@@ -456,10 +490,10 @@ def _harvest_remissoes_dispositivo(
     repeal_spans: list[tuple[int, int]],
 ) -> None:
     from scripts.parse_norma import (
-        ParsedRemissaoDispositivo,
-        RE_REMISSAO_DISPOSITIVO,
         _RE_REM_DISP_CLAUSE_EXCL,
         _RE_REM_DISP_PREFIX_SELECTOR,
+        RE_REMISSAO_DISPOSITIVO,
+        ParsedRemissaoDispositivo,
         _make_span,
         _norm_num,
         _norm_tipo,
@@ -471,12 +505,18 @@ def _harvest_remissoes_dispositivo(
         seg = articles_text[seg_start:seg_end]
         if not seg:
             continue
-        quoted_ranges = [(seg_start + qm.start(), seg_start + qm.end()) for qm in _RE_QUOTED_BLOCK.finditer(seg)]
+        quoted_ranges = [
+            (seg_start + qm.start(), seg_start + qm.end())
+            for qm in _RE_QUOTED_BLOCK.finditer(seg)
+        ]
         for m in RE_REMISSAO_DISPOSITIVO.finditer(seg):
             abs_start = seg_start + m.start()
             abs_end = seg_start + m.end()
 
-            if abs_start > 0 and (articles_text[abs_start - 1].isalnum() or articles_text[abs_start - 1] == "§"):
+            if abs_start > 0 and (
+                articles_text[abs_start - 1].isalnum()
+                or articles_text[abs_start - 1] == "§"
+            ):
                 continue
             if abs_end < len(articles_text) and (
                 articles_text[abs_end].isalnum() or articles_text[abs_end] in "/-"
@@ -488,17 +528,23 @@ def _harvest_remissoes_dispositivo(
             if not line_before.strip():
                 continue
 
-            if any(qs <= abs_start < qe or qs < abs_end <= qe for qs, qe in quoted_ranges):
+            if any(
+                qs <= abs_start < qe or qs < abs_end <= qe for qs, qe in quoted_ranges
+            ):
                 continue
             cleaned_before = _RE_ALINEA_QUOTE.sub("", line_before)
-            if cleaned_before.count('"') % 2 == 1 or cleaned_before.count("“") > cleaned_before.count("”"):
+            if cleaned_before.count('"') % 2 == 1 or cleaned_before.count(
+                "“"
+            ) > cleaned_before.count("”"):
                 continue
 
             pre_win_start = max(seg_start, line_start, abs_start - 80)
             pre_ctx = articles_text[pre_win_start:abs_start]
             if _RE_REM_DISP_PREFIX_SELECTOR.search(pre_ctx):
                 continue
-            if re.search(r"(?:\bal[íi]nea|\binciso|\bpar[áa]grafo|§)\s*$", pre_ctx, re.IGNORECASE):
+            if re.search(
+                r"(?:\bal[íi]nea|\binciso|\bpar[áa]grafo|§)\s*$", pre_ctx, re.IGNORECASE
+            ):
                 continue
             if _RE_REM_DISP_EXT_JURIS.search(pre_ctx[-40:]):
                 continue
@@ -514,9 +560,18 @@ def _harvest_remissoes_dispositivo(
             has_caput = bool(m.group(5))
             par_pre_num, par_pre_suf, par_pre_unico = m.group(6), m.group(7), m.group(8)
             art_num, art_suf = m.group(9), m.group(10)
-            par_post_num, par_post_suf, par_post_unico = m.group(11), m.group(12), m.group(13)
+            par_post_num, par_post_suf, par_post_unico = (
+                m.group(11),
+                m.group(12),
+                m.group(13),
+            )
             self_ref = m.group(14)
-            law_tipo, law_num, law_y1, law_y2 = m.group(15), m.group(16), m.group(17), m.group(18)
+            law_tipo, law_num, law_y1, law_y2 = (
+                m.group(15),
+                m.group(16),
+                m.group(17),
+                m.group(18),
+            )
 
             if ali_letter and not inc_rom:
                 continue
@@ -551,7 +606,9 @@ def _harvest_remissoes_dispositivo(
                     continue
                 ali_desig = ali_val
 
-            c_start, c_end = _clause_bounds(articles_text, seg_start, seg_end, abs_start, abs_end)
+            c_start, c_end = _clause_bounds(
+                articles_text, seg_start, seg_end, abs_start, abs_end
+            )
             clause_ctx = articles_text[c_start:c_end]
             if any(s <= abs_start < e or s < abs_end <= e for s, e in repeal_spans):
                 continue

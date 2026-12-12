@@ -17,14 +17,18 @@ def _validate_anexo_normativo_ausente(
     item: dict, payload: dict, evidencias: list[dict], item_id: str
 ) -> None:
     if len(evidencias) != 2:
-        raise ValueError(f"Verified claim {item_id} expected 2 evidences, got {len(evidencias)}")
+        raise ValueError(
+            f"Verified claim {item_id} expected 2 evidences, got {len(evidencias)}"
+        )
     ev_ref = _find_unique_ev(evidencias, "referencia_anexo", item_id)
     ev_fecho = _find_unique_ev(evidencias, "fecho_norma", item_id)
     _check_ev_kind(ev_ref, "texto_extraido", "", item_id)
     _check_ev_kind(ev_fecho, "texto_extraido", "", item_id)
     _check_same_source(ev_ref, ev_fecho, True, item_id)
     if int(ev_ref["fim"]) > int(ev_fecho["fim"]):
-        raise ValueError(f"Verified claim {item_id} annex reference follows closing span")
+        raise ValueError(
+            f"Verified claim {item_id} annex reference follows closing span"
+        )
     anexo = str(payload.get("anexo", ""))
     refs = [str(x) for x in payload.get("anexos_referenciados", [])]
     presentes = [str(x) for x in payload.get("anexos_presentes", [])]
@@ -43,7 +47,12 @@ def _validate_anexo_normativo_ausente(
 
 
 def _render_verified_anexo_normativo_ausente(
-    lines: list[str], item: dict, thm: str, payload: dict, evidencias: list[dict], by_papel: dict[str, dict]
+    lines: list[str],
+    item: dict,
+    thm: str,
+    payload: dict,
+    evidencias: list[dict],
+    by_papel: dict[str, dict],
 ) -> None:
     ev_ref = _find_unique_ev(evidencias, "referencia_anexo", item["id"])
     ev_fecho = _find_unique_ev(evidencias, "fecho_norma", item["id"])

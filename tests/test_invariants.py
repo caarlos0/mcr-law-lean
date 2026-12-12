@@ -25,8 +25,12 @@ _FORBIDDEN_LEAN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 
 _BANNED_ARROW_GLYPHS = "↗→←↖↘↙⇒⇐➜➔➝➞➡"
 _BANNED_ARROW_RE = re.compile(f"[{re.escape(_BANNED_ARROW_GLYPHS)}]")
-_DECL_MODIFIERS = r"(?:(?:private|protected|noncomputable|partial|unsafe|local|scoped)\s+)*"
-_THEOREM_START_RE = re.compile(rf"^{_DECL_MODIFIERS}theorem\s+([A-Za-z_][A-Za-z0-9_']*)\b")
+_DECL_MODIFIERS = (
+    r"(?:(?:private|protected|noncomputable|partial|unsafe|local|scoped)\s+)*"
+)
+_THEOREM_START_RE = re.compile(
+    rf"^{_DECL_MODIFIERS}theorem\s+([A-Za-z_][A-Za-z0-9_']*)\b"
+)
 _TOPLEVEL_DECL_RE = re.compile(
     rf"^{_DECL_MODIFIERS}"
     r"(?:theorem|lemma|def|abbrev|structure|inductive|class|instance|axiom|example|namespace|end|section|import|open|variable|set_option)\b"
@@ -282,7 +286,10 @@ class TestLeanTrustworthinessInvariants(unittest.TestCase):
             ("axiom", "axiom fake : False"),
             ("admit", "theorem t : True := by admit"),
             ("admit", 'def msg : String := s!"{(show Nat from by admit)}"'),
-            ("admit", 'def msg2 : String := s!"prefix {(let _ := { a := "sorry" }; by admit)} suffix"'),
+            (
+                "admit",
+                'def msg2 : String := s!"prefix {(let _ := { a := "sorry" }; by admit)} suffix"',
+            ),
             ("native_decide", "theorem t : 1 = 1 := by native_decide"),
             ("@[implemented_by]", "@[implemented_by fastImpl] def f : Nat := 0"),
             ("@[extern]", '@[extern "c_fn"] opaque g : Nat -> Nat'),
@@ -346,21 +353,29 @@ protected theorem unchecked : True := by trivial
 end BrLaw.Achados.Mcr
 """
         protected_extracted = _extract_theorems(protected_shard)
-        self.assertEqual([name for _, name, _ in protected_extracted], ["conforming", "unchecked"])
+        self.assertEqual(
+            [name for _, name, _ in protected_extracted], ["conforming", "unchecked"]
+        )
         self.assertTrue(_is_valid_achados_proof(protected_extracted[0][2]))
         self.assertFalse(_is_valid_achados_proof(protected_extracted[1][2]))
 
 
 class TestLeanStdlibAndUmbrellaInvariants(unittest.TestCase):
     def test_lake_manifest_has_no_external_packages(self) -> None:
-        manifest = json.loads((REPO_ROOT / "lake-manifest.json").read_text(encoding="utf-8"))
+        manifest = json.loads(
+            (REPO_ROOT / "lake-manifest.json").read_text(encoding="utf-8")
+        )
         self.assertEqual(manifest.get("packages"), [])
 
     def test_lakefile_has_no_external_requires(self) -> None:
-        lakefile = tomllib.loads((REPO_ROOT / "lakefile.toml").read_text(encoding="utf-8"))
+        lakefile = tomllib.loads(
+            (REPO_ROOT / "lakefile.toml").read_text(encoding="utf-8")
+        )
         self.assertNotIn("require", lakefile)
 
-    def _assert_umbrella_imports_all_children(self, umbrella_rel: str, subdir_rel: str, prefix: str) -> None:
+    def _assert_umbrella_imports_all_children(
+        self, umbrella_rel: str, subdir_rel: str, prefix: str
+    ) -> None:
         umbrella_text = _strip_lean_comments_and_strings(
             (REPO_ROOT / umbrella_rel).read_text(encoding="utf-8")
         )
@@ -423,7 +438,10 @@ class TestLeanStdlibAndUmbrellaInvariants(unittest.TestCase):
             "verify_salto_recorte_strict",
             "violates_lrf_art21",
         ):
-            self.assertTrue(hasattr(gen_lean_mod, name), f"scripts.gen_lean missing re-export {name}")
+            self.assertTrue(
+                hasattr(gen_lean_mod, name),
+                f"scripts.gen_lean missing re-export {name}",
+            )
             self.assertIs(getattr(gen_lean_mod, name), getattr(analyze_mod, name))
 
 
@@ -452,14 +470,19 @@ class TestDocsAndUiInvariants(unittest.TestCase):
                 match = _BANNED_ARROW_RE.search(line)
                 if match:
                     rel = path.relative_to(REPO_ROOT)
-                    violations.append(f"{rel}:{lineno}: banned arrow glyph {match.group(0)!r}")
+                    violations.append(
+                        f"{rel}:{lineno}: banned arrow glyph {match.group(0)!r}"
+                    )
         readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
         for link in _markdown_link_arrow_hits(readme):
             violations.append(f"README.md: banned arrow glyph in link {link}")
         self.assertEqual(violations, [], "\n".join(violations))
 
     def test_branding_and_arrow_helpers_catch_violations(self) -> None:
-        self.assertEqual(_readme_has_brlaw_branding("See `BrLaw/Quorum.lean` and `BrLaw.Regras`."), [])
+        self.assertEqual(
+            _readme_has_brlaw_branding("See `BrLaw/Quorum.lean` and `BrLaw.Regras`."),
+            [],
+        )
         self.assertEqual(_readme_has_brlaw_branding("# BrLaw Dashboard"), ["BrLaw"])
         self.assertEqual(_markdown_link_arrow_hits("[SAPL](https://example.com)"), [])
         self.assertEqual(

@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from html.parser import HTMLParser
 import json
-from pathlib import Path
 import re
+from html.parser import HTMLParser
+from pathlib import Path
 
 from scripts.analyze import analyze_corpus
 from scripts.parse_norma import parse_norma_text
@@ -16,7 +16,9 @@ from scripts.urn import build_urn
 def _resolve_site_asset_path(out_html: Path, url: str) -> tuple[Path, str]:
     m = re.fullmatch(r"\./([^?#]+)\?v=([0-9a-f]{8})", url)
     if not m:
-        raise AssertionError(f"Expected relative versioned URL './<path>?v=<8hex>', got {url!r}")
+        raise AssertionError(
+            f"Expected relative versioned URL './<path>?v=<8hex>', got {url!r}"
+        )
     return out_html.parent / m.group(1), m.group(2)
 
 
@@ -45,7 +47,9 @@ def _load_generated_site(out_html: Path) -> dict:
         raise AssertionError("Missing site-assets JSON script in generated HTML")
     script_srcs = re.findall(r'<script\s+src="([^"]+)"></script>', html)
     if len(script_srcs) != 2:
-        raise AssertionError(f"Expected 2 external classic scripts (data.js, app.js), got {script_srcs!r}")
+        raise AssertionError(
+            f"Expected 2 external classic scripts (data.js, app.js), got {script_srcs!r}"
+        )
     css_url = css_m.group(1)
     data_url, app_url = script_srcs
 
@@ -95,7 +99,6 @@ def _extract_css_block(css: str, header_pattern: str) -> str | None:
             depth -= 1
         pos += 1
     return css[m.end() : pos - 1] if depth == 0 else None
-
 
 
 EXPECTED_CATEGORIES = {
@@ -191,24 +194,34 @@ def _run_fixture(
 ):
     catalog = [m for m, _ in entries]
     parsed = {m.urn: parse_norma_text(txt) for m, txt in entries}
-    return analyze_corpus(catalog, parsed, quorum_config=quorum_config, votacoes=votacoes)
+    return analyze_corpus(
+        catalog, parsed, quorum_config=quorum_config, votacoes=votacoes
+    )
 
 
 def _build_negative_control_cases() -> list[dict]:
     lc_target = _make_meta(10, "LC", "10", "2010-05-10", data_publicacao="2010-05-11")
     lc_rep1 = _make_meta(20, "LC", "20", "2015-03-01", data_publicacao="2015-03-02")
     lc_rep2 = _make_meta(30, "LC", "30", "2018-06-15", data_publicacao="2018-06-16")
-    lc_rep_same_day = _make_meta(31, "LC", "31", "2015-03-01", data_publicacao="2015-03-02")
+    lc_rep_same_day = _make_meta(
+        31, "LC", "31", "2015-03-01", data_publicacao="2015-03-02"
+    )
 
-    lc_well_parsed = _make_meta(40, "LC", "40", "2020-03-01", data_publicacao="2020-03-02")
+    lc_well_parsed = _make_meta(
+        40, "LC", "40", "2020-03-01", data_publicacao="2020-03-02"
+    )
     text_well_parsed = (
         "Art. 1º Primeira regra.\n"
         "Art. 2º Segunda regra.\n"
         "Art. 3º Esta lei entra em vigor na data de sua publicação.\n"
     )
 
-    lo_future_target = _make_meta(50, "LO", "5400", "2022-01-20", data_publicacao="2022-01-21")
-    lo_past_target = _make_meta(51, "LO", "4900", "2017-01-20", data_publicacao="2017-01-21")
+    lo_future_target = _make_meta(
+        50, "LO", "5400", "2022-01-20", data_publicacao="2022-01-21"
+    )
+    lo_past_target = _make_meta(
+        51, "LO", "4900", "2017-01-20", data_publicacao="2017-01-21"
+    )
 
     return [
         {
@@ -229,7 +242,10 @@ def _build_negative_control_cases() -> list[dict]:
                 [
                     (lc_target, "Art. 1º Norma base.\n"),
                     (lc_rep1, "Art. 1º Fica revogada a Lei Complementar nº 10/2010.\n"),
-                    (lc_rep_same_day, "Art. 1º Fica revogada a Lei Complementar nº 10/2010.\n"),
+                    (
+                        lc_rep_same_day,
+                        "Art. 1º Fica revogada a Lei Complementar nº 10/2010.\n",
+                    ),
                 ],
                 [
                     (lc_target, "Art. 1º Norma base.\n"),
@@ -243,7 +259,11 @@ def _build_negative_control_cases() -> list[dict]:
             "expect": {
                 "norma_origem": "LC 30/2018",
                 "norma_alvo": "LC 10/2010",
-                "payload_subset": {"primeira": 20150301, "segunda": 20180615, "base_data": "sancaoCatalogo"},
+                "payload_subset": {
+                    "primeira": 20150301,
+                    "segunda": 20180615,
+                    "base_data": "sancaoCatalogo",
+                },
             },
         },
         {
@@ -252,20 +272,26 @@ def _build_negative_control_cases() -> list[dict]:
             "lean_token": "BrLaw.Evidencia.PublicacaoAnteriorSancaoExtraidaConfere",
             "bad": [
                 (
-                    _make_meta(100, "LO", "100", "2018-06-15", data_publicacao="2018-06-10"),
+                    _make_meta(
+                        100, "LO", "100", "2018-06-15", data_publicacao="2018-06-10"
+                    ),
                     "Art. 1º Regra.\n",
                 )
             ],
             "clean": [
                 [
                     (
-                        _make_meta(100, "LO", "100", "2018-06-15", data_publicacao="2018-06-15"),
+                        _make_meta(
+                            100, "LO", "100", "2018-06-15", data_publicacao="2018-06-15"
+                        ),
                         "Art. 1º Regra.\n",
                     )
                 ],
                 [
                     (
-                        _make_meta(100, "LO", "100", "2018-06-15", data_publicacao=None),
+                        _make_meta(
+                            100, "LO", "100", "2018-06-15", data_publicacao=None
+                        ),
                         "Art. 1º Regra.\n",
                     )
                 ],
@@ -292,7 +318,9 @@ def _build_negative_control_cases() -> list[dict]:
             "clean": [
                 [
                     (
-                        _make_meta(105, "LO", "105", "2013-05-11", data_publicacao=None),
+                        _make_meta(
+                            105, "LO", "105", "2013-05-11", data_publicacao=None
+                        ),
                         (
                             "Art. 1º Regra.\n"
                             "Art. 2º Esta Lei entra em vigor no dia 1º de maio de 2013.\n"
@@ -302,7 +330,9 @@ def _build_negative_control_cases() -> list[dict]:
                 ],
                 [
                     (
-                        _make_meta(105, "LO", "105", "2016-02-18", data_publicacao=None),
+                        _make_meta(
+                            105, "LO", "105", "2016-02-18", data_publicacao=None
+                        ),
                         (
                             "Art. 1º Regra.\n"
                             "Art. 2º Esta Lei entra em vigor na data de sua publicação, "
@@ -313,7 +343,9 @@ def _build_negative_control_cases() -> list[dict]:
                 ],
                 [
                     (
-                        _make_meta(105, "LO", "105", "2016-02-18", data_publicacao=None),
+                        _make_meta(
+                            105, "LO", "105", "2016-02-18", data_publicacao=None
+                        ),
                         (
                             "Art. 1º Regra.\n"
                             "Art. 2º Esta Lei entrará em vigor em 1º de fevereiro de 2016, "
@@ -339,20 +371,26 @@ def _build_negative_control_cases() -> list[dict]:
             "lean_token": "BrLaw.Evidencia.ClausulaRevogacaoGenericaConfere",
             "bad": [
                 (
-                    _make_meta(101, "LO", "101", "2001-04-27", data_publicacao="2001-04-28"),
+                    _make_meta(
+                        101, "LO", "101", "2001-04-27", data_publicacao="2001-04-28"
+                    ),
                     "Art. 1º Disposição.\nArt. 2º Revogam-se as disposições em contrário.\n",
                 )
             ],
             "clean": [
                 [
                     (
-                        _make_meta(101, "LO", "101", "2001-04-26", data_publicacao="2001-04-27"),
+                        _make_meta(
+                            101, "LO", "101", "2001-04-26", data_publicacao="2001-04-27"
+                        ),
                         "Art. 1º Disposição.\nArt. 2º Revogam-se as disposições em contrário.\n",
                     )
                 ],
                 [
                     (
-                        _make_meta(101, "LO", "101", "2001-04-27", data_publicacao="2001-04-28"),
+                        _make_meta(
+                            101, "LO", "101", "2001-04-27", data_publicacao="2001-04-28"
+                        ),
                         "Art. 1º Disposição.\nArt. 2º Esta lei entra em vigor na data de sua publicação.\n",
                     )
                 ],
@@ -441,7 +479,9 @@ def _build_negative_control_cases() -> list[dict]:
             "bad": [
                 (lc_target, "Art. 1º Norma complementar.\n"),
                 (
-                    _make_meta(200, "LO", "200", "2018-06-15", data_publicacao="2018-06-16"),
+                    _make_meta(
+                        200, "LO", "200", "2018-06-15", data_publicacao="2018-06-16"
+                    ),
                     "Art. 1º Fica revogada a Lei Complementar nº 10/2010.\n",
                 ),
             ],
@@ -449,7 +489,9 @@ def _build_negative_control_cases() -> list[dict]:
                 [
                     (lc_target, "Art. 1º Norma complementar.\n"),
                     (
-                        _make_meta(200, "LC", "200", "2018-06-15", data_publicacao="2018-06-16"),
+                        _make_meta(
+                            200, "LC", "200", "2018-06-15", data_publicacao="2018-06-16"
+                        ),
                         "Art. 1º Fica revogada a Lei Complementar nº 10/2010.\n",
                     ),
                 ]
@@ -468,7 +510,9 @@ def _build_negative_control_cases() -> list[dict]:
             "bad": [
                 (lc_target, "Art. 1º Norma complementar.\n"),
                 (
-                    _make_meta(201, "LO", "201", "2018-06-15", data_publicacao="2018-06-16"),
+                    _make_meta(
+                        201, "LO", "201", "2018-06-15", data_publicacao="2018-06-16"
+                    ),
                     "Art. 1º Altera a Lei Complementar nº 10/2010.\n",
                 ),
             ],
@@ -476,7 +520,9 @@ def _build_negative_control_cases() -> list[dict]:
                 [
                     (lc_target, "Art. 1º Norma complementar.\n"),
                     (
-                        _make_meta(201, "LC", "201", "2018-06-15", data_publicacao="2018-06-16"),
+                        _make_meta(
+                            201, "LC", "201", "2018-06-15", data_publicacao="2018-06-16"
+                        ),
                         "Art. 1º Altera a Lei Complementar nº 10/2010.\n",
                     ),
                 ]
@@ -494,14 +540,18 @@ def _build_negative_control_cases() -> list[dict]:
             "lean_token": "BrLaw.Evidencia.CoexistenciaParagrafoUnicoConfere",
             "bad": [
                 (
-                    _make_meta(300, "LO", "300", "2020-04-10", data_publicacao="2020-04-11"),
+                    _make_meta(
+                        300, "LO", "300", "2020-04-10", data_publicacao="2020-04-11"
+                    ),
                     "Art. 1º Regra geral.\nParágrafo único. Detalhe único.\n§ 1º Primeiro parágrafo.\n",
                 )
             ],
             "clean": [
                 [
                     (
-                        _make_meta(300, "LO", "300", "2020-04-10", data_publicacao="2020-04-11"),
+                        _make_meta(
+                            300, "LO", "300", "2020-04-10", data_publicacao="2020-04-11"
+                        ),
                         "Art. 1º Regra geral.\nParágrafo único. Detalhe único.\n",
                     )
                 ]
@@ -518,7 +568,9 @@ def _build_negative_control_cases() -> list[dict]:
             "lean_token": "BrLaw.Evidencia.CreditoAdicionalSomaIncorretaExtraidaConfere",
             "bad": [
                 (
-                    _make_meta(400, "LO", "400", "2020-05-10", data_publicacao="2020-05-11"),
+                    _make_meta(
+                        400, "LO", "400", "2020-05-10", data_publicacao="2020-05-11"
+                    ),
                     "Art. 1º Fica aberto crédito adicional suplementar no valor de R$ 100.000,00:\n"
                     "3.3.90.30.0000 - Material de Consumo R$ 40.000,00\n"
                     "3.3.90.39.0000 - Serviços R$ 50.000,00\n"
@@ -529,7 +581,9 @@ def _build_negative_control_cases() -> list[dict]:
             "clean": [
                 [
                     (
-                        _make_meta(400, "LO", "400", "2020-05-10", data_publicacao="2020-05-11"),
+                        _make_meta(
+                            400, "LO", "400", "2020-05-10", data_publicacao="2020-05-11"
+                        ),
                         "Art. 1º Fica aberto crédito adicional suplementar no valor de R$ 100.000,00:\n"
                         "3.3.90.30.0000 - Material de Consumo R$ 40.000,00\n"
                         "3.3.90.39.0000 - Serviços R$ 60.000,00\n"
@@ -549,7 +603,9 @@ def _build_negative_control_cases() -> list[dict]:
             "lean_token": "BrLaw.Regras.creditoIlegal",
             "bad": [
                 (
-                    _make_meta(401, "LO", "401", "2020-05-10", data_publicacao="2020-05-11"),
+                    _make_meta(
+                        401, "LO", "401", "2020-05-10", data_publicacao="2020-05-11"
+                    ),
                     "Art. 1º Fica o Poder Executivo autorizado a abrir créditos suplementares para "
                     "atender às despesas decorrentes da implantação deste Plano.\n"
                     "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n",
@@ -558,7 +614,9 @@ def _build_negative_control_cases() -> list[dict]:
             "clean": [
                 [
                     (
-                        _make_meta(401, "LO", "401", "2020-05-10", data_publicacao="2020-05-11"),
+                        _make_meta(
+                            401, "LO", "401", "2020-05-10", data_publicacao="2020-05-11"
+                        ),
                         "Art. 1º Fica o Poder Executivo autorizado a abrir crédito adicional "
                         "suplementar no valor de até R$ 100.000,00 (cem mil reais).\n"
                         "Art. 2º Servirá de recurso para a cobertura do crédito de que trata o "
@@ -586,14 +644,18 @@ def _build_negative_control_cases() -> list[dict]:
             "lean_token": "BrLaw.Evidencia.NumeralExtensoDivergenteExtraidoConfere",
             "bad": [
                 (
-                    _make_meta(450, "LO", "450", "2023-08-10", data_publicacao="2023-08-11"),
+                    _make_meta(
+                        450, "LO", "450", "2023-08-10", data_publicacao="2023-08-11"
+                    ),
                     "Art. 1º Fica autorizado o repasse de R$ 1.500,00 (dois mil reais).\n",
                 )
             ],
             "clean": [
                 [
                     (
-                        _make_meta(450, "LO", "450", "2023-08-10", data_publicacao="2023-08-11"),
+                        _make_meta(
+                            450, "LO", "450", "2023-08-10", data_publicacao="2023-08-11"
+                        ),
                         "Art. 1º Fica autorizado o repasse de R$ 1.500,00 (um mil e quinhentos reais).\n",
                     )
                 ]
@@ -613,7 +675,9 @@ def _build_negative_control_cases() -> list[dict]:
             "lean_token": "BrLaw.Evidencia.DuplicadoExtraidoConfere",
             "bad": [
                 (
-                    _make_meta(500, "LO", "500", "2021-07-01", data_publicacao="2021-07-02"),
+                    _make_meta(
+                        500, "LO", "500", "2021-07-01", data_publicacao="2021-07-02"
+                    ),
                     "Art. 1º Primeira disposição.\n"
                     "Art. 2º Segunda disposição inicial.\n"
                     "Art. 2º Segunda disposição repetida com outro texto.\n"
@@ -623,7 +687,9 @@ def _build_negative_control_cases() -> list[dict]:
             "clean": [
                 [
                     (
-                        _make_meta(500, "LO", "500", "2021-07-01", data_publicacao="2021-07-02"),
+                        _make_meta(
+                            500, "LO", "500", "2021-07-01", data_publicacao="2021-07-02"
+                        ),
                         "Art. 1º Primeira disposição.\n"
                         "Art. 2º Segunda disposição inicial.\n"
                         "Art. 3º Terceira disposição.\n",
@@ -642,14 +708,18 @@ def _build_negative_control_cases() -> list[dict]:
             "lean_token": "BrLaw.Evidencia.DataExtraidaConfere",
             "bad": [
                 (
-                    _make_meta(600, "LO", "600", "2024-03-01", data_publicacao="2024-03-02"),
+                    _make_meta(
+                        600, "LO", "600", "2024-03-01", data_publicacao="2024-03-02"
+                    ),
                     "Art. 1º O relatório será entregue até 31 de abril de 2024.\n",
                 )
             ],
             "clean": [
                 [
                     (
-                        _make_meta(600, "LO", "600", "2024-03-01", data_publicacao="2024-03-02"),
+                        _make_meta(
+                            600, "LO", "600", "2024-03-01", data_publicacao="2024-03-02"
+                        ),
                         "Art. 1º O relatório será entregue até 30 de abril de 2024.\n",
                     )
                 ]
@@ -665,14 +735,18 @@ def _build_negative_control_cases() -> list[dict]:
             "lean_token": "BrLaw.Evidencia.PrazoVencidoExtraidoConfere",
             "bad": [
                 (
-                    _make_meta(700, "LO", "700", "2024-05-10", data_publicacao="2024-05-11"),
+                    _make_meta(
+                        700, "LO", "700", "2024-05-10", data_publicacao="2024-05-11"
+                    ),
                     "Art. 1º O conselho deverá apresentar até 10 de maio de 2024.\n",
                 )
             ],
             "clean": [
                 [
                     (
-                        _make_meta(700, "LO", "700", "2024-05-10", data_publicacao="2024-05-10"),
+                        _make_meta(
+                            700, "LO", "700", "2024-05-10", data_publicacao="2024-05-10"
+                        ),
                         "Art. 1º O conselho deverá apresentar até 10 de maio de 2024.\n",
                     )
                 ]
@@ -688,14 +762,18 @@ def _build_negative_control_cases() -> list[dict]:
             "lean_token": "BrLaw.Evidencia.PalavraRepetidaExtraidaConfere",
             "bad": [
                 (
-                    _make_meta(800, "LO", "800", "2024-06-01", data_publicacao="2024-06-02"),
+                    _make_meta(
+                        800, "LO", "800", "2024-06-01", data_publicacao="2024-06-02"
+                    ),
                     "Art. 1º O conselho conselho deliberará mensalmente.\n",
                 )
             ],
             "clean": [
                 [
                     (
-                        _make_meta(800, "LO", "800", "2024-06-01", data_publicacao="2024-06-02"),
+                        _make_meta(
+                            800, "LO", "800", "2024-06-01", data_publicacao="2024-06-02"
+                        ),
                         "Art. 1º O conselho deliberará mensalmente.\n",
                     )
                 ]
@@ -711,7 +789,9 @@ def _build_negative_control_cases() -> list[dict]:
             "lean_token": "BrLaw.Evidencia.RemissaoFuturaConfere",
             "bad": [
                 (
-                    _make_meta(900, "LO", "900", "2018-06-15", data_publicacao="2018-06-16"),
+                    _make_meta(
+                        900, "LO", "900", "2018-06-15", data_publicacao="2018-06-16"
+                    ),
                     "Art. 1º Aplica-se a Lei nº 5400/2022.\n",
                 ),
                 (lo_future_target, "Art. 1º Norma posterior.\n"),
@@ -719,7 +799,9 @@ def _build_negative_control_cases() -> list[dict]:
             "clean": [
                 [
                     (
-                        _make_meta(900, "LO", "900", "2018-06-15", data_publicacao="2018-06-16"),
+                        _make_meta(
+                            900, "LO", "900", "2018-06-15", data_publicacao="2018-06-16"
+                        ),
                         "Art. 1º Aplica-se a Lei nº 4900/2017.\n",
                     ),
                     (lo_past_target, "Art. 1º Norma anterior.\n"),
@@ -737,9 +819,14 @@ def _build_negative_control_cases() -> list[dict]:
             "lean_token": "BrLaw.Evidencia.RemissaoNormaRevogadaConfere",
             "bad": [
                 (lc_target, "Art. 1º Norma antiga.\n"),
-                (lc_rep1, "Art. 1º Fica revogada, na íntegra, a Lei Complementar nº 10/2010.\n"),
                 (
-                    _make_meta(910, "LC", "910", "2020-08-10", data_publicacao="2020-08-11"),
+                    lc_rep1,
+                    "Art. 1º Fica revogada, na íntegra, a Lei Complementar nº 10/2010.\n",
+                ),
+                (
+                    _make_meta(
+                        910, "LC", "910", "2020-08-10", data_publicacao="2020-08-11"
+                    ),
                     "Art. 1º Aplica-se o art. 1º da Lei Complementar nº 10/2010.\n",
                 ),
             ],
@@ -748,7 +835,9 @@ def _build_negative_control_cases() -> list[dict]:
                     (lc_target, "Art. 1º Norma vigente.\n"),
                     (lc_rep1, "Art. 1º Sem revogação.\n"),
                     (
-                        _make_meta(910, "LC", "910", "2020-08-10", data_publicacao="2020-08-11"),
+                        _make_meta(
+                            910, "LC", "910", "2020-08-10", data_publicacao="2020-08-11"
+                        ),
                         "Art. 1º Aplica-se o art. 1º da Lei Complementar nº 10/2010.\n",
                     ),
                 ]
@@ -766,7 +855,9 @@ def _build_negative_control_cases() -> list[dict]:
             "bad": [
                 (lc_well_parsed, text_well_parsed),
                 (
-                    _make_meta(920, "LC", "920", "2024-06-15", data_publicacao="2024-06-16"),
+                    _make_meta(
+                        920, "LC", "920", "2024-06-15", data_publicacao="2024-06-16"
+                    ),
                     "Art. 1º Aplica-se o art. 99 da Lei Complementar nº 40/2020.\n",
                 ),
             ],
@@ -774,7 +865,9 @@ def _build_negative_control_cases() -> list[dict]:
                 [
                     (lc_well_parsed, text_well_parsed),
                     (
-                        _make_meta(920, "LC", "920", "2024-06-15", data_publicacao="2024-06-16"),
+                        _make_meta(
+                            920, "LC", "920", "2024-06-15", data_publicacao="2024-06-16"
+                        ),
                         "Art. 1º Aplica-se o art. 3º da Lei Complementar nº 40/2020.\n",
                     ),
                 ]
@@ -793,7 +886,9 @@ def _build_negative_control_cases() -> list[dict]:
             "bad": [
                 (lc_well_parsed, text_well_parsed),
                 (
-                    _make_meta(921, "LC", "921", "2024-06-15", data_publicacao="2024-06-16"),
+                    _make_meta(
+                        921, "LC", "921", "2024-06-15", data_publicacao="2024-06-16"
+                    ),
                     "Art. 1º Aplica-se o art. 2º-A da Lei Complementar nº 40/2020.\n",
                 ),
             ],
@@ -801,7 +896,9 @@ def _build_negative_control_cases() -> list[dict]:
                 [
                     (lc_well_parsed, text_well_parsed),
                     (
-                        _make_meta(921, "LC", "921", "2024-06-15", data_publicacao="2024-06-16"),
+                        _make_meta(
+                            921, "LC", "921", "2024-06-15", data_publicacao="2024-06-16"
+                        ),
                         "Art. 1º Aplica-se o art. 2º da Lei Complementar nº 40/2020.\n",
                     ),
                 ]
@@ -825,7 +922,9 @@ def _build_negative_control_cases() -> list[dict]:
                     "Art. 3º Esta lei entra em vigor na data de sua publicação.\n",
                 ),
                 (
-                    _make_meta(930, "LC", "930", "2024-06-15", data_publicacao="2024-06-16"),
+                    _make_meta(
+                        930, "LC", "930", "2024-06-15", data_publicacao="2024-06-16"
+                    ),
                     "Art. 1º Aplica-se o art. 2º da Lei Complementar nº 10/2010.\n",
                 ),
             ],
@@ -838,7 +937,9 @@ def _build_negative_control_cases() -> list[dict]:
                         "Art. 3º Esta lei entra em vigor na data de sua publicação.\n",
                     ),
                     (
-                        _make_meta(930, "LC", "930", "2024-06-15", data_publicacao="2024-06-16"),
+                        _make_meta(
+                            930, "LC", "930", "2024-06-15", data_publicacao="2024-06-16"
+                        ),
                         "Art. 1º Aplica-se o art. 2º da Lei Complementar nº 10/2010.\n",
                     ),
                 ]
@@ -861,9 +962,14 @@ def _build_negative_control_cases() -> list[dict]:
                     "Art. 2º Segunda regra.\n"
                     "Art. 3º Esta lei entra em vigor na data de sua publicação.\n",
                 ),
-                (lc_rep1, "Art. 1º Fica revogado o art. 2º da Lei Complementar nº 10/2010.\n"),
                 (
-                    _make_meta(931, "LC", "931", "2024-06-15", data_publicacao="2024-06-16"),
+                    lc_rep1,
+                    "Art. 1º Fica revogado o art. 2º da Lei Complementar nº 10/2010.\n",
+                ),
+                (
+                    _make_meta(
+                        931, "LC", "931", "2024-06-15", data_publicacao="2024-06-16"
+                    ),
                     "Art. 1º Aplica-se o art. 2º da Lei Complementar nº 10/2010.\n",
                 ),
             ],
@@ -877,7 +983,9 @@ def _build_negative_control_cases() -> list[dict]:
                     ),
                     (lc_rep1, "Art. 1º Disposição sem revogação de artigo.\n"),
                     (
-                        _make_meta(931, "LC", "931", "2024-06-15", data_publicacao="2024-06-16"),
+                        _make_meta(
+                            931, "LC", "931", "2024-06-15", data_publicacao="2024-06-16"
+                        ),
                         "Art. 1º Aplica-se o art. 2º da Lei Complementar nº 10/2010.\n",
                     ),
                 ]
@@ -895,7 +1003,9 @@ def _build_negative_control_cases() -> list[dict]:
             "lean_token": "BrLaw.Evidencia.RemissaoDispositivoDuplicadoConfere",
             "bad": [
                 (
-                    _make_meta(935, "LO", "935", "2024-06-15", data_publicacao="2024-06-16"),
+                    _make_meta(
+                        935, "LO", "935", "2024-06-15", data_publicacao="2024-06-16"
+                    ),
                     "Art. 1º Aplica-se o disposto no art. 2º desta Lei.\n"
                     "Art. 2º Primeira regra.\n"
                     "Art. 2º Segunda regra.\n",
@@ -904,7 +1014,9 @@ def _build_negative_control_cases() -> list[dict]:
             "clean": [
                 [
                     (
-                        _make_meta(935, "LO", "935", "2024-06-15", data_publicacao="2024-06-16"),
+                        _make_meta(
+                            935, "LO", "935", "2024-06-15", data_publicacao="2024-06-16"
+                        ),
                         "Art. 1º Aplica-se o disposto no art. 2º desta Lei.\n"
                         "Art. 2º Primeira regra.\n"
                         "Art. 3º Segunda regra.\n",
@@ -923,14 +1035,18 @@ def _build_negative_control_cases() -> list[dict]:
             "lean_token": "BrLaw.Evidencia.ArtigoFormatacaoLC95Confere",
             "bad": [
                 (
-                    _make_meta(940, "LO", "940", "2020-06-01", data_publicacao="2020-06-02"),
+                    _make_meta(
+                        940, "LO", "940", "2020-06-01", data_publicacao="2020-06-02"
+                    ),
                     "Art. 1º Um.\nArt. 10º Dez com ordinal indevido.\n",
                 )
             ],
             "clean": [
                 [
                     (
-                        _make_meta(940, "LO", "940", "2020-06-01", data_publicacao="2020-06-02"),
+                        _make_meta(
+                            940, "LO", "940", "2020-06-01", data_publicacao="2020-06-02"
+                        ),
                         "Art. 1º Um.\nArt. 10. Dez com cardinal correto.\n",
                     )
                 ]
@@ -951,14 +1067,18 @@ def _build_negative_control_cases() -> list[dict]:
             "lean_token": "BrLaw.Evidencia.SaltoExtraidoConfere",
             "bad": [
                 (
-                    _make_meta(941, "LO", "941", "2020-06-01", data_publicacao="2020-06-02"),
+                    _make_meta(
+                        941, "LO", "941", "2020-06-01", data_publicacao="2020-06-02"
+                    ),
                     "Art. 1º Primeiro.\nArt. 2º Segundo.\nArt. 4º Quarto.\nArt. 5º Esta lei entra em vigor na data de sua publicação.\n",
                 )
             ],
             "clean": [
                 [
                     (
-                        _make_meta(941, "LO", "941", "2020-06-01", data_publicacao="2020-06-02"),
+                        _make_meta(
+                            941, "LO", "941", "2020-06-01", data_publicacao="2020-06-02"
+                        ),
                         "Art. 1º Primeiro.\nArt. 2º Segundo.\nArt. 3º Terceiro.\nArt. 4º Esta lei entra em vigor na data de sua publicação.\n",
                     )
                 ]
@@ -974,14 +1094,18 @@ def _build_negative_control_cases() -> list[dict]:
             "lean_token": "BrLaw.Evidencia.ParagrafoUnicoNumeradoConfere",
             "bad": [
                 (
-                    _make_meta(942, "LO", "942", "2020-06-01", data_publicacao="2020-06-02"),
+                    _make_meta(
+                        942, "LO", "942", "2020-06-01", data_publicacao="2020-06-02"
+                    ),
                     "Art. 1º Regra.\n§ 1º Único parágrafo numerado.\nArt. 2º Vigência.\n",
                 )
             ],
             "clean": [
                 [
                     (
-                        _make_meta(942, "LO", "942", "2020-06-01", data_publicacao="2020-06-02"),
+                        _make_meta(
+                            942, "LO", "942", "2020-06-01", data_publicacao="2020-06-02"
+                        ),
                         "Art. 1º Regra.\nParágrafo único. Único parágrafo correto.\nArt. 2º Vigência.\n",
                     )
                 ]
@@ -998,14 +1122,18 @@ def _build_negative_control_cases() -> list[dict]:
             "lean_token": "BrLaw.Evidencia.DuplicadoExtraidoConfere",
             "bad": [
                 (
-                    _make_meta(943, "LO", "943", "2020-06-01", data_publicacao="2020-06-02"),
+                    _make_meta(
+                        943, "LO", "943", "2020-06-01", data_publicacao="2020-06-02"
+                    ),
                     "Art. 1º Regra.\n§ 1º Primeiro.\n§ 2º Segundo A.\n§ 2º Segundo B.\n",
                 )
             ],
             "clean": [
                 [
                     (
-                        _make_meta(943, "LO", "943", "2020-06-01", data_publicacao="2020-06-02"),
+                        _make_meta(
+                            943, "LO", "943", "2020-06-01", data_publicacao="2020-06-02"
+                        ),
                         "Art. 1º Regra.\n§ 1º Primeiro.\n§ 2º Segundo.\n§ 3º Terceiro.\n",
                     )
                 ]
@@ -1022,14 +1150,18 @@ def _build_negative_control_cases() -> list[dict]:
             "lean_token": "BrLaw.Evidencia.SaltoExtraidoConfere",
             "bad": [
                 (
-                    _make_meta(944, "LO", "944", "2020-06-01", data_publicacao="2020-06-02"),
+                    _make_meta(
+                        944, "LO", "944", "2020-06-01", data_publicacao="2020-06-02"
+                    ),
                     "Art. 1º Regra.\n§ 1º Primeiro.\n§ 3º Terceiro.\n",
                 )
             ],
             "clean": [
                 [
                     (
-                        _make_meta(944, "LO", "944", "2020-06-01", data_publicacao="2020-06-02"),
+                        _make_meta(
+                            944, "LO", "944", "2020-06-01", data_publicacao="2020-06-02"
+                        ),
                         "Art. 1º Regra.\n§ 1º Primeiro.\n§ 2º Segundo.\n",
                     )
                 ]
@@ -1046,14 +1178,18 @@ def _build_negative_control_cases() -> list[dict]:
             "lean_token": "BrLaw.Evidencia.DuplicadoExtraidoConfere",
             "bad": [
                 (
-                    _make_meta(945, "LO", "945", "2020-06-01", data_publicacao="2020-06-02"),
+                    _make_meta(
+                        945, "LO", "945", "2020-06-01", data_publicacao="2020-06-02"
+                    ),
                     "Art. 1º Regra:\nI - primeiro;\nII - segundo A;\nII - segundo B.\n",
                 )
             ],
             "clean": [
                 [
                     (
-                        _make_meta(945, "LO", "945", "2020-06-01", data_publicacao="2020-06-02"),
+                        _make_meta(
+                            945, "LO", "945", "2020-06-01", data_publicacao="2020-06-02"
+                        ),
                         "Art. 1º Regra:\nI - primeiro;\nII - segundo;\nIII - terceiro.\n",
                     )
                 ]
@@ -1070,14 +1206,18 @@ def _build_negative_control_cases() -> list[dict]:
             "lean_token": "BrLaw.Evidencia.SaltoExtraidoConfere",
             "bad": [
                 (
-                    _make_meta(946, "LO", "946", "2020-06-01", data_publicacao="2020-06-02"),
+                    _make_meta(
+                        946, "LO", "946", "2020-06-01", data_publicacao="2020-06-02"
+                    ),
                     "Art. 1º Regra:\nI - primeiro;\nIII - terceiro.\n",
                 )
             ],
             "clean": [
                 [
                     (
-                        _make_meta(946, "LO", "946", "2020-06-01", data_publicacao="2020-06-02"),
+                        _make_meta(
+                            946, "LO", "946", "2020-06-01", data_publicacao="2020-06-02"
+                        ),
                         "Art. 1º Regra:\nI - primeiro;\nII - segundo.\n",
                     )
                 ]
@@ -1094,14 +1234,18 @@ def _build_negative_control_cases() -> list[dict]:
             "lean_token": "BrLaw.Evidencia.DuplicadoExtraidoConfere",
             "bad": [
                 (
-                    _make_meta(947, "LO", "947", "2020-06-01", data_publicacao="2020-06-02"),
+                    _make_meta(
+                        947, "LO", "947", "2020-06-01", data_publicacao="2020-06-02"
+                    ),
                     "Art. 1º Regra:\nI - primeiro:\na) item A;\nb) item B1;\nb) item B2.\n",
                 )
             ],
             "clean": [
                 [
                     (
-                        _make_meta(947, "LO", "947", "2020-06-01", data_publicacao="2020-06-02"),
+                        _make_meta(
+                            947, "LO", "947", "2020-06-01", data_publicacao="2020-06-02"
+                        ),
                         "Art. 1º Regra:\nI - primeiro:\na) item A;\nb) item B;\nc) item C.\n",
                     )
                 ]
@@ -1118,14 +1262,18 @@ def _build_negative_control_cases() -> list[dict]:
             "lean_token": "BrLaw.Evidencia.SaltoExtraidoConfere",
             "bad": [
                 (
-                    _make_meta(948, "LO", "948", "2020-06-01", data_publicacao="2020-06-02"),
+                    _make_meta(
+                        948, "LO", "948", "2020-06-01", data_publicacao="2020-06-02"
+                    ),
                     "Art. 1º Regra:\nI - primeiro:\na) item A;\nc) item C.\n",
                 )
             ],
             "clean": [
                 [
                     (
-                        _make_meta(948, "LO", "948", "2020-06-01", data_publicacao="2020-06-02"),
+                        _make_meta(
+                            948, "LO", "948", "2020-06-01", data_publicacao="2020-06-02"
+                        ),
                         "Art. 1º Regra:\nI - primeiro:\na) item A;\nb) item B.\n",
                     )
                 ]
@@ -1142,14 +1290,18 @@ def _build_negative_control_cases() -> list[dict]:
             "lean_token": "BrLaw.Evidencia.FaixaMultaInvertidaExtraidaConfere",
             "bad": [
                 (
-                    _make_meta(949, "LC", "949", "2020-06-01", data_publicacao="2020-06-02"),
+                    _make_meta(
+                        949, "LC", "949", "2020-06-01", data_publicacao="2020-06-02"
+                    ),
                     "Art. 1º Pela infração ao art. 1º desta Lei, aplicável ao proprietário, multa de 80 a 30 UFM.\n",
                 )
             ],
             "clean": [
                 [
                     (
-                        _make_meta(949, "LC", "949", "2020-06-01", data_publicacao="2020-06-02"),
+                        _make_meta(
+                            949, "LC", "949", "2020-06-01", data_publicacao="2020-06-02"
+                        ),
                         "Art. 1º Pela infração ao art. 1º desta Lei, aplicável ao proprietário, multa de 30 a 80 UFM.\n",
                     )
                 ]
@@ -1166,22 +1318,30 @@ def _build_negative_control_cases() -> list[dict]:
             "lean_token": "BrLaw.Regras.faixasCompativeis 1000 2000 3000 6000 = false",
             "bad": [
                 (
-                    _make_meta(950, "LC", "950", "2020-06-01", data_publicacao="2020-06-02"),
+                    _make_meta(
+                        950, "LC", "950", "2020-06-01", data_publicacao="2020-06-02"
+                    ),
                     "Art. 5º Proibição geral.\nParágrafo único. Pela infração ao art. 5º desta Lei, aplicável ao proprietário, multa de 10 a 20 UFM.\n",
                 ),
                 (
-                    _make_meta(951, "LC", "951", "2021-06-01", data_publicacao="2021-06-02"),
+                    _make_meta(
+                        951, "LC", "951", "2021-06-01", data_publicacao="2021-06-02"
+                    ),
                     "Art. 1º Pela infração ao art. 5º da Lei Complementar nº 950/2020, aplicável ao proprietário, multa de 30 a 60 UFM.\n",
                 ),
             ],
             "clean": [
                 [
                     (
-                        _make_meta(950, "LC", "950", "2020-06-01", data_publicacao="2020-06-02"),
+                        _make_meta(
+                            950, "LC", "950", "2020-06-01", data_publicacao="2020-06-02"
+                        ),
                         "Art. 5º Proibição geral.\nParágrafo único. Pela infração ao art. 5º desta Lei, aplicável ao proprietário, multa de 10 a 20 UFM.\n",
                     ),
                     (
-                        _make_meta(951, "LC", "951", "2021-06-01", data_publicacao="2021-06-02"),
+                        _make_meta(
+                            951, "LC", "951", "2021-06-01", data_publicacao="2021-06-02"
+                        ),
                         "Art. 1º Pela infração ao art. 5º da Lei Complementar nº 950/2020, aplicável ao proprietário, multa de 20 a 25 UFM.\n",
                     ),
                 ]
@@ -1198,12 +1358,16 @@ def _build_negative_control_cases() -> list[dict]:
             "bad": [
                 (lc_target, "Art. 10. Dispositivo original.\n"),
                 (
-                    _make_meta(960, "LO", "5251", "2021-06-29", data_publicacao="2021-06-29"),
+                    _make_meta(
+                        960, "LO", "5251", "2021-06-29", data_publicacao="2021-06-29"
+                    ),
                     "Art. 1º Fica alterado o art. 10 da Lei Complementar nº 10/2010.\n"
                     "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n",
                 ),
                 (
-                    _make_meta(961, "LC", "129", "2021-06-29", data_publicacao="2021-06-29"),
+                    _make_meta(
+                        961, "LC", "129", "2021-06-29", data_publicacao="2021-06-29"
+                    ),
                     "Art. 1º Fica alterado o art. 10 da Lei Complementar nº 10/2010.\n"
                     "Art. 2º Esta Lei Complementar entra em vigor na data de sua publicação.\n",
                 ),
@@ -1213,12 +1377,16 @@ def _build_negative_control_cases() -> list[dict]:
                 [
                     (lc_target, "Art. 10. Original.\nArt. 11. Original.\n"),
                     (
-                        _make_meta(960, "LC", "128", "2021-06-29", data_publicacao="2021-06-29"),
+                        _make_meta(
+                            960, "LC", "128", "2021-06-29", data_publicacao="2021-06-29"
+                        ),
                         "Art. 1º Fica alterado o art. 10 da Lei Complementar nº 10/2010.\n"
                         "Art. 2º Esta Lei Complementar entra em vigor na data de sua publicação.\n",
                     ),
                     (
-                        _make_meta(961, "LC", "129", "2021-06-29", data_publicacao="2021-06-29"),
+                        _make_meta(
+                            961, "LC", "129", "2021-06-29", data_publicacao="2021-06-29"
+                        ),
                         "Art. 1º Fica alterado o art. 11 da Lei Complementar nº 10/2010.\n"
                         "Art. 2º Esta Lei Complementar entra em vigor na data de sua publicação.\n",
                     ),
@@ -1227,12 +1395,16 @@ def _build_negative_control_cases() -> list[dict]:
                 [
                     (lc_target, "Art. 10. Original.\n"),
                     (
-                        _make_meta(960, "LC", "128", "2021-06-29", data_publicacao="2021-06-29"),
+                        _make_meta(
+                            960, "LC", "128", "2021-06-29", data_publicacao="2021-06-29"
+                        ),
                         "Art. 1º Fica alterado o art. 10 da Lei Complementar nº 10/2010.\n"
                         "Art. 2º Esta Lei Complementar entra em vigor na data de sua publicação.\n",
                     ),
                     (
-                        _make_meta(961, "LC", "129", "2021-06-29", data_publicacao="2021-06-30"),
+                        _make_meta(
+                            961, "LC", "129", "2021-06-29", data_publicacao="2021-06-30"
+                        ),
                         "Art. 1º Fica alterado o art. 10 da Lei Complementar nº 10/2010.\n"
                         "Art. 2º Esta Lei Complementar entra em vigor na data de sua publicação.\n",
                     ),
@@ -1241,12 +1413,16 @@ def _build_negative_control_cases() -> list[dict]:
                 [
                     (lc_target, "Art. 10. Original.\n"),
                     (
-                        _make_meta(960, "LC", "128", "2021-06-29", data_publicacao="2021-06-29"),
+                        _make_meta(
+                            960, "LC", "128", "2021-06-29", data_publicacao="2021-06-29"
+                        ),
                         "Art. 1º Fica alterado o art. 10 da Lei Complementar nº 10/2010.\n"
                         "Art. 2º Esta Lei Complementar entra em vigor na data de sua publicação.\n",
                     ),
                     (
-                        _make_meta(961, "LC", "129", "2021-06-29", data_publicacao="2021-06-29"),
+                        _make_meta(
+                            961, "LC", "129", "2021-06-29", data_publicacao="2021-06-29"
+                        ),
                         "Art. 1º Fica alterado o art. 10 da Lei Complementar nº 10/2010.\n"
                         "Art. 2º Fica revogada a Lei Complementar nº 128/2021.\n"
                         "Art. 3º Esta Lei Complementar entra em vigor na data de sua publicação.\n",
@@ -1256,12 +1432,16 @@ def _build_negative_control_cases() -> list[dict]:
                 [
                     (lc_target, "Art. 10. Original.\n"),
                     (
-                        _make_meta(960, "LC", "128", "2021-06-29", data_publicacao="2021-06-29"),
+                        _make_meta(
+                            960, "LC", "128", "2021-06-29", data_publicacao="2021-06-29"
+                        ),
                         "Art. 1º Ficam alteradas as alíneas a e b do inciso III do art. 10 da Lei Complementar nº 10/2010.\n"
                         "Art. 2º Esta Lei Complementar entra em vigor na data de sua publicação.\n",
                     ),
                     (
-                        _make_meta(961, "LC", "129", "2021-06-29", data_publicacao="2021-06-29"),
+                        _make_meta(
+                            961, "LC", "129", "2021-06-29", data_publicacao="2021-06-29"
+                        ),
                         "Art. 1º Ficam alteradas as alíneas c e d do inciso III do art. 10 da Lei Complementar nº 10/2010.\n"
                         "Art. 2º Esta Lei Complementar entra em vigor na data de sua publicação.\n",
                     ),
@@ -1280,7 +1460,9 @@ def _build_negative_control_cases() -> list[dict]:
             "bad": [
                 (lc_target, "Art. 10. Dispositivo original.\n"),
                 (
-                    _make_meta(962, "LC", "130", "2021-07-01", data_publicacao="2021-07-02"),
+                    _make_meta(
+                        962, "LC", "130", "2021-07-01", data_publicacao="2021-07-02"
+                    ),
                     "Art. 1º Fica alterado o art. 10 da Lei Complementar nº 10/2010.\n"
                     "Art. 2º Fica revogado o art. 10 da Lei Complementar nº 10/2010.\n",
                 ),
@@ -1290,7 +1472,9 @@ def _build_negative_control_cases() -> list[dict]:
                 [
                     (lc_target, "Art. 10. Dispositivo original.\n"),
                     (
-                        _make_meta(962, "LC", "130", "2021-07-01", data_publicacao="2021-07-02"),
+                        _make_meta(
+                            962, "LC", "130", "2021-07-01", data_publicacao="2021-07-02"
+                        ),
                         "Art. 1º Fica alterado o caput do art. 10 da Lei Complementar nº 10/2010.\n"
                         "Art. 2º Fica revogado o inciso III do art. 10 da Lei Complementar nº 10/2010.\n",
                     ),
@@ -1306,7 +1490,10 @@ def _build_negative_control_cases() -> list[dict]:
             "name": "quorum_insuficiente",
             "categoria": "quorum_insuficiente",
             "lean_token": "BrLaw.Quorum.QuorumInsuficienteConfere",
-            "quorum_config": {"membros": 13, "regras_por_tipo": {"LC": "maioriaAbsoluta"}},
+            "quorum_config": {
+                "membros": 13,
+                "regras_por_tipo": {"LC": "maioriaAbsoluta"},
+            },
             "votacoes_bad": [
                 {
                     "id": 8101,
@@ -1333,21 +1520,41 @@ def _build_negative_control_cases() -> list[dict]:
             ],
             "bad": [
                 (
-                    _make_meta(952, "LC", "952", "2024-06-01", data_publicacao="2024-06-02", materia_id=9801),
+                    _make_meta(
+                        952,
+                        "LC",
+                        "952",
+                        "2024-06-01",
+                        data_publicacao="2024-06-02",
+                        materia_id=9801,
+                    ),
                     "Art. 1º Disposição válida.\n",
                 )
             ],
             "clean": [
                 [
                     (
-                        _make_meta(952, "LC", "952", "2024-06-01", data_publicacao="2024-06-02", materia_id=9801),
+                        _make_meta(
+                            952,
+                            "LC",
+                            "952",
+                            "2024-06-01",
+                            data_publicacao="2024-06-02",
+                            materia_id=9801,
+                        ),
                         "Art. 1º Disposição válida.\n",
                     )
                 ]
             ],
             "expect": {
                 "norma_origem": "LC 952/2024",
-                "payload_subset": {"regra": "maioriaAbsoluta", "membros": 13, "sim": 6, "nao": 5, "abstencoes": 1},
+                "payload_subset": {
+                    "regra": "maioriaAbsoluta",
+                    "membros": 13,
+                    "sim": 6,
+                    "nao": 5,
+                    "abstencoes": 1,
+                },
             },
         },
         {
@@ -1356,13 +1563,25 @@ def _build_negative_control_cases() -> list[dict]:
             "lean_token": "BrLaw.Evidencia.DespesaPessoalPeriodoEleitoralLrfConfere",
             "bad": [
                 (
-                    _make_meta(953, "LO", "953", "2016-07-15", ementa="Fixa subsídios do Prefeito."),
+                    _make_meta(
+                        953,
+                        "LO",
+                        "953",
+                        "2016-07-15",
+                        ementa="Fixa subsídios do Prefeito.",
+                    ),
                     "A Câmara aprovou e eu, Prefeito, sanciono a seguinte LEI:\n"
                     "Art. 1º O subsídio do Prefeito Municipal fica fixado em R$ 26.000,00.\n"
                     "Gabinete, em 15 de julho de 2016.\n",
                 ),
                 (
-                    _make_meta(954, "LO", "954", "2020-10-08", ementa="Define os subsídios do Prefeito."),
+                    _make_meta(
+                        954,
+                        "LO",
+                        "954",
+                        "2020-10-08",
+                        ementa="Define os subsídios do Prefeito.",
+                    ),
                     "A Câmara aprovou e eu, Prefeito, sanciono a seguinte LEI:\n"
                     "Art. 1º O subsídio do Prefeito Municipal fica fixado em R$ 26.535,60.\n"
                     "Art. 2º Esta Lei produz efeitos a partir de 1º de janeiro de 2021.\n"
@@ -1372,13 +1591,25 @@ def _build_negative_control_cases() -> list[dict]:
             "clean": [
                 [
                     (
-                        _make_meta(953, "LO", "953", "2016-07-15", ementa="Fixa subsídios do Prefeito."),
+                        _make_meta(
+                            953,
+                            "LO",
+                            "953",
+                            "2016-07-15",
+                            ementa="Fixa subsídios do Prefeito.",
+                        ),
                         "A Câmara aprovou e eu, Prefeito, sanciono a seguinte LEI:\n"
                         "Art. 1º O subsídio do Prefeito Municipal fica fixado em R$ 26.000,00.\n"
                         "Gabinete, em 15 de julho de 2016.\n",
                     ),
                     (
-                        _make_meta(954, "LO", "954", "2020-10-08", ementa="Define os subsídios do Prefeito."),
+                        _make_meta(
+                            954,
+                            "LO",
+                            "954",
+                            "2020-10-08",
+                            ementa="Define os subsídios do Prefeito.",
+                        ),
                         "A Câmara aprovou e eu, Prefeito, sanciono a seguinte LEI:\n"
                         "Art. 1º O subsídio do Prefeito Municipal fica fixado em R$ 25.000,00.\n"
                         "Art. 2º Esta Lei produz efeitos a partir de 1º de janeiro de 2021.\n"
@@ -1387,13 +1618,25 @@ def _build_negative_control_cases() -> list[dict]:
                 ],
                 [
                     (
-                        _make_meta(953, "LO", "953", "2016-07-15", ementa="Fixa subsídios do Prefeito."),
+                        _make_meta(
+                            953,
+                            "LO",
+                            "953",
+                            "2016-07-15",
+                            ementa="Fixa subsídios do Prefeito.",
+                        ),
                         "A Câmara aprovou e eu, Prefeito, sanciono a seguinte LEI:\n"
                         "Art. 1º O subsídio do Prefeito Municipal fica fixado em R$ 26.000,00.\n"
                         "Gabinete, em 15 de julho de 2016.\n",
                     ),
                     (
-                        _make_meta(954, "LO", "954", "2020-10-08", ementa="Define os subsídios do Prefeito."),
+                        _make_meta(
+                            954,
+                            "LO",
+                            "954",
+                            "2020-10-08",
+                            ementa="Define os subsídios do Prefeito.",
+                        ),
                         "PROJETO DE LEI nº 101/2020.\n"
                         "Art. 1º O subsídio do Prefeito Municipal fica fixado em R$ 26.535,60.\n",
                     ),
@@ -1418,7 +1661,9 @@ def _build_negative_control_cases() -> list[dict]:
             "lean_token": "BrLaw.Evidencia.VinculacaoSalarioMinimoConfere",
             "bad": [
                 (
-                    _make_meta(953, "LO", "953", "2023-03-16", data_publicacao="2023-03-17"),
+                    _make_meta(
+                        953, "LO", "953", "2023-03-16", data_publicacao="2023-03-17"
+                    ),
                     "Art. 1º Fica instituída bolsa de estágio estipulada em valor equivalente a 85% (oitenta e cinco por cento) do salário mínimo nacional vigente.\n",
                 )
             ],
@@ -1426,61 +1671,79 @@ def _build_negative_control_cases() -> list[dict]:
                 # Pre-CF/88 law (1988-10-04) is excluded from post-CF/88 prohibition
                 [
                     (
-                        _make_meta(953, "LO", "953", "1988-10-04", data_publicacao="1988-10-05"),
+                        _make_meta(
+                            953, "LO", "953", "1988-10-04", data_publicacao="1988-10-05"
+                        ),
                         "Art. 1º Fica instituída bolsa de estágio no valor de 85% do salário mínimo vigente.\n",
                     )
                 ],
                 # Constitutional income / poverty eligibility criterion
                 [
                     (
-                        _make_meta(953, "LO", "953", "2023-03-16", data_publicacao="2023-03-17"),
+                        _make_meta(
+                            953, "LO", "953", "2023-03-16", data_publicacao="2023-03-17"
+                        ),
                         "Art. 1º Terão direito à isenção de taxa as famílias com renda familiar mensal de até 3 (três) salários mínimos.\n",
                     )
                 ],
                 # Constitutional minimum-wage salary floor guarantee
                 [
                     (
-                        _make_meta(953, "LO", "953", "2023-03-16", data_publicacao="2023-03-17"),
+                        _make_meta(
+                            953, "LO", "953", "2023-03-16", data_publicacao="2023-03-17"
+                        ),
                         "Art. 1º Nenhum servidor municipal perceberá vencimento inferior ao salário mínimo nacional.\n",
                     )
                 ],
                 # Constitutional RPV ceiling (ADCT art. 87)
                 [
                     (
-                        _make_meta(953, "LO", "953", "2023-03-16", data_publicacao="2023-03-17"),
+                        _make_meta(
+                            953, "LO", "953", "2023-03-16", data_publicacao="2023-03-17"
+                        ),
                         "Art. 1º Os débitos judiciais de até 10 (dez) salários mínimos serão pagos mediante Requisição de Pequeno Valor (RPV).\n",
                     )
                 ],
                 # Administrative fine in multiples of the minimum wage (permitted by STF Tema 1.244)
                 [
                     (
-                        _make_meta(953, "LO", "953", "2023-03-16", data_publicacao="2023-03-17"),
+                        _make_meta(
+                            953, "LO", "953", "2023-03-16", data_publicacao="2023-03-17"
+                        ),
                         "Art. 1º A infração sujeita o infrator a multa de 5 (cinco) salários mínimos vigentes.\n",
                     )
                 ],
                 # Expressly negated minimum-wage indexation (including 'não tem como base de cálculo')
                 [
                     (
-                        _make_meta(953, "LO", "953", "2023-03-16", data_publicacao="2023-03-17"),
+                        _make_meta(
+                            953, "LO", "953", "2023-03-16", data_publicacao="2023-03-17"
+                        ),
                         "Art. 1º O adicional de insalubridade não será calculado com base no salário mínimo.\n",
                     )
                 ],
                 [
                     (
-                        _make_meta(953, "LO", "953", "2023-03-16", data_publicacao="2023-03-17"),
+                        _make_meta(
+                            953, "LO", "953", "2023-03-16", data_publicacao="2023-03-17"
+                        ),
                         "Art. 1º O adicional de insalubridade não tem como base de cálculo o salário mínimo.\n",
                     )
                 ],
                 [
                     (
-                        _make_meta(953, "LO", "953", "2023-03-16", data_publicacao="2023-03-17"),
+                        _make_meta(
+                            953, "LO", "953", "2023-03-16", data_publicacao="2023-03-17"
+                        ),
                         "Art. 1º O auxílio será pago em valor fixo, sem qualquer vinculação ao salário mínimo.\n",
                     )
                 ],
                 # Valid non-SM municipal index (UFM)
                 [
                     (
-                        _make_meta(953, "LO", "953", "2023-03-16", data_publicacao="2023-03-17"),
+                        _make_meta(
+                            953, "LO", "953", "2023-03-16", data_publicacao="2023-03-17"
+                        ),
                         "Art. 1º A infração sujeita o infrator a multa de 10 (dez) UFM.\n",
                     )
                 ],
@@ -1501,7 +1764,9 @@ def _build_negative_control_cases() -> list[dict]:
             "lean_token": "AnexoNormativoAusenteConfere",
             "bad": [
                 (
-                    _make_meta(953, "LO", "953", "2024-06-10", data_publicacao="2024-06-11"),
+                    _make_meta(
+                        953, "LO", "953", "2024-06-10", data_publicacao="2024-06-11"
+                    ),
                     "Art. 1º Os valores de diárias constam no Anexo I da presente Lei.\n"
                     "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n"
                     "Gabinete do Prefeito do Município de Marechal Cândido Rondon, em 10 de junho de 2024.\n"
@@ -1511,7 +1776,9 @@ def _build_negative_control_cases() -> list[dict]:
             "clean": [
                 [
                     (
-                        _make_meta(953, "LO", "953", "2024-06-10", data_publicacao="2024-06-11"),
+                        _make_meta(
+                            953, "LO", "953", "2024-06-10", data_publicacao="2024-06-11"
+                        ),
                         "Art. 1º Os valores de diárias constam no Anexo I da presente Lei.\n"
                         "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n"
                         "Gabinete do Prefeito do Município de Marechal Cândido Rondon, em 10 de junho de 2024.\n"
@@ -1520,7 +1787,9 @@ def _build_negative_control_cases() -> list[dict]:
                 ],
                 [
                     (
-                        _make_meta(953, "LO", "953", "2024-06-10", data_publicacao="2024-06-11"),
+                        _make_meta(
+                            953, "LO", "953", "2024-06-10", data_publicacao="2024-06-11"
+                        ),
                         "Art. 1º Os valores de diárias constam no Anexo I da presente Lei.\n"
                         "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n"
                         "Gabinete do Prefeito do Município de Marechal Cândido Rondon, em 10 de junho de 2024.\n"
@@ -1529,7 +1798,9 @@ def _build_negative_control_cases() -> list[dict]:
                 ],
                 [
                     (
-                        _make_meta(953, "LO", "953", "2024-06-10", data_publicacao="2024-06-11"),
+                        _make_meta(
+                            953, "LO", "953", "2024-06-10", data_publicacao="2024-06-11"
+                        ),
                         "Art. 1º Os valores seguem o Anexo I da Lei nº 4.320/1964.\n"
                         "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n"
                         "Gabinete do Prefeito do Município de Marechal Cândido Rondon, em 10 de junho de 2024.\n"
@@ -1550,7 +1821,9 @@ def _build_negative_control_cases() -> list[dict]:
             "lean_token": "DelegacaoDecretoReservaLegalConfere",
             "bad": [
                 (
-                    _make_meta(953, "LO", "953", "2023-10-05", data_publicacao="2023-10-10"),
+                    _make_meta(
+                        953, "LO", "953", "2023-10-05", data_publicacao="2023-10-10"
+                    ),
                     "Art. 1º Disposição válida.\n"
                     "Art. 2º A fixação do valor da multa será definida pelo Poder Executivo através de Decreto.\n",
                 )
@@ -1558,14 +1831,18 @@ def _build_negative_control_cases() -> list[dict]:
             "clean": [
                 [
                     (
-                        _make_meta(953, "LO", "953", "2023-10-05", data_publicacao="2023-10-10"),
+                        _make_meta(
+                            953, "LO", "953", "2023-10-05", data_publicacao="2023-10-10"
+                        ),
                         "Art. 1º A infração sujeita o infrator à multa de 10 a 100 UFM.\n"
                         "Art. 2º O Poder Executivo regulamentará esta Lei por Decreto no prazo de 90 dias.\n",
                     )
                 ],
                 [
                     (
-                        _make_meta(954, "LO", "954", "2023-10-05", data_publicacao="2023-10-10"),
+                        _make_meta(
+                            954, "LO", "954", "2023-10-05", data_publicacao="2023-10-10"
+                        ),
                         "Art. 1º A atualização monetária da Tabela de Valores por m² do IPTU será feita por Decreto, limitada à variação do INPC.\n",
                     )
                 ],
@@ -1585,7 +1862,9 @@ def _build_negative_control_cases() -> list[dict]:
             "lean_token": "ComandoAlteradorDivergenteConfere",
             "bad": [
                 (
-                    _make_meta(953, "LC", "953", "2025-05-01", data_publicacao="2025-05-02"),
+                    _make_meta(
+                        953, "LC", "953", "2025-05-01", data_publicacao="2025-05-02"
+                    ),
                     "Art. 1º O Art. 122 da Lei Complementar nº 154/2024 passa a vigorar com a seguinte redação:\n"
                     "“Art. 88. Ao ocupante do cargo de Diretor fica assegurada gratificação.”\n"
                     "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n",
@@ -1594,7 +1873,9 @@ def _build_negative_control_cases() -> list[dict]:
             "clean": [
                 [
                     (
-                        _make_meta(953, "LC", "953", "2025-05-01", data_publicacao="2025-05-02"),
+                        _make_meta(
+                            953, "LC", "953", "2025-05-01", data_publicacao="2025-05-02"
+                        ),
                         "Art. 1º O Art. 122 da Lei Complementar nº 154/2024 passa a vigorar com a seguinte redação:\n"
                         "“Art. 122. Ao ocupante do cargo de Diretor fica assegurada gratificação.”\n"
                         "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n",
@@ -1602,7 +1883,9 @@ def _build_negative_control_cases() -> list[dict]:
                 ],
                 [
                     (
-                        _make_meta(953, "LC", "953", "2025-05-01", data_publicacao="2025-05-02"),
+                        _make_meta(
+                            953, "LC", "953", "2025-05-01", data_publicacao="2025-05-02"
+                        ),
                         "Art. 1º Os arts. 122 e 123 da Lei Complementar nº 154/2024 passam a vigorar com a seguinte redação:\n"
                         "“Art. 88. Ao ocupante do cargo de Diretor fica assegurada gratificação.”\n"
                         "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n",
@@ -1610,7 +1893,9 @@ def _build_negative_control_cases() -> list[dict]:
                 ],
                 [
                     (
-                        _make_meta(953, "LC", "953", "2025-05-01", data_publicacao="2025-05-02"),
+                        _make_meta(
+                            953, "LC", "953", "2025-05-01", data_publicacao="2025-05-02"
+                        ),
                         "Art. 1º O Art. 122 da Lei Complementar nº 154/2024 passa a vigorar com a seguinte redação:\n"
                         "Texto sem cabeçalho de artigo transcrito.\n"
                         "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n",
@@ -1624,7 +1909,6 @@ def _build_negative_control_cases() -> list[dict]:
             },
         },
     ]
-
 
 
 class _HeadParser(HTMLParser):
@@ -1663,4 +1947,3 @@ class _HeadParser(HTMLParser):
     def handle_data(self, data: str) -> None:
         if self.in_title:
             self._title_chunks.append(data)
-

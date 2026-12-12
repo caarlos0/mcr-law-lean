@@ -52,7 +52,9 @@ def decode_artigo(desig: int) -> str:
     return f"Art. {num}-{chr(ord('A') + suf - 1)}"
 
 
-def encode_paragrafo(numero: int | None = None, sufixo: str | None = None, unico: bool = False) -> int:
+def encode_paragrafo(
+    numero: int | None = None, sufixo: str | None = None, unico: bool = False
+) -> int:
     if unico:
         return 1
     if numero is None:

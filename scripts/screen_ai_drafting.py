@@ -29,19 +29,20 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Iterable
+from typing import Any
 
 from scripts.sources.sapl import (
     MCR_CONFIG,
     USER_AGENT,
     NormaMeta,
     download_pdf_capped,
-    http_get_json as _http_get_json,
     load_catalog,
-    normalize_https as _normalize_https,
 )
+from scripts.sources.sapl import http_get_json as _http_get_json
+from scripts.sources.sapl import normalize_https as _normalize_https
 
 TYPESAFE_API_URL = "https://api.typesafe.ai/v1/systemone"
 DEFAULT_MODEL = "jev-1.14.0"
@@ -275,7 +276,9 @@ def _clean_extracted_text(text: str) -> str:
     return cleaned.strip()
 
 
-def extract_justification_section(text: str, max_chars: int = MAX_STATE_CHARS) -> tuple[str, str, bool]:
+def extract_justification_section(
+    text: str, max_chars: int = MAX_STATE_CHARS
+) -> tuple[str, str, bool]:
     """Locate the justification section of a SAPL legislative bill text.
 
     Returns ``(section_text, section_kind, truncated)`` where ``section_kind`` is
@@ -317,7 +320,9 @@ def extract_justification_section(text: str, max_chars: int = MAX_STATE_CHARS) -
     return section, kind, truncated
 
 
-def compute_cache_key(redacted_text: str, model: str, prompt_version: str = PROMPT_VERSION) -> str:
+def compute_cache_key(
+    redacted_text: str, model: str, prompt_version: str = PROMPT_VERSION
+) -> str:
     """Compute deterministic cache key ``sha256(redacted_text + model + prompt_version)``."""
     h = hashlib.sha256()
     h.update(redacted_text.encode("utf-8"))
@@ -330,7 +335,9 @@ def compute_cache_key(redacted_text: str, model: str, prompt_version: str = PROM
 
 def _atomic_write_json(path: Path, payload: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent)
+    )
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(payload, fh, ensure_ascii=False, indent=2)
@@ -354,7 +361,9 @@ def load_cached_response(cache_dir: Path, cache_key: str) -> dict[str, Any] | No
         return None
 
 
-def save_cached_response(cache_dir: Path, cache_key: str, response: dict[str, Any]) -> Path:
+def save_cached_response(
+    cache_dir: Path, cache_key: str, response: dict[str, Any]
+) -> Path:
     path = cache_dir / "responses" / f"{cache_key}.json"
     _atomic_write_json(path, response)
     return path
@@ -370,7 +379,9 @@ def estimate_cost_usd(input_tokens: int) -> float:
     return round((input_tokens / 1_000_000.0) * INPUT_COST_PER_MILLION_USD, 6)
 
 
-def build_systemone_payload(redacted_text: str, model: str = DEFAULT_MODEL) -> dict[str, Any]:
+def build_systemone_payload(
+    redacted_text: str, model: str = DEFAULT_MODEL
+) -> dict[str, Any]:
     return {
         "model": model,
         "state": redacted_text,
@@ -378,7 +389,9 @@ def build_systemone_payload(redacted_text: str, model: str = DEFAULT_MODEL) -> d
     }
 
 
-def parse_systemone_response(raw: dict[str, Any]) -> tuple[dict[str, float | None], dict[str, int]]:
+def parse_systemone_response(
+    raw: dict[str, Any],
+) -> tuple[dict[str, float | None], dict[str, int]]:
     """Extract normalized 5-question scores and token usage from a TypeSafe response."""
     answers = raw.get("answers")
     if not isinstance(answers, dict):
@@ -464,7 +477,9 @@ def call_typesafe_api(
                 continue
             raise last_err from None
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            last_err = RuntimeError(f"TypeSafe API network error: {exc.reason if hasattr(exc, 'reason') else exc}")
+            last_err = RuntimeError(
+                f"TypeSafe API network error: {exc.reason if hasattr(exc, 'reason') else exc}"
+            )
             if attempt < max_retries:
                 time.sleep(0.5 * (2**attempt))
                 continue
@@ -472,7 +487,9 @@ def call_typesafe_api(
     raise RuntimeError(str(last_err or "TypeSafe API request failed"))
 
 
-def extract_pdf_text_pdftotext(pdf_path: Path, timeout: int = 30) -> tuple[str | None, str | None]:
+def extract_pdf_text_pdftotext(
+    pdf_path: Path, timeout: int = 30
+) -> tuple[str | None, str | None]:
     """Extract PDF text using ``pdftotext -layout -enc UTF-8``."""
     binary = shutil.which("pdftotext")
     if not binary:
@@ -564,14 +581,18 @@ def collect_materias_for_years(
 
     if catalog_path is not None and catalog_path.exists():
         catalog = load_catalog(catalog_path)
-        matching = [n for n in catalog if n.ano in year_set and n.materia_id is not None]
+        matching = [
+            n for n in catalog if n.ano in year_set and n.materia_id is not None
+        ]
         matching.sort(key=lambda n: (n.ano, n.source_id))
         for norma in matching:
             assert norma.materia_id is not None
             if norma.materia_id in seen_materias:
                 continue
             seen_materias.add(norma.materia_id)
-            rec = _fetch_materia_detail(base_url, norma.materia_id, cache_dir, urlopen=urlopen)
+            rec = _fetch_materia_detail(
+                base_url, norma.materia_id, cache_dir, urlopen=urlopen
+            )
             if rec is None:
                 continue
             item = _materia_from_api_record(rec, base_url, norma=norma)
@@ -582,8 +603,12 @@ def collect_materias_for_years(
         return items
 
     for year in sorted(year_set):
-        params = urllib.parse.urlencode({"format": "json", "ano": year, "page_size": 100})
-        url: str | None = f"{base_url.rstrip('/')}/api/materia/materialegislativa/?{params}"
+        params = urllib.parse.urlencode(
+            {"format": "json", "ano": year, "page_size": 100}
+        )
+        url: str | None = (
+            f"{base_url.rstrip('/')}/api/materia/materialegislativa/?{params}"
+        )
         seen_urls: set[str] = set()
         while url and url not in seen_urls:
             seen_urls.add(url)
@@ -670,7 +695,9 @@ def score_item(
     max_pdf_bytes: int = DEFAULT_MAX_PDF_BYTES,
     api_url: str = TYPESAFE_API_URL,
     urlopen: Callable[..., Any] = urllib.request.urlopen,
-    pdf_extractor: Callable[[Path], tuple[str | None, str | None]] = extract_pdf_text_pdftotext,
+    pdf_extractor: Callable[
+        [Path], tuple[str | None, str | None]
+    ] = extract_pdf_text_pdftotext,
 ) -> dict[str, Any]:
     """Download, extract, redact, and score (or dry-run estimate) one SAPL materia."""
     base: dict[str, Any] = {
@@ -690,7 +717,9 @@ def score_item(
         return {**base, "status": "skipped", "error": "missing_pdf_url"}
 
     pdf_path = cache_dir / "pdfs" / f"materia_{item.materia_id}.pdf"
-    ok, err = download_pdf_capped(item.url_pdf, pdf_path, max_bytes=max_pdf_bytes, urlopen=urlopen)
+    ok, err = download_pdf_capped(
+        item.url_pdf, pdf_path, max_bytes=max_pdf_bytes, urlopen=urlopen
+    )
     if not ok:
         return {**base, "status": "error", "error": err or "download_failed"}
 
@@ -723,7 +752,9 @@ def score_item(
             **meta_fields,
             "status": "dry_run",
             "cached": cached_raw is not None,
-            "estimated_cost_usd": 0.0 if cached_raw is not None else estimate_cost_usd(est_tokens),
+            "estimated_cost_usd": 0.0
+            if cached_raw is not None
+            else estimate_cost_usd(est_tokens),
         }
 
     cached = cached_raw is not None
@@ -731,7 +762,12 @@ def score_item(
         raw_resp = cached_raw
     else:
         if not api_key:
-            return {**base, **meta_fields, "status": "error", "error": "missing_api_key"}
+            return {
+                **base,
+                **meta_fields,
+                "status": "error",
+                "error": "missing_api_key",
+            }
         try:
             raw_resp = call_typesafe_api(
                 redacted_text,
@@ -774,13 +810,17 @@ def _score_batch(
         return [score_item(it, **kwargs) for it in items]
     results: list[dict[str, Any] | None] = [None] * len(items)
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-        future_to_idx = {pool.submit(score_item, it, **kwargs): idx for idx, it in enumerate(items)}
+        future_to_idx = {
+            pool.submit(score_item, it, **kwargs): idx for idx, it in enumerate(items)
+        }
         for fut in concurrent.futures.as_completed(future_to_idx):
             results[future_to_idx[fut]] = fut.result()
     return [r for r in results if r is not None]
 
 
-def summarize_results(results: list[dict[str, Any]], *, dry_run: bool = False) -> dict[str, Any]:
+def summarize_results(
+    results: list[dict[str, Any]], *, dry_run: bool = False
+) -> dict[str, Any]:
     total = len(results)
     ok_rows = [r for r in results if r.get("status") == "ok"]
     dry_rows = [r for r in results if r.get("status") == "dry_run"]
@@ -796,7 +836,9 @@ def summarize_results(results: list[dict[str, Any]], *, dry_run: bool = False) -
             for r in dry_rows
             if not r.get("cached")
         )
-        total_est_tokens = sum(int(r.get("estimated_input_tokens") or 0) for r in dry_rows)
+        total_est_tokens = sum(
+            int(r.get("estimated_input_tokens") or 0) for r in dry_rows
+        )
         return {
             "total": total,
             "eligible": len(dry_rows),
@@ -810,8 +852,12 @@ def summarize_results(results: list[dict[str, Any]], *, dry_run: bool = False) -
             "estimated_cost_usd": estimate_cost_usd(uncached_tokens),
         }
 
-    total_in = sum(int((r.get("usage") or {}).get("input_tokens") or 0) for r in ok_rows)
-    total_out = sum(int((r.get("usage") or {}).get("output_tokens") or 0) for r in ok_rows)
+    total_in = sum(
+        int((r.get("usage") or {}).get("input_tokens") or 0) for r in ok_rows
+    )
+    total_out = sum(
+        int((r.get("usage") or {}).get("output_tokens") or 0) for r in ok_rows
+    )
     uncached_in = sum(
         int((r.get("usage") or {}).get("input_tokens") or 0)
         for r in ok_rows
@@ -839,40 +885,101 @@ def _build_parser() -> argparse.ArgumentParser:
             "using TypeSafe System One (jev-1.14.0). Isolated from Lean 4 Achados."
         )
     )
-    parser.add_argument("--model", default=DEFAULT_MODEL, help=f"TypeSafe model ID (default: {DEFAULT_MODEL})")
-    parser.add_argument("--years", default=DEFAULT_YEARS, help=f"Years to screen, e.g. 2023-2026 (default: {DEFAULT_YEARS})")
-    parser.add_argument("--limit", type=int, default=None, help="Maximum number of matters to process")
-    parser.add_argument("--workers", type=int, default=DEFAULT_WORKERS, help=f"Concurrent worker threads (default: {DEFAULT_WORKERS})")
-    parser.add_argument("--threshold", type=float, default=DEFAULT_THRESHOLD, help=f"Flag threshold on ai_drafted noul (default: {DEFAULT_THRESHOLD})")
-    parser.add_argument("--calibrate", action="store_true", help="Run 20-doc date-masked pre-2022 vs recent calibration check")
-    parser.add_argument("--dry-run", action="store_true", help="Estimate char/token/USD cost without calling TypeSafe API")
-    parser.add_argument("--out", type=Path, default=DEFAULT_OUT, help=f"Output JSON path (default: {DEFAULT_OUT})")
-    parser.add_argument("--cache-dir", type=Path, default=DEFAULT_CACHE_DIR, help=f"Disk cache directory (default: {DEFAULT_CACHE_DIR})")
-    parser.add_argument("--catalog", type=Path, default=DEFAULT_CATALOG_PATH, help=f"Optional SAPL catalog path (default: {DEFAULT_CATALOG_PATH})")
-    parser.add_argument("--base-url", default=MCR_CONFIG.base_url, help=f"SAPL base URL (default: {MCR_CONFIG.base_url})")
-    parser.add_argument("--max-pdf-bytes", type=int, default=DEFAULT_MAX_PDF_BYTES, help=f"Max PDF size in bytes (default: {DEFAULT_MAX_PDF_BYTES})")
+    parser.add_argument(
+        "--model",
+        default=DEFAULT_MODEL,
+        help=f"TypeSafe model ID (default: {DEFAULT_MODEL})",
+    )
+    parser.add_argument(
+        "--years",
+        default=DEFAULT_YEARS,
+        help=f"Years to screen, e.g. 2023-2026 (default: {DEFAULT_YEARS})",
+    )
+    parser.add_argument(
+        "--limit", type=int, default=None, help="Maximum number of matters to process"
+    )
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=DEFAULT_WORKERS,
+        help=f"Concurrent worker threads (default: {DEFAULT_WORKERS})",
+    )
+    parser.add_argument(
+        "--threshold",
+        type=float,
+        default=DEFAULT_THRESHOLD,
+        help=f"Flag threshold on ai_drafted noul (default: {DEFAULT_THRESHOLD})",
+    )
+    parser.add_argument(
+        "--calibrate",
+        action="store_true",
+        help="Run 20-doc date-masked pre-2022 vs recent calibration check",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Estimate char/token/USD cost without calling TypeSafe API",
+    )
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=DEFAULT_OUT,
+        help=f"Output JSON path (default: {DEFAULT_OUT})",
+    )
+    parser.add_argument(
+        "--cache-dir",
+        type=Path,
+        default=DEFAULT_CACHE_DIR,
+        help=f"Disk cache directory (default: {DEFAULT_CACHE_DIR})",
+    )
+    parser.add_argument(
+        "--catalog",
+        type=Path,
+        default=DEFAULT_CATALOG_PATH,
+        help=f"Optional SAPL catalog path (default: {DEFAULT_CATALOG_PATH})",
+    )
+    parser.add_argument(
+        "--base-url",
+        default=MCR_CONFIG.base_url,
+        help=f"SAPL base URL (default: {MCR_CONFIG.base_url})",
+    )
+    parser.add_argument(
+        "--max-pdf-bytes",
+        type=int,
+        default=DEFAULT_MAX_PDF_BYTES,
+        help=f"Max PDF size in bytes (default: {DEFAULT_MAX_PDF_BYTES})",
+    )
     return parser
 
 
-_PROTECTED_RESULT_FILES = frozenset({
-    "achados.json",
-    "achados.csv",
-    "faixas_multa.json",
-    "resumo.json",
-    "quorum.json",
-})
+_PROTECTED_RESULT_FILES = frozenset(
+    {
+        "achados.json",
+        "achados.csv",
+        "faixas_multa.json",
+        "resumo.json",
+        "quorum.json",
+    }
+)
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 def validate_output_path(out_path: Path) -> None:
     """Reject output paths that target protected Lean or main-pipeline artifacts."""
     resolved = out_path.resolve()
-    if resolved.name in _PROTECTED_RESULT_FILES and resolved.parent.name == "resultados":
-        raise ValueError(f"Refusing to overwrite protected pipeline artifact: {out_path}")
+    if (
+        resolved.name in _PROTECTED_RESULT_FILES
+        and resolved.parent.name == "resultados"
+    ):
+        raise ValueError(
+            f"Refusing to overwrite protected pipeline artifact: {out_path}"
+        )
     for root in {_REPO_ROOT.resolve(), Path.cwd().resolve()}:
         for protected_dir in (root / "BrLaw",):
             if resolved == protected_dir or protected_dir in resolved.parents:
-                raise ValueError(f"Refusing to write heuristic output inside protected directory: {out_path}")
+                raise ValueError(
+                    f"Refusing to write heuristic output inside protected directory: {out_path}"
+                )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -904,7 +1011,12 @@ def main(argv: list[str] | None = None) -> int:
     calibration_meta: dict[str, Any] | None = None
     if args.calibrate:
         pre_years = list(range(2018, CALIBRATION_PRE_MAX_YEAR + 1))
-        recent_years = [y for y in years if y >= CALIBRATION_RECENT_MIN_YEAR] or [2023, 2024, 2025, 2026]
+        recent_years = [y for y in years if y >= CALIBRATION_RECENT_MIN_YEAR] or [
+            2023,
+            2024,
+            2025,
+            2026,
+        ]
         pre_items = collect_materias_for_years(
             pre_years,
             base_url=args.base_url,
@@ -920,10 +1032,16 @@ def main(argv: list[str] | None = None) -> int:
             limit=CALIBRATION_PER_COHORT,
         )
         pre_results = _score_batch(pre_items, workers=args.workers, **common_kwargs)
-        recent_results = _score_batch(recent_items, workers=args.workers, **common_kwargs)
+        recent_results = _score_batch(
+            recent_items, workers=args.workers, **common_kwargs
+        )
         if args.dry_run:
             cal_summary = summarize_results(pre_results + recent_results, dry_run=True)
-            print(json.dumps({"mode": "calibrate_dry_run", "summary": cal_summary}, indent=2))
+            print(
+                json.dumps(
+                    {"mode": "calibrate_dry_run", "summary": cal_summary}, indent=2
+                )
+            )
             return 0
         calibration_meta = compute_calibration_metrics(
             pre_results, recent_results, threshold=args.threshold
@@ -945,7 +1063,9 @@ def main(argv: list[str] | None = None) -> int:
             calibration_meta["false_positive_rate"] is not None
             and calibration_meta["false_positive_rate"] > 0.10
         ):
-            print("  Warning: pre-2022 false-positive rate exceeds 10%.", file=sys.stderr)
+            print(
+                "  Warning: pre-2022 false-positive rate exceeds 10%.", file=sys.stderr
+            )
 
     items = collect_materias_for_years(
         years,
@@ -975,7 +1095,10 @@ def main(argv: list[str] | None = None) -> int:
         ),
         "model": args.model,
         "prompt_version": PROMPT_VERSION,
-        "generated_at": dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+        "generated_at": dt.datetime.now(dt.UTC)
+        .replace(microsecond=0)
+        .isoformat()
+        .replace("+00:00", "Z"),
         "years": years,
         "threshold": args.threshold,
         "calibration": calibration_meta,

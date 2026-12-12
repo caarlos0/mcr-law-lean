@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import re
+from dataclasses import dataclass
 
 from scripts.analyze import (
     LC173_EFFECTIVE_DATE,
@@ -44,7 +44,12 @@ _EFFECT_CUE_RE = re.compile(
     r"(?:efeitos?(?:\s+financeiros)?|vigor(?:\s+a\s+partir)?|a\s+partir\s+de|a\s+contar\s+de|quadri[êe]nio|legislatura)",
     re.IGNORECASE,
 )
-_ROLE_PRIORITY: tuple[str, ...] = ("prefeito", "vereador", "secretario", "vice_prefeito")
+_ROLE_PRIORITY: tuple[str, ...] = (
+    "prefeito",
+    "vereador",
+    "secretario",
+    "vice_prefeito",
+)
 _ROLE_LABELS: dict[str, str] = {
     "prefeito": "Prefeito",
     "vice_prefeito": "Vice-Prefeito",
@@ -52,8 +57,14 @@ _ROLE_LABELS: dict[str, str] = {
     "vereador": "Vereadores",
 }
 _ROLE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("vice_prefeito", re.compile(r"\bvice[- ]prefeito(?:\s+municipal)?\b", re.IGNORECASE)),
-    ("prefeito", re.compile(r"(?<!vice-)(?<!vice )\bprefeito(?:\s+municipal)?\b", re.IGNORECASE)),
+    (
+        "vice_prefeito",
+        re.compile(r"\bvice[- ]prefeito(?:\s+municipal)?\b", re.IGNORECASE),
+    ),
+    (
+        "prefeito",
+        re.compile(r"(?<!vice-)(?<!vice )\bprefeito(?:\s+municipal)?\b", re.IGNORECASE),
+    ),
     (
         "secretario",
         re.compile(
@@ -89,7 +100,11 @@ class _SubsidyLawFacts:
 
 def _signature_date_matches_catalog(text: str, data_sancao: int) -> bool:
     """Reject norms whose internal signature date cleanly contradicts SAPL `/data`."""
-    s_ano, s_mes, s_dia = data_sancao // 10000, (data_sancao // 100) % 100, data_sancao % 100
+    s_ano, s_mes, s_dia = (
+        data_sancao // 10000,
+        (data_sancao // 100) % 100,
+        data_sancao % 100,
+    )
     tail_start = max(0, len(text) - 1200)
     matches = list(_SIGNATURE_DATE_RE.finditer(text, tail_start))
     if not matches:
@@ -107,7 +122,9 @@ def _signature_date_matches_catalog(text: str, data_sancao: int) -> bool:
         return True
     # OCR-glitched 4-character year (e.g. `Q020` for `2020`): require exact day/month and >=3/4 year chars.
     target_year = f"{s_ano:04d}"
-    matched_chars = sum(1 for a, b in zip(raw_year, target_year) if a == b)
+    matched_chars = sum(
+        1 for a, b in zip(raw_year, target_year, strict=False) if a == b
+    )
     return dia == s_dia and mes == s_mes and matched_chars >= 3
 
 
@@ -148,7 +165,9 @@ def _extract_subsidy_law_facts(
     if sanction_match is None:
         return None
     sanction_span = parsed.slice_span(sanction_match.start(), sanction_match.end())
-    if sanction_span is None or not is_sanction_formula_strict(sanction_span.trecho_exato):
+    if sanction_span is None or not is_sanction_formula_strict(
+        sanction_span.trecho_exato
+    ):
         return None
 
     if not _signature_date_matches_catalog(text, data_sancao):
@@ -192,8 +211,16 @@ def _extract_subsidy_law_facts(
         window = text[max(body_start, dm.start() - 160) : min(len(text), dm.end() + 80)]
         if not _EFFECT_CUE_RE.search(window):
             continue
-        priority = 2 if re.search(r"efeitos?|a\s+partir\s+de|a\s+contar\s+de", window, re.IGNORECASE) else 1
-        if priority > best_eff_priority or (priority == best_eff_priority and d_int > data_eficacia):
+        priority = (
+            2
+            if re.search(
+                r"efeitos?|a\s+partir\s+de|a\s+contar\s+de", window, re.IGNORECASE
+            )
+            else 1
+        )
+        if priority > best_eff_priority or (
+            priority == best_eff_priority and d_int > data_eficacia
+        ):
             best_eff_priority = priority
             data_eficacia = d_int
             eficacia_span = d_span
@@ -232,12 +259,18 @@ def analyze_despesa_pessoal_periodo_eleitoral_lrf(
         if facts is not None:
             extracted.append(facts)
 
-    extracted.sort(key=lambda f: (f.data_sancao, f.meta.ano, f.meta.numero, f.meta.source_id))
+    extracted.sort(
+        key=lambda f: (f.data_sancao, f.meta.ano, f.meta.numero, f.meta.source_id)
+    )
     latest_by_role: dict[str, tuple[_SubsidyLawFacts, _SubsidyRoleEntry]] = {}
     findings: list[Achado] = []
 
     for cur in extracted:
-        matched_violations: list[tuple[str, _SubsidyRoleEntry, _SubsidyLawFacts, _SubsidyRoleEntry, bool, bool]] = []
+        matched_violations: list[
+            tuple[
+                str, _SubsidyRoleEntry, _SubsidyLawFacts, _SubsidyRoleEntry, bool, bool
+            ]
+        ] = []
         if cur.data_sancao >= LRF_EFFECTIVE_DATE:
             for role in _ROLE_PRIORITY:
                 cur_entry = cur.roles.get(role)
@@ -245,7 +278,10 @@ def analyze_despesa_pessoal_periodo_eleitoral_lrf(
                 if cur_entry is None or prev_pair is None:
                     continue
                 prev_law, prev_entry = prev_pair
-                if prev_law.meta.urn == cur.meta.urn or prev_law.data_sancao >= cur.data_sancao:
+                if (
+                    prev_law.meta.urn == cur.meta.urn
+                    or prev_law.data_sancao >= cur.data_sancao
+                ):
                     continue
                 viola_ii, viola_iii_iv = violates_lrf_art21(
                     cur.data_sancao,
@@ -254,14 +290,24 @@ def analyze_despesa_pessoal_periodo_eleitoral_lrf(
                     cur_entry.valor,
                 )
                 if viola_ii or viola_iii_iv:
-                    matched_violations.append((role, cur_entry, prev_law, prev_entry, viola_ii, viola_iii_iv))
+                    matched_violations.append(
+                        (role, cur_entry, prev_law, prev_entry, viola_ii, viola_iii_iv)
+                    )
 
         if matched_violations:
-            role, cur_entry, prev_law, prev_entry, viola_ii, viola_iii_iv = matched_violations[0]
+            role, cur_entry, prev_law, prev_entry, viola_ii, viola_iii_iv = (
+                matched_violations[0]
+            )
             data_ev = catalog_field_evidence(cur.meta, "data", "data_norma")
-            prev_data_ev = catalog_field_evidence(prev_law.meta, "data", "data_norma_anterior")
+            prev_data_ev = catalog_field_evidence(
+                prev_law.meta, "data", "data_norma_anterior"
+            )
             if data_ev is not None and prev_data_ev is not None:
-                regime = "pos_lc173" if cur.data_sancao >= LC173_EFFECTIVE_DATE else "pre_lc173"
+                regime = (
+                    "pos_lc173"
+                    if cur.data_sancao >= LC173_EFFECTIVE_DATE
+                    else "pre_lc173"
+                )
                 if viola_ii and viola_iii_iv:
                     fundamento = "LRF art. 21, II, III e IV (redação LC 173/2020)"
                 elif viola_iii_iv:
@@ -282,7 +328,9 @@ def analyze_despesa_pessoal_periodo_eleitoral_lrf(
                     f"{_ROLE_LABELS.get(r, r)} ({_format_brl(pe.valor)} -> {_format_brl(ce.valor)})"
                     for r, ce, _, pe, _, _ in matched_violations[1:]
                 ]
-                extra_txt = f" Também eleva {', '.join(extra_roles)}." if extra_roles else ""
+                extra_txt = (
+                    f" Também eleva {', '.join(extra_roles)}." if extra_roles else ""
+                )
                 detalhe = (
                     f"{cur.meta.tipo_sigla} {cur.meta.numero}/{cur.meta.ano} "
                     f"(sancionada em {_format_dia(cur.data_sancao)}{eficacia_txt}) eleva o subsídio de "
@@ -291,15 +339,26 @@ def analyze_despesa_pessoal_periodo_eleitoral_lrf(
                     f"em potencial afronta ao {fundamento}.{extra_txt}"
                 )
                 evidencias = [
-                    text_span_evidence(cur.meta, cur.parsed, cur.sanction_span, "formula_sancao"),
+                    text_span_evidence(
+                        cur.meta, cur.parsed, cur.sanction_span, "formula_sancao"
+                    ),
                     data_ev,
-                    text_span_evidence(cur.meta, cur.parsed, cur_entry.span, "valor_novo"),
-                    text_span_evidence(prev_law.meta, prev_law.parsed, prev_entry.span, "valor_anterior"),
+                    text_span_evidence(
+                        cur.meta, cur.parsed, cur_entry.span, "valor_novo"
+                    ),
+                    text_span_evidence(
+                        prev_law.meta,
+                        prev_law.parsed,
+                        prev_entry.span,
+                        "valor_anterior",
+                    ),
                     prev_data_ev,
                 ]
                 if cur.eficacia_span is not None:
                     evidencias.append(
-                        text_span_evidence(cur.meta, cur.parsed, cur.eficacia_span, "data_eficacia")
+                        text_span_evidence(
+                            cur.meta, cur.parsed, cur.eficacia_span, "data_eficacia"
+                        )
                     )
                 findings.append(
                     Achado(

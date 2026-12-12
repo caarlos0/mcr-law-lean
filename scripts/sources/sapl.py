@@ -13,9 +13,10 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, Callable, Iterable
+from typing import Any
 
 from scripts.urn import build_urn
 
@@ -62,7 +63,9 @@ def http_get_json(
     *,
     urlopen: Callable[..., Any] = urllib.request.urlopen,
 ) -> dict[str, Any]:
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
+    req = urllib.request.Request(
+        url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"}
+    )
     with urlopen(req, timeout=timeout) as resp:
         data = json.loads(resp.read().decode("utf-8"))
     if not isinstance(data, dict):
@@ -89,7 +92,9 @@ _normalize_https = normalize_https
 def fetch_tipos(cfg: SaplConfig) -> dict[int, tuple[str, str]]:
     """Return mapping of tipo_id -> (sigla, descricao)."""
     tipos: dict[int, tuple[str, str]] = {}
-    url: str | None = f"{cfg.base_url.rstrip('/')}/api/norma/tiponormajuridica/?format=json&page_size=100"
+    url: str | None = (
+        f"{cfg.base_url.rstrip('/')}/api/norma/tiponormajuridica/?format=json&page_size=100"
+    )
     while url:
         data = _get_json(url)
         for item in data.get("results", []):
@@ -122,8 +127,12 @@ def iter_normas(
     out: list[NormaMeta] = []
     for tipo_id in tipo_ids:
         sigla, desc = tipos.get(tipo_id, (f"T{tipo_id}", f"Tipo {tipo_id}"))
-        params = urllib.parse.urlencode({"format": "json", "tipo": tipo_id, "page_size": 100})
-        url: str | None = f"{cfg.base_url.rstrip('/')}/api/norma/normajuridica/?{params}"
+        params = urllib.parse.urlencode(
+            {"format": "json", "tipo": tipo_id, "page_size": 100}
+        )
+        url: str | None = (
+            f"{cfg.base_url.rstrip('/')}/api/norma/normajuridica/?{params}"
+        )
         while url:
             data = _get_json(url)
             for item in data.get("results", []):
@@ -152,7 +161,9 @@ def iter_normas(
                         data_publicacao=item.get("data_publicacao"),
                         ementa=(item.get("ementa") or "").strip(),
                         url_norma=_normalize_https(link_backend, cfg.base_url) or "",
-                        url_pdf=_normalize_https(item.get("texto_integral"), cfg.base_url),
+                        url_pdf=_normalize_https(
+                            item.get("texto_integral"), cfg.base_url
+                        ),
                         materia_id=_parse_optional_int_id(item.get("materia")),
                     )
                 )
@@ -209,7 +220,12 @@ def download_pdf_capped(
                 if total > max_bytes:
                     return False, f"pdf_too_large:>{max_bytes}"
                 chunks.append(chunk)
-    except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as exc:
+    except (
+        urllib.error.URLError,
+        http.client.HTTPException,
+        TimeoutError,
+        OSError,
+    ) as exc:
         return False, f"download_error:{exc}"
 
     if content_length is not None and total != content_length:
@@ -220,7 +236,9 @@ def download_pdf_capped(
         return False, "invalid_pdf_header"
 
     dest.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(prefix=f".{dest.name}.", suffix=".tmp", dir=str(dest.parent))
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{dest.name}.", suffix=".tmp", dir=str(dest.parent)
+    )
     try:
         with os.fdopen(fd, "wb") as fh:
             fh.write(data)
@@ -247,7 +265,9 @@ def download_pdf(
     if _is_valid_cached_pdf(dest, max_bytes):
         return True
     try:
-        ok, _ = download_pdf_capped(url, dest, max_bytes=max_bytes, timeout=timeout, urlopen=urlopen)
+        ok, _ = download_pdf_capped(
+            url, dest, max_bytes=max_bytes, timeout=timeout, urlopen=urlopen
+        )
     except OSError:
         return False
     if ok:
@@ -270,10 +290,14 @@ def load_catalog(path: Path) -> list[NormaMeta]:
     return [NormaMeta(**item) for item in raw]
 
 
-def fetch_tipos_resultado_votacao(cfg: SaplConfig, timeout: int = 30) -> dict[int, dict[str, str]]:
+def fetch_tipos_resultado_votacao(
+    cfg: SaplConfig, timeout: int = 30
+) -> dict[int, dict[str, str]]:
     """Return mapping of tipo_resultado_votacao id -> {nome, natureza}."""
     tipos: dict[int, dict[str, str]] = {}
-    url: str | None = f"{cfg.base_url.rstrip('/')}/api/sessao/tiporesultadovotacao/?format=json&page_size=100"
+    url: str | None = (
+        f"{cfg.base_url.rstrip('/')}/api/sessao/tiporesultadovotacao/?format=json&page_size=100"
+    )
     while url:
         try:
             data = _get_json(url, timeout=timeout)
@@ -314,15 +338,23 @@ def fetch_votacoes_materias(
             seen_materias.add(mid)
             selected.append(mid)
 
-    tipos_resultado = fetch_tipos_resultado_votacao(cfg, timeout=timeout) if (include_tipos_resultado and selected) else {}
+    tipos_resultado = (
+        fetch_tipos_resultado_votacao(cfg, timeout=timeout)
+        if (include_tipos_resultado and selected)
+        else {}
+    )
 
     records_by_id: dict[int, dict] = {}
     ordered_records: list[dict] = []
     errors: list[dict] = []
 
     for mid in selected:
-        params = urllib.parse.urlencode({"format": "json", "materia": mid, "page_size": 100})
-        url: str | None = f"{cfg.base_url.rstrip('/')}/api/sessao/registrovotacao/?{params}"
+        params = urllib.parse.urlencode(
+            {"format": "json", "materia": mid, "page_size": 100}
+        )
+        url: str | None = (
+            f"{cfg.base_url.rstrip('/')}/api/sessao/registrovotacao/?{params}"
+        )
         seen_urls: set[str] = set()
         while url and url not in seen_urls:
             seen_urls.add(url)
@@ -341,7 +373,9 @@ def fetch_votacoes_materias(
                 tid = _parse_optional_int_id(rec.get("tipo_resultado_votacao"))
                 if tid is not None and tid in tipos_resultado:
                     rec.setdefault("resultado_nome", tipos_resultado[tid]["nome"])
-                    rec.setdefault("resultado_natureza", tipos_resultado[tid]["natureza"])
+                    rec.setdefault(
+                        "resultado_natureza", tipos_resultado[tid]["natureza"]
+                    )
                 records_by_id[vid] = rec
                 ordered_records.append(rec)
             next_url = data.get("pagination", {}).get("links", {}).get("next")

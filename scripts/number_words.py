@@ -113,7 +113,12 @@ def _normalize_word(raw: str) -> str | None:
     for ch in nfc:
         if not ch.isalpha():
             return None
-        base = unicodedata.normalize("NFKD", ch).encode("ascii", "ignore").decode("ascii").lower()
+        base = (
+            unicodedata.normalize("NFKD", ch)
+            .encode("ascii", "ignore")
+            .decode("ascii")
+            .lower()
+        )
         if not base or not base.isalpha():
             return None
         out.append(base)
@@ -180,7 +185,9 @@ def _parse_under_1000(
         return (100, idx + 1)
     if tok == "cento":
         if idx + 1 < len(tokens) and tokens[idx + 1] == "e":
-            rem = _parse_under_100(tokens, idx + 2, allow_historic_hum=allow_historic_hum)
+            rem = _parse_under_100(
+                tokens, idx + 2, allow_historic_hum=allow_historic_hum
+            )
             if rem is not None:
                 return (100 + rem[0], rem[1])
         return None
@@ -188,14 +195,18 @@ def _parse_under_1000(
         val = HUNDREDS[tok]
         nxt = idx + 1
         if nxt < len(tokens) and tokens[nxt] == "e":
-            rem = _parse_under_100(tokens, nxt + 1, allow_historic_hum=allow_historic_hum)
+            rem = _parse_under_100(
+                tokens, nxt + 1, allow_historic_hum=allow_historic_hum
+            )
             if rem is not None:
                 return (val + rem[0], rem[1])
         return (val, nxt)
     return _parse_under_100(tokens, idx, allow_historic_hum=allow_historic_hum)
 
 
-def _parse_cardinal_tokens(tokens: list[str], *, allow_historic_hum: bool = False) -> int | None:
+def _parse_cardinal_tokens(
+    tokens: list[str], *, allow_historic_hum: bool = False
+) -> int | None:
     if not tokens:
         return None
     if tokens == ["zero"]:
@@ -323,8 +334,12 @@ def parse_currency_words(
         elif len(tokens) >= 2 and tokens[-1] in ("centavo", "centavos"):
             cent_tokens = tokens
 
-        if cent_tokens is not None and not _find_unit_phrase_matches(cent_tokens, singular, plural):
-            cents = _parse_centavo_tokens(cent_tokens, allow_historic_hum=allow_historic_hum)
+        if cent_tokens is not None and not _find_unit_phrase_matches(
+            cent_tokens, singular, plural
+        ):
+            cents = _parse_centavo_tokens(
+                cent_tokens, allow_historic_hum=allow_historic_hum
+            )
             if cents is not None:
                 return cents
 
@@ -340,7 +355,9 @@ def parse_currency_words(
     if has_de:
         main_tokens = main_tokens[:-1]
 
-    main_val = _parse_cardinal_tokens(main_tokens, allow_historic_hum=allow_historic_hum)
+    main_val = _parse_cardinal_tokens(
+        main_tokens, allow_historic_hum=allow_historic_hum
+    )
     if main_val is None:
         return None
     if has_de and not (main_val > 0 and main_val % 1_000_000 == 0):
@@ -394,7 +411,11 @@ def parse_percent_words(text: str) -> int | None:
             return None
         if len(frac_tokens) == 1 and frac_tokens[0] in SINGLE_DIGITS:
             return whole * 100 + SINGLE_DIGITS[frac_tokens[0]] * 10
-        if len(frac_tokens) == 2 and frac_tokens[0] == "zero" and frac_tokens[1] in SINGLE_DIGITS:
+        if (
+            len(frac_tokens) == 2
+            and frac_tokens[0] == "zero"
+            and frac_tokens[1] in SINGLE_DIGITS
+        ):
             return whole * 100 + SINGLE_DIGITS[frac_tokens[1]]
         frac = _parse_cardinal_tokens(frac_tokens)
         if frac is not None and 10 <= frac <= 99:
@@ -404,7 +425,9 @@ def parse_percent_words(text: str) -> int | None:
     if body[-1] in ("decimo", "decimos", "centesimo", "centesimos"):
         frac_unit = body[-1]
         prefix = body[:-1]
-        int_positions = [i for i, t in enumerate(prefix) if t in ("inteiro", "inteiros")]
+        int_positions = [
+            i for i, t in enumerate(prefix) if t in ("inteiro", "inteiros")
+        ]
         if int_positions:
             if len(int_positions) != 1:
                 return None
@@ -413,7 +436,9 @@ def parse_percent_words(text: str) -> int | None:
             if i_idx + 2 >= len(prefix) or prefix[i_idx + 1] != "e":
                 return None
             whole = _parse_cardinal_tokens(prefix[:i_idx])
-            if whole is None or not _valid_unit_number(whole, i_unit, "inteiro", "inteiros"):
+            if whole is None or not _valid_unit_number(
+                whole, i_unit, "inteiro", "inteiros"
+            ):
                 return None
             frac_tokens = prefix[i_idx + 2 :]
         else:
@@ -424,10 +449,14 @@ def parse_percent_words(text: str) -> int | None:
         if frac is None:
             return None
         if frac_unit in ("decimo", "decimos"):
-            if not (1 <= frac <= 9) or not _valid_unit_number(frac, frac_unit, "decimo", "decimos"):
+            if not (1 <= frac <= 9) or not _valid_unit_number(
+                frac, frac_unit, "decimo", "decimos"
+            ):
                 return None
             return whole * 100 + frac * 10
-        if not (1 <= frac <= 99) or not _valid_unit_number(frac, frac_unit, "centesimo", "centesimos"):
+        if not (1 <= frac <= 99) or not _valid_unit_number(
+            frac, frac_unit, "centesimo", "centesimos"
+        ):
             return None
         return whole * 100 + frac
 

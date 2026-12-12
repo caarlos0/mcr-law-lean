@@ -3,125 +3,34 @@
 from __future__ import annotations
 
 import csv
-from dataclasses import asdict
-import hashlib
-from html import unescape as html_unescape
-from html.parser import HTMLParser
 import json
 import os
 import re
 import select
 import shutil
-import struct
 import subprocess
 import sys
 import tempfile
 import threading
-import time
-import unicodedata
 import unittest
-import warnings
-import xml.etree.ElementTree as ET
 from pathlib import Path
-from unittest import mock
 
 from scripts.analyze import (
     EVIDENCIA_VALUES,
-    analyze_corpus,
-    canonical_catalog_record,
-    catalog_record_evidence,
-    decode_brl_value_strict,
-    decode_delegation_clause_strict,
-    decode_device_citation_strict,
-    decode_fixed_vigencia_clause_strict,
-    decode_repeated_word_pair_strict,
-    decode_signature_date_strict,
-    decode_sm_multiplier_bps_strict,
-    decode_written_date_dia_strict,
-    is_generic_repeal_clause_strict,
-    is_sanction_formula_strict,
-    is_sm_indexation_clause_strict,
-    resolve_catalog_evidence,
-    resolve_quorum_config_evidence,
-    resolve_vote_evidence,
-    verify_coexistencia_paragrafo_unico_strict,
-    verify_duplicado_recorte_strict,
-    verify_paragrafo_unico_numerado_strict,
-    verify_salto_recorte_strict,
-    violates_lrf_art21,
     write_results,
 )
-from scripts.categorize import categorize_law
-from scripts.desig import (
-    decode_alinea,
-    decode_artigo,
-    decode_inciso,
-    decode_paragrafo,
-    encode_alinea,
-    encode_artigo,
-    encode_inciso,
-    encode_paragrafo,
-    is_canonical_roman,
-    roman_to_int,
-)
-from scripts.extract_text import has_ocr_noise, is_placeholder_text, looks_like_bad_ocr
-from scripts.gen_lean import _render_module, generate_lean
+from scripts.gen_lean import generate_lean
 from scripts.gen_site import (
     CATEGORY_META,
     EVIDENCE_META,
-    SITE_APP_JS_PATH,
-    SITE_DESCRIPTION,
-    SITE_NAME,
-    SITE_SOCIAL_IMAGE_ALT,
-    SITE_SOCIAL_IMAGE_HEIGHT,
-    SITE_SOCIAL_IMAGE_URL,
-    SITE_SOCIAL_IMAGE_WIDTH,
-    SITE_STYLES_PATH,
-    SITE_TITLE,
-    SITE_URL,
-    _compact_evidence,
-    _evidence_snapshot_fingerprint,
-    _extract_theme_bg_colors,
-    _fnv1a32,
-    _index_lean_theorems,
-    generate_catalog_assets,
     generate_site,
 )
-from scripts.text_quality import SCORE_VERSION, score_text_quality
-from scripts.legislaturas import (
-    DATE_OVERRIDES,
-    OFFICIAL_LEGISLATURAS,
-    OFFICIAL_PREFEITOS,
-    PREFEITURA_PREFEITOS_SOURCE_URL,
-    SAPL_LEGISLATURAS_CAPTURED_AT,
-    SAPL_LEGISLATURAS_SOURCE_URL,
-    DateOverride,
-    Legislatura,
-    PrefeitoMandato,
-    assign_legislatura,
-    backfill_legislature_mayors,
-    compute_legislature_aggregates,
-    parse_strict_iso_date,
-    prefeitos_for_interval,
-    resolve_origin_law_ids,
-    validate_legislaturas,
-    validate_prefeitos,
-)
-from scripts.parse_norma import parse_norma_text
-from scripts.run_mcr import emit_and_verify_outputs, extract_corpus_texts
-from scripts.sources.sapl import NormaMeta, save_catalog, save_votacoes_cache
-from scripts.urn import build_urn
+from scripts.run_mcr import emit_and_verify_outputs
 from tests._fixtures import (
     EXPECTED_CATEGORIES,
-    _HeadParser,
-    _TIPO_INFO,
     _build_negative_control_cases,
-    _extract_css_block,
     _load_generated_site,
     _make_meta,
-    _normalize_html_ws,
-    _parse_data_js_payload,
-    _resolve_site_asset_path,
     _run_fixture,
 )
 
@@ -170,7 +79,9 @@ class TestNegativeControlsAndEvidence(unittest.TestCase):
                     clean_achados, _ = _run_fixture(
                         clean_entries,
                         quorum_config=case.get("quorum_config"),
-                        votacoes=votacoes_clean_list[clean_idx] if clean_idx < len(votacoes_clean_list) else None,
+                        votacoes=votacoes_clean_list[clean_idx]
+                        if clean_idx < len(votacoes_clean_list)
+                        else None,
                     )
                     clean_cats = [a.categoria for a in clean_achados]
                     self.assertNotIn(
@@ -202,13 +113,17 @@ class TestNegativeControlsAndEvidence(unittest.TestCase):
             write_results(all_achados, summary, out_dir)
 
             # JSON preserves evidencia per ID
-            raw_json = json.loads((out_dir / "achados.json").read_text(encoding="utf-8"))
+            raw_json = json.loads(
+                (out_dir / "achados.json").read_text(encoding="utf-8")
+            )
             json_by_id = {row["id"]: row for row in raw_json}
             for _, f in union_findings:
                 self.assertEqual(json_by_id[f.id]["evidencia"], "structurally_checked")
 
             # CSV appends evidencia column per ID
-            with (out_dir / "achados.csv").open("r", encoding="utf-8", newline="") as fp:
+            with (out_dir / "achados.csv").open(
+                "r", encoding="utf-8", newline=""
+            ) as fp:
                 reader = csv.DictReader(fp)
                 self.assertEqual(reader.fieldnames[-1], "evidencia")
                 csv_by_id = {row["id"]: row for row in reader}
@@ -218,8 +133,12 @@ class TestNegativeControlsAndEvidence(unittest.TestCase):
             # Lean generation produces 1 theorem per finding with expected predicate/constructor
             n_lean = generate_lean(out_dir / "achados.json", root, module_name="Mcr")
             self.assertEqual(n_lean, len(all_achados))
-            lean_code = (root / "BrLaw" / "Achados" / "Mcr.lean").read_text(encoding="utf-8")
-            self.assertNotIn("cada achado possui um teorema verificado", lean_code.lower())
+            lean_code = (root / "BrLaw" / "Achados" / "Mcr.lean").read_text(
+                encoding="utf-8"
+            )
+            self.assertNotIn(
+                "cada achado possui um teorema verificado", lean_code.lower()
+            )
             self.assertIsNone(re.search(r"\bsorry\b", lean_code))
             for case, f in union_findings:
                 self.assertIn(f"theorem {f.teorema} :", lean_code)
@@ -234,7 +153,10 @@ class TestNegativeControlsAndEvidence(unittest.TestCase):
             self.assertNotIn("Achados verificados", html)
             self.assertNotIn("Teoremas verificados", html)
             self.assertNotIn("Ver proposição em Lean", html)
-            self.assertIn("Evidência não registrada", json.dumps(site["payload"], ensure_ascii=False))
+            self.assertIn(
+                "Evidência não registrada",
+                json.dumps(site["payload"], ensure_ascii=False),
+            )
             self.assertNotIn("ev-badge", site["styles_css"])
             for removed_text in (
                 "O kernel do Lean aceitou a proposição sobre os valores codificados. Isso não confirma que esses valores correspondam ao texto ou aos metadados da fonte.",
@@ -461,7 +383,10 @@ class TestNegativeControlsAndEvidence(unittest.TestCase):
             self.assertEqual(by_extracao["MCR-00007"], "nao_verificada")
             self.assertEqual(by_extracao["MCR-00008"], "nao_verificada")
             self.assertEqual(by_extracao["MCR-00009"], "verificada_no_kernel")
-            self.assertEqual(payload["evidence"]["source_extracted"][0], EVIDENCE_META["source_extracted"][0])
+            self.assertEqual(
+                payload["evidence"]["source_extracted"][0],
+                EVIDENCE_META["source_extracted"][0],
+            )
             self.assertEqual(payload["evidence"]["structurally_checked"][0], "")
             self.assertEqual(payload["evidence_unknown"][0], "Evidência não registrada")
             self.assertNotIn("Regra checada pelo analisador", html)
@@ -548,10 +473,16 @@ for (const id of ["MCR-00001", "MCR-00002", "MCR-00003", "MCR-00004", "MCR-00005
                 self.assertEqual(res.returncode, 0, res.stderr)
             self.assertEqual(legacy_row["evidencias"], [])
 
-    def test_verify_lean_serializes_concurrent_runs_and_rejects_mid_build_swap(self) -> None:
-        meta_a = _make_meta(601, "LO", "601", "2024-03-01", data_publicacao="2024-03-02")
+    def test_verify_lean_serializes_concurrent_runs_and_rejects_mid_build_swap(
+        self,
+    ) -> None:
+        meta_a = _make_meta(
+            601, "LO", "601", "2024-03-01", data_publicacao="2024-03-02"
+        )
         text_a = "Art. 1º O relatório será entregue até 31 de abril de 2024.\n"
-        meta_b = _make_meta(602, "LO", "602", "2024-03-01", data_publicacao="2024-03-02")
+        meta_b = _make_meta(
+            602, "LO", "602", "2024-03-01", data_publicacao="2024-03-02"
+        )
         text_b = "Art. 1º O relatório será entregue até 30 de fevereiro de 2024.\n"
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -573,7 +504,9 @@ for (const id of ["MCR-00001", "MCR-00002", "MCR-00003", "MCR-00004", "MCR-00005
                 build_barrier.wait(timeout=5)
                 # Give B time to hit the repo publish lock; B must not regenerate yet.
                 b_entered_gen.wait(timeout=0.15)
-                seen_by_a_build.append((r / "BrLaw" / "Achados" / "Mcr.lean").read_text(encoding="utf-8"))
+                seen_by_a_build.append(
+                    (r / "BrLaw" / "Achados" / "Mcr.lean").read_text(encoding="utf-8")
+                )
                 return 0
 
             def _gen_lean_b(achados_path: Path, r: Path, mod: str) -> int:
@@ -638,14 +571,20 @@ for (const id of ["MCR-00001", "MCR-00002", "MCR-00003", "MCR-00004", "MCR-00005
             self.assertEqual(rc, 1)
             self.assertEqual(achados_a2[0].evidencia, "structurally_checked")
             self.assertEqual(
-                json.loads((out_dir / "achados.json").read_text(encoding="utf-8"))[0]["evidencia"],
+                json.loads((out_dir / "achados.json").read_text(encoding="utf-8"))[0][
+                    "evidencia"
+                ],
                 "structurally_checked",
             )
 
-    def test_verify_lean_serializes_separate_processes_across_tmpdir_and_lake_reset(self) -> None:
+    def test_verify_lean_serializes_separate_processes_across_tmpdir_and_lake_reset(
+        self,
+    ) -> None:
         if sys.platform == "win32":
             self.skipTest("fcntl.flock cross-process lock is POSIX-only")
-        meta_a = _make_meta(603, "LO", "603", "2024-03-01", data_publicacao="2024-03-02")
+        meta_a = _make_meta(
+            603, "LO", "603", "2024-03-01", data_publicacao="2024-03-02"
+        )
         text_a = "Art. 1º O relatório será entregue até 31 de abril de 2024.\n"
         repo_cwd = Path(__file__).resolve().parent.parent
 
@@ -713,10 +652,16 @@ for (const id of ["MCR-00001", "MCR-00002", "MCR-00003", "MCR-00004", "MCR-00005
                     "raise SystemExit(rc)\n"
                 )
 
-            env_b = {**os.environ, "TMPDIR": str(tmp_b), "TEMP": str(tmp_b), "TMP": str(tmp_b)}
+            env_b = {
+                **os.environ,
+                "TMPDIR": str(tmp_b),
+                "TEMP": str(tmp_b),
+                "TMP": str(tmp_b),
+            }
             old_tmpdir = os.environ.get("TMPDIR")
             os.environ["TMPDIR"] = str(tmp_a)
             try:
+
                 def _builder_a(r: Path) -> int:
                     # Simulate a Lake cache reset while A holds the publish lock.
                     (r / ".lake").rename(r / ".lake.old")
@@ -741,7 +686,9 @@ for (const id of ["MCR-00001", "MCR-00002", "MCR-00003", "MCR-00004", "MCR-00005
                     while True:
                         ready, _, _ = select.select([r_fd], [], [], 5.0)
                         if not ready:
-                            self.fail("Child process B did not report lock contention in time")
+                            self.fail(
+                                "Child process B did not report lock contention in time"
+                            )
                         chunk = os.read(r_fd, 64)
                         if not chunk:
                             break
@@ -752,8 +699,15 @@ for (const id of ["MCR-00001", "MCR-00002", "MCR-00003", "MCR-00004", "MCR-00005
                         "contended",
                         "Child process B acquired lock while A held it after .lake reset",
                     )
-                    self.assertFalse(gen_flag.exists(), "Child process B bypassed checkout lock during A's build")
-                    seen_by_a_build.append((r / "BrLaw" / "Achados" / "Mcr.lean").read_text(encoding="utf-8"))
+                    self.assertFalse(
+                        gen_flag.exists(),
+                        "Child process B bypassed checkout lock during A's build",
+                    )
+                    seen_by_a_build.append(
+                        (r / "BrLaw" / "Achados" / "Mcr.lean").read_text(
+                            encoding="utf-8"
+                        )
+                    )
                     return 0
 
                 rc_a = emit_and_verify_outputs(
@@ -767,8 +721,13 @@ for (const id of ["MCR-00001", "MCR-00002", "MCR-00003", "MCR-00004", "MCR-00005
                 self.assertEqual(rc_a, 0)
                 self.assertEqual(len(proc_b_holder), 1)
                 out_b, err_b = proc_b_holder[0].communicate(timeout=10)
-                self.assertEqual(proc_b_holder[0].returncode, 0, f"Child B failed: {out_b}\n{err_b}")
-                self.assertTrue(gen_flag.exists(), "Child B should run after A releases checkout lock")
+                self.assertEqual(
+                    proc_b_holder[0].returncode, 0, f"Child B failed: {out_b}\n{err_b}"
+                )
+                self.assertTrue(
+                    gen_flag.exists(),
+                    "Child B should run after A releases checkout lock",
+                )
                 self.assertEqual(len(seen_by_a_build), 1)
                 self.assertIn("31 4 2024 := by decide +kernel", seen_by_a_build[0])
                 self.assertNotIn("30 2 2024 := by decide +kernel", seen_by_a_build[0])
@@ -812,7 +771,9 @@ for (const id of ["MCR-00001", "MCR-00002", "MCR-00003", "MCR-00004", "MCR-00005
 
             # 1. Default unverified run: stays structurally_checked even with url_prova populated
             achados, summary = _run_fixture([(meta, text)])
-            rc = emit_and_verify_outputs(achados, summary, out_dir, root, verify_lean=False)
+            rc = emit_and_verify_outputs(
+                achados, summary, out_dir, root, verify_lean=False
+            )
             self.assertEqual(rc, 0)
             rows = _extract_embedded_rows(html_path)
             self.assertEqual(rows[0]["evidencia"], "structurally_checked")
@@ -831,11 +792,17 @@ for (const id of ["MCR-00001", "MCR-00002", "MCR-00003", "MCR-00004", "MCR-00005
             )
             self.assertEqual(rc, 0)
             self.assertEqual(
-                json.loads((out_dir / "achados.json").read_text(encoding="utf-8"))[0]["evidencia"],
+                json.loads((out_dir / "achados.json").read_text(encoding="utf-8"))[0][
+                    "evidencia"
+                ],
                 "kernel_verified",
             )
-            with (out_dir / "achados.csv").open("r", encoding="utf-8", newline="") as fp:
-                self.assertEqual(next(csv.DictReader(fp))["evidencia"], "kernel_verified")
+            with (out_dir / "achados.csv").open(
+                "r", encoding="utf-8", newline=""
+            ) as fp:
+                self.assertEqual(
+                    next(csv.DictReader(fp))["evidencia"], "kernel_verified"
+                )
             verified_rows = _extract_embedded_rows(html_path)
             self.assertEqual(verified_rows[0]["evidencia"], "kernel_verified")
 
@@ -848,9 +815,13 @@ for (const id of ["MCR-00001", "MCR-00002", "MCR-00003", "MCR-00004", "MCR-00005
                 mid_build_states["json"] = json.loads(
                     (out_dir / "achados.json").read_text(encoding="utf-8")
                 )[0]["evidencia"]
-                with (out_dir / "achados.csv").open("r", encoding="utf-8", newline="") as fp:
+                with (out_dir / "achados.csv").open(
+                    "r", encoding="utf-8", newline=""
+                ) as fp:
                     mid_build_states["csv"] = next(csv.DictReader(fp))["evidencia"]
-                mid_build_states["html"] = _extract_embedded_rows(html_path)[0]["evidencia"]
+                mid_build_states["html"] = _extract_embedded_rows(html_path)[0][
+                    "evidencia"
+                ]
                 return 1
 
             rc = emit_and_verify_outputs(
@@ -871,36 +842,63 @@ for (const id of ["MCR-00001", "MCR-00002", "MCR-00003", "MCR-00004", "MCR-00005
                 },
             )
             self.assertEqual(
-                json.loads((out_dir / "achados.json").read_text(encoding="utf-8"))[0]["evidencia"],
+                json.loads((out_dir / "achados.json").read_text(encoding="utf-8"))[0][
+                    "evidencia"
+                ],
                 "structurally_checked",
             )
-            with (out_dir / "achados.csv").open("r", encoding="utf-8", newline="") as fp:
-                self.assertEqual(next(csv.DictReader(fp))["evidencia"], "structurally_checked")
+            with (out_dir / "achados.csv").open(
+                "r", encoding="utf-8", newline=""
+            ) as fp:
+                self.assertEqual(
+                    next(csv.DictReader(fp))["evidencia"], "structurally_checked"
+                )
             failed_rows = _extract_embedded_rows(html_path)
             self.assertEqual(failed_rows[0]["evidencia"], "structurally_checked")
 
             # 3b. No-verify rerun with previously verified row demotes kernel_verified, preserves source_extracted
             achados[0].evidencia = "kernel_verified"
-            rc = emit_and_verify_outputs(achados, summary, out_dir, root, verify_lean=False)
+            rc = emit_and_verify_outputs(
+                achados, summary, out_dir, root, verify_lean=False
+            )
             self.assertEqual(rc, 0)
             self.assertEqual(
-                json.loads((out_dir / "achados.json").read_text(encoding="utf-8"))[0]["evidencia"],
+                json.loads((out_dir / "achados.json").read_text(encoding="utf-8"))[0][
+                    "evidencia"
+                ],
                 "structurally_checked",
             )
-            with (out_dir / "achados.csv").open("r", encoding="utf-8", newline="") as fp:
-                self.assertEqual(next(csv.DictReader(fp))["evidencia"], "structurally_checked")
-            self.assertEqual(_extract_embedded_rows(html_path)[0]["evidencia"], "structurally_checked")
+            with (out_dir / "achados.csv").open(
+                "r", encoding="utf-8", newline=""
+            ) as fp:
+                self.assertEqual(
+                    next(csv.DictReader(fp))["evidencia"], "structurally_checked"
+                )
+            self.assertEqual(
+                _extract_embedded_rows(html_path)[0]["evidencia"],
+                "structurally_checked",
+            )
 
             achados[0].evidencia = "source_extracted"
-            rc = emit_and_verify_outputs(achados, summary, out_dir, root, verify_lean=False)
+            rc = emit_and_verify_outputs(
+                achados, summary, out_dir, root, verify_lean=False
+            )
             self.assertEqual(rc, 0)
             self.assertEqual(
-                json.loads((out_dir / "achados.json").read_text(encoding="utf-8"))[0]["evidencia"],
+                json.loads((out_dir / "achados.json").read_text(encoding="utf-8"))[0][
+                    "evidencia"
+                ],
                 "source_extracted",
             )
-            with (out_dir / "achados.csv").open("r", encoding="utf-8", newline="") as fp:
-                self.assertEqual(next(csv.DictReader(fp))["evidencia"], "source_extracted")
-            self.assertEqual(_extract_embedded_rows(html_path)[0]["evidencia"], "source_extracted")
+            with (out_dir / "achados.csv").open(
+                "r", encoding="utf-8", newline=""
+            ) as fp:
+                self.assertEqual(
+                    next(csv.DictReader(fp))["evidencia"], "source_extracted"
+                )
+            self.assertEqual(
+                _extract_embedded_rows(html_path)[0]["evidencia"], "source_extracted"
+            )
 
             # 4. --verify-lean declaration count mismatch: fails nonzero without invoking lake build or promoting
             achados, summary = _run_fixture([(meta, text)])
@@ -923,7 +921,9 @@ for (const id of ["MCR-00001", "MCR-00002", "MCR-00003", "MCR-00004", "MCR-00005
             self.assertEqual(rc, 1)
             self.assertFalse(build_called)
             self.assertEqual(
-                json.loads((out_dir / "achados.json").read_text(encoding="utf-8"))[0]["evidencia"],
+                json.loads((out_dir / "achados.json").read_text(encoding="utf-8"))[0][
+                    "evidencia"
+                ],
                 "structurally_checked",
             )
 

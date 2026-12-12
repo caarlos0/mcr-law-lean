@@ -48,14 +48,18 @@ def analyze_norma_remissoes(
     self_repealed_targets: set[str] = set()
     for rem in parsed.remissoes:
         if rem.is_repeal_clause:
-            t = by_key.get(_norm_key(rem.target_tipo, rem.target_numero, rem.target_ano))
+            t = by_key.get(
+                _norm_key(rem.target_tipo, rem.target_numero, rem.target_ano)
+            )
             if t:
                 self_repealed_targets.add(t.urn)
 
     for rem in parsed.remissoes:
         if rem.is_repeal_clause:
             continue
-        target = by_key.get(_norm_key(rem.target_tipo, rem.target_numero, rem.target_ano))
+        target = by_key.get(
+            _norm_key(rem.target_tipo, rem.target_numero, rem.target_ano)
+        )
         if not target or target.urn == meta.urn:
             continue
         rem_dedup = (target.urn, rem.artigo)
@@ -70,7 +74,15 @@ def analyze_norma_remissoes(
         snip_low = rem.snippet.lower()
         is_editorial_note = any(
             k in snip_low
-            for k in ("(revogad", "(alterad", "(acrescid", "(incluíd", "(incluid", "(redação", "(redacao")
+            for k in (
+                "(revogad",
+                "(alterad",
+                "(acrescid",
+                "(incluíd",
+                "(incluid",
+                "(redação",
+                "(redacao",
+            )
         )
         if (
             not parsed.has_consolidated_history
@@ -85,12 +97,17 @@ def analyze_norma_remissoes(
                 *catalog_record_evidence(meta, "cat_origem"),
                 *catalog_record_evidence(target, "cat_alvo"),
             ]
-            dec_cit = decode_citation_strict(rem.span.trecho_exato) if rem.span else None
+            dec_cit = (
+                decode_citation_strict(rem.span.trecho_exato) if rem.span else None
+            )
             extracao_mode = "nao_verificada"
             extracao_motivo = ""
             if not ctx.is_unique_key(target):
                 extracao_motivo = "chave_catalogo_ambigua"
-            elif not (ctx.catalog_meta_verifiable(meta) and ctx.catalog_meta_verifiable(target)):
+            elif not (
+                ctx.catalog_meta_verifiable(meta)
+                and ctx.catalog_meta_verifiable(target)
+            ):
                 extracao_motivo = "catalogo_incompleto_ou_invalido"
             elif meta.urn == target.urn:
                 extracao_motivo = "auto_remissao"
@@ -136,20 +153,29 @@ def analyze_norma_remissoes(
             )
 
         if target.urn in revogada_norma:
-            if meta.urn in revogada_norma[target.urn] or target.urn in self_repealed_targets:
+            if (
+                meta.urn in revogada_norma[target.urn]
+                or target.urn in self_repealed_targets
+            ):
                 continue
             if (
                 target_parsed is not None
                 and target_parsed.self_revogada_ref is not None
-                and target_parsed.self_revogada_ref == _norm_key(meta.tipo_sigla, meta.numero, meta.ano)
+                and target_parsed.self_revogada_ref
+                == _norm_key(meta.tipo_sigla, meta.numero, meta.ano)
             ):
                 continue
-            if any(k in snip_low for k in ("revogad", "revoga ", "revoga-se", "revogam", "revogando")):
+            if any(
+                k in snip_low
+                for k in ("revogad", "revoga ", "revoga-se", "revogam", "revogando")
+            ):
                 continue
             operative_evs = sorted(
                 (
                     (ev_date, ev_meta, ev_span, ev_proven)
-                    for ev_date, ev_meta, _, ev_span, ev_proven in revogada_norma_eventos.get(target.urn, [])
+                    for ev_date, ev_meta, _, ev_span, ev_proven in revogada_norma_eventos.get(
+                        target.urn, []
+                    )
                     if ev_meta.urn != meta.urn
                     and ev_meta.urn != target.urn
                     and ev_span is not None
@@ -168,7 +194,12 @@ def analyze_norma_remissoes(
                 evidencias.extend(catalog_record_evidence(meta, "cat_origem"))
                 evidencias.extend(catalog_record_evidence(target, "cat_alvo"))
                 evidencias.append(
-                    text_span_evidence(rev_meta, parsed_by_urn[rev_meta.urn], rev_span, "revogacao_alvo")
+                    text_span_evidence(
+                        rev_meta,
+                        parsed_by_urn[rev_meta.urn],
+                        rev_span,
+                        "revogacao_alvo",
+                    )
                 )
                 evidencias.extend(catalog_record_evidence(rev_meta, "cat_revogadora"))
                 orig_d = _valid_iso_date_int(meta.data)
@@ -180,8 +211,14 @@ def analyze_norma_remissoes(
                         resultado_temporal = "jaQuebradaNaOrigem"
                     else:
                         resultado_temporal = "quebrouEmVida"
-                dec_cit = decode_citation_strict(rem.span.trecho_exato) if rem.span else None
-                dec_rev = decode_repeal_clause_strict(rev_span.trecho_exato) if rev_proven else None
+                dec_cit = (
+                    decode_citation_strict(rem.span.trecho_exato) if rem.span else None
+                )
+                dec_rev = (
+                    decode_repeal_clause_strict(rev_span.trecho_exato)
+                    if rev_proven
+                    else None
+                )
                 if not (ctx.is_unique_key(target) and ctx.is_unique_key(rev_meta)):
                     extracao_motivo = "chave_catalogo_ambigua"
                 elif not (
@@ -214,7 +251,10 @@ def analyze_norma_remissoes(
                 if target_parsed and target_parsed.self_revogada_span is not None:
                     evidencias.append(
                         text_span_evidence(
-                            target, target_parsed, target_parsed.self_revogada_span, "revogacao_alvo"
+                            target,
+                            target_parsed,
+                            target_parsed.self_revogada_span,
+                            "revogacao_alvo",
                         )
                     )
             achados.append(
@@ -237,7 +277,11 @@ def analyze_norma_remissoes(
                         "artigos": [],
                         "verificavel": True,
                         "anexos_opacos": False,
-                        "remissao": {"artigo": rem.artigo, "paragrafo": rem.paragrafo, "inciso": 0},
+                        "remissao": {
+                            "artigo": rem.artigo,
+                            "paragrafo": rem.paragrafo,
+                            "inciso": 0,
+                        },
                         "esperado": "normaRevogada",
                         "base_data": "sancaoCatalogo",
                         "data_corte": data_corte,
@@ -272,9 +316,13 @@ def analyze_norma_remissoes(
 
         max_art = max(art_map) if art_map else 0
         max_art_num = max_art // 100
-        well_parsed = max_art_num >= 3 and len(art_map) >= max(3, int(max_art_num * 0.6))
+        well_parsed = max_art_num >= 3 and len(art_map) >= max(
+            3, int(max_art_num * 0.6)
+        )
         is_out_of_bounds = rem.artigo > max_art
-        is_missing_suffix = (rem.artigo % 100) != 0 and ((rem.artigo // 100) * 100) in art_map
+        is_missing_suffix = (rem.artigo % 100) != 0 and (
+            (rem.artigo // 100) * 100
+        ) in art_map
         rem_num = rem.artigo // 100
         is_ocr_ref_ordinal = (
             (rem.artigo % 100) == 0
@@ -296,7 +344,9 @@ def analyze_norma_remissoes(
             last_art = max(target_parsed.artigos, key=lambda a: a.desig)
             if last_art.span is not None:
                 evidencias.append(
-                    text_span_evidence(target, target_parsed, last_art.span, "ultimo_artigo_alvo")
+                    text_span_evidence(
+                        target, target_parsed, last_art.span, "ultimo_artigo_alvo"
+                    )
                 )
             achados.append(
                 Achado(
@@ -318,7 +368,11 @@ def analyze_norma_remissoes(
                         "artigos": art_records,
                         "verificavel": True,
                         "anexos_opacos": False,
-                        "remissao": {"artigo": rem.artigo, "paragrafo": rem.paragrafo, "inciso": 0},
+                        "remissao": {
+                            "artigo": rem.artigo,
+                            "paragrafo": rem.paragrafo,
+                            "inciso": 0,
+                        },
                         "esperado": "artigoInexistente",
                     },
                     evidencias=evidencias,
@@ -344,11 +398,18 @@ def analyze_norma_remissoes(
             evidencias = [text_span_evidence(meta, parsed, rem.span, "remissao_origem")]
             if target_art_head_span is not None:
                 evidencias.append(
-                    text_span_evidence(target, target_parsed, target_art_head_span, "artigo_alvo_revogado")
+                    text_span_evidence(
+                        target,
+                        target_parsed,
+                        target_art_head_span,
+                        "artigo_alvo_revogado",
+                    )
                 )
             elif target_art.span is not None:
                 evidencias.append(
-                    text_span_evidence(target, target_parsed, target_art.span, "artigo_alvo_revogado")
+                    text_span_evidence(
+                        target, target_parsed, target_art.span, "artigo_alvo_revogado"
+                    )
                 )
             extracao_mode = "nao_verificada"
             extracao_motivo = ""
@@ -360,7 +421,12 @@ def analyze_norma_remissoes(
                 evidencias.extend(catalog_record_evidence(meta, "cat_origem"))
                 evidencias.extend(catalog_record_evidence(target, "cat_alvo"))
                 evidencias.append(
-                    text_span_evidence(rev_meta, parsed_by_urn[rev_meta.urn], rev_span, "revogacao_artigo_alvo")
+                    text_span_evidence(
+                        rev_meta,
+                        parsed_by_urn[rev_meta.urn],
+                        rev_span,
+                        "revogacao_artigo_alvo",
+                    )
                 )
                 evidencias.extend(catalog_record_evidence(rev_meta, "cat_revogadora"))
                 orig_d = _valid_iso_date_int(meta.data)
@@ -372,8 +438,14 @@ def analyze_norma_remissoes(
                         resultado_temporal = "jaQuebradaNaOrigem"
                     else:
                         resultado_temporal = "quebrouEmVida"
-                dec_cit = decode_citation_strict(rem.span.trecho_exato) if rem.span else None
-                dec_rev = decode_repeal_clause_strict(rev_span.trecho_exato) if rev_proven else None
+                dec_cit = (
+                    decode_citation_strict(rem.span.trecho_exato) if rem.span else None
+                )
+                dec_rev = (
+                    decode_repeal_clause_strict(rev_span.trecho_exato)
+                    if rev_proven
+                    else None
+                )
                 dec_art = (
                     decode_article_header_strict(target_art_head_span.trecho_exato)
                     if target_art_head_span is not None
@@ -430,7 +502,11 @@ def analyze_norma_remissoes(
                         "artigos": art_records,
                         "verificavel": True,
                         "anexos_opacos": False,
-                        "remissao": {"artigo": rem.artigo, "paragrafo": rem.paragrafo, "inciso": 0},
+                        "remissao": {
+                            "artigo": rem.artigo,
+                            "paragrafo": rem.paragrafo,
+                            "inciso": 0,
+                        },
                         "esperado": "artigoRevogado",
                         "base_data": "sancaoCatalogo",
                         "data_corte": data_corte,
@@ -455,7 +531,9 @@ def analyze_remissao_dispositivo_duplicado(
     revogada_norma = ctx.revogada_norma
     revogado_artigo = ctx.revogado_artigo
 
-    target_dup_index: dict[int, dict[tuple[int, int, int, int], tuple[int, int, TextSpan, TextSpan]]] = {}
+    target_dup_index: dict[
+        int, dict[tuple[int, int, int, int], tuple[int, int, TextSpan, TextSpan]]
+    ] = {}
     for t_meta in catalog:
         t_parsed = parsed_by_urn.get(t_meta.urn)
         if (
@@ -469,7 +547,9 @@ def analyze_remissao_dispositivo_duplicado(
             or t_meta.urn in revogada_norma
         ):
             continue
-        scopes: dict[tuple[int, int, int, int], tuple[int, int, TextSpan, TextSpan]] = {}
+        scopes: dict[
+            tuple[int, int, int, int], tuple[int, int, TextSpan, TextSpan]
+        ] = {}
         art_groups: dict[int, list] = {}
         for occ in t_parsed.artigo_ocorrencias:
             art_groups.setdefault(occ.desig, []).append(occ)
@@ -487,8 +567,16 @@ def analyze_remissao_dispositivo_duplicado(
                     for o in occs
                 ):
                     o1, o2 = occs[0], occs[1]
-                    if o1.span.inicio < o2.span.inicio and o1.span.linha_inicio < o2.span.linha_inicio:
-                        scopes[(art_d, 0, 0, 0)] = (o1.span.inicio, o2.span.fim, o1.span, o2.span)
+                    if (
+                        o1.span.inicio < o2.span.inicio
+                        and o1.span.linha_inicio < o2.span.linha_inicio
+                    ):
+                        scopes[(art_d, 0, 0, 0)] = (
+                            o1.span.inicio,
+                            o2.span.fim,
+                            o1.span,
+                            o2.span,
+                        )
                 continue
             occ = occs[0]
             if (
@@ -507,12 +595,23 @@ def analyze_remissao_dispositivo_duplicado(
                 for inc_d, incs in caput_inc_groups.items():
                     if len(incs) >= 2:
                         if all(
-                            not i.revogado and not i.has_ocr_noise and not i.has_truncation and i.span is not None
+                            not i.revogado
+                            and not i.has_ocr_noise
+                            and not i.has_truncation
+                            and i.span is not None
                             for i in incs
                         ):
                             i1, i2 = incs[0], incs[1]
-                            if i1.span.inicio < i2.span.inicio and i1.span.linha_inicio < i2.span.linha_inicio:
-                                scopes[(art_d, 0, inc_d, 0)] = (occ.span.inicio, i2.span.fim, i1.span, i2.span)
+                            if (
+                                i1.span.inicio < i2.span.inicio
+                                and i1.span.linha_inicio < i2.span.linha_inicio
+                            ):
+                                scopes[(art_d, 0, inc_d, 0)] = (
+                                    occ.span.inicio,
+                                    i2.span.fim,
+                                    i1.span,
+                                    i2.span,
+                                )
                         continue
                     inc_o = incs[0]
                     if (
@@ -527,10 +626,20 @@ def analyze_remissao_dispositivo_duplicado(
                     for ali_o in inc_o.alineas:
                         ali_groups.setdefault(ali_o.desig, []).append(ali_o)
                     for ali_d, alis in ali_groups.items():
-                        if len(alis) >= 2 and all(not a.revogado and a.span is not None for a in alis):
+                        if len(alis) >= 2 and all(
+                            not a.revogado and a.span is not None for a in alis
+                        ):
                             a1, a2 = alis[0], alis[1]
-                            if a1.span.inicio < a2.span.inicio and a1.span.linha_inicio < a2.span.linha_inicio:
-                                scopes[(art_d, 0, inc_d, ali_d)] = (occ.span.inicio, a2.span.fim, a1.span, a2.span)
+                            if (
+                                a1.span.inicio < a2.span.inicio
+                                and a1.span.linha_inicio < a2.span.linha_inicio
+                            ):
+                                scopes[(art_d, 0, inc_d, ali_d)] = (
+                                    occ.span.inicio,
+                                    a2.span.fim,
+                                    a1.span,
+                                    a2.span,
+                                )
             if not occ.has_unparsed_paragrafo:
                 par_groups: dict[int, list] = {}
                 for par_o in occ.paragrafos:
@@ -538,12 +647,23 @@ def analyze_remissao_dispositivo_duplicado(
                 for par_d, pars in par_groups.items():
                     if len(pars) >= 2:
                         if all(
-                            not p.revogado and not p.has_ocr_noise and not p.has_truncation and p.span is not None
+                            not p.revogado
+                            and not p.has_ocr_noise
+                            and not p.has_truncation
+                            and p.span is not None
                             for p in pars
                         ):
                             p1, p2 = pars[0], pars[1]
-                            if p1.span.inicio < p2.span.inicio and p1.span.linha_inicio < p2.span.linha_inicio:
-                                scopes[(art_d, par_d, 0, 0)] = (occ.span.inicio, p2.span.fim, p1.span, p2.span)
+                            if (
+                                p1.span.inicio < p2.span.inicio
+                                and p1.span.linha_inicio < p2.span.linha_inicio
+                            ):
+                                scopes[(art_d, par_d, 0, 0)] = (
+                                    occ.span.inicio,
+                                    p2.span.fim,
+                                    p1.span,
+                                    p2.span,
+                                )
                         continue
                     par_o = pars[0]
                     if (
@@ -560,12 +680,23 @@ def analyze_remissao_dispositivo_duplicado(
                     for inc_d, incs in inc_groups.items():
                         if len(incs) >= 2:
                             if all(
-                                not i.revogado and not i.has_ocr_noise and not i.has_truncation and i.span is not None
+                                not i.revogado
+                                and not i.has_ocr_noise
+                                and not i.has_truncation
+                                and i.span is not None
                                 for i in incs
                             ):
                                 i1, i2 = incs[0], incs[1]
-                                if i1.span.inicio < i2.span.inicio and i1.span.linha_inicio < i2.span.linha_inicio:
-                                    scopes[(art_d, par_d, inc_d, 0)] = (occ.span.inicio, i2.span.fim, i1.span, i2.span)
+                                if (
+                                    i1.span.inicio < i2.span.inicio
+                                    and i1.span.linha_inicio < i2.span.linha_inicio
+                                ):
+                                    scopes[(art_d, par_d, inc_d, 0)] = (
+                                        occ.span.inicio,
+                                        i2.span.fim,
+                                        i1.span,
+                                        i2.span,
+                                    )
                             continue
                         inc_o = incs[0]
                         if (
@@ -580,9 +711,14 @@ def analyze_remissao_dispositivo_duplicado(
                         for ali_o in inc_o.alineas:
                             ali_groups.setdefault(ali_o.desig, []).append(ali_o)
                         for ali_d, alis in ali_groups.items():
-                            if len(alis) >= 2 and all(not a.revogado and a.span is not None for a in alis):
+                            if len(alis) >= 2 and all(
+                                not a.revogado and a.span is not None for a in alis
+                            ):
                                 a1, a2 = alis[0], alis[1]
-                                if a1.span.inicio < a2.span.inicio and a1.span.linha_inicio < a2.span.linha_inicio:
+                                if (
+                                    a1.span.inicio < a2.span.inicio
+                                    and a1.span.linha_inicio < a2.span.linha_inicio
+                                ):
                                     scopes[(art_d, par_d, inc_d, ali_d)] = (
                                         occ.span.inicio,
                                         a2.span.fim,
@@ -626,11 +762,16 @@ def analyze_remissao_dispositivo_duplicado(
                 target = meta
                 ctx_mode = "interna_explicita"
             else:
-                key_matches = by_key_all.get(_norm_key(rem.target_tipo, rem.target_numero, rem.target_ano))
+                key_matches = by_key_all.get(
+                    _norm_key(rem.target_tipo, rem.target_numero, rem.target_ano)
+                )
                 if not key_matches or len(key_matches) != 1:
                     continue
                 target = key_matches[0]
-                if not (ctx.catalog_meta_verifiable(meta) and ctx.catalog_meta_verifiable(target)):
+                if not (
+                    ctx.catalog_meta_verifiable(meta)
+                    and ctx.catalog_meta_verifiable(target)
+                ):
                     continue
                 if not _decoded_key_matches_meta(dec_cit, target):
                     continue
@@ -640,7 +781,11 @@ def analyze_remissao_dispositivo_duplicado(
                     ctx_mode = "interna_nomeada"
                 else:
                     target_date_int = _valid_iso_date_int(target.data)
-                    if meta_date_int is None or target_date_int is None or target_date_int > meta_date_int:
+                    if (
+                        meta_date_int is None
+                        or target_date_int is None
+                        or target_date_int > meta_date_int
+                    ):
                         continue
                     ctx_mode = "externa"
 
@@ -675,12 +820,16 @@ def analyze_remissao_dispositivo_duplicado(
 
             seen_rem_dup.add(dedup_key)
             label_alvo = f"{target.tipo_sigla} {target.numero}/{target.ano}"
-            caminho_fmt = format_caminho_dispositivo(rem.artigo, rem.paragrafo, rem.inciso, rem.alinea)
+            caminho_fmt = format_caminho_dispositivo(
+                rem.artigo, rem.paragrafo, rem.inciso, rem.alinea
+            )
             linha1 = span1.linha_inicio
             linha2 = span2.linha_inicio
             evidencias = [
                 text_span_evidence(meta, parsed, rem.span, "remissao_origem"),
-                text_span_evidence(target, target_parsed, slice_sp, "recorte_estrutural"),
+                text_span_evidence(
+                    target, target_parsed, slice_sp, "recorte_estrutural"
+                ),
                 text_span_evidence(target, target_parsed, span1, "alvo_ocorrencia_1"),
                 text_span_evidence(target, target_parsed, span2, "alvo_ocorrencia_2"),
             ]

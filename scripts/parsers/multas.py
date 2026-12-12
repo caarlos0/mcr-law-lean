@@ -16,8 +16,12 @@ from scripts.text_utils import normalize_ascii as _strip_accents
 if TYPE_CHECKING:
     from scripts.parse_norma import ParsedFineRange
 
-_RE_WRAPPED_PAR_REF = re.compile(r"\b(?:do|da|no|na|ao|pelo|pela|o|a|e|,)\s*$", re.IGNORECASE)
-_RE_WRAPPED_CHILD_REF = re.compile(r"\b(?:do|da|no|na|ao|pelo|pela|inciso|al[íi]nea)\s*$", re.IGNORECASE)
+_RE_WRAPPED_PAR_REF = re.compile(
+    r"\b(?:do|da|no|na|ao|pelo|pela|o|a|e|,)\s*$", re.IGNORECASE
+)
+_RE_WRAPPED_CHILD_REF = re.compile(
+    r"\b(?:do|da|no|na|ao|pelo|pela|inciso|al[íi]nea)\s*$", re.IGNORECASE
+)
 
 
 def _parse_scaled_amount(raw: str) -> int | None:
@@ -38,7 +42,11 @@ def _normalize_fine_unit(raw: str | None) -> str | None:
         return "BRL"
     if low.startswith("ufm") or "unidade fiscal" in low or "unidades fiscais" in low:
         return "UFM"
-    if low in ("vr", "vrs", "v.r.", "v.r", "v.r.s") or "valor de referencia" in low or "valores de referencia" in low:
+    if (
+        low in ("vr", "vrs", "v.r.", "v.r", "v.r.s")
+        or "valor de referencia" in low
+        or "valores de referencia" in low
+    ):
         return "VR"
     return None
 
@@ -64,7 +72,12 @@ def _extract_offense_ref(clause_text: str) -> dict | None:
     for m in RE_OFFENSE_EXT.finditer(clause_text):
         pre = clause_text[max(0, m.start() - 25) : m.start()].lower()
         post = clause_text[m.end() : min(len(clause_text), m.end() + 25)].lower()
-        if "federal" in pre or "estadual" in pre or "federal" in post or "estadual" in post:
+        if (
+            "federal" in pre
+            or "estadual" in pre
+            or "federal" in post
+            or "estadual" in post
+        ):
             continue
         ano = _norm_year(m.group(10), m.group(11))
         if ano is None:
@@ -92,7 +105,15 @@ def _extract_offense_ref(clause_text: str) -> dict | None:
             "paragrafo": par_desig,
             "inciso": inc_desig,
         }
-        key = ("external", ref["target_tipo"], ref["target_numero"], ano, art_desig, par_desig, inc_desig)
+        key = (
+            "external",
+            ref["target_tipo"],
+            ref["target_numero"],
+            ano,
+            art_desig,
+            par_desig,
+            inc_desig,
+        )
         if key not in seen_keys:
             seen_keys.add(key)
             refs.append(ref)
@@ -133,7 +154,10 @@ def _extract_liable_party(clause_text: str) -> str | None:
     norm = _strip_accents(clause_text)
     found: list[str] = []
     for label, pat in _LIABLE_PARTY_PATTERNS:
-        if label in ("pessoa_fisica", "pessoa_juridica") and "pessoa_fisica_ou_juridica" in found:
+        if (
+            label in ("pessoa_fisica", "pessoa_juridica")
+            and "pessoa_fisica_ou_juridica" in found
+        ):
             continue
         if label == "responsavel" and "responsavel_tecnico" in found:
             continue
@@ -159,12 +183,12 @@ def _extract_fine_ranges_from_clause(
     revogado: bool,
 ) -> list[ParsedFineRange]:
     from scripts.parse_norma import (
-        ParsedFineRange,
         RE_CLAUSE_INACTIVE,
         RE_FINE_BAD_TRAILING,
         RE_FINE_INSTALLMENT,
         RE_FINE_RANGE_CONN,
         RE_FINE_RANGE_MINMAX,
+        ParsedFineRange,
         _snippet,
     )
 
@@ -325,10 +349,10 @@ def _recover_mixed_case_incisos(
 ) -> list[re.Match[str]]:
     """Recover mixed/lowercase Roman inciso typos bracketed by canonical uppercase anchors."""
     from scripts.parse_norma import (
-        RE_INCISO_HEAD_MIXED_CASE,
         _INCISO_AMBIGUOUS_PROSE,
         _INCISO_DASH_DELIMS,
         _INCISO_RECOVERY_DELIMS,
+        RE_INCISO_HEAD_MIXED_CASE,
     )
 
     recovered: list[re.Match[str]] = []
@@ -344,11 +368,20 @@ def _recover_mixed_case_incisos(
         if prev_inciso is not None:
             left_val = _canonical_unsuffixed_inciso_value(prev_inciso)
             right_val = _canonical_unsuffixed_inciso_value(cm)
-            if left_val is not None and right_val is not None and 2 <= right_val - left_val <= 10:
+            if (
+                left_val is not None
+                and right_val is not None
+                and 2 <= right_val - left_val <= 10
+            ):
                 candidates: list[re.Match[str]] = []
-                for rm in RE_INCISO_HEAD_MIXED_CASE.finditer(own_body, prev_inciso.end(), ev_start):
+                for rm in RE_INCISO_HEAD_MIXED_CASE.finditer(
+                    own_body, prev_inciso.end(), ev_start
+                ):
                     roman_raw = rm.group(1)
-                    if roman_raw == roman_raw.upper() or roman_raw in _INCISO_AMBIGUOUS_PROSE:
+                    if (
+                        roman_raw == roman_raw.upper()
+                        or roman_raw in _INCISO_AMBIGUOUS_PROSE
+                    ):
                         continue
                     delim = rm.group(0)[-1]
                     if delim not in _INCISO_RECOVERY_DELIMS:
@@ -378,7 +411,11 @@ def _extract_article_fine_ranges(
     recovered_incisos: list[re.Match[str]] | None = None,
 ) -> list[ParsedFineRange]:
     """Split an article's own body into caput/paragraphs/incisos/subclauses and extract fine ranges."""
-    from scripts.parse_norma import RE_CANONICAL_ROMAN, RE_CLAUSE_INACTIVE, RE_INCISO_HEAD
+    from scripts.parse_norma import (
+        RE_CANONICAL_ROMAN,
+        RE_CLAUSE_INACTIVE,
+        RE_INCISO_HEAD,
+    )
 
     ranges: list[ParsedFineRange] = []
 

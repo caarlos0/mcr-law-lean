@@ -48,7 +48,9 @@ def build_urn(
     tipo = TIPO_TO_LEXML.get(tipo_sigla.upper(), slugify(tipo_sigla))
     num_clean = re.sub(r"[^0-9A-Za-z]+", "", str(numero))
     data_clean = data_iso or "0000-00-00"
-    return f"urn:lex:{';'.join(localidade)}:{autoridade}:{tipo}:{data_clean};{num_clean}"
+    return (
+        f"urn:lex:{';'.join(localidade)}:{autoridade}:{tipo}:{data_clean};{num_clean}"
+    )
 
 
 def lean_ident(urn: str) -> str:

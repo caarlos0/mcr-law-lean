@@ -19,7 +19,9 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 class _FakeHTTPResponse:
-    def __init__(self, body: bytes, headers: dict[str, str] | None = None, status: int = 200):
+    def __init__(
+        self, body: bytes, headers: dict[str, str] | None = None, status: int = 200
+    ):
         self._buf = io.BytesIO(body)
         self.headers = headers or {}
         self.status = status
@@ -27,7 +29,7 @@ class _FakeHTTPResponse:
     def read(self, n: int = -1) -> bytes:
         return self._buf.read(n)
 
-    def __enter__(self) -> "_FakeHTTPResponse":
+    def __enter__(self) -> _FakeHTTPResponse:
         return self
 
     def __exit__(self, *args: object) -> None:
@@ -55,7 +57,10 @@ def _sample_typesafe_response(
                 "probabilities": {"0": 0.01, "1": 0.04, "2": 0.1, "3": 0.55, "4": 0.3},
             },
             "llm_prose_style": {"type": "noul", "noul": llm_prose_style},
-            "federal_or_model_template": {"type": "noul", "noul": federal_or_model_template},
+            "federal_or_model_template": {
+                "type": "noul",
+                "noul": federal_or_model_template,
+            },
             "ocr_artifacts": {"type": "noul", "noul": ocr_artifacts},
         },
         "usage": {
@@ -139,7 +144,9 @@ class TestJustificationExtraction(unittest.TestCase):
 
     def test_fallback_full_text_and_truncation(self) -> None:
         text = "Texto corrido sem cabeçalho específico. " * 20
-        section, kind, truncated = sad.extract_justification_section(text, max_chars=100)
+        section, kind, truncated = sad.extract_justification_section(
+            text, max_chars=100
+        )
         self.assertEqual(kind, "full_text")
         self.assertTrue(truncated)
         self.assertLessEqual(len(section), 100)
@@ -151,9 +158,16 @@ class TestPdfDownloadCaps(unittest.TestCase):
             dest = Path(tmp) / "big.pdf"
 
             def fake_open(_req: object, timeout: int = 30) -> _FakeHTTPResponse:
-                return _FakeHTTPResponse(b"%PDF-1.4 small", headers={"Content-Length": "99999999"})
+                return _FakeHTTPResponse(
+                    b"%PDF-1.4 small", headers={"Content-Length": "99999999"}
+                )
 
-            ok, err = sad.download_pdf_capped("https://example.invalid/big.pdf", dest, max_bytes=1024, urlopen=fake_open)
+            ok, err = sad.download_pdf_capped(
+                "https://example.invalid/big.pdf",
+                dest,
+                max_bytes=1024,
+                urlopen=fake_open,
+            )
             self.assertFalse(ok)
             self.assertIn("pdf_too_large", err or "")
             self.assertFalse(dest.exists())
@@ -165,14 +179,21 @@ class TestPdfDownloadCaps(unittest.TestCase):
             def fake_stream(_req: object, timeout: int = 30) -> _FakeHTTPResponse:
                 return _FakeHTTPResponse(b"%PDF-" + b"x" * 2048)
 
-            ok, err = sad.download_pdf_capped("https://example.invalid/s.pdf", dest, max_bytes=512, urlopen=fake_stream)
+            ok, err = sad.download_pdf_capped(
+                "https://example.invalid/s.pdf",
+                dest,
+                max_bytes=512,
+                urlopen=fake_stream,
+            )
             self.assertFalse(ok)
             self.assertIn("pdf_too_large", err or "")
 
             def fake_html(_req: object, timeout: int = 30) -> _FakeHTTPResponse:
                 return _FakeHTTPResponse(b"<html><body>Not Found</body></html>")
 
-            ok2, err2 = sad.download_pdf_capped("https://example.invalid/h.pdf", dest, max_bytes=4096, urlopen=fake_html)
+            ok2, err2 = sad.download_pdf_capped(
+                "https://example.invalid/h.pdf", dest, max_bytes=4096, urlopen=fake_html
+            )
             self.assertFalse(ok2)
             self.assertEqual(err2, "invalid_pdf_header")
 
@@ -198,7 +219,9 @@ class TestCacheApiAndDryRun(unittest.TestCase):
             headers = dict(req.header_items())  # type: ignore[attr-defined]
             body = json.loads(req.data.decode("utf-8"))  # type: ignore[attr-defined]
             captured_requests.append((url, headers, body))
-            return _FakeHTTPResponse(json.dumps(_sample_typesafe_response()).encode("utf-8"))
+            return _FakeHTTPResponse(
+                json.dumps(_sample_typesafe_response()).encode("utf-8")
+            )
 
         def fake_extractor(_pdf: Path) -> tuple[str, None]:
             return (
@@ -289,7 +312,10 @@ class TestCacheApiAndDryRun(unittest.TestCase):
             raise AssertionError("Dry-run must not call TypeSafe API")
 
         def fake_extractor(_pdf: Path) -> tuple[str, None]:
-            return ("JUSTIFICATIVA\n" + ("Texto de justificativa municipal. " * 40), None)
+            return (
+                "JUSTIFICATIVA\n" + ("Texto de justificativa municipal. " * 40),
+                None,
+            )
 
         item = sad.MateriaItem(
             materia_id=7,
@@ -314,7 +340,9 @@ class TestCacheApiAndDryRun(unittest.TestCase):
             self.assertEqual(api_calls, 0)
             self.assertEqual(row["status"], "dry_run")
             self.assertFalse(row["cached"])
-            self.assertGreater(row["estimated_input_tokens"], sad.PROMPT_OVERHEAD_TOKENS)
+            self.assertGreater(
+                row["estimated_input_tokens"], sad.PROMPT_OVERHEAD_TOKENS
+            )
             self.assertGreater(row["estimated_cost_usd"], 0.0)
 
             summary = sad.summarize_results([row], dry_run=True)
@@ -331,12 +359,20 @@ class TestCacheApiAndDryRun(unittest.TestCase):
             attempts += 1
             if attempts == 1:
                 raise urllib.error.HTTPError(
-                    sad.TYPESAFE_API_URL, 429, "Too Many Requests", {}, io.BytesIO(b"rate limit")
+                    sad.TYPESAFE_API_URL,
+                    429,
+                    "Too Many Requests",
+                    {},
+                    io.BytesIO(b"rate limit"),
                 )
-            return _FakeHTTPResponse(json.dumps(_sample_typesafe_response()).encode("utf-8"))
+            return _FakeHTTPResponse(
+                json.dumps(_sample_typesafe_response()).encode("utf-8")
+            )
 
         with mock.patch.object(sad.time, "sleep", return_value=None):
-            resp = sad.call_typesafe_api("texto redigido", api_key=secret_key, urlopen=flaky_urlopen)
+            resp = sad.call_typesafe_api(
+                "texto redigido", api_key=secret_key, urlopen=flaky_urlopen
+            )
         self.assertEqual(attempts, 2)
         self.assertIn("answers", resp)
 
@@ -368,7 +404,10 @@ class TestCalibrationAndIsolation(unittest.TestCase):
 
     def test_cli_requires_api_key_unless_dry_run(self) -> None:
         buf = io.StringIO()
-        with mock.patch.dict(os.environ, {}, clear=True), contextlib.redirect_stderr(buf):
+        with (
+            mock.patch.dict(os.environ, {}, clear=True),
+            contextlib.redirect_stderr(buf),
+        ):
             rc = sad.main(["--years", "2025", "--limit", "1"])
         self.assertEqual(rc, 2)
         self.assertIn("TYPESAFE_AI_API_KEY", buf.getvalue())
@@ -382,8 +421,14 @@ class TestCalibrationAndIsolation(unittest.TestCase):
 
             buf = io.StringIO()
             with (
-                mock.patch.dict(os.environ, {"TYPESAFE_AI_API_KEY": "ts-dummy"}, clear=True),
-                mock.patch.object(sad, "collect_materias_for_years", side_effect=AssertionError("must not fetch")),
+                mock.patch.dict(
+                    os.environ, {"TYPESAFE_AI_API_KEY": "ts-dummy"}, clear=True
+                ),
+                mock.patch.object(
+                    sad,
+                    "collect_materias_for_years",
+                    side_effect=AssertionError("must not fetch"),
+                ),
                 contextlib.redirect_stderr(buf),
             ):
                 rc = sad.main(["--years", "2025", "--out", str(protected)])
@@ -405,14 +450,30 @@ class TestCalibrationAndIsolation(unittest.TestCase):
     def test_isolated_from_lean_pipeline(self) -> None:
         for rel in ("scripts/analyze.py", "scripts/gen_lean.py", "scripts/run_mcr.py"):
             content = (REPO_ROOT / rel).read_text(encoding="utf-8")
-            self.assertNotIn("screen_ai_drafting", content, f"{rel} must not import screen_ai_drafting")
-            self.assertNotIn("ai_drafting.json", content, f"{rel} must not couple to ai_drafting.json")
-        gen_site_content = (REPO_ROOT / "scripts/gen_site.py").read_text(encoding="utf-8")
-        self.assertNotIn("screen_ai_drafting", gen_site_content, "scripts/gen_site.py must not import screen_ai_drafting")
+            self.assertNotIn(
+                "screen_ai_drafting",
+                content,
+                f"{rel} must not import screen_ai_drafting",
+            )
+            self.assertNotIn(
+                "ai_drafting.json",
+                content,
+                f"{rel} must not couple to ai_drafting.json",
+            )
+        gen_site_content = (REPO_ROOT / "scripts/gen_site.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertNotIn(
+            "screen_ai_drafting",
+            gen_site_content,
+            "scripts/gen_site.py must not import screen_ai_drafting",
+        )
 
 
 class TestSiteAiDraftingScores(unittest.TestCase):
-    def _write_minimal_site_inputs(self, root: Path, *, with_ai: bool = True) -> tuple[Path, Path, Path]:
+    def _write_minimal_site_inputs(
+        self, root: Path, *, with_ai: bool = True
+    ) -> tuple[Path, Path, Path]:
         data_dir = root / "data" / "mcr"
         txt_dir = data_dir / "txt"
         txt_dir.mkdir(parents=True)
@@ -538,7 +599,9 @@ class TestSiteAiDraftingScores(unittest.TestCase):
                     },
                 ],
             }
-            (res_dir / "ai_drafting.json").write_text(json.dumps(ai_payload), encoding="utf-8")
+            (res_dir / "ai_drafting.json").write_text(
+                json.dumps(ai_payload), encoding="utf-8"
+            )
         return data_dir, res_dir, docs_dir
 
     def test_generate_site_optional_ai_drafting_json(self) -> None:
@@ -546,22 +609,37 @@ class TestSiteAiDraftingScores(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            data_dir, res_dir, docs_dir = self._write_minimal_site_inputs(root, with_ai=False)
-            generate_site(res_dir, docs_dir / "index.html", data_dir=data_dir, use_cache=False)
+            data_dir, res_dir, docs_dir = self._write_minimal_site_inputs(
+                root, with_ai=False
+            )
+            generate_site(
+                res_dir, docs_dir / "index.html", data_dir=data_dir, use_cache=False
+            )
             laws = json.loads((docs_dir / "laws.json").read_text(encoding="utf-8"))
             self.assertEqual(len(laws), 4)
             self.assertTrue(all("ai" not in row for row in laws))
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            data_dir, res_dir, docs_dir = self._write_minimal_site_inputs(root, with_ai=True)
-            generate_site(res_dir, docs_dir / "index.html", data_dir=data_dir, use_cache=False)
-            laws = {row["id"]: row for row in json.loads((docs_dir / "laws.json").read_text(encoding="utf-8"))}
+            data_dir, res_dir, docs_dir = self._write_minimal_site_inputs(
+                root, with_ai=True
+            )
+            generate_site(
+                res_dir, docs_dir / "index.html", data_dir=data_dir, use_cache=False
+            )
+            laws = {
+                row["id"]: row
+                for row in json.loads(
+                    (docs_dir / "laws.json").read_text(encoding="utf-8")
+                )
+            }
             self.assertEqual(laws[1001]["ai"]["s"], 76)
             self.assertEqual(laws[1001]["ai"]["p"], 81)
             self.assertEqual(laws[1001]["ai"]["t"], 22)
             self.assertEqual(laws[1001]["ai"]["o"], 5)
-            self.assertEqual(laws[1001]["ai"]["u"], "https://sapl.example.org/justif/1001.pdf")
+            self.assertEqual(
+                laws[1001]["ai"]["u"], "https://sapl.example.org/justif/1001.pdf"
+            )
             self.assertNotIn("tr", laws[1001]["ai"])
             self.assertEqual(laws[1002]["ai"]["s"], 58)
             self.assertEqual(laws[1003]["ai"]["s"], 35)
@@ -573,7 +651,9 @@ class TestSiteAiDraftingScores(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            data_dir, res_dir, docs_dir = self._write_minimal_site_inputs(root, with_ai=False)
+            data_dir, res_dir, docs_dir = self._write_minimal_site_inputs(
+                root, with_ai=False
+            )
             huge_int = "1" + "0" * 309
             raw_json = (
                 '{"evidencia":"heuristic_unverified","model":"jev-1.14.0",'
@@ -582,7 +662,7 @@ class TestSiteAiDraftingScores(unittest.TestCase):
                 f'{{"status":"ok","norma_source_id":1001,"scores":{{"ai_drafted":{huge_int}}}}},'
                 '{"status":"ok","norma_source_id":1002,"section_kind":"full_text","scores":{"ai_drafted":0.64,"llm_prose_style":'
                 + huge_int
-                + '}}'
+                + "}}"
                 "]}"
             )
             (res_dir / "ai_drafting.json").write_text(raw_json, encoding="utf-8")
@@ -595,14 +675,22 @@ class TestSiteAiDraftingScores(unittest.TestCase):
             self.assertEqual(by_sid[1002]["s"], 64)
             self.assertNotIn("p", by_sid[1002])
 
-            generate_site(res_dir, docs_dir / "index.html", data_dir=data_dir, use_cache=False)
-            laws = {row["id"]: row for row in json.loads((docs_dir / "laws.json").read_text(encoding="utf-8"))}
+            generate_site(
+                res_dir, docs_dir / "index.html", data_dir=data_dir, use_cache=False
+            )
+            laws = {
+                row["id"]: row
+                for row in json.loads(
+                    (docs_dir / "laws.json").read_text(encoding="utf-8")
+                )
+            }
             self.assertNotIn("ai", laws[1001])
             self.assertEqual(laws[1002]["ai"]["s"], 64)
 
     def test_site_ui_renders_catalog_ai_column_sorting_and_modal_section(self) -> None:
         import shutil
         import subprocess
+
         from scripts.gen_site import generate_site
 
         node = shutil.which("node")
@@ -611,17 +699,27 @@ class TestSiteAiDraftingScores(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            data_dir, res_dir, docs_dir = self._write_minimal_site_inputs(root, with_ai=True)
+            data_dir, res_dir, docs_dir = self._write_minimal_site_inputs(
+                root, with_ai=True
+            )
             out_html = docs_dir / "index.html"
             generate_site(res_dir, out_html, data_dir=data_dir, use_cache=False)
 
             html = out_html.read_text(encoding="utf-8")
             self.assertIn('id="cat-th-ia"', html)
             self.assertIn('id="cat-sort-ia"', html)
-            self.assertIn('<section class="modal-ai" id="modal-ai" hidden></section>', html)
-            self.assertLess(html.index("Qualidade do texto</th>"), html.index('id="cat-th-ia"'))
-            self.assertLess(html.index('id="cat-th-ia"'), html.index('id="cat-th-achados"'))
-            self.assertLess(html.index('id="modal-quality"'), html.index('id="modal-ai"'))
+            self.assertIn(
+                '<section class="modal-ai" id="modal-ai" hidden></section>', html
+            )
+            self.assertLess(
+                html.index("Qualidade do texto</th>"), html.index('id="cat-th-ia"')
+            )
+            self.assertLess(
+                html.index('id="cat-th-ia"'), html.index('id="cat-th-achados"')
+            )
+            self.assertLess(
+                html.index('id="modal-quality"'), html.index('id="modal-ai"')
+            )
             self.assertNotIn("↗", html)
             self.assertNotIn("→", html)
 
@@ -818,8 +916,14 @@ assert.equal(getEl("modal-sidebar").hidden, false);
 """,
                 encoding="utf-8",
             )
-            proc = subprocess.run([node, str(harness)], capture_output=True, text=True, check=False)
-            self.assertEqual(proc.returncode, 0, f"Node test failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}")
+            proc = subprocess.run(
+                [node, str(harness)], capture_output=True, text=True, check=False
+            )
+            self.assertEqual(
+                proc.returncode,
+                0,
+                f"Node test failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}",
+            )
 
 
 if __name__ == "__main__":

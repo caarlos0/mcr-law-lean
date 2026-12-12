@@ -74,7 +74,9 @@ def _extract_clean_coverage_centavos(cov_block: str) -> int | None:
     tm = RE_TOTAL_LINE.search(cov_block)
     if tm is not None:
         return _ptbr_to_scaled_int(tm.group(1))
-    inciso_lines = [ln for ln in cov_block.splitlines() if re.match(r"^\s*[IVX]+\s*[-–—.)]", ln)]
+    inciso_lines = [
+        ln for ln in cov_block.splitlines() if re.match(r"^\s*[IVX]+\s*[-–—.)]", ln)
+    ]
     if inciso_lines and len(vals) < len(inciso_lines):
         return None
     total = sum(vals)
@@ -153,7 +155,6 @@ def _extract_creditos_adicionais_legais(
     or Lei 4.320/1964 art. 43, § 1º (unlimited credit, missing/delegated/generic source,
     or insufficient declared coverage)."""
     from scripts.parse_norma import (
-        ParsedCreditoLegal,
         RE_ARTIGO_HEAD,
         RE_CREDITO_ANY_SOURCE_WORD,
         RE_CREDITO_ART43_MODALIDADE,
@@ -168,6 +169,7 @@ def _extract_creditos_adicionais_legais(
         RE_CREDITO_VALUE_REF,
         RE_DOTACAO_CODE_ANY,
         RE_LOA_OR_BUDGET_LAW,
+        ParsedCreditoLegal,
         _article_at_offset,
         _make_span,
         _ptbr_to_scaled_int,
@@ -188,16 +190,22 @@ def _extract_creditos_adicionais_legais(
             continue
 
         next_art_m = RE_ARTIGO_HEAD.search(body_text, m.end())
-        art_end = min(next_art_m.start() if next_art_m else len(body_text), m.end() + 1200)
+        art_end = min(
+            next_art_m.start() if next_art_m else len(body_text), m.end() + 1200
+        )
         art_start = max(0, m.start() - 160)
-        prev_art_matches = list(RE_ARTIGO_HEAD.finditer(body_text, art_start, m.start()))
+        prev_art_matches = list(
+            RE_ARTIGO_HEAD.finditer(body_text, art_start, m.start())
+        )
         if prev_art_matches:
             art_start = prev_art_matches[-1].start()
         auth_entries.append((m, art_start, art_end))
 
     results: list[ParsedCreditoLegal] = []
     seen_articles: set[int] = set()
-    auth_articles = {_article_at_offset(artigos_ordem_spans, m.start()) for m, _, _ in auth_entries}
+    auth_articles = {
+        _article_at_offset(artigos_ordem_spans, m.start()) for m, _, _ in auth_entries
+    }
 
     for idx, (m, art_start, art_end) in enumerate(auth_entries):
         art_clause = body_text[art_start:art_end]
@@ -242,10 +250,15 @@ def _extract_creditos_adicionais_legais(
         source_chunks: list[tuple[int, str]] = [(m.start(), local_after)]
         if attributed is not None and attributed[0] >= next_auth_art_start:
             source_chunks.append((attributed[0], attributed[2]))
-        has_source_dotacao = any(RE_DOTACAO_CODE_ANY.search(chunk) for _, chunk in source_chunks)
+        has_source_dotacao = any(
+            RE_DOTACAO_CODE_ANY.search(chunk) for _, chunk in source_chunks
+        )
 
-        def _search_source(pat: re.Pattern[str]) -> tuple[int, re.Match[str]] | None:
-            for base_off, chunk in source_chunks:
+        def _search_source(
+            pat: re.Pattern[str],
+            chunks: list[tuple[int, str]] = source_chunks,
+        ) -> tuple[int, re.Match[str]] | None:
+            for base_off, chunk in chunks:
                 hit = pat.search(chunk)
                 if hit is not None:
                     return base_off, hit
@@ -267,7 +280,10 @@ def _extract_creditos_adicionais_legais(
                 "Delega integralmente a Decreto a indicação da dotação orçamentária a reduzir "
                 "(viola CF/88, art. 167, V e Lei Federal nº 4.320/1964, art. 43, § 1º)"
             )
-        elif _search_source(RE_CREDITO_ART43_MODALIDADE) is not None or has_source_dotacao:
+        elif (
+            _search_source(RE_CREDITO_ART43_MODALIDADE) is not None
+            or has_source_dotacao
+        ):
             fonte = "art43Especificada"
             if teto_centavos is not None:
                 if attributed is not None:
@@ -276,7 +292,10 @@ def _extract_creditos_adicionais_legais(
                     if cov_val is not None and cov_val < teto_centavos:
                         cobertura_centavos = cov_val
                         fonte_span = _make_span(
-                            text, line_starts, cov_abs_start, min(cov_abs_end, cov_abs_start + 300)
+                            text,
+                            line_starts,
+                            cov_abs_start,
+                            min(cov_abs_end, cov_abs_start + 300),
                         )
                         motivo = (
                             "Cobertura orçamentária indicada no art. 43 é inferior ao crédito "
