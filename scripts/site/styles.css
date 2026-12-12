@@ -227,7 +227,6 @@ body::before {
   border-radius: var(--radius-panel);
 }
 .legislature-chart,
-.findings-rows,
 .modal-findings-list {
   list-style: none;
   margin: 0;
@@ -1212,62 +1211,70 @@ tbody tr {
 tbody tr:hover {
   background: var(--surface-hover);
 }
-tbody tr.law-row {
+tbody tr.law-row,
+tbody tr.finding-row {
   cursor: pointer;
+}
+tbody tr.finding-row:focus-within {
+  background: var(--surface-hover);
 }
 tbody tr:last-child td {
   border-bottom: none;
 }
-td.empty,
-.findings-list .empty {
+td.empty {
   text-align: center;
   color: var(--text-secondary);
   padding: 24px 16px;
 }
-.findings-list {
-  display: flex;
-  flex-direction: column;
+.findings-table .col-finding-id {
+  width: 152px;
 }
-.finding-row {
-  border-bottom: 1px solid var(--border);
+.findings-table .col-finding-norm {
+  width: 132px;
 }
-.finding-row:last-child {
-  border-bottom: none;
+.findings-table .col-finding-cat {
+  width: 248px;
+}
+.findings-table td {
+  vertical-align: middle;
+  font-size: 13px;
+  line-height: 1.35;
+}
+.finding-id-cell,
+.finding-norm-cell,
+.finding-cat-cell,
+.finding-summary-cell {
+  overflow: hidden;
+}
+.finding-id {
+  display: block;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .finding-row-link {
+  display: block;
   width: 100%;
-  padding: 9px 14px;
+  padding: 0;
   border: none;
   background: transparent;
   color: var(--text);
   text-decoration: none;
   text-align: left;
-  font-size: 13px;
-  line-height: 1.35;
+  font: inherit;
   cursor: pointer;
-  display: grid;
-  grid-template-columns: auto minmax(96px, 140px) minmax(170px, 240px) minmax(
-      0,
-      1fr
-    );
-  align-items: center;
-  gap: 10px;
-  transition: background-color var(--ease-fast);
 }
 .finding-row-link:hover {
-  background: var(--surface-hover);
-  color: var(--text);
-  text-decoration: none;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 .finding-row-link:focus-visible {
-  outline-offset: -2px;
-  background: var(--surface-hover);
-}
-.finding-id {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-muted);
-  white-space: nowrap;
+  outline-offset: 2px;
 }
 .finding-norm,
 .finding-cat-name,
@@ -1282,6 +1289,8 @@ td.empty,
   color: var(--text);
 }
 .tag.finding-cat {
+  display: inline-flex;
+  align-items: center;
   min-width: 0;
   max-width: 100%;
   white-space: nowrap;
@@ -1289,7 +1298,69 @@ td.empty,
   overflow-wrap: normal;
 }
 .finding-summary {
+  display: block;
   color: var(--text-secondary);
+}
+.finding-detail-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.finding-detail-toggle .finding-summary {
+  flex: 1 1 auto;
+}
+.finding-detail-toggle::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin-right: 2px;
+  border-right: 1.5px solid var(--text-muted);
+  border-bottom: 1.5px solid var(--text-muted);
+  transform: rotate(45deg);
+  flex-shrink: 0;
+  transition: transform var(--ease-fast);
+}
+.finding-detail-toggle[aria-expanded="true"]::after {
+  transform: rotate(-135deg);
+}
+.finding-detail-toggle:focus-visible {
+  outline-offset: 2px;
+}
+tbody tr.finding-detail-row,
+tbody tr.finding-detail-row:hover {
+  background: var(--surface-subtle);
+}
+tbody tr.finding-detail-row td {
+  padding: 12px 16px;
+}
+.finding-detail-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.finding-detail-text {
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+.finding-detail-meta {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: normal;
 }
 .skeleton-line {
   display: block;
@@ -2156,14 +2227,6 @@ dialog.law-modal::backdrop {
   }
   .donut-legend {
     max-width: none;
-  }
-  .finding-row-link {
-    grid-template-columns: auto minmax(64px, 110px) minmax(0, 1fr);
-    gap: 6px;
-    padding: 9px 10px;
-  }
-  .finding-summary {
-    display: none;
   }
 }
 @media (max-width: 640px) {
