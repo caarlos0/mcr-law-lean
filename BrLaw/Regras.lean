@@ -6,6 +6,7 @@ import BrLaw.Regras.Salario
 import BrLaw.Regras.Anexos
 import BrLaw.Regras.Delegacao
 import BrLaw.Regras.Lrf
+import BrLaw.Regras.Tributario
 
 /-!
 # BrLaw.Regras: verificações formais de hierarquia, técnica legislativa, grafo e orçamento
@@ -140,5 +141,34 @@ example : ¬ violaReservaLegal { materia := .atualizacaoTabelaIptuSemIndice, ins
 example : ¬ violaReservaLegal { materia := .fixacaoMultaSemFaixa, instrumento := .leiOrdinaria, possuiLimiteInflacaoOuFaixaLegal := false } := by decide
 example : comandoDivergente ⟨12200, 8800, "Art. 1º O Art. 122 passa a vigorar:", "Art. 88."⟩ := by decide
 example : ¬ comandoDivergente ⟨12200, 12200, "Art. 1º O Art. 122 passa a vigorar:", "Art. 122."⟩ := by decide
+
+-- Anterioridade e irretroatividade tributária (CF/88 art. 150, III, a/b/c e § 1º)
+example : diasEntre (Data.mk 2003 12 22) (Data.mk 2004 1 1) = 10 := by decide
+example : diasEntre (Data.mk 2020 2 28) (Data.mk 2020 3 1) = 2 := by decide
+example : diasEntre (Data.mk 2021 2 28) (Data.mk 2021 3 1) = 1 := by decide
+example : diasEntre (Data.mk 2021 1 1) (Data.mk 2021 4 1) = 90 := by decide
+example : diasEntre (Data.mk 2020 1 1) (Data.mk 2020 4 1) = 91 := by decide
+
+-- LO 5174/2020 (PGV IPTU publicada em 24/04/2020 com efeitos em 01/01/2020): viola irretroatividade e anual
+example : violaIrretroatividade ⟨Data.mk 2020 4 24, Data.mk 2020 1 1, .iptuBaseCalculo, true⟩ := by decide
+example : violaAnterioridadeAnual ⟨Data.mk 2020 4 24, Data.mk 2020 1 1, .iptuBaseCalculo, true⟩ := by decide
+example : ¬ violaNoventena ⟨Data.mk 2020 4 24, Data.mk 2020 1 1, .iptuBaseCalculo, true⟩ := by decide
+
+-- LO 4823/2015 (PGV IPTU em 23/12/2015 com efeitos em 01/01/2016): válida (art. 150, § 1º)
+example : ¬ violaAnterioridadeOuIrretroatividade ⟨Data.mk 2015 12 23, Data.mk 2016 1 1, .iptuBaseCalculo, true⟩ := by decide
+
+-- LC 36/2003 (ISSQN em 22/12/2003 com efeitos em 01/01/2004): viola noventena (10 dias após EC 42/2003)
+example : violaNoventena ⟨Data.mk 2003 12 22, Data.mk 2004 1 1, .issqn, true⟩ := by decide
+example : ¬ violaAnterioridadeAnual ⟨Data.mk 2003 12 22, Data.mk 2004 1 1, .issqn, true⟩ := by decide
+
+-- Pré-EC 42/2003 (18/12/2003 com efeitos em 01/01/2004): noventena ainda não vigia
+example : ¬ violaAnterioridadeOuIrretroatividade ⟨Data.mk 2003 12 18, Data.mk 2004 1 1, .contribuicao, true⟩ := by decide
+
+-- Lei exclusivamente desonerativa (ex.: LC 124/2020): nunca viola
+example : ¬ violaAnterioridadeOuIrretroatividade ⟨Data.mk 2020 12 10, Data.mk 2020 12 10, .taxa, false⟩ := by decide
+
+-- Fronteira exata da noventena: 89 dias viola, 90 dias (em exercício seguinte) respeita
+example : violaNoventena ⟨Data.mk 2023 10 4, Data.mk 2024 1 1, .taxa, true⟩ := by decide
+example : ¬ violaAnterioridadeOuIrretroatividade ⟨Data.mk 2023 10 3, Data.mk 2024 1 1, .taxa, true⟩ := by decide
 
 end BrLaw.Regras

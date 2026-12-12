@@ -1436,6 +1436,40 @@ def is_generic_repeal_clause_strict(quote: str) -> bool:
     return True
 
 
+VALID_TAX_SPECIES = frozenset(
+    {"iptuBaseCalculo", "iptuAliquota", "issqn", "itbi", "taxa", "contribuicao"}
+)
+
+_ASCII_FOLD_TABLE = str.maketrans(
+    "ÁÀÂÃÄáàâãäÇçÉÈÊËéèêëÍÌÎÏíìîïÓÒÔÕÖóòôõöÚÙÛÜúùûü",
+    "aaaaaaaaaacceeeeeeeeiiiiiiiioooooooooouuuuuuuu",
+)
+
+_MES_PT_NUM = {
+    "janeiro": 1,
+    "fevereiro": 2,
+    "marco": 3,
+    "abril": 4,
+    "maio": 5,
+    "junho": 6,
+    "julho": 7,
+    "agosto": 8,
+    "setembro": 9,
+    "outubro": 10,
+    "novembro": 11,
+    "dezembro": 12,
+}
+
+
+def _tokenize_ascii_words(s: str) -> list[str]:
+    folded = s.translate(_ASCII_FOLD_TABLE).lower()
+    return re.findall(r"[a-z0-9]+", folded)
+
+
+def _has_token_seq(toks: list[str], pat: list[str]) -> bool:
+    return _contains_token_seq(pat, toks)
+
+
 _SANCTION_FORMULA_TOKENS: frozenset[tuple[str, ...]] = frozenset(
     {
         ("sanciono", "a", "seguinte", "lei"),
@@ -1605,6 +1639,539 @@ def _contains_token_seq(target: tuple[str, ...] | list[str], tokens: list[str]) 
         if tokens[idx : idx + n] == target_list:
             return True
     return False
+
+
+def _is_valid_ymd(ano: int, mes: int, dia: int) -> bool:
+    if ano <= 0 or not (1 <= mes <= 12):
+        return False
+    try:
+        date(ano, mes, dia)
+        return True
+    except ValueError:
+        return False
+
+
+def has_anterioridade_safeguard_strict(clause: str) -> bool:
+    """Match BrLaw.Evidencia.contemRessalvaAnterioridade."""
+    toks = _tokenize_ascii_words(clause)
+    return (
+        _has_token_seq(toks, ["art", "150"])
+        or _has_token_seq(toks, ["artigo", "150"])
+        or _has_token_seq(toks, ["noventa", "dias"])
+        or _has_token_seq(toks, ["90", "dias"])
+        or _has_token_seq(toks, ["noventa", "90"])
+        or _has_token_seq(toks, ["90", "noventa"])
+        or "anterioridade" in toks
+        or "nonagesimal" in toks
+        or "noventena" in toks
+    )
+
+
+def _decode_day_token(tok: str) -> int | None:
+    if tok in ("1o", "1a"):
+        return 1
+    if 1 <= len(tok) <= 2 and tok.isdigit():
+        return int(tok)
+    return None
+
+
+def _extract_date_after_trigger(toks: list[str]) -> tuple[int, int, int] | None:
+    for i in range(len(toks) - 4):
+        if toks[i + 1] == "de" and toks[i + 3] == "de":
+            dia = _decode_day_token(toks[i])
+            mes = _MES_PT_NUM.get(toks[i + 2])
+            ano_tok = toks[i + 4]
+            if dia is not None and mes is not None and len(ano_tok) == 4 and ano_tok.isdigit():
+                ano = int(ano_tok)
+                if _is_valid_ymd(ano, mes, dia):
+                    return (ano, mes, dia)
+    return None
+
+
+def decode_vigencia_tributaria_strict(
+    clause: str, pub_date: tuple[int, int, int]
+) -> tuple[int, int, int] | None:
+    """Match BrLaw.Evidencia.decodificarVigenciaTributaria."""
+    if not _is_valid_ymd(*pub_date) or has_anterioridade_safeguard_strict(clause):
+        return None
+    toks = _tokenize_ascii_words(clause)
+    if not (_has_token_seq(toks, ["em", "vigor"]) or "efeitos" in toks):
+        return None
+    # Pass 1: explicit effects / retroactivity date takes precedence over general commencement date.
+    for i, t in enumerate(toks):
+        if t in ("efeitos", "retroagindo", "retroativos"):
+            d = _extract_date_after_trigger(toks[i + 1 :])
+            if d is not None:
+                return d
+    if any(w in toks for w in ("efeitos", "eteitos", "retroagindo", "retroativos", "retroativo")):
+        return None
+    # Pass 2: explicit general commencement date.
+    for i in range(len(toks)):
+        if toks[i : i + 3] in (["a", "partir", "de"], ["a", "contar", "de"], ["em", "vigor", "em"]):
+            d = _extract_date_after_trigger(toks[i + 3 :])
+            if d is not None:
+                return d
+    if (
+        _has_token_seq(toks, ["na", "data", "de", "sua", "publicacao"])
+        or _has_token_seq(toks, ["a", "partir", "de", "sua", "publicacao"])
+        or _has_token_seq(toks, ["a", "partir", "da", "data", "de", "sua", "publicacao"])
+        or _has_token_seq(toks, ["na", "data", "da", "sua", "publicacao"])
+    ):
+        return pub_date
+    return None
+
+
+_TAX_BURDEN_TOKENS = frozenset(
+    {
+        "institui",
+        "instituido",
+        "instituida",
+        "instituidos",
+        "instituidas",
+        "cria",
+        "criado",
+        "criada",
+        "criados",
+        "criadas",
+        "majora",
+        "majorado",
+        "majorada",
+        "majorados",
+        "majoradas",
+        "aumenta",
+        "aumentado",
+        "aumentada",
+        "eleva",
+        "elevado",
+        "elevada",
+        "altera",
+        "alterado",
+        "alterada",
+        "alterados",
+        "alteradas",
+        "atualiza",
+        "atualizado",
+        "atualizada",
+        "reajusta",
+        "reajustado",
+        "reajustada",
+        "corrige",
+        "corrigido",
+        "corrigida",
+        "fixa",
+        "fixado",
+        "fixada",
+        "fixados",
+        "fixadas",
+        "estabelece",
+        "estabelecido",
+        "estabelecida",
+        "estabelecidos",
+        "estabelecidas",
+        "aprova",
+        "aprovado",
+        "aprovada",
+        "aprovados",
+        "aprovadas",
+        "acrescenta",
+        "acrescentado",
+        "acrescentada",
+        "inclui",
+        "incluido",
+        "incluida",
+        "incide",
+        "incidira",
+        "incidencia",
+        "cobranca",
+        "cobrado",
+        "cobrada",
+        "cobrados",
+        "cobradas",
+    }
+)
+
+
+def tax_clause_indicates_burden_strict(quote: str) -> bool:
+    """Match BrLaw.Evidencia.clausulaTributariaIndicaOneracao."""
+    toks = _tokenize_ascii_words(quote)
+    return (
+        any(w in _TAX_BURDEN_TOKENS for w in toks)
+        or _has_token_seq(toks, ["passa", "a", "vigorar"])
+        or _has_token_seq(toks, ["passam", "a", "vigorar"])
+        or _has_token_seq(toks, ["passa", "a", "ser"])
+        or _has_token_seq(toks, ["passam", "a", "ser"])
+        or _has_token_seq(toks, ["nova", "redacao"])
+        or _has_token_seq(toks, ["fato", "gerador"])
+        or _has_token_seq(toks, ["tem", "como", "base", "de", "calculo"])
+    )
+
+
+_TAX_RATE_PRESERVATION_TOKENS = frozenset(
+    {
+        "mantida",
+        "mantidas",
+        "mantido",
+        "mantidos",
+        "mantem",
+        "inalterada",
+        "inalteradas",
+        "permanece",
+        "permanecem",
+        "conservada",
+        "conservadas",
+        "observada",
+        "observadas",
+        "respeitada",
+        "respeitadas",
+        "conforme",
+        "sem",
+    }
+)
+
+
+_IPTU_NAME_PREFIXES_AFTER_RATE: tuple[list[str], ...] = (
+    ["do", "imposto", "sobre", "a", "propriedade", "predial", "e", "territorial", "urbana", "iptu"],
+    ["do", "imposto", "sobre", "a", "propriedade", "predial", "e", "territorial", "urbana"],
+    ["do", "imposto", "predial", "e", "territorial", "urbano", "iptu"],
+    ["do", "imposto", "predial", "e", "territorial", "urbano"],
+    ["do", "imposto", "predial", "iptu"],
+    ["do", "imposto", "predial"],
+    ["do", "iptu"],
+)
+
+
+def _skip_iptu_name_after_rate(after: list[str]) -> list[str]:
+    for prefix in _IPTU_NAME_PREFIXES_AFTER_RATE:
+        if after[: len(prefix)] == prefix:
+            return after[len(prefix) :]
+    return after
+
+
+def _clause_indicates_rate_burden_tokens(toks: list[str]) -> bool:
+    """Match BrLaw.Evidencia.clausulaIndicaOneracaoAliquota."""
+    for i, tok in enumerate(toks):
+        if tok not in ("aliquota", "aliquotas"):
+            continue
+        pre3 = toks[max(0, i - 3) : i]
+        after_rate = _skip_iptu_name_after_rate(toks[i + 1 :])
+        post3 = after_rate[:3]
+        if any(w in _TAX_RATE_PRESERVATION_TOKENS for w in pre3) or any(
+            w in _TAX_RATE_PRESERVATION_TOKENS for w in post3
+        ):
+            continue
+        pre4 = toks[max(0, i - 4) : i]
+        if any(w in _TAX_BURDEN_TOKENS for w in pre4):
+            return True
+        pre10 = toks[max(0, i - 10) : i]
+        coordinated_with_e = (i >= 1 and toks[i - 1] == "e") or (
+            i >= 2 and toks[i - 2] == "e" and toks[i - 1] in ("a", "as", "sua", "suas")
+        )
+        if (
+            coordinated_with_e
+            and any(w in _TAX_BURDEN_TOKENS for w in pre10)
+            and not any(w in _TAX_RATE_PRESERVATION_TOKENS for w in pre10)
+        ):
+            return True
+        post7 = after_rate[:7]
+        if (
+            any(w in _TAX_BURDEN_TOKENS for w in post7)
+            or _has_token_seq(post7, ["passa", "a", "vigorar"])
+            or _has_token_seq(post7, ["passam", "a", "vigorar"])
+            or _has_token_seq(post7, ["passa", "a", "ser"])
+            or _has_token_seq(post7, ["passam", "a", "ser"])
+            or _has_token_seq(post7, ["nova", "redacao"])
+        ):
+            return True
+    return False
+
+
+def _mentions_iptu_tokens(toks: list[str]) -> bool:
+    return (
+        "iptu" in toks
+        or _has_token_seq(toks, ["imposto", "predial"])
+        or _has_token_seq(
+            toks,
+            ["imposto", "sobre", "a", "propriedade", "predial", "e", "territorial", "urbana"],
+        )
+    )
+
+
+def tax_clause_matches_species_strict(quote: str, especie: str) -> bool:
+    """Match BrLaw.Evidencia.clausulaTributariaConfereEspecie."""
+    toks = _tokenize_ascii_words(quote)
+    if especie == "iptuBaseCalculo":
+        return (
+            _has_token_seq(toks, ["planta", "generica", "de", "valores"])
+            or _has_token_seq(toks, ["planta", "genenca", "de", "valores"])
+            or _has_token_seq(toks, ["planta", "de", "valores"])
+            or _has_token_seq(toks, ["valor", "venal"])
+            or (_mentions_iptu_tokens(toks) and _has_token_seq(toks, ["base", "de", "calculo"]))
+        )
+    if especie == "iptuAliquota":
+        return _mentions_iptu_tokens(toks) and _clause_indicates_rate_burden_tokens(toks)
+    if especie == "issqn":
+        return (
+            "issqn" in toks
+            or "iss" in toks
+            or _has_token_seq(toks, ["imposto", "sobre", "servicos"])
+            or _has_token_seq(toks, ["servicos", "de", "qualquer", "natureza"])
+        )
+    if especie == "itbi":
+        return (
+            "itbi" in toks
+            or _has_token_seq(toks, ["transmissao", "de", "bens", "imoveis"])
+            or _has_token_seq(toks, ["inter", "vivos"])
+        )
+    if especie == "taxa":
+        return "taxa" in toks or "taxas" in toks
+    if especie == "contribuicao":
+        return (
+            "cosip" in toks
+            or "cip" in toks
+            or _has_token_seq(toks, ["iluminacao", "publica"])
+            or _has_token_seq(toks, ["contribuicao", "de", "melhoria"])
+        )
+    return False
+
+
+def tax_violation_kinds(
+    pub_date: tuple[int, int, int],
+    eff_date: tuple[int, int, int],
+    especie: str,
+    onera: bool,
+) -> list[str]:
+    """Return list of violated CF/88 art. 150, III principles matching BrLaw.Regras."""
+    if not onera or not _is_valid_ymd(*pub_date) or not _is_valid_ymd(*eff_date):
+        return []
+    if pub_date < (1988, 10, 5):
+        return []
+    out: list[str] = []
+    if eff_date < pub_date:
+        out.append("irretroatividade")
+    if eff_date[0] <= pub_date[0]:
+        out.append("anterioridade_anual")
+    if especie != "iptuBaseCalculo" and pub_date >= (2003, 12, 19):
+        days = max(0, (date(*eff_date) - date(*pub_date)).days)
+        if days < 90:
+            out.append("noventena")
+    return out
+
+
+_RE_TAX_EMENTA_EXCLUDE = re.compile(
+    r"\b("
+    r"isencao|isenta\w*|anistia|remissao|refis|parcelamento|desconto|"
+    r"recuperacao fiscal|reducao d[eao]s?|prorroga\w*|beneficio fiscal|"
+    r"incentivo\w*|autorregularizacao|domicilio tributario eletronico|"
+    r"semana municipal|conscientizacao|cargos|fiscal fazendario|"
+    r"fiscal de tributos|pmat|modernizacao da administracao|protesto|"
+    r"direitos,?\s+garantias\s+e\s+deveres\s+do\s+contribuinte|"
+    r"dacao em pagamento|credito adicional|abertura de credito|"
+    r"subvencao|convenio|doacao|desafetacao|denomina\w*|utilidade publica|"
+    r"reajuste|vencimentos|subsidio|diarias?|concurso|estagio|"
+    r"plano diretor|zoneamento|codigo de obras|codigo de posturas|"
+    r"plano\s+plurianual|diretrizes\s+orcamentarias|orcamento\s+anual|"
+    r"padronizacao\s+e\s+uso\s+das\s+calcadas|"
+    r"calendario\s+oficial|torneio\s+de\s+pesca|prova\s+aberta|"
+    r"nfs-e|nota\s+fiscal\s+de\s+servicos\s+eletronica|"
+    r"regime\s+tributario\s+das\s+microempresas|"
+    r"ampliacao\s+d[ae]\s+rede\s+de\s+iluminacao"
+    r")\b"
+)
+
+_RE_TAX_NON_FISCAL_TAXA = re.compile(
+    r"\btaxa\s+de\s+("
+    r"juros|administracao|selic|inflacao|mortalidade|natalidade|cambio|"
+    r"crescimento|desconto|retorno|rendimento|ocupacao\s+(?:maxima|minima|do\s+solo|urbana)|"
+    r"permeabilidade|aproveitamento|escolaridade|alfabetizacao|evasao|inscric\w*"
+    r")\b"
+)
+
+_RE_TAX_DESONERATIVE_CLAUSE = re.compile(
+    r"\b("
+    r"nao\s+incide|nao\s+se\s+aplica|nao\s+sera\s+aplicada|fica\w*\s+isent[oa]s?|"
+    r"isencao|anistia|remissao|desconto|reducao|reduz\w*|redutor\w*|beneficio\s+fiscal|"
+    r"revoga(?:-se|m-se)?|ficam?\s+revogad[oa]s?|parcelamento"
+    r")\b"
+)
+
+_RE_TAX_SUBSTANTIVE_BURDEN = re.compile(
+    r"\b("
+    r"fato\s+gerador|base\s+de\s+calculo|aliquota\w*|planta\s+gen[eê]r?i?ca|planta\s+genenca|"
+    r"planta\s+de\s+valores|valor\s+venal|tabela\s+[ivx0-9]|"
+    r"incide\b|incidira\b|incidencia|lancamento\s+do\s+iptu|"
+    r"valor\s+de\s+referencia|cobranca\s+da\s+taxa|cria\s+a\s+taxa|institui\s+a\s+taxa|"
+    r"fica\w*\s+(?:instituid[ao]|criad[ao]|majorad[ao]|estabelecid[ao])s?|"
+    r"custeio\s+do\s+servico\s+de\s+iluminacao|construcao,?\s+montagem"
+    r")\b"
+)
+
+_RE_BODY_CUTOFF = re.compile(
+    r"(?im)^\s*(?:gabinete\s+do\s+prefeito|paco\s+municipal|sala\s+das\s+sessoes|anexo\s+[ivx0-9]|anexo\s+unico)\b"
+)
+
+_RE_VIGENCIA_CLAUSE = re.compile(
+    r"(?is)\b(?:esta\s+lei(?:\s+complementar)?|a\s+presente\s+lei(?:\s+complementar)?)\s+"
+    r"entra(?:r[aá])?\s+em\s+vigor\b[^\n.;]*(?:\n[^\n.;]*){0,2}[.;]?"
+)
+
+
+def _norm_ascii(s: str) -> str:
+    return s.translate(_ASCII_FOLD_TABLE).lower()
+
+
+def _detect_anterioridade_tributaria(meta: NormaMeta, parsed: ParsedNorma) -> dict | None:
+    """Detect high-precision CF/88 art. 150, III (a/b/c) tax anteriority/irretroactivity violations."""
+    pub_field = "data_publicacao" if meta.data_publicacao else "data"
+    pub_str = meta.data_publicacao or meta.data
+    pub_int = _valid_iso_date_int(pub_str)
+    if pub_int is None or pub_int < 19881005:
+        return None
+    pub_date = (pub_int // 10000, (pub_int // 100) % 100, pub_int % 100)
+    if not _is_valid_ymd(*pub_date):
+        return None
+
+    ementa_norm = _norm_ascii(meta.ementa or "")
+    if _RE_TAX_EMENTA_EXCLUDE.search(ementa_norm):
+        return None
+
+    raw_text = parsed._source_text or ""
+    if not raw_text:
+        return None
+
+    cutoff_m = _RE_BODY_CUTOFF.search(raw_text)
+    body_end = cutoff_m.start() if cutoff_m else len(raw_text)
+    body_text = raw_text[:body_end]
+    body_norm = _norm_ascii(body_text)
+
+    vig_matches = list(_RE_VIGENCIA_CLAUSE.finditer(body_text))
+    if not vig_matches:
+        return None
+    vig_m = vig_matches[-1]
+    vig_start, vig_end = vig_m.start(), vig_m.end()
+    vig_quote = raw_text[vig_start:vig_end].strip()
+    lead_ws = len(raw_text[vig_start:vig_end]) - len(raw_text[vig_start:vig_end].lstrip())
+    vig_start += lead_ws
+    vig_end = vig_start + len(vig_quote)
+
+    vig_window = raw_text[max(0, vig_start - 80) : min(body_end, vig_end + 240)]
+    if has_anterioridade_safeguard_strict(vig_window):
+        return None
+
+    eff_date = decode_vigencia_tributaria_strict(vig_quote, pub_date)
+    if eff_date is None:
+        return None
+
+    combined_norm = f"{ementa_norm}\n{body_norm}"
+    has_pgv = bool(
+        re.search(r"\b(planta\s+gen[eê]r?i?ca|planta\s+genenca|planta\s+de\s+valores)\b", combined_norm)
+    )
+    has_iptu = bool(
+        re.search(
+            r"\b(iptu|imposto\s+predial|imposto\s+sobre\s+a\s+propriedade\s+predial\s+e\s+territorial\s+urbana)\b",
+            combined_norm,
+        )
+    )
+    has_iptu_base = has_pgv or bool(
+        re.search(r"\bvalor\s+venal\b", combined_norm)
+        or (has_iptu and re.search(r"\bbase\s+de\s+calculo\b", combined_norm))
+    )
+    has_iptu_aliquota = has_iptu and bool(re.search(r"\baliquotas?\b", combined_norm))
+    has_issqn = bool(
+        re.search(r"\b(issqn|iss|imposto\s+sobre\s+servicos|servicos\s+de\s+qualquer\s+natureza)\b", combined_norm)
+    )
+    has_itbi = bool(
+        re.search(r"\b(itbi|transmissao\s+de\s+bens\s+imoveis|inter\s+vivos)\b", combined_norm)
+    )
+    has_cosip = bool(
+        re.search(r"\b(cosip|cip|iluminacao\s+publica|contribuicao\s+de\s+melhoria)\b", combined_norm)
+    )
+    has_taxa_raw = bool(re.search(r"\btaxas?\b", combined_norm))
+    has_taxa = has_taxa_raw and not (
+        _RE_TAX_NON_FISCAL_TAXA.search(combined_norm)
+        and not re.search(
+            r"\btaxa\s+de\s+(coleta|lixo|vigilancia|sanitaria|licenca|fiscalizacao|combate|"
+            r"servicos|limpeza|expediente|publicidade|obras|alvara|saude|iluminacao|conservacao|policia)\b",
+            combined_norm,
+        )
+    )
+    if not (has_iptu_base or has_iptu_aliquota or has_issqn or has_itbi or has_cosip or has_taxa):
+        return None
+
+    species_candidates: list[str] = []
+    if has_iptu_base:
+        species_candidates.append("iptuBaseCalculo")
+    if has_issqn:
+        species_candidates.append("issqn")
+    if has_itbi:
+        species_candidates.append("itbi")
+    if has_taxa:
+        species_candidates.append("taxa")
+    if has_cosip:
+        species_candidates.append("contribuicao")
+    if has_iptu_aliquota:
+        species_candidates.append("iptuAliquota")
+
+    chunk_spans: list[tuple[int, int, str]] = []
+    # Prefer individual non-empty lines first, then 2-3 line wrapped clauses,
+    # avoiding overlap with the vigência clause.
+    for pat in (r"[^\n]{15,}", r"[^\n]{15,}(?:\n[^\n]{1,180}){1,2}"):
+        for m in re.finditer(pat, body_text):
+            s0, e0 = m.start(), m.end()
+            txt = raw_text[s0:e0].strip()
+            if not txt or len(txt) > 500:
+                continue
+            lws = len(raw_text[s0:e0]) - len(raw_text[s0:e0].lstrip())
+            s0 += lws
+            e0 = s0 + len(txt)
+            if not (e0 <= vig_start or s0 >= vig_end):
+                continue
+            chunk_spans.append((s0, e0, txt))
+
+    best_match: tuple[str, int, int, str] | None = None
+    for especie in species_candidates:
+        if not tax_violation_kinds(pub_date, eff_date, especie, onera=True):
+            continue
+        for s0, e0, txt in chunk_spans:
+            if not tax_clause_matches_species_strict(txt, especie):
+                continue
+            if not tax_clause_indicates_burden_strict(txt):
+                continue
+            txt_norm = _norm_ascii(txt)
+            ctx_norm = _norm_ascii(raw_text[max(0, s0 - 40) : min(body_end, e0 + 120)])
+            if _RE_TAX_DESONERATIVE_CLAUSE.search(ctx_norm):
+                continue
+            if especie == "taxa" and _RE_TAX_NON_FISCAL_TAXA.search(ctx_norm):
+                continue
+            if not _RE_TAX_SUBSTANTIVE_BURDEN.search(txt_norm):
+                continue
+            best_match = (especie, s0, e0, txt)
+            break
+        if best_match is not None:
+            break
+
+    if best_match is None:
+        return None
+
+    especie, trib_start, trib_end, trib_quote = best_match
+    violations = tax_violation_kinds(pub_date, eff_date, especie, onera=True)
+    if not violations:
+        return None
+
+    trib_span = parsed.slice_span(trib_start, trib_end)
+    vig_span = parsed.slice_span(vig_start, vig_end)
+    if trib_span is None or vig_span is None:
+        return None
+    return {
+        "especie": especie,
+        "publicacao": pub_date,
+        "efeitos": eff_date,
+        "pub_field": pub_field,
+        "violations": violations,
+        "trib_span": trib_span,
+        "vig_span": vig_span,
+        "trib_quote": trib_quote,
+        "vig_quote": vig_quote,
+    }
 
 
 def is_self_annex_reference_strict(quote: str, anexo_id: str) -> bool:
@@ -3542,7 +4109,59 @@ def analyze_corpus(
                 )
             )
 
-        # 1d-bis. Minimum-wage indexation post-CF/88 (1988-10-05; CF/88 art. 7º, IV; SV 4/STF)
+        # 1d-bis. Tax anteriority and irretroactivity (CF/88 art. 150, III, a/b/c and § 1º; CTN art. 104)
+        tax_hit = _detect_anterioridade_tributaria(meta, parsed)
+        if tax_hit is not None:
+            pub_y, pub_m, pub_d = tax_hit["publicacao"]
+            eff_y, eff_m, eff_d = tax_hit["efeitos"]
+            pub_field = tax_hit["pub_field"]
+            especie = tax_hit["especie"]
+            ev_trib = text_span_evidence(meta, parsed, tax_hit["trib_span"], "clausula_tributaria")
+            ev_vig = text_span_evidence(meta, parsed, tax_hit["vig_span"], "clausula_vigencia")
+            ev_pub = catalog_field_evidence(meta, pub_field, "data_publicacao")
+            evidencias = [ev_trib, ev_vig, ev_pub]
+            pub_int_decoded = decode_catalog_date_field_strict(pub_field, ev_pub.trecho_exato)
+            pub_int_expected = pub_y * 10000 + pub_m * 100 + pub_d
+            ant_verified = (
+                pub_int_decoded == pub_int_expected
+                and decode_vigencia_tributaria_strict(ev_vig.trecho_exato, (pub_y, pub_m, pub_d))
+                == (eff_y, eff_m, eff_d)
+                and tax_clause_matches_species_strict(ev_trib.trecho_exato, especie)
+                and bool(tax_violation_kinds((pub_y, pub_m, pub_d), (eff_y, eff_m, eff_d), especie, True))
+            )
+            viols_label = ", ".join(tax_hit["violations"])
+            achados.append(
+                Achado(
+                    prefixo="ant_trib",
+                    categoria="anterioridade_e_irretroatividade_tributaria",
+                    grau="certo",
+                    urn_origem=meta.urn,
+                    norma_origem=label_origem,
+                    url_origem=meta.url_norma,
+                    urn_alvo=meta.urn,
+                    norma_alvo=label_origem,
+                    url_alvo=meta.url_norma,
+                    artigo=0,
+                    paragrafo=0,
+                    detalhe=(
+                        f"Violação tributária ({viols_label}; espécie={especie}): "
+                        f"publicação {pub_y:04d}-{pub_m:02d}-{pub_d:02d}, "
+                        f"efeitos {eff_y:04d}-{eff_m:02d}-{eff_d:02d} (CF/88 art. 150, III)"
+                    ),
+                    trecho=f"{tax_hit['trib_quote']} | {tax_hit['vig_quote']}",
+                    payload={
+                        "especie": especie,
+                        "publicacao": [pub_y, pub_m, pub_d],
+                        "efeitos": [eff_y, eff_m, eff_d],
+                        "onera_contribuinte": True,
+                        "violacoes": tax_hit["violations"],
+                    },
+                    evidencias=evidencias,
+                    extracao="verificada_no_kernel" if ant_verified else "nao_verificada",
+                )
+            )
+
+        # 1d-ter. Minimum-wage indexation post-CF/88 (1988-10-05; CF/88 art. 7º, IV; SV 4/STF)
         if parsed.vinculacoes_salario_minimo and data_sancao_int and data_sancao_int >= CF88_EFFECTIVE_DATE:
             for vinc in parsed.vinculacoes_salario_minimo:
                 evidencias = [

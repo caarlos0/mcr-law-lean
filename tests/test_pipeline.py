@@ -7447,6 +7447,7 @@ assert.equal(getEl("modal-title").textContent, titleFromAnchor);
 
 
 EXPECTED_CATEGORIES = {
+    "anterioridade_e_irretroatividade_tributaria",
     "revogacao_duplicada",
     "publicacao_anterior_sancao",
     "vigencia_anterior_sancao",
@@ -7707,6 +7708,78 @@ def _build_negative_control_cases() -> list[dict]:
             "expect": {
                 "norma_origem": "LO 101/2001",
                 "payload": {"data_norma": 20010427},
+            },
+        },
+        {
+            "name": "anterioridade_e_irretroatividade_tributaria",
+            "categoria": "anterioridade_e_irretroatividade_tributaria",
+            "lean_token": "BrLaw.Evidencia.AnterioridadeTributariaConfere",
+            "bad": [
+                (
+                    _make_meta(
+                        102,
+                        "LC",
+                        "102",
+                        "2019-10-15",
+                        data_publicacao="2019-10-16",
+                        ementa="Institui a taxa de fiscalização municipal.",
+                    ),
+                    "Art. 1º Fica instituída a taxa de fiscalização municipal no valor de R$ 100,00.\n"
+                    "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n",
+                )
+            ],
+            "clean": [
+                [
+                    (
+                        _make_meta(
+                            102,
+                            "LC",
+                            "102",
+                            "2019-09-01",
+                            data_publicacao="2019-09-02",
+                            ementa="Institui a taxa de fiscalização municipal.",
+                        ),
+                        "Art. 1º Fica instituída a taxa de fiscalização municipal no valor de R$ 100,00.\n"
+                        "Art. 2º Esta Lei entra em vigor em 1º de janeiro de 2020.\n",
+                    )
+                ],
+                [
+                    (
+                        _make_meta(
+                            102,
+                            "LO",
+                            "102",
+                            "2015-12-23",
+                            data_publicacao="2015-12-23",
+                            ementa="Atualiza a Planta Genérica de Valores do IPTU.",
+                        ),
+                        "Art. 1º Fica atualizada a base de cálculo do IPTU conforme a Planta Genérica de Valores.\n"
+                        "Art. 2º Esta Lei entra em vigor em 1º de janeiro de 2016.\n",
+                    )
+                ],
+                [
+                    (
+                        _make_meta(
+                            102,
+                            "LC",
+                            "102",
+                            "2020-12-08",
+                            data_publicacao="2020-12-10",
+                            ementa="Concede isenção da taxa de licença de publicidade.",
+                        ),
+                        "Art. 1º Fica concedida isenção da taxa de licença de publicidade; a taxa não se aplica às entidades beneficentes.\n"
+                        "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n",
+                    )
+                ],
+            ],
+            "expect": {
+                "norma_origem": "LC 102/2019",
+                "payload_subset": {
+                    "publicacao": [2019, 10, 16],
+                    "efeitos": [2019, 10, 16],
+                    "especie": "taxa",
+                    "onera_contribuinte": True,
+                },
             },
         },
         {
@@ -16828,6 +16901,336 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
                         mut_res.returncode,
                         0,
                         f"Tampered VinculacaoSalarioMinimoConfere ({mut_name}) unexpectedly compiled",
+                    )
+
+    def test_anterioridade_tributaria_extraction_validation_and_controls(self) -> None:
+        # 1. Irretroatividade + anterioridade anual + noventena (LO 5174/2020 pattern)
+        meta_retro = _make_meta(
+            9301,
+            "LO",
+            "9301",
+            "2020-04-23",
+            data_publicacao="2020-04-24",
+            ementa="Dispõe sobre a Planta Genérica de Valores do IPTU.",
+        )
+        text_retro = (
+            "Art. 1º Fica aprovada a Planta Genérica de Valores para fins de cálculo do IPTU.\n"
+            "Art. 2º Esta Lei entra em vigor na data de sua publicação, com efeitos a partir de 1º de janeiro de 2020.\n"
+        )
+        ach_retro, _ = _run_fixture([(meta_retro, text_retro)])
+        hits_retro = [a for a in ach_retro if a.categoria == "anterioridade_e_irretroatividade_tributaria"]
+        self.assertEqual(len(hits_retro), 1)
+        self.assertEqual(hits_retro[0].extracao, "verificada_no_kernel")
+        self.assertEqual(hits_retro[0].payload["especie"], "iptuBaseCalculo")
+        self.assertIn("irretroatividade", hits_retro[0].payload["violacoes"])
+        self.assertIn("anterioridade_anual", hits_retro[0].payload["violacoes"])
+        self.assertNotIn("noventena", hits_retro[0].payload["violacoes"])
+
+        # 2. Post-EC 42/2003 noventena-only violation (10-day vacatio into next year)
+        meta_nov = _make_meta(
+            9302,
+            "LC",
+            "9302",
+            "2003-12-22",
+            data_publicacao=None,
+            ementa="Institui a taxa de expediente municipal.",
+        )
+        text_nov = (
+            "Art. 1º Fica instituída a taxa de expediente municipal no valor de R$ 20,00.\n"
+            "Art. 2º Esta Lei entrará em vigor a partir de 01 de janeiro de 2004.\n"
+        )
+        ach_nov, _ = _run_fixture([(meta_nov, text_nov)])
+        hits_nov = [a for a in ach_nov if a.categoria == "anterioridade_e_irretroatividade_tributaria"]
+        self.assertEqual(len(hits_nov), 1)
+        self.assertEqual(hits_nov[0].payload["violacoes"], ["noventena"])
+        self.assertEqual(hits_nov[0].evidencias[2].ponteiro_json, "/data")
+
+        # 3. Pre-EC 42/2003 (before 2003-12-19) with next-year vacatio -> clean (no noventena yet)
+        meta_pre_ec42 = _make_meta(
+            9303,
+            "LC",
+            "9303",
+            "2003-12-18",
+            data_publicacao="2003-12-18",
+            ementa="Institui a taxa de expediente municipal.",
+        )
+        ach_pre_ec42, _ = _run_fixture([(meta_pre_ec42, text_nov)])
+        self.assertFalse(
+            any(a.categoria == "anterioridade_e_irretroatividade_tributaria" for a in ach_pre_ec42)
+        )
+
+        # 4. Safeguard clause referencing CF/88 art. 150, III -> clean
+        meta_safe = _make_meta(
+            9304,
+            "LC",
+            "9304",
+            "2019-11-10",
+            data_publicacao="2019-11-11",
+            ementa="Majora alíquota do ISSQN.",
+        )
+        text_safe = (
+            "Art. 1º Fica majorada a alíquota do ISSQN para 5%.\n"
+            "Art. 2º Esta Lei entra em vigor na data de sua publicação, observado o art. 150, III da Constituição Federal.\n"
+        )
+        ach_safe, _ = _run_fixture([(meta_safe, text_safe)])
+        self.assertFalse(
+            any(a.categoria == "anterioridade_e_irretroatividade_tributaria" for a in ach_safe)
+        )
+
+        # 4b. Negative control: disclosure-only IPTU bill rule (no tax institution or increase)
+        meta_disclosure = _make_meta(
+            9306,
+            "LO",
+            "9306",
+            "2024-11-19",
+            data_publicacao="2024-11-20",
+            ementa="Dispõe sobre informações obrigatórias no carnê do IPTU.",
+        )
+        text_disclosure = (
+            "Art. 1º O carnê do IPTU deverá informar a alíquota vigente e o prazo para pagamento.\n"
+            "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n"
+        )
+        ach_disclosure, _ = _run_fixture([(meta_disclosure, text_disclosure)])
+        self.assertFalse(
+            any(a.categoria == "anterioridade_e_irretroatividade_tributaria" for a in ach_disclosure)
+        )
+
+        # 4c. Negative control: distinct general commencement date vs express compliant tax-effects date
+        meta_eff = _make_meta(
+            9307,
+            "LC",
+            "9307",
+            "2024-11-19",
+            data_publicacao="2024-11-20",
+            ementa="Altera a alíquota do ISSQN no Município.",
+        )
+        text_eff = (
+            "Art. 1º Fica majorada a alíquota do ISSQN para 5%.\n"
+            "Art. 2º Esta Lei entra em vigor em 1º de dezembro de 2024, produzindo efeitos tributários a partir de 1º de abril de 2025.\n"
+        )
+        ach_eff, _ = _run_fixture([(meta_eff, text_eff)])
+        self.assertFalse(
+            any(a.categoria == "anterioridade_e_irretroatividade_tributaria" for a in ach_eff)
+        )
+
+        # 4d. Negative control: December IPTU tax-base increase without PGV naming, effective Jan 1 next year
+        # (CF/88 art. 150 § 1º exempts base de cálculo do IPTU from noventena)
+        meta_iptu_base = _make_meta(
+            9308,
+            "LO",
+            "9308",
+            "2024-12-19",
+            data_publicacao="2024-12-20",
+            ementa="Altera a base de cálculo do IPTU.",
+        )
+        text_iptu_base = (
+            "Art. 1º Fica majorada a base de cálculo do IPTU.\n"
+            "Art. 2º Esta Lei entra em vigor em 1º de janeiro de 2025.\n"
+        )
+        ach_iptu_base, _ = _run_fixture([(meta_iptu_base, text_iptu_base)])
+        self.assertFalse(
+            any(a.categoria == "anterioridade_e_irretroatividade_tributaria" for a in ach_iptu_base)
+        )
+        # Same-year immediate IPTU base increase (no PGV) still flags annual anteriority as iptuBaseCalculo
+        text_iptu_base_imm = (
+            "Art. 1º Fica majorada a base de cálculo do IPTU.\n"
+            "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n"
+        )
+        ach_iptu_base_imm, _ = _run_fixture([(meta_iptu_base, text_iptu_base_imm)])
+        hits_iptu_base_imm = [
+            a for a in ach_iptu_base_imm if a.categoria == "anterioridade_e_irretroatividade_tributaria"
+        ]
+        self.assertEqual(len(hits_iptu_base_imm), 1)
+        self.assertEqual(hits_iptu_base_imm[0].payload["especie"], "iptuBaseCalculo")
+        self.assertEqual(hits_iptu_base_imm[0].payload["violacoes"], ["anterioridade_anual"])
+
+        # Explicit IPTU rate increase in December effective Jan 1 next year flags noventena as iptuAliquota
+        meta_iptu_aliq = _make_meta(
+            9309,
+            "LO",
+            "9309",
+            "2024-12-19",
+            data_publicacao="2024-12-20",
+            ementa="Altera a alíquota do IPTU.",
+        )
+        text_iptu_aliq = (
+            "Art. 1º Fica majorada a alíquota do IPTU para 2%.\n"
+            "Art. 2º Esta Lei entra em vigor em 1º de janeiro de 2025.\n"
+        )
+        ach_iptu_aliq, _ = _run_fixture([(meta_iptu_aliq, text_iptu_aliq)])
+        hits_iptu_aliq = [
+            a for a in ach_iptu_aliq if a.categoria == "anterioridade_e_irretroatividade_tributaria"
+        ]
+        self.assertEqual(len(hits_iptu_aliq), 1)
+        self.assertEqual(hits_iptu_aliq[0].payload["especie"], "iptuAliquota")
+        self.assertEqual(hits_iptu_aliq[0].payload["violacoes"], ["noventena"])
+
+        # 4e. Negative control: IPTU base increase with unchanged rates ("mantidas as alíquotas vigentes")
+        meta_iptu_kept = _make_meta(
+            9310,
+            "LO",
+            "9310",
+            "2024-12-19",
+            data_publicacao="2024-12-20",
+            ementa="Altera a base de cálculo do IPTU.",
+        )
+        text_iptu_kept = (
+            "Art. 1º Fica majorada a base de cálculo do IPTU, mantidas as alíquotas vigentes.\n"
+            "Art. 2º Esta Lei entra em vigor em 1º de janeiro de 2025.\n"
+        )
+        ach_iptu_kept, _ = _run_fixture([(meta_iptu_kept, text_iptu_kept)])
+        self.assertFalse(
+            any(a.categoria == "anterioridade_e_irretroatividade_tributaria" for a in ach_iptu_kept)
+        )
+
+        # Positive control: clause raising BOTH IPTU base and rate flags noventena as iptuAliquota
+        meta_iptu_both = _make_meta(
+            9311,
+            "LO",
+            "9311",
+            "2024-12-19",
+            data_publicacao="2024-12-20",
+            ementa="Altera a base de cálculo e a alíquota do IPTU.",
+        )
+        text_iptu_both = (
+            "Art. 1º Fica majorada a base de cálculo e a alíquota do IPTU para 2%.\n"
+            "Art. 2º Esta Lei entra em vigor em 1º de janeiro de 2025.\n"
+        )
+        ach_iptu_both, _ = _run_fixture([(meta_iptu_both, text_iptu_both)])
+        hits_iptu_both = [
+            a for a in ach_iptu_both if a.categoria == "anterioridade_e_irretroatividade_tributaria"
+        ]
+        self.assertEqual(len(hits_iptu_both), 1)
+        self.assertEqual(hits_iptu_both[0].payload["especie"], "iptuAliquota")
+        self.assertEqual(hits_iptu_both[0].payload["violacoes"], ["noventena"])
+
+        # Positive control: spelled-out full IPTU tax name in rate phrase still flags noventena
+        meta_iptu_full = _make_meta(
+            9312,
+            "LO",
+            "9312",
+            "2024-12-19",
+            data_publicacao="2024-12-20",
+            ementa="Altera a alíquota do Imposto Predial e Territorial Urbano.",
+        )
+        text_iptu_full = (
+            "Art. 1º A alíquota do Imposto Predial e Territorial Urbano (IPTU) fica majorada para 2%.\n"
+            "Art. 2º Esta Lei entra em vigor em 1º de janeiro de 2025.\n"
+        )
+        ach_iptu_full, _ = _run_fixture([(meta_iptu_full, text_iptu_full)])
+        hits_iptu_full = [
+            a for a in ach_iptu_full if a.categoria == "anterioridade_e_irretroatividade_tributaria"
+        ]
+        self.assertEqual(len(hits_iptu_full), 1)
+        self.assertEqual(hits_iptu_full[0].payload["especie"], "iptuAliquota")
+        self.assertEqual(hits_iptu_full[0].payload["violacoes"], ["noventena"])
+
+        # Positive control: official IPTU name without the IPTU acronym in text or ementa
+        meta_iptu_official = _make_meta(
+            9313,
+            "LO",
+            "9313",
+            "2024-12-19",
+            data_publicacao="2024-12-20",
+            ementa="Altera a alíquota do Imposto sobre a Propriedade Predial e Territorial Urbana.",
+        )
+        text_iptu_official = (
+            "Art. 1º A alíquota do Imposto sobre a Propriedade Predial e Territorial Urbana fica majorada para 2%.\n"
+            "Art. 2º Esta Lei entra em vigor em 1º de janeiro de 2025.\n"
+        )
+        ach_iptu_official, _ = _run_fixture([(meta_iptu_official, text_iptu_official)])
+        hits_iptu_official = [
+            a for a in ach_iptu_official if a.categoria == "anterioridade_e_irretroatividade_tributaria"
+        ]
+        self.assertEqual(len(hits_iptu_official), 1)
+        self.assertEqual(hits_iptu_official[0].payload["especie"], "iptuAliquota")
+        self.assertEqual(hits_iptu_official[0].payload["violacoes"], ["noventena"])
+        self.assertEqual(hits_iptu_official[0].extracao, "verificada_no_kernel")
+
+        # 5. Python validation rejects forged tax clause, vigência, pub date, and source_id
+        content, count = _render_module("AntTribVerified", [asdict(hits_retro[0])])
+        self.assertEqual(count, 1)
+        self.assertIn("BrLaw.Evidencia.AnterioridadeTributariaConfere", content)
+        self.assertNotIn("BrLaw.Evidencia.RegraSobreDadosExtraidos", content)
+
+        base_dict = asdict(hits_retro[0])
+        for label, mutator in (
+            ("bad_tax", lambda d: d["evidencias"][0].update(trecho_exato="Art. 1º Disposição administrativa.")),
+            ("bad_vig", lambda d: d["evidencias"][1].update(trecho_exato="Art. 2º Disposição final.")),
+            ("bad_pub", lambda d: d["evidencias"][2].update(trecho_exato='"data_publicacao":"1988-10-04"')),
+            ("bad_src", lambda d: d["evidencias"][2].update(source_id=99999)),
+        ):
+            with self.subTest(validation_mutation=label):
+                forged = json.loads(json.dumps(base_dict))
+                mutator(forged)
+                if label in ("bad_tax", "bad_vig"):
+                    idx = 0 if label == "bad_tax" else 1
+                    forged["evidencias"][idx]["fim"] = (
+                        forged["evidencias"][idx]["inicio"] + len(forged["evidencias"][idx]["trecho_exato"])
+                    )
+                with self.assertRaises(ValueError):
+                    _render_module(f"AntTrib_{label}", [forged])
+
+    def test_anterioridade_tributaria_tampering_under_lean(self) -> None:
+        lake = _require_lean_fixture_lake(
+            self, "verify Lean kernel positive and tampering proofs for anterioridade_e_irretroatividade_tributaria"
+        )
+        repo_root = Path(__file__).resolve().parent.parent
+        meta = _make_meta(
+            9305,
+            "LC",
+            "9305",
+            "2019-10-15",
+            data_publicacao="2019-10-16",
+            ementa="Institui a taxa de fiscalização municipal.",
+        )
+        text = (
+            "Art. 1º Fica instituída a taxa de fiscalização municipal no valor de R$ 100,00.\n"
+            "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n"
+        )
+        achados, _ = _run_fixture([(meta, text)])
+        hit = next(a for a in achados if a.categoria == "anterioridade_e_irretroatividade_tributaria")
+        hit.id = "AT-00001"
+        hit.teorema = "at_00001"
+        content, _ = _render_module("AntTribCheck", [asdict(hit)])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            good_file = Path(tmp) / "ant_trib_good.lean"
+            good_file.write_text(content, encoding="utf-8")
+            ok = subprocess.run([lake, "env", "lean", str(good_file)], cwd=repo_root, capture_output=True, text=True)
+            self.assertEqual(ok.returncode, 0, ok.stdout + "\n" + ok.stderr)
+
+            for mut_name, repls in (
+                ("unrelated_tax_clause", [("taxa de fiscalização municipal", "disposição administrativa geral")]),
+                (
+                    "disclosure_only_clause",
+                    [("Fica instituída a taxa de fiscalização municipal no valor de R$ 100,00.", "O boleto da taxa de fiscalização municipal deverá informar o prazo de pagamento.")],
+                ),
+                ("unrelated_vigencia", [("entra em vigor na data de sua publicação", "terá regulamentação posterior")]),
+                (
+                    "compliant_dates",
+                    [
+                        ("Data.mk 2019 10 16, BrLaw.Regras.Data.mk 2019 10 16", "Data.mk 2019 9 1, BrLaw.Regras.Data.mk 2020 1 1"),
+                        ('\\"data_publicacao\\":\\"2019-10-16\\"', '\\"data_publicacao\\":\\"2019-09-01\\"'),
+                    ],
+                ),
+                ("mismatched_source", [("sourceId := 9305", "sourceId := 9999")]),
+            ):
+                with self.subTest(anterioridade_mutation=mut_name):
+                    mut_code = content
+                    for old_tok, new_tok in repls:
+                        updated = mut_code.replace(old_tok, new_tok, 1)
+                        self.assertNotEqual(updated, mut_code, f"Token {old_tok!r} not found")
+                        mut_code = updated
+                    mut_file = Path(tmp) / f"ant_trib_{mut_name}.lean"
+                    mut_file.write_text(mut_code, encoding="utf-8")
+                    mut_res = subprocess.run(
+                        [lake, "env", "lean", str(mut_file)], cwd=repo_root, capture_output=True, text=True
+                    )
+                    self.assertNotEqual(
+                        mut_res.returncode,
+                        0,
+                        f"Tampered AnterioridadeTributariaConfere ({mut_name}) unexpectedly compiled",
                     )
 
     def test_despesa_pessoal_periodo_eleitoral_lrf_extraction_and_guardrails(self) -> None:

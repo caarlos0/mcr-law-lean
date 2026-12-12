@@ -1621,6 +1621,7 @@ const CAT_DONUT_COLOR_BY_ID = {
   anexo_normativo_ausente: "var(--cat-33)",
   comando_alterador_divergente: "var(--cat-34)",
   despesa_pessoal_periodo_eleitoral_lrf: "var(--cat-35)",
+  anterioridade_e_irretroatividade_tributaria: "var(--cat-36)",
 };
 
 function categoryColor(cat) {
