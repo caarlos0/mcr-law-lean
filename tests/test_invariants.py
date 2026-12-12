@@ -408,6 +408,24 @@ class TestLeanStdlibAndUmbrellaInvariants(unittest.TestCase):
                 f"_RULE_ONLY_FAMILY[{cat!r}] references missing BrLaw/Regras/{family}.lean",
             )
 
+    def test_gen_lean_preserves_legacy_decoder_reexports(self) -> None:
+        import scripts.analyze as analyze_mod
+        import scripts.gen_lean as gen_lean_mod
+
+        for name in (
+            "decode_citation_strict",
+            "decode_catalog_date_field_strict",
+            "decode_repeal_clause_strict",
+            "decode_device_citation_strict",
+            "decode_delegation_clause_strict",
+            "decode_sm_multiplier_bps_strict",
+            "verify_duplicado_recorte_strict",
+            "verify_salto_recorte_strict",
+            "violates_lrf_art21",
+        ):
+            self.assertTrue(hasattr(gen_lean_mod, name), f"scripts.gen_lean missing re-export {name}")
+            self.assertIs(getattr(gen_lean_mod, name), getattr(analyze_mod, name))
+
 
 class TestDocsAndUiInvariants(unittest.TestCase):
     def test_readme_has_no_brlaw_product_branding(self) -> None:
