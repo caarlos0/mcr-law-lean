@@ -231,6 +231,82 @@ instance (n : NormaComAnexos) (a : String) : Decidable (anexoAusente n a) := by
   unfold anexoAusente
   infer_instance
 
+/-- Modalidade de indicação de fonte de recursos para abertura de crédito adicional
+    (CF/88, art. 167, V e VII; Lei Federal nº 4.320/1964, art. 43, § 1º). -/
+inductive FonteCredito where
+  | ausente
+  | delegadaDecreto
+  | dotacaoGenerica
+  | art43Especificada (valorCoberturaCentavos : Nat)
+deriving Repr, DecidableEq
+
+/-- Autorização legal de crédito adicional (suplementar ou especial).
+    Exclui LOAs (CF/88, art. 165, § 8º) e créditos extraordinários de calamidade/guerra
+    (CF/88, art. 167, § 3º). -/
+structure CreditoAdicionalLegal where
+  ehLoa : Bool
+  ehExtraordinario : Bool := false
+  tetoCentavos : Option Nat
+  fonte : FonteCredito
+deriving Repr, DecidableEq
+
+/-- Nulidade orçamentária de crédito adicional (CF/88, art. 167, V e VII; Lei 4.320/1964, art. 43, § 1º):
+    não sendo LOA nem crédito extraordinário, é ilegal se (i) sem teto monetário (`tetoCentavos = none`),
+    (ii) sem fonte legal do art. 43 (ausente, delegada a decreto ou dotação genérica), ou
+    (iii) cobertura declarada inferior ao teto autorizado (`cob < teto`). -/
+def creditoIlegal (c : CreditoAdicionalLegal) : Prop :=
+  c.ehLoa = false ∧ c.ehExtraordinario = false ∧
+  (c.tetoCentavos = none ∨
+    match c.fonte with
+    | .ausente | .delegadaDecreto | .dotacaoGenerica => True
+    | .art43Especificada cob =>
+      match c.tetoCentavos with
+      | some teto => cob < teto
+      | none => True)
+
+instance (c : CreditoAdicionalLegal) : Decidable (creditoIlegal c) := by
+  unfold creditoIlegal
+  cases h : c.fonte with
+  | ausente => dsimp; infer_instance
+  | delegadaDecreto => dsimp; infer_instance
+  | dotacaoGenerica => dsimp; infer_instance
+  | art43Especificada cob =>
+    cases ht : c.tetoCentavos with
+    | none => dsimp; infer_instance
+    | some teto => dsimp; infer_instance
+
+/-- Espécie normativa empregada para veicular a norma delegada. -/
+inductive EspecieNormativa where
+  | decreto
+  | leiOrdinaria
+  | leiComplementar
+  | leiOrganica
+deriving Repr, DecidableEq
+
+/-- Matérias submetidas à reserva legal estrita (CF/88 art. 5º, II; art. 150, I e § 6º;
+    CTN art. 97, II, V e VI; Súmula 160/STJ). -/
+inductive MateriaReservaLegal where
+  | fixacaoMultaSemFaixa
+  | reducaoTributaria
+  | atualizacaoTabelaIptuSemIndice
+deriving Repr, DecidableEq
+
+/-- Cláusula legal de delegação normativa avaliada sob a reserva legal estrita. -/
+structure ClausulaDelegacao where
+  materia : MateriaReservaLegal
+  instrumento : EspecieNormativa
+  possuiLimiteInflacaoOuFaixaLegal : Bool
+deriving Repr, DecidableEq
+
+/-- Viola a reserva legal estrita a delegação de matéria reservada a Decreto sem faixa legal
+    (piso/teto) ou teto vinculado a índice oficial de correção monetária. -/
+def violaReservaLegal (c : ClausulaDelegacao) : Prop :=
+  c.instrumento = .decreto ∧ c.possuiLimiteInflacaoOuFaixaLegal = false
+
+instance (c : ClausulaDelegacao) : Decidable (violaReservaLegal c) := by
+  unfold violaReservaLegal
+  infer_instance
+
 example : podeAlterar .leiOrdinaria .leiComplementar = false := by decide
 example : podeAlterar .leiComplementar .leiOrdinaria = true := by decide
 example : conflitoParagrafoUnico [1, 100, 200] = true := by decide
@@ -312,5 +388,18 @@ example : ¬ anexoAusente
 example : ¬ anexoAusente
     { textoCompleto := true, anexosReferenciados := ["ANEXO II"], anexosPresentes := [] }
     "ANEXO I" := by decide
+example : creditoIlegal { ehLoa := false, tetoCentavos := none, fonte := .ausente } := by decide
+example : creditoIlegal { ehLoa := false, tetoCentavos := none, fonte := .dotacaoGenerica } := by decide
+example : creditoIlegal { ehLoa := false, tetoCentavos := some 6000000, fonte := .delegadaDecreto } := by decide
+example : creditoIlegal { ehLoa := false, tetoCentavos := some 10000000, fonte := .art43Especificada 8000000 } := by decide
+example : ¬ creditoIlegal { ehLoa := true, tetoCentavos := none, fonte := .ausente } := by decide
+example : ¬ creditoIlegal { ehLoa := false, ehExtraordinario := true, tetoCentavos := none, fonte := .ausente } := by decide
+example : ¬ creditoIlegal { ehLoa := false, tetoCentavos := some 10000000, fonte := .art43Especificada 10000000 } := by decide
+example : ¬ creditoIlegal { ehLoa := false, tetoCentavos := some 10000000, fonte := .art43Especificada 12000000 } := by decide
+example : violaReservaLegal { materia := .fixacaoMultaSemFaixa, instrumento := .decreto, possuiLimiteInflacaoOuFaixaLegal := false } := by decide
+example : violaReservaLegal { materia := .reducaoTributaria, instrumento := .decreto, possuiLimiteInflacaoOuFaixaLegal := false } := by decide
+example : violaReservaLegal { materia := .atualizacaoTabelaIptuSemIndice, instrumento := .decreto, possuiLimiteInflacaoOuFaixaLegal := false } := by decide
+example : ¬ violaReservaLegal { materia := .atualizacaoTabelaIptuSemIndice, instrumento := .decreto, possuiLimiteInflacaoOuFaixaLegal := true } := by decide
+example : ¬ violaReservaLegal { materia := .fixacaoMultaSemFaixa, instrumento := .leiOrdinaria, possuiLimiteInflacaoOuFaixaLegal := false } := by decide
 
 end BrLaw.Regras

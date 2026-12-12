@@ -12,6 +12,7 @@ from scripts.analyze import (
     decode_catalog_date_field_strict,
     decode_citation_strict,
     decode_deadline_strict,
+    decode_delegation_clause_strict,
     decode_device_citation_strict,
     decode_fixed_vigencia_clause_strict,
     decode_lc95_article_heading_strict,
@@ -57,6 +58,7 @@ VERIFIED_CATEGORIES = frozenset(
         "clausula_revogacao_generica",
         "vinculacao_salario_minimo",
         "anexo_normativo_ausente",
+        "delegacao_decreto_reserva_legal",
         "publicacao_anterior_sancao",
         "vigencia_anterior_sancao",
         "prazo_vencido_na_publicacao",
@@ -764,6 +766,26 @@ def _validate_item_evidence(item: dict) -> tuple[str, list[dict]]:
             raise ValueError(
                 f"Verified claim {item_id} closing quote does not prove complete non-truncated act"
             )
+    elif cat == "delegacao_decreto_reserva_legal":
+        if len(evidencias) != 1:
+            raise ValueError(f"Verified claim {item_id} expected 1 evidence, got {len(evidencias)}")
+        ev_clausula = _find_unique_ev(evidencias, "clausula_delegacao_decreto", item_id)
+        _check_ev_kind(ev_clausula, "texto_extraido", "", item_id)
+        clausula_quote = str(ev_clausula["trecho_exato"])
+        decoded = decode_delegation_clause_strict(clausula_quote)
+        expected = (
+            payload.get("materia"),
+            payload.get("instrumento"),
+            payload.get("possui_limite_inflacao_ou_faixa_legal"),
+        )
+        if decoded is None or decoded != expected:
+            raise ValueError(
+                f"Verified claim {item_id} delegation clause {decoded!r} does not match payload {expected!r}"
+            )
+        if decoded[1] != "decreto" or decoded[2] is not False:
+            raise ValueError(
+                f"Verified claim {item_id} delegation clause {decoded!r} does not violate reserva legal"
+            )
     elif cat == "prazo_vencido_na_publicacao":
         if len(evidencias) != 2:
             raise ValueError(f"Verified claim {item_id} expected 2 evidences, got {len(evidencias)}")
@@ -1218,6 +1240,19 @@ def _render_module(
                     f"theorem {thm} : BrLaw.Evidencia.AnexoNormativoAusenteConfere "
                     f'{thm}_ref {thm}_fecho [{refs_lit}] [{pres_lit}] "{anexo_lit}" := by decide +kernel'
                 )
+            elif cat == "delegacao_decreto_reserva_legal":
+                ev_clausula = _find_unique_ev(evidencias, "clausula_delegacao_decreto", item["id"])
+                mat = payload["materia"]
+                inst = payload["instrumento"]
+                lim = "true" if payload["possui_limite_inflacao_ou_faixa_legal"] else "false"
+                lines.append(
+                    f"def {thm}_clausula : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(ev_clausula)}"
+                )
+                lines.append(
+                    f"theorem {thm} : BrLaw.Evidencia.DelegacaoDecretoReservaLegalConfere "
+                    f"{thm}_clausula {{ materia := .{mat}, instrumento := .{inst}, "
+                    f"possuiLimiteInflacaoOuFaixaLegal := {lim} }} := by decide +kernel"
+                )
             elif cat == "palavra_repetida":
                 ev_lit = _fonte_trecho_lit(evidencias[0])
                 p1 = _escape_lean_str(str(payload["palavras"][0]))
@@ -1427,6 +1462,31 @@ def _render_module(
             elif cat == "credito_adicional_soma_incorreta":
                 ps = ", ".join(str(x) for x in payload["parcelas"])
                 rule_prop = f"BrLaw.Regras.somaConfere {payload['declarado']} [{ps}] = false"
+            elif cat == "credito_adicional_sem_fonte_ou_ilimitado":
+                eh_loa = "true" if payload.get("eh_loa") else "false"
+                eh_ext = "true" if payload.get("eh_extraordinario") else "false"
+                teto = payload.get("teto_centavos")
+                teto_lean = "none" if teto is None else f"(some {int(teto)})"
+                fonte = payload.get("fonte")
+                if fonte == "ausente":
+                    fonte_lean = ".ausente"
+                elif fonte == "delegadaDecreto":
+                    fonte_lean = ".delegadaDecreto"
+                elif fonte == "dotacaoGenerica":
+                    fonte_lean = ".dotacaoGenerica"
+                elif fonte == "art43Especificada":
+                    cob_raw = payload.get("cobertura_centavos")
+                    cob = 0 if cob_raw is None else int(cob_raw)
+                    fonte_lean = f"(.art43Especificada {cob})"
+                else:
+                    raise ValueError(
+                        f"FonteCredito desconhecida: {fonte!r} (achado {item.get('id', '?')})"
+                    )
+                rule_prop = (
+                    f"BrLaw.Regras.creditoIlegal "
+                    f"{{ ehLoa := {eh_loa}, ehExtraordinario := {eh_ext}, "
+                    f"tetoCentavos := {teto_lean}, fonte := {fonte_lean} }}"
+                )
             elif cat == "publicacao_anterior_sancao":
                 rule_prop = (
                     f"BrLaw.Regras.publicacaoAnteriorSancao "
@@ -1458,6 +1518,14 @@ def _render_module(
                     "BrLaw.Regras.anexoAusente "
                     f"{{ textoCompleto := true, anexosReferenciados := [{refs_lit}], "
                     f'anexosPresentes := [{pres_lit}] }} "{anexo_lit}"'
+                )
+            elif cat == "delegacao_decreto_reserva_legal":
+                mat = payload["materia"]
+                inst = payload["instrumento"]
+                lim = "true" if payload["possui_limite_inflacao_ou_faixa_legal"] else "false"
+                rule_prop = (
+                    f"BrLaw.Regras.violaReservaLegal {{ materia := .{mat}, instrumento := .{inst}, "
+                    f"possuiLimiteInflacaoOuFaixaLegal := {lim} }}"
                 )
             elif cat == "formatacao_artigo_lc95":
                 pref = "true" if payload["usa_prefixo_art"] else "false"

@@ -77,6 +77,11 @@ CATEGORY_META = {
         "high",
         "Vinculação de remuneração, bolsa, auxílio, subsídio ou taxa ao salário mínimo (vedada pela CF/88, art. 7º, IV, e Súmula Vinculante nº 4/STF; excluídas multas administrativas, STF Tema 1.244).",
     ),
+    "delegacao_decreto_reserva_legal": (
+        "Delegação a Decreto em matéria sob reserva legal estrita (multas e tributos)",
+        "high",
+        "Lei delega a Decreto a fixação de multas sem faixa legal, reduções tributárias ou atualização da Tabela de Valores do IPTU sem índice oficial (CF/88 art. 5º, II e art. 150, I e § 6º; CTN art. 97, II, V e VI; Súmula 160/STJ).",
+    ),
     "quorum_insuficiente": (
         "Quórum insuficiente",
         "high",
@@ -86,6 +91,11 @@ CATEGORY_META = {
         "Soma orçamentária",
         "high",
         "Total declarado de crédito adicional não bate com a soma das dotações listadas na lei.",
+    ),
+    "credito_adicional_sem_fonte_ou_ilimitado": (
+        "Crédito adicional sem limite de valor, sem fonte legal ou com cobertura insuficiente",
+        "high",
+        "Autoriza crédito adicional suplementar ou especial sem teto monetário (CF/88, art. 167, VII), sem fonte legal do art. 43 da Lei 4.320/1964 ou delegando a escolha a Decreto (CF/88, art. 167, V), ou com cobertura inferior ao crédito autorizado.",
     ),
     "numeral_extenso_divergente": (
         "Numeral por extenso",
