@@ -78,6 +78,42 @@ theorem exemplo_inciso_duplicado :
 theorem exemplo_alinea_salto :
     (saltos [100, 200, 400]).contains (200, 400) = true := by decide +kernel
 
+theorem exemplo_colisao_mesma_data :
+    Regras.colisaoMesmaData
+      ⟨10352, 20210629, 42, "livro.2:titulo.II:capitulo.III", .altera, false⟩
+      ⟨10353, 20210629, 42, "livro.2:titulo.II:capitulo.III", .altera, false⟩ = true := by
+  decide +kernel
+
+theorem exemplo_colisao_mesma_data_dispositivos_distintos_ok :
+    Regras.colisaoMesmaData
+      ⟨10352, 20210629, 42, "art.10", .altera, false⟩
+      ⟨10353, 20210629, 42, "art.11", .altera, false⟩ = false := by
+  decide +kernel
+
+theorem exemplo_colisao_mesma_data_com_revogacao_ok :
+    Regras.colisaoMesmaData
+      ⟨10352, 20210629, 42, "art.10", .altera, false⟩
+      ⟨10353, 20210629, 42, "art.10", .altera, true⟩ = false := by
+  decide +kernel
+
+theorem exemplo_colisao_datas_vigencia_distintas_ok :
+    Regras.colisaoMesmaData
+      ⟨10352, 20210629, 42, "art.10", .altera, false⟩
+      ⟨10353, 20210630, 42, "art.10", .altera, false⟩ = false := by
+  decide +kernel
+
+theorem exemplo_autocontradicao_mesmo_ato :
+    Regras.autocontradicaoMesmoAto
+      ⟨500, 20210629, 42, "art.10", .altera, false⟩
+      ⟨500, 20210629, 42, "art.10", .revoga, false⟩ = true := by
+  decide +kernel
+
+theorem exemplo_autocontradicao_niveis_distintos_ok :
+    Regras.autocontradicaoMesmoAto
+      ⟨500, 20210629, 42, "art.10:caput", .altera, false⟩
+      ⟨500, 20210629, 42, "art.10:inc.III", .revoga, false⟩ = false := by
+  decide +kernel
+
 theorem exemplo_numeral_extenso_confere_brl :
     (100000 : Nat) = 100000 := by decide +kernel
 

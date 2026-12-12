@@ -725,6 +725,19 @@ class ParsedArtigoAlterado:
 
 
 @dataclass
+class ParsedAcaoDispositivo:
+    op: str  # "altera" | "revoga"
+    target_tipo: str
+    target_numero: str
+    target_ano: int
+    dispositivo: str
+    artigo: int = 0
+    paragrafo: int = 0
+    snippet: str = ""
+    span: TextSpan | None = None
+
+
+@dataclass
 class ParsedFineRange:
     artigo: int
     paragrafo: int
@@ -769,6 +782,11 @@ class ParsedNorma:
     revogacoes: list[ParsedRevogacao] = field(default_factory=list)
     alteracoes: list[ParsedAlteracao] = field(default_factory=list)
     artigos_alterados: list[ParsedArtigoAlterado] = field(default_factory=list)
+    acoes_dispositivo: list[ParsedAcaoDispositivo] = field(default_factory=list)
+    vigencia_modo: str = ""
+    vigencia_data: str | None = None
+    vigencia_dias: int | None = None
+    vigencia_span: TextSpan | None = None
     creditos_orcamentarios: list[ParsedCredito] = field(default_factory=list)
     numerais: list[ParsedNumeralPair] = field(default_factory=list)
     faixas_multa: list[ParsedFineRange] = field(default_factory=list)
@@ -1311,6 +1329,396 @@ def _extend_operative_clause_end(text: str, match_end: int, max_scan: int = 400)
     return pos
 
 
+_ACAO_TARGET_LAW_RE = re.compile(
+    r"\b(Lei\s+Complementar(?:\s+Municipal)?|Lei\s+Municipal|Lei\s+Ordin[áa]ria|Lei)\s+"
+    r"(?:n[º°o\.]*\s*)?(\d{1,5}(?:\.\d{3})?)"
+    r"(?:\s*/\s*(\d{2,4})|\s*,?\s*de\s+(?:\d{1,2}\s+de\s+[a-zçáéíóúâêôãõ]+\s+de\s+)?(\d{4}))",
+    re.IGNORECASE,
+)
+
+_ACAO_PASSIVE_PRE_RE = re.compile(
+    r"(?:pel[oa]|conforme|nos\s+termos\s+d[oa]|previst[oa]s?\s+n[oa]|constante\s+d[oa]|"
+    r"estabelecid[oa]s?\s+n[oa]|dispost[oa]\s+n[oa])\s+(?:a\s+|o\s+)?$",
+    re.IGNORECASE,
+)
+
+_ACAO_VERB_RE = re.compile(
+    r"(?P<revoga>\b(?:ficam?\s+revogad[oa]s?|revogam?-se|revogando-se|revoga(?:m)?)\b(?!\s+pel[oa]\b))"
+    r"|(?P<altera>\b(?:ficam?\s+(?:alterad[oa]s?|modificad[oa]s?|acresc(?:id[oa]s?|entad[oa]s?)|inclu[íi]d[oa]s?)"
+    r"|altera(?:m)?|modifica(?:m)?|acrescenta(?:m)?|inclui(?:em)?|d[áa]\s+nova\s+reda[çc][ãa]o\s+a(?:o|s)?)\b"
+    r"(?!\s+pel[oa]\b))",
+    re.IGNORECASE,
+)
+
+_ACAO_PASSA_VIGORAR_RE = re.compile(r"\bpassa(?:m)?\s+a\s+vigorar\b", re.IGNORECASE)
+_ACAO_PLURAL_ART_RE = re.compile(r"\b(?:arts\.|artigos)\b", re.IGNORECASE)
+_ACAO_SINGLE_ART_RE = re.compile(
+    r"\bart(?:igo)?\.?\s*(\d{1,4})(?:\s*[º°o])?(?:\s*-\s*([A-Z]))?\b",
+    re.IGNORECASE,
+)
+_ACAO_PAR_KEYWORD_RE = re.compile(r"\bpar[áa]grafos?\b|§", re.IGNORECASE)
+_ACAO_PAR_PLURAL_RE = re.compile(r"\bpar[áa]grafos\b|§§", re.IGNORECASE)
+_ACAO_INC_KEYWORD_RE = re.compile(r"\bincisos?\b", re.IGNORECASE)
+_ACAO_INC_PLURAL_RE = re.compile(r"\bincisos\b", re.IGNORECASE)
+_ACAO_AL_KEYWORD_RE = re.compile(r"\bal[íi]neas?\b", re.IGNORECASE)
+_ACAO_AL_PLURAL_RE = re.compile(r"\bal[íi]neas\b", re.IGNORECASE)
+_ACAO_ITEM_KEYWORD_RE = re.compile(r"\b(?:itens|item)\b", re.IGNORECASE)
+_ACAO_ITEM_PLURAL_RE = re.compile(r"\bitens\b", re.IGNORECASE)
+_ACAO_DIV_PLURAL_RE = re.compile(
+    r"\b(?:livros|t[íi]tulos|cap[íi]tulos|se[çc][õo]es|subse[çc][õo]es)\b",
+    re.IGNORECASE,
+)
+_ACAO_CAPUT_RE = re.compile(r"\bcaput\b", re.IGNORECASE)
+_ACAO_PAR_UNICO_RE = re.compile(r"\bpar[áa]grafo\s+[úu]nico\b", re.IGNORECASE)
+_ACAO_PAR_NUM_RE = re.compile(
+    r"(?:§|par[áa]grafo)\s*(\d{1,3})(?:\s*[º°o])?(?:\s*-\s*([A-Z]))?\b",
+    re.IGNORECASE,
+)
+_ACAO_INCISO_RE = re.compile(r"\binciso\s+([IVXLCDMl|]+)(?:\s*-\s*([A-Z]))?\b", re.IGNORECASE)
+_ACAO_ALINEA_RE = re.compile(r'\bal[íi]nea\s+["“\']?([a-z])["”\']?\)?\b', re.IGNORECASE)
+_ACAO_ITEM_RE = re.compile(r"\bitem\s+(\d+)(?:\s*-\s*([A-Z]))?\b", re.IGNORECASE)
+
+_ORDINAL_DIV_MAP = {
+    "primeiro": "1",
+    "segundo": "2",
+    "terceiro": "3",
+    "quarto": "4",
+    "quinto": "5",
+    "sexto": "6",
+    "setimo": "7",
+    "oitavo": "8",
+    "nono": "9",
+    "decimo": "10",
+}
+
+_ACAO_DIV_PARTS = (
+    ("livro", re.compile(r"\blivro\s+(primeiro|segundo|terceiro|quarto|quinto|sexto|s[eé]timo|oitavo|nono|d[eé]cimo|[IVXLCDMl|]+|\d+)\b", re.IGNORECASE)),
+    ("titulo", re.compile(r"\bt[íi]tulo\s+([IVXLCDMl|]+|\d+)\b", re.IGNORECASE)),
+    ("capitulo", re.compile(r"\bcap[íi]tulo\s+([IVXLCDMl|]+|\d+)\b", re.IGNORECASE)),
+    ("secao", re.compile(r"\bse[çc][ãa]o\s+([IVXLCDMl|]+|\d+)\b", re.IGNORECASE)),
+    ("subsecao", re.compile(r"\bsubse[çc][ãa]o\s+([IVXLCDMl|]+|\d+)\b", re.IGNORECASE)),
+)
+
+
+def _norm_roman_ocr(token: str) -> str | None:
+    """Normalize a Roman numeral or Arabic number, fixing common OCR l/| -> I confusions."""
+    raw = _strip_accents(token.strip()).lower()
+    if raw in _ORDINAL_DIV_MAP:
+        return _ORDINAL_DIV_MAP[raw]
+    if raw.isdigit():
+        return str(int(raw))
+    fixed = token.strip().replace("l", "I").replace("|", "I").upper()
+    if re.fullmatch(r"[IVXLCDM]+", fixed):
+        return fixed
+    return None
+
+
+def _parse_dispositivo_canonico(dev_text: str) -> tuple[str, int, int] | None:
+    """Parse a concrete target device at its exact structural level.
+
+    Returns (canonical_dispositivo, artigo_desig, paragrafo_desig) or None.
+    Never collapses a sub-article target (caput/parágrafo/inciso/alínea/item)
+    onto the bare article key.
+    """
+    clean = re.sub(r"\s+", " ", dev_text).strip()
+    if not clean:
+        return None
+
+    # Article or sub-article target
+    if _ACAO_PLURAL_ART_RE.search(clean):
+        return None
+    art_matches = list(_ACAO_SINGLE_ART_RE.finditer(clean))
+    if len(art_matches) == 1:
+        am = art_matches[0]
+        art_num = int(am.group(1))
+        art_suf = (am.group(2) or "").upper()
+        art_desig = encode_artigo(art_num, art_suf)
+        base = f"art.{art_num}" + (f"-{art_suf}" if art_suf else "")
+
+        parts = [base]
+        par_desig = 0
+
+        if _ACAO_CAPUT_RE.search(clean):
+            parts.append("caput")
+
+        # Paragraph level: reject plural/multiple/unresolved paragraph references
+        if _ACAO_PAR_KEYWORD_RE.search(clean):
+            if _ACAO_PAR_PLURAL_RE.search(clean):
+                return None
+            par_unicos = list(_ACAO_PAR_UNICO_RE.finditer(clean))
+            par_nums = list(_ACAO_PAR_NUM_RE.finditer(clean))
+            if len(par_unicos) + len(par_nums) != 1:
+                return None
+            if par_unicos:
+                parts.append("par.unico")
+                par_desig = encode_paragrafo(unico=True)
+            else:
+                pm = par_nums[0]
+                p_num = int(pm.group(1))
+                p_suf = (pm.group(2) or "").upper()
+                par_desig = encode_paragrafo(p_num, p_suf)
+                parts.append(f"par.{p_num}" + (f"-{p_suf}" if p_suf else ""))
+
+        # Inciso level: reject plural/multiple/unresolved inciso references
+        if _ACAO_INC_KEYWORD_RE.search(clean):
+            if _ACAO_INC_PLURAL_RE.search(clean):
+                return None
+            inc_matches = list(_ACAO_INCISO_RE.finditer(clean))
+            if len(inc_matches) != 1:
+                return None
+            im = inc_matches[0]
+            roman = _norm_roman_ocr(im.group(1))
+            if roman is None:
+                return None
+            i_suf = (im.group(2) or "").upper()
+            parts.append(f"inc.{roman}" + (f"-{i_suf}" if i_suf else ""))
+
+        # Alínea level: reject plural/multiple/unresolved alínea references
+        if _ACAO_AL_KEYWORD_RE.search(clean):
+            if _ACAO_AL_PLURAL_RE.search(clean):
+                return None
+            al_matches = list(_ACAO_ALINEA_RE.finditer(clean))
+            if len(al_matches) != 1:
+                return None
+            parts.append(f"al.{al_matches[0].group(1).lower()}")
+
+        # Item level: reject plural/multiple/unresolved item references
+        if _ACAO_ITEM_KEYWORD_RE.search(clean):
+            if _ACAO_ITEM_PLURAL_RE.search(clean):
+                return None
+            it_matches = list(_ACAO_ITEM_RE.finditer(clean))
+            if len(it_matches) != 1:
+                return None
+            itm = it_matches[0]
+            it_suf = (itm.group(2) or "").upper()
+            parts.append(f"item.{int(itm.group(1))}" + (f"-{it_suf}" if it_suf else ""))
+
+        return ":".join(parts), art_desig, par_desig
+    if len(art_matches) > 1:
+        return None
+
+    # Structural division target (Livro / Título / Capítulo / Seção / Subseção)
+    if _ACAO_DIV_PLURAL_RE.search(clean):
+        return None
+    div_parts: list[str] = []
+    for label, rx in _ACAO_DIV_PARTS:
+        dms = list(rx.finditer(clean))
+        if len(dms) > 1:
+            return None
+        if len(dms) == 1:
+            norm = _norm_roman_ocr(dms[0].group(1))
+            if norm is None:
+                return None
+            div_parts.append(f"{label}.{norm}")
+    if div_parts:
+        return ":".join(div_parts), 0, 0
+
+    return None
+
+
+_VIGENCIA_HEAD_RE = re.compile(
+    r"\besta\s+lei(?:\s+(?:complementar|municipal|ordin[áa]ria))?\s+entra(?:r[áa])?\s+em\s+vigor\b",
+    re.IGNORECASE,
+)
+_VIGENCIA_QUALIFIER_RE = re.compile(
+    r"\b(?:produzindo\s+efeitos|com\s+efeitos|retroagindo|ressalvad[oa]s?|exceto|salvo|"
+    r"quanto\s+a(?:o|s)?|para\s+os|exerc[íi]cio\s+seguinte)\b",
+    re.IGNORECASE,
+)
+_VIGENCIA_DATA_EXTENSO_RE = re.compile(
+    r"\b(?:a\s+partir\s+de|em)\s+(\d{1,2})\s*[º°o]?\s+de\s+([a-zçáéíóúâêôãõ]+)\s+de\s+(\d{4})\b",
+    re.IGNORECASE,
+)
+_VIGENCIA_DATA_NUM_RE = re.compile(
+    r"\b(?:a\s+partir\s+de|em)\s+(\d{1,2})/(\d{1,2})/(\d{4})\b",
+    re.IGNORECASE,
+)
+_VIGENCIA_DIAS_RE = re.compile(
+    r"\b(?:decorridos|ap[óo]s)\s+(\d{1,3})\s*(?:\([^)]*\))?\s*dias\s+(?:de\s+sua|da(?:\s+data\s+de\s+sua)?)\s+publica[çc][ãa]o\b",
+    re.IGNORECASE,
+)
+_VIGENCIA_NA_PUB_RE = re.compile(
+    r"\bna\s+data\s+de\s+sua\s+publica[çc][ãa]o\b",
+    re.IGNORECASE,
+)
+
+
+def _extract_vigencia_clause(
+    body_text: str,
+    full_text: str,
+    line_starts: list[int],
+    enacting_start: int,
+) -> tuple[str, str | None, int | None, TextSpan | None]:
+    """Extract an unambiguous operative commencement clause from enacting text.
+
+    Returns (modo, data_iso, dias, span). Returns ("", None, None, None) when
+    commencement is absent, ambiguous, split across multiple clauses, or qualified.
+    """
+    if enacting_start >= len(body_text):
+        return "", None, None, None
+
+    matches = list(_VIGENCIA_HEAD_RE.finditer(body_text, enacting_start))
+    if len(matches) != 1:
+        return "", None, None, None
+
+    m = matches[0]
+    art_end = min(len(body_text), m.start() + 400)
+    art_window = body_text[m.start() : art_end]
+    next_art = RE_ARTIGO_HEAD.search(art_window, pos=1)
+    if next_art:
+        art_window = art_window[: next_art.start()]
+    blank_idx = art_window.find("\n\n")
+    if blank_idx != -1:
+        art_window = art_window[:blank_idx]
+
+    # Do not truncate at ';': keep the full commencement clause so semicolon-introduced
+    # exceptions (e.g. "; exceto o art. 1º, que entra em vigor em ...") are inspected.
+    clause = art_window
+    sent_end = re.search(r"(?<!\bart)(?<!\bnº)\.(?:\s|$)", clause, re.IGNORECASE)
+    if sent_end:
+        clause = clause[: sent_end.start()]
+    tail_end = m.start() + len(clause)
+
+    clause_norm = re.sub(r"\s+", " ", clause).strip()
+    art_norm = re.sub(r"\s+", " ", art_window).strip()
+    if ";" in clause_norm:
+        return "", None, None, None
+    if _VIGENCIA_QUALIFIER_RE.search(clause_norm) or _VIGENCIA_QUALIFIER_RE.search(art_norm):
+        return "", None, None, None
+    if len(re.findall(r"\bentra(?:r[áa])?\s+em\s+vigor\b", art_norm, re.IGNORECASE)) > 1:
+        return "", None, None, None
+
+    span = _make_span(full_text, line_starts, m.start(), tail_end)
+
+    dm = _VIGENCIA_DATA_EXTENSO_RE.search(clause_norm)
+    if dm:
+        day = int(dm.group(1))
+        month = MONTHS_PT.get(_strip_accents(dm.group(2)).lower())
+        year = int(dm.group(3))
+        if month is not None:
+            try:
+                iso = date(year, month, day).isoformat()
+                return "data_explicita", iso, None, span
+            except ValueError:
+                return "", None, None, None
+
+    dn = _VIGENCIA_DATA_NUM_RE.search(clause_norm)
+    if dn:
+        try:
+            iso = date(int(dn.group(3)), int(dn.group(2)), int(dn.group(1))).isoformat()
+            return "data_explicita", iso, None, span
+        except ValueError:
+            return "", None, None, None
+
+    dd = _VIGENCIA_DIAS_RE.search(clause_norm)
+    if dd:
+        return "dias_pos_publicacao", None, int(dd.group(1)), span
+
+    if _VIGENCIA_NA_PUB_RE.search(clause_norm) and not re.search(
+        r"\b(?:decorridos|ap[óo]s|a\s+partir\s+de)\b", clause_norm, re.IGNORECASE
+    ):
+        return "na_publicacao", None, None, span
+
+    return "", None, None, None
+
+
+def _extract_acoes_dispositivo(
+    body_text: str,
+    full_text: str,
+    line_starts: list[int],
+    enacting_start: int,
+) -> list[ParsedAcaoDispositivo]:
+    """Extract operative device-level amendment/repeal clauses from enacting text."""
+    results: list[ParsedAcaoDispositivo] = []
+    seen: set[tuple[str, str, str, int, str]] = set()
+    if enacting_start >= len(body_text):
+        return results
+
+    for m in _ACAO_TARGET_LAW_RE.finditer(body_text, enacting_start):
+        pre25 = body_text[max(enacting_start, m.start() - 25) : m.start()].lower()
+        post25 = body_text[m.end() : min(len(body_text), m.end() + 25)].lower()
+        if "federal" in pre25 or "estadual" in pre25 or "federal" in post25 or "estadual" in post25:
+            continue
+        if _ACAO_PASSIVE_PRE_RE.search(pre25):
+            continue
+
+        ano = _norm_year(m.group(3), m.group(4))
+        if ano is None:
+            continue
+
+        # Clause window backward up to 240 chars, stopping at sentence/article boundary
+        win_lo = max(enacting_start, m.start() - 240)
+        pre_raw = body_text[win_lo : m.start()]
+        # Trim to start of current enacting article or after last ';' / '\n\n'
+        art_heads = list(RE_ARTIGO_HEAD.finditer(pre_raw))
+        if art_heads:
+            cut = art_heads[-1].end()
+            win_lo += cut
+            pre_raw = pre_raw[cut:]
+        for sep in (";", "\n\n"):
+            idx = pre_raw.rfind(sep)
+            if idx != -1:
+                win_lo += idx + len(sep)
+                pre_raw = pre_raw[idx + len(sep) :]
+        # Skip parenthetical historical annotations like "(redação dada pela ...)"
+        if "(" in pre_raw and ")" not in pre_raw[pre_raw.rfind("(") :]:
+            continue
+
+        post_raw = body_text[m.end() : min(len(body_text), m.end() + 80)]
+        for sep in (".", ";", "\n\n"):
+            idx = post_raw.find(sep)
+            if idx != -1:
+                post_raw = post_raw[:idx]
+
+        verbs = list(_ACAO_VERB_RE.finditer(pre_raw))
+        op: str | None = None
+        dev_text = ""
+        clause_start = win_lo
+        clause_end = m.end()
+
+        if verbs:
+            last_v = verbs[-1]
+            op = "revoga" if last_v.group("revoga") else "altera"
+            dev_text = pre_raw[last_v.end() :]
+            clause_start = win_lo + last_v.start()
+        elif _ACAO_PASSA_VIGORAR_RE.search(post_raw):
+            op = "altera"
+            dev_text = pre_raw
+            pm = _ACAO_PASSA_VIGORAR_RE.search(post_raw)
+            if pm:
+                clause_end = m.end() + pm.end()
+        else:
+            continue
+
+        parsed_dev = _parse_dispositivo_canonico(dev_text)
+        if parsed_dev is None:
+            continue
+        dispositivo, art_desig, par_desig = parsed_dev
+
+        target_tipo = _norm_tipo(m.group(1))
+        target_numero = _norm_num(m.group(2))
+        dedup_key = (op, target_tipo, target_numero, ano, dispositivo)
+        if dedup_key in seen:
+            continue
+        seen.add(dedup_key)
+
+        results.append(
+            ParsedAcaoDispositivo(
+                op=op,
+                target_tipo=target_tipo,
+                target_numero=target_numero,
+                target_ano=ano,
+                dispositivo=dispositivo,
+                artigo=art_desig,
+                paragrafo=par_desig,
+                snippet=_snippet(body_text, clause_start, clause_end),
+                span=_make_span(full_text, line_starts, clause_start, clause_end),
+            )
+        )
+
+    return results
+
+
 def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma:
     """Parse a law's extracted text into structured articles, references, repeals, and text facts."""
     parsed = ParsedNorma(
@@ -1848,6 +2256,16 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
                 snippet=_snippet(body_text, m.start(), m.end()),
             )
         )
+
+    # 6c. Device-level operative actions and commencement clause (for simultaneous normative collision)
+    enacting_start = matches[0].start() if matches else 0
+    parsed.acoes_dispositivo = _extract_acoes_dispositivo(body_text, text, line_starts, enacting_start)
+    (
+        parsed.vigencia_modo,
+        parsed.vigencia_data,
+        parsed.vigencia_dias,
+        parsed.vigencia_span,
+    ) = _extract_vigencia_clause(body_text, text, line_starts, enacting_start)
 
     # 7. Generic repeal clause ("revogam-se as disposições em contrário")
     gm = RE_REVOGACAO_GENERICA.search(body_text[-1500:])
