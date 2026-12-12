@@ -3230,10 +3230,15 @@ III - terceiro.
             pipeline_html = pipeline_match.group(1)
             self.assertIn("Como o pipeline funciona", pipeline_html)
             self.assertIn(
-                "As linhas tracejadas mostram caminhos sem extração de PDF ou o modo opcional sem o kernel do Lean. Quando a verificação está habilitada, o kernel do Lean 4 (<code>decide +kernel</code>) checa as proposições codificadas para achados de cada categoria.",
+                "As linhas tracejadas mostram caminhos de metadados sem extração de PDF ou o modo opcional sem Lean (regras checadas pelo analisador). Quando a verificação está habilitada, o kernel do Lean 4 (<code>decide +kernel</code>) checa proposições em todas as categorias: decodifica o trecho citado quando aplicável e checa a regra sobre valores extraídos pelo analisador nos demais casos.",
                 pipeline_html,
             )
-            self.assertIn("Modo opcional: execução sem o kernel do Lean", pipeline_html)
+            self.assertIn("Modo sem Lean: regras checadas pelo analisador", pipeline_html)
+            self.assertIn("Provas em todas", pipeline_html)
+            self.assertIn("as categorias", pipeline_html)
+            self.assertIn("e status da prova", pipeline_html)
+            self.assertNotIn("Prova da proposição", pipeline_html)
+            self.assertNotIn("Modo opcional: execução sem o kernel do Lean", pipeline_html)
             self.assertNotIn("Estamos trabalhando para provar todos os achados no Lean", pipeline_html)
             self.assertNotIn("Em andamento: provar todos os achados no Lean", pipeline_html)
             self.assertNotIn("Sem verificação no Lean", pipeline_html)
@@ -3242,7 +3247,10 @@ III - terceiro.
             self.assertIn("LO 2157/1989", pipeline_html)
             self.assertIn("linha 145 do texto extraído", pipeline_html)
             self.assertIn("31 de novembro de 1989", pipeline_html)
-            self.assertIn("novembro não tem dia 31.", pipeline_html)
+            self.assertIn(
+                "Proposição: decodificação da data citada e checagem da regra de calendário; novembro não tem dia 31.",
+                pipeline_html,
+            )
             self.assertIn(
                 '<a href="https://sapl.marechalcandidorondon.pr.leg.br/norma/12952" target="_blank" rel="noopener noreferrer">Consultar norma no SAPL</a>',
                 pipeline_html,
@@ -3305,7 +3313,7 @@ III - terceiro.
                 desc_el = root_el.find("svg:desc", svg_ns)
                 self.assertIsNotNone(desc_el)
                 self.assertIn(
-                    "Quando a verificação está habilitada, o kernel do Lean 4 (decide +kernel) checa as proposições codificadas para achados de cada categoria, sem certificar a fidelidade do PDF, do OCR ou dos metadados do SAPL.",
+                    "Quando a verificação está habilitada, o kernel do Lean 4 (decide +kernel) checa proposições em todas as categorias, decodificando o trecho citado quando aplicável e checando a regra sobre valores extraídos pelo analisador nos demais casos, sem certificar a fidelidade do PDF, do OCR ou dos metadados do SAPL.",
                     desc_el.text or "",
                 )
                 self.assertNotIn(
@@ -5323,7 +5331,7 @@ const plain = v => JSON.parse(JSON.stringify(v));
         self.assertTrue((title_el.text or "").strip())
         self.assertTrue((desc_el.text or "").strip())
         self.assertIn(
-            "Quando a verificação está habilitada, o kernel do Lean 4 (decide +kernel) checa as proposições codificadas para achados de cada categoria, sem certificar a fidelidade do PDF, do OCR ou dos metadados do SAPL.",
+            "Quando a verificação está habilitada, o kernel do Lean 4 (decide +kernel) checa proposições em todas as categorias, decodificando o trecho citado quando aplicável e checando a regra sobre valores extraídos pelo analisador nos demais casos, sem certificar a fidelidade do PDF, do OCR ou dos metadados do SAPL.",
             desc_el.text or "",
         )
         self.assertNotIn(
@@ -5335,7 +5343,9 @@ const plain = v => JSON.parse(JSON.stringify(v));
             "".join(t.itertext()).strip()
             for t in svg_root.findall(".//svg:text[@class='pl-bypass-label']", svg_ns)
         ]
-        self.assertIn("Modo opcional: execução sem o kernel do Lean", bypass_labels)
+        self.assertIn("Metadados direto às regras", bypass_labels)
+        self.assertIn("Modo sem Lean: regras checadas pelo analisador", bypass_labels)
+        self.assertNotIn("Modo opcional: execução sem o kernel do Lean", bypass_labels)
         self.assertNotIn("Em andamento: provar todos os achados no Lean", bypass_labels)
         self.assertNotIn("Sem verificação no Lean", bypass_labels)
 
@@ -5353,6 +5363,8 @@ const plain = v => JSON.parse(JSON.stringify(v));
             return list(zip(titles, details))
 
         standalone_stages = _extract_stages(svg_root)
+        self.assertEqual(standalone_stages[4], ("Kernel do Lean 4", ["Provas em todas", "as categorias"]))
+        self.assertEqual(standalone_stages[5], ("Painel público", ["Achados, fontes", "e status da prova"]))
         from scripts.gen_site import _load_pipeline_desktop_svg, _render_pipeline_mobile_svg
 
         desktop_svg = ET.fromstring(_load_pipeline_desktop_svg())
@@ -5365,7 +5377,7 @@ const plain = v => JSON.parse(JSON.stringify(v));
             embedded_desc = embedded_svg.find("svg:desc", svg_ns)
             self.assertIsNotNone(embedded_desc)
             self.assertIn(
-                "Quando a verificação está habilitada, o kernel do Lean 4 (decide +kernel) checa as proposições codificadas para achados de cada categoria, sem certificar a fidelidade do PDF, do OCR ou dos metadados do SAPL.",
+                "Quando a verificação está habilitada, o kernel do Lean 4 (decide +kernel) checa proposições em todas as categorias, decodificando o trecho citado quando aplicável e checando a regra sobre valores extraídos pelo analisador nos demais casos, sem certificar a fidelidade do PDF, do OCR ou dos metadados do SAPL.",
                 embedded_desc.text or "",
             )
             self.assertNotIn(
@@ -5385,10 +5397,12 @@ const plain = v => JSON.parse(JSON.stringify(v));
         self.assertIsNotNone(img_match)
         self.assertGreaterEqual(len(img_match.group(1).strip()), 30)
         self.assertIn(
-            "checks the encoded propositions for findings in each category when verification runs",
+            "checks propositions across all categories when verification runs",
             img_match.group(1),
         )
         self.assertNotIn("26 audit categories", readme)
+        self.assertIn("decoding the quoted excerpt when applicable", readme)
+        self.assertIn("checking the rule over analyzer-extracted values in the remaining cases", readme)
         self.assertIn("(docs/pipeline-infographic.svg)", readme)
         self.assertIn("(#source-evidence-and-proof-scope)", readme)
         self.assertIn("DataExtraidaConfere", readme)
