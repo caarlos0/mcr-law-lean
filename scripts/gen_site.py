@@ -102,6 +102,11 @@ CATEGORY_META = {
         "high",
         "Catálogo oficial registra data de publicação anterior à data de assinatura (sanção).",
     ),
+    "vigencia_anterior_sancao": (
+        "Vigência < sanção",
+        "high",
+        "Cláusula de vigência com data fixa anterior à sanção/publicação sem retroatividade expressa (LINDB art. 1º; LC 95/1998 art. 8º; CF/88 art. 5º, XXXVI).",
+    ),
     "multa_faixa_invertida": (
         "Multa com faixa invertida",
         "high",

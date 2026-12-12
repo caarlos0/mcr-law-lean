@@ -1220,6 +1220,127 @@ def decode_deadline_strict(quote: str) -> int | None:
     return ano * 10000 + mes * 100 + dia
 
 
+_VIGENCIA_EDGE_PUNCT = ".,;:()"
+_VIGENCIA_SIGNATURE_ANCHORS = frozenset(("gabinete", "paco", "sala", "prefeitura", "camara", "em"))
+
+
+def _strip_vigencia_edge_punct(tok: str) -> str:
+    return tok.strip(_VIGENCIA_EDGE_PUNCT)
+
+
+def _consume_written_date_prefix_strict(tokens: list[str]) -> tuple[int, list[str]] | None:
+    if len(tokens) < 5:
+        return None
+    cand5 = [tokens[0], tokens[1], tokens[2], tokens[3], _strip_vigencia_edge_punct(tokens[4])]
+    decoded = decode_written_date_strict(" ".join(cand5))
+    if decoded is not None:
+        dia, mes, ano = decoded
+        if ano > 0 and _date_valid(dia, mes, ano):
+            return (ano * 10000 + mes * 100 + dia, tokens[5:])
+        return None
+    if len(tokens) < 6:
+        return None
+    cand6 = [
+        tokens[0],
+        tokens[1],
+        tokens[2],
+        tokens[3],
+        tokens[4],
+        _strip_vigencia_edge_punct(tokens[5]),
+    ]
+    decoded6 = decode_written_date_strict(" ".join(cand6))
+    if decoded6 is None:
+        return None
+    dia, mes, ano = decoded6
+    if ano <= 0 or not _date_valid(dia, mes, ano):
+        return None
+    return (ano * 10000 + mes * 100 + dia, tokens[6:])
+
+
+def decode_fixed_vigencia_clause_strict(quote: str) -> tuple[int, bool] | None:
+    """Decode fixed-date vigência clause matching BrLaw.Texto.decodificarClausulaVigenciaFixa."""
+    stripped = quote.strip(" \t\n\r")
+    if not stripped:
+        return None
+    raw_toks = re.split(r"[ \t\n\r]+", stripped)
+    if len(raw_toks) < 2:
+        return None
+    w0 = _fold_pt_word_strict(_strip_vigencia_edge_punct(raw_toks[0]))
+    w1 = _fold_pt_word_strict(_strip_vigencia_edge_punct(raw_toks[1]))
+    if w0 == "esta" and w1 in ("lei", "lel"):
+        rest = raw_toks[2:]
+    elif (
+        w0 == "a"
+        and w1 == "presente"
+        and len(raw_toks) >= 3
+        and _fold_pt_word_strict(_strip_vigencia_edge_punct(raw_toks[2])) in ("lei", "lel")
+    ):
+        rest = raw_toks[3:]
+    else:
+        return None
+    if rest and _fold_pt_word_strict(_strip_vigencia_edge_punct(rest[0])) in (
+        "complementar",
+        "municipal",
+        "organica",
+    ):
+        rest = rest[1:]
+    if len(rest) < 4:
+        return None
+    v0 = _fold_pt_word_strict(rest[0])
+    v1 = _fold_pt_word_strict(rest[1])
+    v2 = _fold_pt_word_strict(rest[2])
+    if v0 not in ("entra", "entrara") or v1 != "em" or v2 != "vigor":
+        return None
+    after_vigor = rest[3:]
+    if not after_vigor:
+        return None
+    p0 = _fold_pt_word_strict(after_vigor[0])
+    if p0 == "em":
+        data_and_rest = after_vigor[1:]
+    elif len(after_vigor) >= 2 and p0 == "no" and _fold_pt_word_strict(after_vigor[1]) == "dia":
+        data_and_rest = after_vigor[2:]
+    elif (
+        len(after_vigor) >= 3
+        and p0 == "a"
+        and _fold_pt_word_strict(after_vigor[1]) == "partir"
+        and _fold_pt_word_strict(after_vigor[2]) == "de"
+    ):
+        data_and_rest = after_vigor[3:]
+    else:
+        return None
+    consumed = _consume_written_date_prefix_strict(data_and_rest)
+    if consumed is None:
+        return None
+    data_vigencia, _ = consumed
+    declara_retro = any(
+        (w := _fold_pt_word_strict(_strip_vigencia_edge_punct(tok))) is not None
+        and (w.startswith("retroag") or w.startswith("retroativ"))
+        for tok in raw_toks
+    )
+    return (data_vigencia, declara_retro)
+
+
+def decode_signature_date_strict(quote: str) -> int | None:
+    """Decode internal closing signature date matching BrLaw.Texto.decodificarDataAssinaturaTexto."""
+    stripped = quote.strip(" \t\n\r")
+    if not stripped:
+        return None
+    raw_toks = re.split(r"[ \t\n\r]+", stripped)
+    if len(raw_toks) < 5:
+        return None
+    first = _fold_pt_word_strict(_strip_vigencia_edge_punct(raw_toks[0]))
+    if first not in _VIGENCIA_SIGNATURE_ANCHORS:
+        return None
+    res5 = _consume_written_date_prefix_strict(raw_toks[-5:])
+    if res5 is not None and not res5[1]:
+        return res5[0]
+    if len(raw_toks) >= 6:
+        res6 = _consume_written_date_prefix_strict(raw_toks[-6:])
+        if res6 is not None and not res6[1]:
+            return res6[0]
+    return None
+
+
 def is_supported_numeral_quote_strict(quote: str) -> bool:
     """Check lexical eligibility of a numeral/words quote for BrLaw.Texto.decodificarParNumeral."""
     if not quote.endswith(")") or quote.count("(") != 1 or quote.count(")") != 1:
@@ -2027,6 +2148,63 @@ def analyze_corpus(
                     payload={"data_sancao": data_sancao_int, "data_publicacao": data_pub_int},
                     evidencias=evidencias,
                     extracao="verificada_no_kernel" if pub_ant_verified else "nao_verificada",
+                )
+            )
+
+        # 1c-bis. Fixed-date vigência clause earlier than both catalog sanction and internal signature,
+        # without express retroactivity (LINDB art. 1º; LC 95/1998 art. 8º; CF/88 art. 5º, XXXVI)
+        vf = parsed.vigencia_fixa
+        if (
+            vf is not None
+            and not vf.declara_retroatividade
+            and not parsed.has_duplicate_scan
+            and data_sancao_int
+            and vf.data_assinatura_texto is not None
+            and vf.data_vigencia < data_sancao_int
+            and vf.data_vigencia < vf.data_assinatura_texto
+        ):
+            aid, thm = next_id("vig_ant")
+            evidencias = [
+                text_span_evidence(meta, parsed, vf.clausula_span, "clausula_vigencia"),
+                text_span_evidence(meta, parsed, vf.assinatura_span, "data_assinatura_texto"),
+                catalog_field_evidence(meta, "data", "data_sancao_catalogo"),
+            ]
+            vig_ant_verified = (
+                decode_fixed_vigencia_clause_strict(evidencias[0].trecho_exato)
+                == (vf.data_vigencia, False)
+                and decode_signature_date_strict(evidencias[1].trecho_exato)
+                == vf.data_assinatura_texto
+                and decode_catalog_date_field_strict("data", evidencias[2].trecho_exato)
+                == data_sancao_int
+            )
+            achados.append(
+                Achado(
+                    id=aid,
+                    categoria="vigencia_anterior_sancao",
+                    grau="certo",
+                    urn_origem=meta.urn,
+                    norma_origem=label_origem,
+                    url_origem=meta.url_norma,
+                    urn_alvo=meta.urn,
+                    norma_alvo=label_origem,
+                    url_alvo=meta.url_norma,
+                    artigo=0,
+                    paragrafo=0,
+                    detalhe=(
+                        f"Vigência fixa ({vf.data_vigencia}) anterior à sanção no catálogo "
+                        f"({data_sancao_int}) e à assinatura no texto ({vf.data_assinatura_texto}), "
+                        f"sem retroatividade expressa"
+                    ),
+                    trecho=f"{vf.clausula_snippet} | {vf.assinatura_snippet}",
+                    teorema=thm,
+                    payload={
+                        "data_vigencia": vf.data_vigencia,
+                        "data_sancao_catalogo": data_sancao_int,
+                        "data_assinatura_texto": vf.data_assinatura_texto,
+                        "declara_retroatividade": False,
+                    },
+                    evidencias=evidencias,
+                    extracao="verificada_no_kernel" if vig_ant_verified else "nao_verificada",
                 )
             )
 

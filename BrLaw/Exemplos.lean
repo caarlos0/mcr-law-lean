@@ -1057,4 +1057,61 @@ theorem exemplo_clausula_revogacao_generica_fonte_divergente_rejeitada :
       { evRevGenData with sourceId := 9999 }
       20010427 := by decide +kernel
 
+-- 9) vigencia_anterior_sancao (positivos + controles negativos)
+private def evVigAntClausula : Evidencia.FonteTrecho :=
+  mkTxt "clausula_vigencia" "urn:lo:4832" "sha_txt_4832"
+    "Esta LEl entrará em vigor em 1° de fevereiro de 2016." 1923 1200 1253
+
+private def evVigAntAssinatura : Evidencia.FonteTrecho :=
+  mkTxt "data_assinatura_texto" "urn:lo:4832" "sha_txt_4832"
+    "Gabinete do Prefeito do Município de Marechal Cândido Rondon, Estado do\nParaná, em 18 de fevereiro de 2016."
+    1923 1254 1361
+
+private def evVigAntSancao : Evidencia.FonteTrecho :=
+  mkCatField "data_sancao_catalogo" "urn:lo:4832" "sha_cat_4832" "data" "\"data\":\"2016-02-18\"" 1923
+
+theorem exemplo_vigencia_anterior_sancao_confere :
+    Evidencia.VigenciaAnteriorSancaoExtraidaConfere
+      evVigAntClausula evVigAntAssinatura evVigAntSancao
+      ⟨20160201, 20160218, 20160218, false⟩ := by decide +kernel
+
+theorem exemplo_vigencia_anterior_sancao_a_partir_de_confere :
+    Evidencia.VigenciaAnteriorSancaoExtraidaConfere
+      { evVigAntClausula with
+        trechoExato := "Esta Lei entrará em vigor a partir de 1° de janeiro de 2000,\nrevogadas as disposições em contrário." }
+      { evVigAntAssinatura with
+        trechoExato := "GABINETE DO PRESIDENTE, 10 de março de 2000" }
+      { evVigAntSancao with trechoExato := "\"data\":\"2000-03-10\"" }
+      ⟨20000101, 20000310, 20000310, false⟩ := by decide +kernel
+
+theorem exemplo_vigencia_anterior_sancao_assinatura_anterior_rejeitada :
+    ¬ Evidencia.VigenciaAnteriorSancaoExtraidaConfere
+      { evVigAntClausula with
+        trechoExato := "Esta Lei entra em vigor no dia 1° de maio de 2013." }
+      { evVigAntAssinatura with
+        trechoExato := "Gabinete do Prefeito, em 22 de abril de 2013." }
+      { evVigAntSancao with trechoExato := "\"data\":\"2013-05-11\"" }
+      ⟨20130501, 20130511, 20130422, false⟩ := by decide +kernel
+
+theorem exemplo_vigencia_anterior_sancao_retroatividade_correta_rejeitada :
+    ¬ Evidencia.VigenciaAnteriorSancaoExtraidaConfere
+      { evVigAntClausula with
+        trechoExato := "Esta Lei entra em vigor na data de sua publicação, retroagindo seus efeitos a 1° de fevereiro de 2016." }
+      evVigAntAssinatura evVigAntSancao
+      ⟨20160201, 20160218, 20160218, false⟩ := by decide +kernel
+
+theorem exemplo_vigencia_anterior_sancao_retroatividade_explicita_rejeitada :
+    ¬ Evidencia.VigenciaAnteriorSancaoExtraidaConfere
+      { evVigAntClausula with
+        trechoExato := "Esta Lei entrará em vigor em 1° de fevereiro de 2016, com efeitos retroativos." }
+      evVigAntAssinatura evVigAntSancao
+      ⟨20160201, 20160218, 20160218, true⟩ := by decide +kernel
+
+theorem exemplo_vigencia_anterior_sancao_sha_texto_divergente_rejeitada :
+    ¬ Evidencia.VigenciaAnteriorSancaoExtraidaConfere
+      evVigAntClausula
+      { evVigAntAssinatura with sha256 := "sha_outro" }
+      evVigAntSancao
+      ⟨20160201, 20160218, 20160218, false⟩ := by decide +kernel
+
 end BrLaw.Exemplos

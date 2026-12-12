@@ -30,7 +30,9 @@ from scripts.analyze import (
     analyze_corpus,
     canonical_catalog_record,
     catalog_record_evidence,
+    decode_fixed_vigencia_clause_strict,
     decode_repeated_word_pair_strict,
+    decode_signature_date_strict,
     is_generic_repeal_clause_strict,
     resolve_catalog_evidence,
     resolve_quorum_config_evidence,
@@ -7359,6 +7361,7 @@ assert.equal(getEl("modal-title").textContent, titleFromAnchor);
 EXPECTED_CATEGORIES = {
     "revogacao_duplicada",
     "publicacao_anterior_sancao",
+    "vigencia_anterior_sancao",
     "clausula_revogacao_generica",
     "hierarquia_normativa",
     "quorum_insuficiente",
@@ -7521,6 +7524,64 @@ def _build_negative_control_cases() -> list[dict]:
             "expect": {
                 "norma_origem": "LO 100/2018",
                 "payload": {"data_sancao": 20180615, "data_publicacao": 20180610},
+            },
+        },
+        {
+            "name": "vigencia_anterior_sancao",
+            "categoria": "vigencia_anterior_sancao",
+            "lean_token": "BrLaw.Evidencia.VigenciaAnteriorSancaoExtraidaConfere",
+            "bad": [
+                (
+                    _make_meta(105, "LO", "105", "2016-02-18", data_publicacao=None),
+                    (
+                        "Art. 1º Regra.\n"
+                        "Art. 2º Esta Lei entrará em vigor em 1º de fevereiro de 2016.\n"
+                        "Gabinete do Prefeito, em 18 de fevereiro de 2016.\n"
+                    ),
+                )
+            ],
+            "clean": [
+                [
+                    (
+                        _make_meta(105, "LO", "105", "2013-05-11", data_publicacao=None),
+                        (
+                            "Art. 1º Regra.\n"
+                            "Art. 2º Esta Lei entra em vigor no dia 1º de maio de 2013.\n"
+                            "Gabinete do Prefeito, em 22 de abril de 2013.\n"
+                        ),
+                    )
+                ],
+                [
+                    (
+                        _make_meta(105, "LO", "105", "2016-02-18", data_publicacao=None),
+                        (
+                            "Art. 1º Regra.\n"
+                            "Art. 2º Esta Lei entra em vigor na data de sua publicação, "
+                            "retroagindo seus efeitos a 1º de fevereiro de 2016.\n"
+                            "Gabinete do Prefeito, em 18 de fevereiro de 2016.\n"
+                        ),
+                    )
+                ],
+                [
+                    (
+                        _make_meta(105, "LO", "105", "2016-02-18", data_publicacao=None),
+                        (
+                            "Art. 1º Regra.\n"
+                            "Art. 2º Esta Lei entrará em vigor em 1º de fevereiro de 2016, "
+                            "com efeitos retroativos.\n"
+                            "Gabinete do Prefeito, em 18 de fevereiro de 2016.\n"
+                        ),
+                    )
+                ],
+            ],
+            "expect": {
+                "norma_origem": "LO 105/2016",
+                "payload": {
+                    "data_vigencia": 20160201,
+                    "data_sancao_catalogo": 20160218,
+                    "data_assinatura_texto": 20160218,
+                    "declara_retroatividade": False,
+                },
             },
         },
         {
@@ -15809,6 +15870,111 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
         forged_source["evidencias"][1]["source_id"] = 99999
         with self.assertRaises(ValueError):
             _render_module("RevGenBadSource", [forged_source])
+
+    def test_vigencia_anterior_sancao_verified_extraction_and_guardrails(self) -> None:
+        self.assertEqual(
+            decode_fixed_vigencia_clause_strict(
+                "Esta LEl entrará em vigor em 1° de fevereiro de 2016."
+            ),
+            (20160201, False),
+        )
+        self.assertEqual(
+            decode_fixed_vigencia_clause_strict(
+                "Esta Lei entrará em vigor a partir de 1° de janeiro de 2000,\nrevogadas as disposições em contrário."
+            ),
+            (20000101, False),
+        )
+        self.assertEqual(
+            decode_fixed_vigencia_clause_strict(
+                "Esta Lei entra em vigor em 1º de fevereiro de 2016, com efeitos retroativos."
+            ),
+            (20160201, True),
+        )
+        self.assertIsNone(
+            decode_fixed_vigencia_clause_strict(
+                "Esta Lei entra em vigor na data de sua publicação, retroagindo seus efeitos a 1º de fevereiro de 2016."
+            )
+        )
+        self.assertEqual(
+            decode_signature_date_strict(
+                "Gabinete do Prefeito do Município de Marechal Cândido Rondon, Estado do\nParaná, em 18 de fevereiro de 2016."
+            ),
+            20160218,
+        )
+        self.assertEqual(
+            decode_signature_date_strict("GABINETE DO PRESIDENTE, 10 de março de 2000"),
+            20000310,
+        )
+        self.assertIsNone(decode_signature_date_strict("Art. 1º 10 de março de 2000"))
+
+        # True violation: both SAPL catalog date and internal signature strictly after fixed vigência
+        meta_bad = _make_meta(9210, "LO", "9210", "2016-02-18", data_publicacao=None)
+        text_bad = (
+            "Art. 1º Regra.\n"
+            "Art. 4º Esta LEl entrará em vigor em 1° de fevereiro de 2016.\n"
+            "Gabinete do Prefeito do Município de Marechal Cândido Rondon, Estado do\n"
+            "Paraná, em 18 de fevereiro de 2016.\n"
+        )
+        achados, _ = _run_fixture([(meta_bad, text_bad)])
+        vig_hits = [a for a in achados if a.categoria == "vigencia_anterior_sancao"]
+        self.assertEqual(len(vig_hits), 1)
+        self.assertEqual(vig_hits[0].extracao, "verificada_no_kernel")
+        self.assertEqual(
+            [ev.papel for ev in vig_hits[0].evidencias],
+            ["clausula_vigencia", "data_assinatura_texto", "data_sancao_catalogo"],
+        )
+        content, count = _render_module("VigAntVerified", [asdict(vig_hits[0])])
+        self.assertEqual(count, 1)
+        self.assertIn("BrLaw.Evidencia.VigenciaAnteriorSancaoExtraidaConfere", content)
+        self.assertNotIn("BrLaw.Evidencia.RegraSobreDadosExtraidos", content)
+
+        # Guardrail 1: SAPL catalog error (signature <= vigência) must not fire
+        meta_sapl_err = _make_meta(9211, "LO", "9211", "2013-05-11", data_publicacao=None)
+        text_sapl_err = (
+            "Art. 1º Regra.\n"
+            "Art. 2º Esta Lei entra em vigor no dia 1° de maio de 2013.\n"
+            "Gabinete do Prefeito, em 22 de abril de 2013.\n"
+        )
+        achados_err, _ = _run_fixture([(meta_sapl_err, text_sapl_err)])
+        self.assertEqual([a for a in achados_err if a.categoria == "vigencia_anterior_sancao"], [])
+
+        # Guardrail 2: proper retroactivity technique must not fire
+        text_retro_ok = (
+            "Art. 1º Regra.\n"
+            "Art. 2º Esta Lei entra em vigor na data de sua publicação, "
+            "retroagindo seus efeitos a 1º de fevereiro de 2016.\n"
+            "Gabinete do Prefeito, em 18 de fevereiro de 2016.\n"
+        )
+        achados_retro_ok, _ = _run_fixture([(meta_bad, text_retro_ok)])
+        self.assertEqual([a for a in achados_retro_ok if a.categoria == "vigencia_anterior_sancao"], [])
+
+        # Distinction from publicacao_anterior_sancao
+        meta_pub_ant = _make_meta(9212, "LO", "9212", "2020-05-10", data_publicacao="2020-05-01")
+        text_pub_ant = (
+            "Art. 1º Regra.\n"
+            "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n"
+            "Gabinete do Prefeito, em 10 de maio de 2020.\n"
+        )
+        achados_pub, _ = _run_fixture([(meta_pub_ant, text_pub_ant)])
+        self.assertEqual(len([a for a in achados_pub if a.categoria == "publicacao_anterior_sancao"]), 1)
+        self.assertEqual([a for a in achados_pub if a.categoria == "vigencia_anterior_sancao"], [])
+
+        # Validation rejects tampered evidence
+        base_dict = asdict(vig_hits[0])
+        forged_retro = json.loads(json.dumps(base_dict))
+        forged_retro["evidencias"][0]["trecho_exato"] = (
+            "Esta Lei entra em vigor em 1° de fevereiro de 2016, com efeitos retroativos."
+        )
+        forged_retro["evidencias"][0]["fim"] = (
+            forged_retro["evidencias"][0]["inicio"] + len(forged_retro["evidencias"][0]["trecho_exato"])
+        )
+        with self.assertRaises(ValueError):
+            _render_module("VigAntBadRetro", [forged_retro])
+
+        forged_sha = json.loads(json.dumps(base_dict))
+        forged_sha["evidencias"][1]["sha256"] = "f" * 64
+        with self.assertRaises(ValueError):
+            _render_module("VigAntBadSha", [forged_sha])
 
     def test_duplicates_and_generic_repeal_tampering_under_lean(self) -> None:
         lake = _require_lean_fixture_lake(self, "verify Lean kernel tampering for fallback duplicates and generic repeal")
