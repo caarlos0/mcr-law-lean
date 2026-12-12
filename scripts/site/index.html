@@ -16,7 +16,7 @@
       media="(prefers-color-scheme: dark)"
       content="${theme_color_dark}"
     />
-    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="${favicon_url}" type="image/svg+xml" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="${site_name}" />
     <meta property="og:locale" content="pt_BR" />
@@ -40,30 +40,30 @@
       <header class="nav-wrap">
         <nav class="nav-pill" aria-label="Navegação principal">
           <div class="nav-links">
-            <button
+            <a
               class="nav-link active"
               id="tab-home"
-              type="button"
+              href="${home_href}"
               aria-current="page"
             >
               <span>Início</span>
-            </button>
-            <button class="nav-link" id="tab-audit" type="button">
+            </a>
+            <a class="nav-link" id="tab-audit" href="${audit_href}">
               <span>Auditoria</span>
-            </button>
-            <button class="nav-link" id="tab-findings" type="button">
+            </a>
+            <a class="nav-link" id="tab-findings" href="${findings_href}">
               <span>Achados</span
               ><span class="nav-count" id="tab-findings-count"></span>
-            </button>
-            <button
+            </a>
+            <a
               class="nav-link"
               id="tab-catalog"
-              type="button"
+              href="${catalog_href}"
               style="display: none"
             >
               <span>Catálogo de leis</span
               ><span class="nav-count" id="tab-catalog-count"></span>
-            </button>
+            </a>
           </div>
         </nav>
       </header>
@@ -85,13 +85,16 @@
               oficiais.
             </p>
             <div class="home-actions">
-              <a class="btn-primary" id="home-cta-findings" href="#achados"
+              <a
+                class="btn-primary"
+                id="home-cta-findings"
+                href="${findings_href}"
                 >Ver achados</a
               >
               <a
                 class="btn-secondary"
                 id="home-cta-catalog"
-                href="#catalogo"
+                href="${catalog_href}"
                 style="display: none"
                 >Explorar catálogo de leis</a
               >
@@ -132,7 +135,7 @@
           </div>
           <div class="legislature-foot">
             <div class="legislature-source" id="home-legislature-source"></div>
-            <a id="home-legislature-audit-link" href="#auditoria"
+            <a id="home-legislature-audit-link" href="${audit_href}"
               >Ver detalhes na auditoria</a
             >
           </div>

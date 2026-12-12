@@ -3,7 +3,7 @@
 ## Generated artifacts (do not edit directly)
 
 - `BrLaw/Achados/*.lean`, `BrLaw/Achados.lean`, `resultados/*`: edit `scripts/analyze.py` or `scripts/gen_lean.py`, then run `task analyze`.
-- `docs/index.html`, `docs/assets/`, `docs/laws.json`, `docs/search/`, `docs/txt/`, and `data/mcr/` are gitignored generated/cached data (regenerate the site with `task site`).
+- `docs/index.html`, `docs/{inicio,auditoria,achados,catalogo}/`, `docs/assets/`, `docs/laws.json`, `docs/search/`, `docs/txt/`, and `data/mcr/` are gitignored generated/cached data (regenerate the site with `task site`).
 
 ## Incremental Lean builds
 

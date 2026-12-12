@@ -1182,7 +1182,10 @@ def _render_pipeline_mobile_svg() -> str:
     )
 
 
-def _pipeline_example_audit_href(rows: list[dict]) -> str:
+SITE_ROUTE_ENTRYPOINTS = ("inicio", "auditoria", "achados", "catalogo")
+
+
+def _pipeline_example_audit_href(rows: list[dict], root_prefix: str = "./") -> str:
     for row in rows:
         if row.get("categoria") != "data_impossivel":
             continue
@@ -1201,13 +1204,13 @@ def _pipeline_example_audit_href(rows: list[dict]) -> str:
         if not has_quote:
             continue
         if isinstance(origin_id, int) and origin_id > 0:
-            return f"#achados?lei={origin_id}&categoria=data_impossivel"
+            return f"{root_prefix}achados?lei={origin_id}&categoria=data_impossivel"
         tipo = str(row.get("tipo") or "")
         ano = row.get("ano")
         if tipo and isinstance(ano, int) and ano > 0:
-            return f"#achados?categoria=data_impossivel&tipo={tipo}&ano={ano}"
-        return "#achados?categoria=data_impossivel"
-    return "#achados"
+            return f"{root_prefix}achados?categoria=data_impossivel&tipo={tipo}&ano={ano}"
+        return f"{root_prefix}achados?categoria=data_impossivel"
+    return f"{root_prefix}achados"
 
 
 def _index_lean_theorems(repo_root: Path) -> dict[str, str]:
@@ -1492,7 +1495,8 @@ def generate_site(
         separators=(",", ":"),
     ).replace("</", "<\\/")
 
-    html = Template(template_text).substitute(
+    template = Template(template_text)
+    common_ctx = dict(
         site_title=html_escape(SITE_TITLE, quote=True),
         site_name=html_escape(SITE_NAME, quote=True),
         site_description=html_escape(SITE_DESCRIPTION, quote=True),
@@ -1503,20 +1507,38 @@ def generate_site(
         social_image_alt=html_escape(SITE_SOCIAL_IMAGE_ALT, quote=True),
         theme_color_light=html_escape(theme_color_light, quote=True),
         theme_color_dark=html_escape(theme_color_dark, quote=True),
-        styles_css_url=html_escape(f"./assets/styles.css?v={styles_hash}", quote=True),
         sapl_url=html_escape(SAPL_URL, quote=True),
         lean_url=html_escape(LEAN_URL, quote=True),
         repo_url=html_escape(REPO_URL, quote=True),
         pipeline_desktop_svg=pipeline_desktop_svg,
         pipeline_mobile_svg=pipeline_mobile_svg,
-        pipeline_example_audit_href=html_escape(_pipeline_example_audit_href(rows), quote=True),
         asset_urls_json=asset_urls_json,
-        data_js_url=html_escape(f"./assets/data.js?v={data_hash}", quote=True),
-        app_js_url=html_escape(f"./assets/app.js?v={app_hash}", quote=True),
     )
 
+    def _render_shell(root_prefix: str) -> str:
+        return template.substitute(
+            **common_ctx,
+            favicon_url=html_escape(f"{root_prefix}favicon.svg", quote=True),
+            styles_css_url=html_escape(f"{root_prefix}assets/styles.css?v={styles_hash}", quote=True),
+            home_href=html_escape(root_prefix, quote=True),
+            audit_href=html_escape(f"{root_prefix}auditoria", quote=True),
+            findings_href=html_escape(f"{root_prefix}achados", quote=True),
+            catalog_href=html_escape(f"{root_prefix}catalogo", quote=True),
+            pipeline_example_audit_href=html_escape(
+                _pipeline_example_audit_href(rows, root_prefix=root_prefix),
+                quote=True,
+            ),
+            data_js_url=html_escape(f"{root_prefix}assets/data.js?v={data_hash}", quote=True),
+            app_js_url=html_escape(f"{root_prefix}assets/app.js?v={app_hash}", quote=True),
+        )
+
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(html, encoding="utf-8")
+    out_path.write_text(_render_shell("./"), encoding="utf-8")
+    route_shell_html = _render_shell("../")
+    for route_name in SITE_ROUTE_ENTRYPOINTS:
+        route_path = out_path.parent / route_name / "index.html"
+        route_path.parent.mkdir(parents=True, exist_ok=True)
+        route_path.write_text(route_shell_html, encoding="utf-8")
     return len(rows)
 
 
