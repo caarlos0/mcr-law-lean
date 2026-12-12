@@ -242,6 +242,11 @@ CATEGORY_META = {
         "low",
         "Texto extraído apresenta a mesma palavra repetida em sequência (pode refletir digitação no original ou artefato de extração/OCR).",
     ),
+    "despesa_pessoal_periodo_eleitoral_lrf": (
+        "Despesa de pessoal em período eleitoral (LRF)",
+        "high",
+        "Lei sancionada nos últimos 180 dias do mandato ou com eficácia financeira após o término do mandato que eleva subsídios de agentes políticos em afronta ao art. 21, II, III e IV da LRF (LC 101/2000 e LC 173/2020).",
+    ),
 }
 
 RE_NORMA_LABEL = re.compile(r"^([A-Z]+)\s+.+?/(\d{4})$")
