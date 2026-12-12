@@ -338,10 +338,9 @@ RE_RETROATIVIDADE = re.compile(
     re.IGNORECASE,
 )
 RE_ASSINATURA_INTERNA = re.compile(
-    r"\b(?:Gabinete\s+do\s+(?:Prefeito|Presidente)|Pa[çc]o\s+Municipal|Sala\s+das\s+Sess[õo]es|"
+    r"(?im)^[ \t]*((?:Gabinete\s+do\s+(?:Prefeito|Presidente)|Pa[çc]o\s+Municipal|Sala\s+das\s+Sess[õo]es|"
     r"Prefeitura\s+Municipal|C[aâ]mara\s+Municipal)[^\n]{0,160}?(?:\n[^\n]{0,80}?)?"
-    r"(?:em\s+)?(\d{1,2})\s*[º°]?\s+de\s+([A-Za-zÀ-ÖØ-öø-ÿ]+)\s+de\s+(\d{4})\.?",
-    re.IGNORECASE,
+    r"(?:,\s*(?:em\s+)?|\s+em\s+)(\d{1,2})\s*[º°]?\s+de\s+([A-Za-zÀ-ÖØ-öø-ÿ]+)\s+de\s+(\d{4})\.?)",
 )
 
 # Budget credit opening (Lei 4.320/1964, art. 43)
@@ -1913,15 +1912,15 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
                 sig_window = body_text[sig_window_start : min(len(body_text), sig_window_start + 800)]
             sm = RE_ASSINATURA_INTERNA.search(sig_window) if sig_window else None
             if sm:
-                s_dia = int(sm.group(1))
-                s_mes = MONTHS_PT.get(_strip_accents(sm.group(2).lower()))
-                s_ano = int(sm.group(3))
+                s_dia = int(sm.group(2))
+                s_mes = MONTHS_PT.get(_strip_accents(sm.group(3).lower()))
+                s_ano = int(sm.group(4))
                 if s_mes is not None:
                     try:
                         date(s_ano, s_mes, s_dia)
                         sig_int = s_ano * 10000 + s_mes * 100 + s_dia
-                        s_start = sig_window_start + sm.start()
-                        s_end = sig_window_start + sm.end()
+                        s_start = sig_window_start + sm.start(1)
+                        s_end = sig_window_start + sm.end(1)
                         sig_span = _make_span(text, line_starts, s_start, s_end)
                         sig_snip = _snippet(text, s_start, s_end)
                     except ValueError:

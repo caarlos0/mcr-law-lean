@@ -15928,6 +15928,21 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
         self.assertIn("BrLaw.Evidencia.VigenciaAnteriorSancaoExtraidaConfere", content)
         self.assertNotIn("BrLaw.Evidencia.RegraSobreDadosExtraidos", content)
 
+        # True violation with preceding article deadline mentioning Câmara Municipal
+        meta_deadline = _make_meta(9220, "LO", "9220", "2016-02-18", data_publicacao=None)
+        text_deadline = (
+            "Art. 1º A proposta será elaborada pela Câmara Municipal e encaminhada ao Executivo "
+            "até a data de 15 de março de 2016.\n"
+            "Art. 2º Esta Lei entra em vigor em 1º de fevereiro de 2016.\n"
+            "Gabinete do Prefeito, em 18 de fevereiro de 2016.\n"
+        )
+        achados_dl, _ = _run_fixture([(meta_deadline, text_deadline)])
+        dl_hits = [a for a in achados_dl if a.categoria == "vigencia_anterior_sancao"]
+        self.assertEqual(len(dl_hits), 1)
+        self.assertEqual(dl_hits[0].extracao, "verificada_no_kernel")
+        self.assertEqual(dl_hits[0].payload["data_vigencia"], 20160201)
+        self.assertEqual(dl_hits[0].payload["data_assinatura_texto"], 20160218)
+
         # Guardrail 1: SAPL catalog error (signature <= vigência) must not fire
         meta_sapl_err = _make_meta(9211, "LO", "9211", "2013-05-11", data_publicacao=None)
         text_sapl_err = (
