@@ -533,7 +533,7 @@ def _render_pipeline_mobile_svg() -> str:
         '     aria-labelledby="pipeline-mobile-title pipeline-mobile-desc"\n'
         '     data-figure="pipeline-infographic-mobile">\n'
         '  <title id="pipeline-mobile-title">Pipeline em seis etapas do SAPL ao painel público</title>\n'
-        '  <desc id="pipeline-mobile-desc">Fluxo vertical em seis etapas: 01 SAPL (PDFs e metadados da Câmara Municipal), 02 Extração de texto (texto do PDF ou OCR quando necessário), 03 Parser estrutural (artigos, referências e datas), 04 Regras e evidências (checagens objetivas com trechos e hashes), 05 Kernel do Lean 4 (provas em todas as categorias) e 06 Painel público (achados, fontes e status da prova). Uma linha tracejada à esquerda leva metadados do SAPL direto às regras e outra à direita leva achados direto ao painel no modo sem Lean (regras checadas pelo analisador). Quando a verificação está habilitada, o kernel do Lean 4 (decide +kernel) checa proposições em todas as categorias, decodificando o trecho citado quando aplicável e checando a regra sobre valores extraídos pelo analisador nos demais casos, sem certificar a fidelidade do PDF, do OCR ou dos metadados do SAPL.</desc>\n'
+        '  <desc id="pipeline-mobile-desc">Fluxo vertical em seis etapas: 01 SAPL (PDFs e metadados da Câmara Municipal), 02 Extração de texto (texto do PDF ou OCR quando necessário), 03 Parser estrutural (artigos, referências e datas), 04 Regras e evidências (checagens objetivas com trechos e hashes), 05 Kernel do Lean 4 (provas em todas as categorias) e 06 Painel público (achados, fontes e status da prova). Uma linha tracejada à esquerda leva metadados do SAPL direto às regras. Nas execuções verificadas, o kernel do Lean 4 (decide +kernel) checa proposições em todas as categorias, decodificando o trecho citado quando aplicável e checando a regra sobre valores extraídos pelo analisador nos demais casos, sem certificar a fidelidade do PDF, do OCR ou dos metadados do SAPL.</desc>\n'
         "  <defs>\n"
         '    <marker id="pl-mobile-arrow" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse">\n'
         '      <path class="pl-arrow" d="M0 0 L8 4 L0 8 Z" />\n'
@@ -549,7 +549,6 @@ def _render_pipeline_mobile_svg() -> str:
         '    <path class="pl-edge" d="M180 480 V523" marker-end="url(#pl-mobile-arrow)" />\n'
         '    <path class="pl-edge" d="M180 608 V651" marker-end="url(#pl-mobile-arrow)" />\n'
         '    <path class="pl-edge pl-edge-bypass" d="M34 56 H14 V440 H29" marker-end="url(#pl-mobile-arrow)" />\n'
-        '    <path class="pl-edge pl-edge-bypass" d="M326 440 H346 V696 H331" marker-end="url(#pl-mobile-arrow)" />\n'
         "  </g>\n"
         '  <g data-layer="nodes">\n'
         f"{nodes_svg}\n"
