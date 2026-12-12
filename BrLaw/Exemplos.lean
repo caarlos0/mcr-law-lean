@@ -1321,6 +1321,30 @@ theorem exemplo_anterioridade_iptu_base_sem_pgv_excecao_rejeitada :
       ⟨Regras.Data.mk 2024 12 20, Regras.Data.mk 2025 1 1, .iptuBaseCalculo, true⟩ := by
   decide +kernel
 
+-- Controle negativo: majoração da base de cálculo com alíquotas mantidas não casa com iptuAliquota
+theorem exemplo_anterioridade_iptu_base_aliquotas_mantidas_rejeitada :
+    ¬ Evidencia.AnterioridadeTributariaConfere
+      (mkTxt "clausula_tributaria" "urn:lo:9310" "sha_txt_9310"
+        "Fica majorada a base de cálculo do IPTU, mantidas as alíquotas vigentes." 9310 10 82)
+      (mkTxt "clausula_vigencia" "urn:lo:9310" "sha_txt_9310"
+        "Esta Lei entra em vigor em 1º de janeiro de 2025." 9310 90 139)
+      (mkCatField "data_publicacao" "urn:lo:9310" "sha_cat_9310"
+        "data_publicacao" "\"data_publicacao\":\"2024-12-20\"" 9310)
+      ⟨Regras.Data.mk 2024 12 20, Regras.Data.mk 2025 1 1, .iptuAliquota, true⟩ := by
+  decide +kernel
+
+-- Controle positivo: majoração conjunta da base de cálculo e da alíquota do IPTU viola a noventena
+theorem exemplo_anterioridade_iptu_base_e_aliquota_majoradas_confere :
+    Evidencia.AnterioridadeTributariaConfere
+      (mkTxt "clausula_tributaria" "urn:lo:9311" "sha_txt_9311"
+        "Fica majorada a base de cálculo e a alíquota do IPTU para 2%." 9311 10 71)
+      (mkTxt "clausula_vigencia" "urn:lo:9311" "sha_txt_9311"
+        "Esta Lei entra em vigor em 1º de janeiro de 2025." 9311 80 129)
+      (mkCatField "data_publicacao" "urn:lo:9311" "sha_cat_9311"
+        "data_publicacao" "\"data_publicacao\":\"2024-12-20\"" 9311)
+      ⟨Regras.Data.mk 2024 12 20, Regras.Data.mk 2025 1 1, .iptuAliquota, true⟩ := by
+  decide +kernel
+
 -- 10b) credito_adicional_sem_fonte_ou_ilimitado (CF/88 art. 167, V e VII; Lei 4.320/64 art. 43)
 theorem exemplo_credito_ilimitado_sem_fonte :
     Regras.creditoIlegal

@@ -4260,6 +4260,48 @@ def clausulaTributariaIndicaOneracao (trecho : String) : Bool :=
   contemSequenciaTokens toks ["fato", "gerador"] ||
   contemSequenciaTokens toks ["tem", "como", "base", "de", "calculo"]
 
+private def tokensPreservacaoAliquota : List String :=
+  [ "mantida", "mantidas", "mantido", "mantidos", "mantem"
+  , "inalterada", "inalteradas", "permanece", "permanecem"
+  , "conservada", "conservadas", "observada", "observadas"
+  , "respeitada", "respeitadas", "conforme", "sem"
+  ]
+
+private def faixaOneracaoAliquota (toks : List String) (i : Nat) : Bool :=
+  let pre3 := (toks.drop (i - 3)).take (min 3 i)
+  let post3 := (toks.drop (i + 1)).take 3
+  let preservada :=
+    tokensPreservacaoAliquota.any (fun w => pre3.contains w || post3.contains w)
+  if preservada then
+    false
+  else
+    let pre4 := (toks.drop (i - 4)).take (min 4 i)
+    let oneraLogoAntes := tokensOneracaoTributaria.any (fun w => pre4.contains w)
+    let pre10 := (toks.drop (i - 10)).take (min 10 i)
+    let coordenadaComE :=
+      ((i ≥ 1 && toks[i - 1]? == some "e") ||
+       (i ≥ 2 && toks[i - 2]? == some "e" &&
+        (toks[i - 1]? == some "a" || toks[i - 1]? == some "as" ||
+         toks[i - 1]? == some "sua" || toks[i - 1]? == some "suas"))) &&
+      tokensOneracaoTributaria.any (fun w => pre10.contains w) &&
+      !tokensPreservacaoAliquota.any (fun w => pre10.contains w)
+    let post7 := (toks.drop (i + 1)).take 7
+    let oneraLogoDepois :=
+      tokensOneracaoTributaria.any (fun w => post7.contains w) ||
+      contemSequenciaTokens post7 ["passa", "a", "vigorar"] ||
+      contemSequenciaTokens post7 ["passam", "a", "vigorar"] ||
+      contemSequenciaTokens post7 ["passa", "a", "ser"] ||
+      contemSequenciaTokens post7 ["passam", "a", "ser"] ||
+      contemSequenciaTokens post7 ["nova", "redacao"]
+    oneraLogoAntes || coordenadaComE || oneraLogoDepois
+
+/-- Verifica se a cláusula vincula a oneração (instituição/majoração/alteração) à própria
+    alíquota, rejeitando cláusulas que apenas mencionam alíquotas mantidas ou inalteradas. -/
+def clausulaIndicaOneracaoAliquota (toks : List String) : Bool :=
+  (List.range toks.length).any fun i =>
+    (toks[i]? == some "aliquota" || toks[i]? == some "aliquotas") &&
+    faixaOneracaoAliquota toks i
+
 /-- Verifica se o trecho da cláusula tributária corresponde à espécie tributária declarada. -/
 def clausulaTributariaConfereEspecie (trecho : String) (especie : BrLaw.Regras.EspecieTributo) : Bool :=
   let toks := tokenizarPalavrasAscii trecho
@@ -4273,7 +4315,7 @@ def clausulaTributariaConfereEspecie (trecho : String) (especie : BrLaw.Regras.E
      contemSequenciaTokens toks ["base", "de", "calculo"])
   | .iptuAliquota =>
     (toks.contains "iptu" || contemSequenciaTokens toks ["imposto", "predial"]) &&
-    (toks.contains "aliquota" || toks.contains "aliquotas")
+    clausulaIndicaOneracaoAliquota toks
   | .issqn =>
     toks.contains "issqn" ||
     toks.contains "iss" ||

@@ -1685,6 +1685,66 @@ def tax_clause_indicates_burden_strict(quote: str) -> bool:
     )
 
 
+_TAX_RATE_PRESERVATION_TOKENS = frozenset(
+    {
+        "mantida",
+        "mantidas",
+        "mantido",
+        "mantidos",
+        "mantem",
+        "inalterada",
+        "inalteradas",
+        "permanece",
+        "permanecem",
+        "conservada",
+        "conservadas",
+        "observada",
+        "observadas",
+        "respeitada",
+        "respeitadas",
+        "conforme",
+        "sem",
+    }
+)
+
+
+def _clause_indicates_rate_burden_tokens(toks: list[str]) -> bool:
+    """Match BrLaw.Evidencia.clausulaIndicaOneracaoAliquota."""
+    for i, tok in enumerate(toks):
+        if tok not in ("aliquota", "aliquotas"):
+            continue
+        pre3 = toks[max(0, i - 3) : i]
+        post3 = toks[i + 1 : i + 4]
+        if any(w in _TAX_RATE_PRESERVATION_TOKENS for w in pre3) or any(
+            w in _TAX_RATE_PRESERVATION_TOKENS for w in post3
+        ):
+            continue
+        pre4 = toks[max(0, i - 4) : i]
+        if any(w in _TAX_BURDEN_TOKENS for w in pre4):
+            return True
+        pre10 = toks[max(0, i - 10) : i]
+        coordinated_with_e = (i >= 1 and toks[i - 1] == "e") or (
+            i >= 2 and toks[i - 2] == "e" and toks[i - 1] in ("a", "as", "sua", "suas")
+        )
+        if (
+            coordinated_with_e
+            and any(w in _TAX_BURDEN_TOKENS for w in pre10)
+            and not any(w in _TAX_RATE_PRESERVATION_TOKENS for w in pre10)
+        ):
+            return True
+        post7 = toks[i + 1 : i + 8]
+        if (
+            any(w in _TAX_BURDEN_TOKENS for w in post7)
+            or _has_token_seq(post7, ["passa", "a", "vigorar"])
+            or _has_token_seq(post7, ["passam", "a", "vigorar"])
+            or _has_token_seq(post7, ["passa", "a", "ser"])
+            or _has_token_seq(post7, ["passam", "a", "ser"])
+            or _has_token_seq(post7, ["nova", "redacao"])
+        ):
+            return True
+    return False
+
+
 def tax_clause_matches_species_strict(quote: str, especie: str) -> bool:
     """Match BrLaw.Evidencia.clausulaTributariaConfereEspecie."""
     toks = _tokenize_ascii_words(quote)
@@ -1702,7 +1762,7 @@ def tax_clause_matches_species_strict(quote: str, especie: str) -> bool:
     if especie == "iptuAliquota":
         return (
             ("iptu" in toks or _has_token_seq(toks, ["imposto", "predial"]))
-            and ("aliquota" in toks or "aliquotas" in toks)
+            and _clause_indicates_rate_burden_tokens(toks)
         )
     if especie == "issqn":
         return (

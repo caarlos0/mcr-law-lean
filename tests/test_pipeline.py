@@ -16952,6 +16952,45 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
         self.assertEqual(hits_iptu_aliq[0].payload["especie"], "iptuAliquota")
         self.assertEqual(hits_iptu_aliq[0].payload["violacoes"], ["noventena"])
 
+        # 4e. Negative control: IPTU base increase with unchanged rates ("mantidas as alíquotas vigentes")
+        meta_iptu_kept = _make_meta(
+            9310,
+            "LO",
+            "9310",
+            "2024-12-19",
+            data_publicacao="2024-12-20",
+            ementa="Altera a base de cálculo do IPTU.",
+        )
+        text_iptu_kept = (
+            "Art. 1º Fica majorada a base de cálculo do IPTU, mantidas as alíquotas vigentes.\n"
+            "Art. 2º Esta Lei entra em vigor em 1º de janeiro de 2025.\n"
+        )
+        ach_iptu_kept, _ = _run_fixture([(meta_iptu_kept, text_iptu_kept)])
+        self.assertFalse(
+            any(a.categoria == "anterioridade_e_irretroatividade_tributaria" for a in ach_iptu_kept)
+        )
+
+        # Positive control: clause raising BOTH IPTU base and rate flags noventena as iptuAliquota
+        meta_iptu_both = _make_meta(
+            9311,
+            "LO",
+            "9311",
+            "2024-12-19",
+            data_publicacao="2024-12-20",
+            ementa="Altera a base de cálculo e a alíquota do IPTU.",
+        )
+        text_iptu_both = (
+            "Art. 1º Fica majorada a base de cálculo e a alíquota do IPTU para 2%.\n"
+            "Art. 2º Esta Lei entra em vigor em 1º de janeiro de 2025.\n"
+        )
+        ach_iptu_both, _ = _run_fixture([(meta_iptu_both, text_iptu_both)])
+        hits_iptu_both = [
+            a for a in ach_iptu_both if a.categoria == "anterioridade_e_irretroatividade_tributaria"
+        ]
+        self.assertEqual(len(hits_iptu_both), 1)
+        self.assertEqual(hits_iptu_both[0].payload["especie"], "iptuAliquota")
+        self.assertEqual(hits_iptu_both[0].payload["violacoes"], ["noventena"])
+
         # 5. Python validation rejects forged tax clause, vigência, pub date, and source_id
         content, count = _render_module("AntTribVerified", [asdict(hits_retro[0])])
         self.assertEqual(count, 1)
