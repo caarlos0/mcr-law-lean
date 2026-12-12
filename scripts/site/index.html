@@ -130,17 +130,17 @@
             ${pipeline_desktop_svg}
             ${pipeline_mobile_svg}
             <figcaption class="home-pipeline-caption">
-              As linhas tracejadas mostram caminhos sem extração de PDF ou o modo opcional sem o kernel do Lean. Quando a verificação está habilitada, o kernel do Lean 4 (<code>decide +kernel</code>) checa as proposições codificadas para achados de cada categoria.
+              As linhas tracejadas mostram caminhos de metadados sem extração de PDF ou o modo opcional sem Lean (regras checadas pelo analisador). Quando a verificação está habilitada, o kernel do Lean 4 (<code>decide +kernel</code>) checa proposições em todas as categorias: decodifica o trecho citado quando aplicável e checa a regra sobre valores extraídos pelo analisador nos demais casos.
             </figcaption>
           </figure>
           <p class="home-pipeline-caveat">
             O Lean verifica a proposição codificada. A conferência do <abbr title="Portable Document Format">PDF</abbr>,
-            do <abbr title="Reconhecimento Óptico de Caracteres">OCR</abbr> e dos metadados exige consulta à fonte.
+            do <abbr title="Reconhecimento Óptico de Caracteres">OCR</abbr> e dos metadados do SAPL exige consulta à fonte.
           </p>
           <div class="home-pipeline-example">
             <p><strong>Exemplo real</strong> · LO 2157/1989 · linha 145 do texto extraído</p>
             <p>Trecho: <code>31 de novembro de 1989</code></p>
-            <p>Proposição: novembro não tem dia 31.</p>
+            <p>Proposição: decodificação da data citada e checagem da regra de calendário; novembro não tem dia 31.</p>
             <div class="home-pipeline-links">
               <a href="https://sapl.marechalcandidorondon.pr.leg.br/norma/12952" target="_blank" rel="noopener noreferrer">Consultar norma no SAPL</a>
               <a id="home-pipeline-audit-link" href="${pipeline_example_audit_href}">Ver achados na auditoria</a>

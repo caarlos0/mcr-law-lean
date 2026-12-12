@@ -485,8 +485,8 @@ PIPELINE_STAGES: tuple[tuple[str, str, str, str], ...] = (
     ("02", "Extração de texto", "Texto do PDF ou OCR", "quando necessário"),
     ("03", "Parser estrutural", "Artigos, referências", "e datas"),
     ("04", "Regras e evidências", "Checagens objetivas", "com trechos e hashes"),
-    ("05", "Kernel do Lean 4", "Prova da proposição", "quando habilitada"),
-    ("06", "Painel público", "Achados, fontes", "e status da verificação"),
+    ("05", "Kernel do Lean 4", "Provas em todas", "as categorias"),
+    ("06", "Painel público", "Achados, fontes", "e status da prova"),
 )
 
 
@@ -533,7 +533,7 @@ def _render_pipeline_mobile_svg() -> str:
         '     aria-labelledby="pipeline-mobile-title pipeline-mobile-desc"\n'
         '     data-figure="pipeline-infographic-mobile">\n'
         '  <title id="pipeline-mobile-title">Pipeline em seis etapas do SAPL ao painel público</title>\n'
-        '  <desc id="pipeline-mobile-desc">Fluxo vertical em seis etapas: 01 SAPL (PDFs e metadados da Câmara Municipal), 02 Extração de texto (texto do PDF ou OCR quando necessário), 03 Parser estrutural (artigos, referências e datas), 04 Regras e evidências (checagens objetivas com trechos e hashes), 05 Kernel do Lean 4 (prova da proposição quando habilitada) e 06 Painel público (achados, fontes e status da verificação). Uma linha tracejada à esquerda leva metadados do SAPL direto às regras e outra à direita leva achados estruturais direto ao painel no modo opcional sem o kernel do Lean. Quando a verificação está habilitada, o kernel do Lean 4 (decide +kernel) checa as proposições codificadas para achados de cada categoria, sem certificar a fidelidade do PDF, do OCR ou dos metadados do SAPL.</desc>\n'
+        '  <desc id="pipeline-mobile-desc">Fluxo vertical em seis etapas: 01 SAPL (PDFs e metadados da Câmara Municipal), 02 Extração de texto (texto do PDF ou OCR quando necessário), 03 Parser estrutural (artigos, referências e datas), 04 Regras e evidências (checagens objetivas com trechos e hashes), 05 Kernel do Lean 4 (provas em todas as categorias) e 06 Painel público (achados, fontes e status da prova). Uma linha tracejada à esquerda leva metadados do SAPL direto às regras e outra à direita leva achados direto ao painel no modo sem Lean (regras checadas pelo analisador). Quando a verificação está habilitada, o kernel do Lean 4 (decide +kernel) checa proposições em todas as categorias, decodificando o trecho citado quando aplicável e checando a regra sobre valores extraídos pelo analisador nos demais casos, sem certificar a fidelidade do PDF, do OCR ou dos metadados do SAPL.</desc>\n'
         "  <defs>\n"
         '    <marker id="pl-mobile-arrow" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse">\n'
         '      <path class="pl-arrow" d="M0 0 L8 4 L0 8 Z" />\n'
