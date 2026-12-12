@@ -62,6 +62,11 @@ SEVERITY_META = {
 }
 
 CATEGORY_META = {
+    "comando_alterador_divergente": (
+        "Comando alterador divergente",
+        "high",
+        "Divergência entre o dispositivo declarado no comando alterador e o dispositivo transcrito (LC 95/1998, art. 12, III; CF/88, art. 5º, caput e XXXVI).",
+    ),
     "anterioridade_e_irretroatividade_tributaria": (
         "Violação da anterioridade tributária anual, nonagesimal ou irretroatividade",
         "high",

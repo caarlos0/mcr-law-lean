@@ -36,6 +36,7 @@ from scripts.analyze import (
     tax_violation_kinds,
     trace_recorte_partes_strict,
     verify_coexistencia_paragrafo_unico_strict,
+    verify_comando_alterador_divergente_strict,
     verify_duplicado_recorte_strict,
     verify_paragrafo_unico_numerado_strict,
     verify_remissao_dispositivo_duplicado_alvo_strict,
@@ -65,6 +66,7 @@ VERIFIED_CATEGORIES = frozenset(
         "vinculacao_salario_minimo",
         "anexo_normativo_ausente",
         "delegacao_decreto_reserva_legal",
+        "comando_alterador_divergente",
         "publicacao_anterior_sancao",
         "vigencia_anterior_sancao",
         "prazo_vencido_na_publicacao",
@@ -849,6 +851,29 @@ def _validate_item_evidence(item: dict) -> tuple[str, list[dict]]:
             raise ValueError(
                 f"Verified claim {item_id} delegation clause {decoded!r} does not violate reserva legal"
             )
+    elif cat == "comando_alterador_divergente":
+        if len(evidencias) != 1:
+            raise ValueError(f"Verified claim {item_id} expected 1 evidence, got {len(evidencias)}")
+        ev_cmd = _find_unique_ev(evidencias, "comando_alterador_divergente", item_id)
+        _check_ev_kind(ev_cmd, "texto_extraido", "", item_id)
+        _validate_text_source_locator(ev_cmd, item, item_id, "comando_alterador_divergente")
+        art_cmd = payload.get("art_comando")
+        art_trans = payload.get("art_transcrito")
+        txt_cmd = payload.get("texto_comando")
+        txt_trans = payload.get("texto_transcrito")
+        if (
+            type(art_cmd) is not int
+            or type(art_trans) is not int
+            or not isinstance(txt_cmd, str)
+            or not isinstance(txt_trans, str)
+        ):
+            raise ValueError(f"Verified claim {item_id} has invalid comando_alterador_divergente payload")
+        if not verify_comando_alterador_divergente_strict(
+            str(ev_cmd["trecho_exato"]), art_cmd, art_trans, txt_cmd, txt_trans
+        ):
+            raise ValueError(
+                f"Verified claim {item_id} comando_alterador_divergente evidence failed strict verification"
+            )
     elif cat == "prazo_vencido_na_publicacao":
         if len(evidencias) != 2:
             raise ValueError(f"Verified claim {item_id} expected 2 evidences, got {len(evidencias)}")
@@ -1339,6 +1364,24 @@ def _render_module(
                     f"{thm}_clausula {{ materia := .{mat}, instrumento := .{inst}, "
                     f"possuiLimiteInflacaoOuFaixaLegal := {lim} }} := by decide +kernel"
                 )
+            elif cat == "comando_alterador_divergente":
+                ev_cmd = _find_unique_ev(evidencias, "comando_alterador_divergente", item["id"])
+                txt_cmd = _escape_lean_str(str(payload["texto_comando"]))
+                txt_trans = _escape_lean_str(str(payload["texto_transcrito"]))
+                lines.append(
+                    f"def {thm}_evidencia : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(ev_cmd)}"
+                )
+                lines.append(
+                    f"def {thm}_comando : BrLaw.Regras.ComandoAlterador := "
+                    f"{{ artComando := {int(payload['art_comando'])}, "
+                    f"artTranscrito := {int(payload['art_transcrito'])}, "
+                    f'textoComando := "{txt_cmd}", '
+                    f'textoTranscrito := "{txt_trans}" }}'
+                )
+                lines.append(
+                    f"theorem {thm} : BrLaw.Evidencia.ComandoAlteradorDivergenteConfere "
+                    f"{thm}_evidencia {thm}_comando := by decide +kernel"
+                )
             elif cat == "palavra_repetida":
                 ev_lit = _fonte_trecho_lit(evidencias[0])
                 p1 = _escape_lean_str(str(payload["palavras"][0]))
@@ -1622,6 +1665,16 @@ def _render_module(
                 rule_prop = (
                     f"BrLaw.Regras.violaReservaLegal {{ materia := .{mat}, instrumento := .{inst}, "
                     f"possuiLimiteInflacaoOuFaixaLegal := {lim} }}"
+                )
+            elif cat == "comando_alterador_divergente":
+                txt_cmd = _escape_lean_str(str(payload["texto_comando"]))
+                txt_trans = _escape_lean_str(str(payload["texto_transcrito"]))
+                rule_prop = (
+                    f"BrLaw.Regras.comandoDivergente "
+                    f"{{ artComando := {int(payload['art_comando'])}, "
+                    f"artTranscrito := {int(payload['art_transcrito'])}, "
+                    f'textoComando := "{txt_cmd}", '
+                    f'textoTranscrito := "{txt_trans}" }}'
                 )
             elif cat == "formatacao_artigo_lc95":
                 pref = "true" if payload["usa_prefixo_art"] else "false"
