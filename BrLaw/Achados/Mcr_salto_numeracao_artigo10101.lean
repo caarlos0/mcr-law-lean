@@ -1,0 +1,40 @@
+import BrLaw.Evidencia.Base
+import BrLaw.Evidencia.Estrutura
+
+/-!
+# BrLaw.Achados.Mcr
+
+Arquivo gerado automaticamente por `scripts/gen_lean.py`.
+Cada achado gera uma proposição para checagem pelo kernel (`decide +kernel`),
+distinguindo decodificação verificada no kernel (testemunhas em `BrLaw.Evidencia`) de
+regras sobre dados extraídos sem prova da extração (`RegraSobreDadosExtraidos`).
+-/
+namespace BrLaw.Achados.Mcr
+
+-- LO 4384/2011 | verificada_no_kernel | Salto na numeração de artigos: Art. 2 seguido de Art. 6
+private def salto_art_189f3a1d09654568_c0 : String := "Art. 2° - As despesas decorrentes das desapropriações e indenização,\nincluindo as referentes à lavratura de escrituras e registros e Certidões Negativas,\n"
+private def salto_art_189f3a1d09654568_c1 : String := "referentes aos bens recebidos pelo Município correrão por conta de dotação própria\nconstante do orçamento do presente exercício, enquanto que as despesas referentes ao\n"
+private def salto_art_189f3a1d09654568_c2 : String := "bem recebido pelos particulares, inclusive impostos, correrão às expensas dos mesmos.\n               Art. 6º - Esta Lei entra em vigor na data de sua publicação, revogando-se"
+def salto_art_189f3a1d09654568_evidencia : BrLaw.Evidencia.FonteTrecho := { papel := "recorte_estrutural", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2011-12-13;4384", sourceId := 1526, snapshot := "txt/1526.txt", sha256 := "4f783bbf1c5e3028b62ab5e371dd78fbb759a03ad50a530358217229e56c9fca", trechoExato := "", inicio := 1252, fim := 1748, linhaInicio := 22, linhaFim := 27, ponteiroJson := "", trechoPartes := [salto_art_189f3a1d09654568_c0, salto_art_189f3a1d09654568_c1, salto_art_189f3a1d09654568_c2] }
+private def salto_art_189f3a1d09654568_s0 : BrLaw.Evidencia.CursorScan := { curFragsRev := [], charCount := 154, lineCount := 2, prevRefArt := true, prevRefSub := false }
+private theorem salto_art_189f3a1d09654568_p0 : BrLaw.Evidencia.escanearParte BrLaw.Evidencia.cursorScanInicial salto_art_189f3a1d09654568_c0 = some (salto_art_189f3a1d09654568_s0, [(.cabecalho .artigo 200 false, false), (.texto, false)]) := by decide +kernel
+private def salto_art_189f3a1d09654568_s1 : BrLaw.Evidencia.CursorScan := { curFragsRev := [], charCount := 322, lineCount := 4, prevRefArt := true, prevRefSub := true }
+private theorem salto_art_189f3a1d09654568_p1 : BrLaw.Evidencia.escanearParte salto_art_189f3a1d09654568_s0 salto_art_189f3a1d09654568_c1 = some (salto_art_189f3a1d09654568_s1, [(.texto, false), (.texto, false)]) := by decide +kernel
+private def salto_art_189f3a1d09654568_s2 : BrLaw.Evidencia.CursorScan := { curFragsRev := [[Char.ofNat 101, Char.ofNat 115, Char.ofNat 45, Char.ofNat 111, Char.ofNat 100, Char.ofNat 110, Char.ofNat 97, Char.ofNat 103, Char.ofNat 111, Char.ofNat 118, Char.ofNat 101, Char.ofNat 114, Char.ofNat 32, Char.ofNat 44, Char.ofNat 111, Char.ofNat 227, Char.ofNat 231, Char.ofNat 97, Char.ofNat 99, Char.ofNat 105, Char.ofNat 108, Char.ofNat 98, Char.ofNat 117, Char.ofNat 112, Char.ofNat 32, Char.ofNat 97, Char.ofNat 117, Char.ofNat 115, Char.ofNat 32, Char.ofNat 101, Char.ofNat 100, Char.ofNat 32, Char.ofNat 97, Char.ofNat 116, Char.ofNat 97, Char.ofNat 100, Char.ofNat 32, Char.ofNat 97, Char.ofNat 110, Char.ofNat 32, Char.ofNat 114, Char.ofNat 111, Char.ofNat 103, Char.ofNat 105, Char.ofNat 118, Char.ofNat 32, Char.ofNat 109, Char.ofNat 101, Char.ofNat 32, Char.ofNat 97, Char.ofNat 114, Char.ofNat 116, Char.ofNat 110, Char.ofNat 101, Char.ofNat 32, Char.ofNat 105, Char.ofNat 101, Char.ofNat 76, Char.ofNat 32, Char.ofNat 97, Char.ofNat 116, Char.ofNat 115, Char.ofNat 69, Char.ofNat 32, Char.ofNat 45, Char.ofNat 32, Char.ofNat 186, Char.ofNat 54, Char.ofNat 32, Char.ofNat 46, Char.ofNat 116, Char.ofNat 114, Char.ofNat 65, Char.ofNat 32, Char.ofNat 32, Char.ofNat 32, Char.ofNat 32, Char.ofNat 32, Char.ofNat 32, Char.ofNat 32, Char.ofNat 32, Char.ofNat 32, Char.ofNat 32, Char.ofNat 32, Char.ofNat 32, Char.ofNat 32, Char.ofNat 32, Char.ofNat 32]], charCount := 496, lineCount := 5, prevRefArt := false, prevRefSub := false }
+private theorem salto_art_189f3a1d09654568_p2 : BrLaw.Evidencia.escanearParte salto_art_189f3a1d09654568_s1 salto_art_189f3a1d09654568_c2 = some (salto_art_189f3a1d09654568_s2, [(.texto, false)]) := by decide +kernel
+private theorem salto_art_189f3a1d09654568_fim : BrLaw.Evidencia.finalizarScan salto_art_189f3a1d09654568_s2 = some (.cabecalho .artigo 600 false, false) := by decide +kernel
+theorem salto_art_189f3a1d09654568 : BrLaw.Evidencia.SaltoExtraidoConfere salto_art_189f3a1d09654568_evidencia .artigo 200 600 := by
+  have hScan := (BrLaw.Evidencia.escanearPartes_cons_nonempty salto_art_189f3a1d09654568_p0 (by decide) (BrLaw.Evidencia.escanearPartes_cons_nonempty salto_art_189f3a1d09654568_p1 (by decide) (BrLaw.Evidencia.escanearPartes_cons_nonempty salto_art_189f3a1d09654568_p2 (by decide) (BrLaw.Evidencia.escanearPartes_nil_nonempty salto_art_189f3a1d09654568_s2))))
+  exact BrLaw.Evidencia.saltoExtraidoConfere_of_partes
+    (BrLaw.Evidencia.FonteTrecho.partesTexto_of_nonempty rfl rfl hScan.2)
+    hScan.1 salto_art_189f3a1d09654568_fim (by decide +kernel)
+
+-- LO 4819/2015 | nao_verificada | Salto na numeração de artigos: Art. 16 seguido de Art. 18
+def salto_art_81913c829fa3abc1_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "artigo_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-11-24;4819", sourceId := 1897, snapshot := "txt/1897.txt", sha256 := "62acbd763d7a6d027027be954021001f7f8c91273a9bf894f9129d66f2807d8d", trechoExato := "Art. 16 - O plano municipal de gestão integrada de resíduos sólidos", inicio := 19188, fim := 19255, linhaInicio := 287, linhaFim := 287, ponteiroJson := "" }, { papel := "artigo_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2015-11-24;4819", sourceId := 1897, snapshot := "txt/1897.txt", sha256 := "62acbd763d7a6d027027be954021001f7f8c91273a9bf894f9129d66f2807d8d", trechoExato := "Art. 18 - A elaboração dos planos de gerenciamento de residuos", inicio := 25226, fim := 25288, linhaInicio := 377, linhaFim := 377, ponteiroJson := "" }]
+theorem salto_art_81913c829fa3abc1 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_art_81913c829fa3abc1_evidencias ((BrLaw.saltos [100, 200, 300, 500, 600, 700, 1000, 1300, 1400, 1500, 1600, 1800, 2300, 2400, 2500, 2600, 2700, 2800, 2900, 3200, 3300, 3700, 3800, 4400, 4500, 4600, 4700, 5000]).contains (1600, 1800) = true) := by decide +kernel
+
+-- LO 3155/1998 | nao_verificada | Salto na numeração de artigos: Art. 8 seguido de Art. 10
+def salto_art_d13e72b901d31c60_evidencias : List BrLaw.Evidencia.FonteTrecho := [{ papel := "artigo_anterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:1998-06-09;3155", sourceId := 14566, snapshot := "txt/14566.txt", sha256 := "ac640691be9171316f588f1db8e8e38f9094b8bb8de1e591b0c7a1647c72f4dd", trechoExato := "Artigo  8 °  - O Município de Marechal Cândido Rondon,", inicio := 3520, fim := 3574, linhaInicio := 85, linhaFim := 85, ponteiroJson := "" }, { papel := "artigo_posterior", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:1998-06-09;3155", sourceId := 14566, snapshot := "txt/14566.txt", sha256 := "ac640691be9171316f588f1db8e8e38f9094b8bb8de1e591b0c7a1647c72f4dd", trechoExato := "Artigo  10  - As açoes que integrarão a proposta orçamen-", inicio := 5107, fim := 5164, linhaInicio := 124, linhaFim := 124, ponteiroJson := "" }]
+theorem salto_art_d13e72b901d31c60 : BrLaw.Evidencia.RegraSobreDadosExtraidos salto_art_d13e72b901d31c60_evidencias ((BrLaw.saltos [100, 200, 300, 400, 600, 700, 800, 1000, 1100, 1200, 1300, 1400, 1500, 1600, 1700, 1800, 1900, 2000, 2100, 2200, 2300, 2400, 2500, 2600, 2700, 2800, 2900, 3000, 3100, 3200, 3300, 3400, 3500, 3600]).contains (800, 1000) = true) := by decide +kernel
+
+end BrLaw.Achados.Mcr
