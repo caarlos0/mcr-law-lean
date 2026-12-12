@@ -61,6 +61,196 @@ function readSiteAssets() {
 }
 const SITE_ASSETS = readSiteAssets();
 
+const KNOWN_ROUTE_SEGMENTS = new Set([
+  "inicio",
+  "auditoria",
+  "achados",
+  "catalogo",
+]);
+
+function normalizeBasePath(path) {
+  let p = String(path || "/");
+  if (!p.startsWith("/")) p = `/${p}`;
+  p = p.replace(/\/+/g, "/");
+  if (!p.endsWith("/")) p += "/";
+  return p;
+}
+
+function detectBasePath() {
+  if (
+    typeof document !== "undefined" &&
+    document.currentScript &&
+    typeof document.currentScript.src === "string" &&
+    document.currentScript.src
+  ) {
+    try {
+      const origin =
+        typeof location !== "undefined" && location.href
+          ? location.href
+          : "https://example.invalid/";
+      const scriptUrl = new URL(document.currentScript.src, origin);
+      const m = scriptUrl.pathname.match(/^(.*\/)assets\/app\.js$/);
+      if (m) return normalizeBasePath(m[1]);
+    } catch (_err) {
+      // Fall back to location.pathname detection.
+    }
+  }
+  const rawPath =
+    typeof location !== "undefined" && typeof location.pathname === "string"
+      ? location.pathname
+      : "/";
+  const pathname = rawPath.replace(/\/index\.html$/i, "/");
+  const segments = pathname.split("/").filter(Boolean);
+  if (
+    segments.length > 0 &&
+    KNOWN_ROUTE_SEGMENTS.has(segments[segments.length - 1])
+  ) {
+    segments.pop();
+  }
+  return segments.length ? `/${segments.join("/")}/` : "/";
+}
+
+const BASE_PATH = detectBasePath();
+
+function resolveSiteAssetUrl(relUrl) {
+  if (!relUrl || typeof relUrl !== "string") return "";
+  if (/^(?:[a-z][a-z0-9+.-]*:|\/\/|\/)/i.test(relUrl)) return relUrl;
+  return `${BASE_PATH}${relUrl.replace(/^\.\//, "")}`;
+}
+
+function buildRouteUrl(routeName, queryStr = "") {
+  const cleanName = String(routeName || "").replace(/^\/+|\/+$/g, "");
+  const path =
+    !cleanName || cleanName === "inicio"
+      ? BASE_PATH
+      : `${BASE_PATH}${cleanName}`;
+  return queryStr ? `${path}?${queryStr}` : path;
+}
+
+function currentRouteUrl() {
+  const pathname =
+    typeof location !== "undefined" &&
+    typeof location.pathname === "string" &&
+    location.pathname
+      ? location.pathname
+      : BASE_PATH;
+  const search =
+    typeof location !== "undefined" && typeof location.search === "string"
+      ? location.search
+      : "";
+  return `${pathname}${search}`;
+}
+
+function currentFullLocationStr() {
+  const hash =
+    typeof location !== "undefined" && typeof location.hash === "string"
+      ? location.hash
+      : "";
+  return `${currentRouteUrl()}${hash}`;
+}
+
+function replaceRouteUrl(url) {
+  if (
+    typeof history !== "undefined" &&
+    typeof history.replaceState === "function"
+  ) {
+    history.replaceState(null, "", url);
+  }
+}
+
+function extractRouteParts(rawTarget) {
+  const raw = String(rawTarget || "").trim();
+  if (!raw) return null;
+  if (raw.startsWith("#")) {
+    const body = raw.slice(1);
+    const qIdx = body.indexOf("?");
+    const base = (qIdx === -1 ? body : body.slice(0, qIdx)).replace(
+      /^\/+|\/+$/g,
+      "",
+    );
+    const queryStr = qIdx === -1 ? "" : body.slice(qIdx + 1);
+    return {
+      base,
+      queryStr,
+      hasTrailingQuery: qIdx !== -1 && queryStr === "",
+      fromHash: true,
+      hasTrailingSlash: false,
+      hadIndexHtml: false,
+    };
+  }
+  if (/^[a-z][a-z0-9+.-]*:/i.test(raw) || raw.startsWith("//")) {
+    try {
+      const origin =
+        typeof location !== "undefined" && location.origin
+          ? location.origin
+          : "";
+      const parsed = new URL(raw);
+      if (!origin || parsed.origin !== origin) return null;
+      return extractRouteParts(`${parsed.pathname}${parsed.search}`);
+    } catch (_err) {
+      return null;
+    }
+  }
+  const hashIdx = raw.indexOf("#");
+  const withoutHash = hashIdx === -1 ? raw : raw.slice(0, hashIdx);
+  const qIdx = withoutHash.indexOf("?");
+  let pathPart = qIdx === -1 ? withoutHash : withoutHash.slice(0, qIdx);
+  const queryStr = qIdx === -1 ? "" : withoutHash.slice(qIdx + 1);
+  if (pathPart.startsWith("./") || pathPart.startsWith("../")) {
+    const stripped = pathPart.replace(/^(?:\.\.?\/)+/, "");
+    pathPart = `${BASE_PATH}${stripped}`;
+  } else if (pathPart === "." || pathPart === "..") {
+    pathPart = BASE_PATH;
+  } else if (!pathPart.startsWith("/")) {
+    pathPart = `${BASE_PATH}${pathPart}`;
+  }
+  const hadIndexHtml = /\/index\.html$/i.test(pathPart);
+  if (hadIndexHtml) {
+    pathPart = pathPart.replace(/\/index\.html$/i, "/");
+  }
+  const normalizedBase = BASE_PATH;
+  let relPath = "";
+  if (pathPart === normalizedBase.slice(0, -1)) {
+    relPath = "";
+  } else if (pathPart.startsWith(normalizedBase)) {
+    relPath = pathPart.slice(normalizedBase.length);
+  } else if (normalizedBase === "/") {
+    relPath = pathPart.replace(/^\/+/, "");
+  } else {
+    return null;
+  }
+  const hasTrailingSlash = relPath.length > 0 && relPath.endsWith("/");
+  const base = relPath.replace(/^\/+|\/+$/g, "");
+  return {
+    base,
+    queryStr,
+    hasTrailingQuery: qIdx !== -1 && queryStr === "",
+    fromHash: false,
+    hasTrailingSlash,
+    hadIndexHtml,
+  };
+}
+
+function resolveInternalRouteHref(rawHref) {
+  const raw = String(rawHref || "").trim();
+  if (!raw || raw === "#") return null;
+  const parts = extractRouteParts(raw);
+  if (!parts) return null;
+  if (parts.base !== "" && !KNOWN_ROUTE_SEGMENTS.has(parts.base)) {
+    return null;
+  }
+  return buildRouteUrl(parts.base, parts.queryStr);
+}
+
+function isFindingsDeepLinkHref(rawHref) {
+  const parts = extractRouteParts(rawHref);
+  if (!parts) return false;
+  return (
+    (parts.base === "achados" || parts.base === "auditoria") &&
+    parts.queryStr.length > 0
+  );
+}
+
 const { resumo, rows, categories } = DATA;
 const PAGE_SIZE = 25;
 function paginateList(list, pageState, pagerIds) {
@@ -544,7 +734,7 @@ function currentListFilters() {
   };
 }
 
-function buildFindingsHash(opts = {}) {
+function buildFindingsUrl(opts = {}) {
   const params = new URLSearchParams();
   if (opts.lawId > 0) params.set("lei", String(opts.lawId));
   if (opts.sev && validAuditSevs.has(opts.sev)) params.set("sev", opts.sev);
@@ -573,16 +763,15 @@ function buildFindingsHash(opts = {}) {
     params.set("norma", String(opts.normaId));
     if (opts.achadoId) params.set("achado", String(opts.achadoId));
   }
-  const qs = params.toString();
-  return qs ? `#achados?${qs}` : "#achados";
+  return buildRouteUrl("achados", params.toString());
 }
 
 function auditLawHref(lawId) {
-  return buildFindingsHash({ lawId: Number(lawId) || 0 });
+  return buildFindingsUrl({ lawId: Number(lawId) || 0 });
 }
 
 function auditPassageHref(findingId, evIndex) {
-  return buildFindingsHash({
+  return buildFindingsUrl({
     ...currentListFilters(),
     trecho: `${findingId}:${evIndex}`,
     rev: EVIDENCE_FINGERPRINT || "",
@@ -590,7 +779,7 @@ function auditPassageHref(findingId, evIndex) {
 }
 
 function auditNormHref(lawId, findingId = "") {
-  return buildFindingsHash({
+  return buildFindingsUrl({
     ...currentListFilters(),
     normaId: Number(lawId) || 0,
     achadoId: findingId ? String(findingId) : "",
@@ -690,13 +879,11 @@ const CATALOG_SORT_DEFAULTS = new Map([
   ["achados", "desc"],
 ]);
 
-function buildCatalogHash(sort, dir, currentHash = location.hash) {
-  const raw = String(currentHash || "").replace(/^#/, "");
-  const qIdx = raw.indexOf("?");
-  const base = qIdx === -1 ? raw : raw.slice(0, qIdx);
+function buildCatalogUrl(sort, dir, currentTarget = currentRouteUrl()) {
+  const parts = extractRouteParts(currentTarget);
   const params =
-    base === "catalogo" && qIdx !== -1
-      ? new URLSearchParams(raw.slice(qIdx + 1))
+    parts && parts.base === "catalogo" && parts.queryStr
+      ? new URLSearchParams(parts.queryStr)
       : new URLSearchParams();
   if (CATALOG_SORT_DEFAULTS.has(sort)) {
     const resolvedDir =
@@ -707,21 +894,53 @@ function buildCatalogHash(sort, dir, currentHash = location.hash) {
     params.delete("sort");
     params.delete("dir");
   }
-  const qs = params.toString();
-  return qs ? `#catalogo?${qs}` : "#catalogo";
+  return buildRouteUrl("catalogo", params.toString());
 }
 
-function parseHashRoute(hash) {
-  const raw = String(hash || "").replace(/^#/, "");
-  const qIdx = raw.indexOf("?");
-  const base = qIdx === -1 ? raw : raw.slice(0, qIdx);
-  const queryStr = qIdx === -1 ? "" : raw.slice(qIdx + 1);
-  if (base === "" || base === "inicio") return { view: "home" };
+function parseRoute(target) {
+  let parts = null;
+  if (target === undefined) {
+    const rawHash =
+      typeof location !== "undefined" && typeof location.hash === "string"
+        ? location.hash
+        : "";
+    if (rawHash && rawHash.length > 1) {
+      const hashParts = extractRouteParts(rawHash);
+      if (
+        hashParts &&
+        (hashParts.base === "" || KNOWN_ROUTE_SEGMENTS.has(hashParts.base))
+      ) {
+        parts = hashParts;
+      }
+    }
+    if (!parts) {
+      parts = extractRouteParts(currentRouteUrl());
+    }
+  } else {
+    parts = extractRouteParts(target);
+  }
+  if (!parts) {
+    return { view: "home", needsNormalize: false };
+  }
+  const {
+    base,
+    queryStr,
+    hasTrailingQuery,
+    fromHash,
+    hasTrailingSlash,
+    hadIndexHtml,
+  } = parts;
+  if (base === "" || base === "inicio") {
+    return {
+      view: "home",
+      needsNormalize:
+        fromHash || base === "inicio" || hadIndexHtml || hasTrailingQuery,
+    };
+  }
   if (base === "catalogo") {
-    const params =
-      qIdx === -1
-        ? new URLSearchParams()
-        : new URLSearchParams(raw.slice(qIdx + 1));
+    const params = queryStr
+      ? new URLSearchParams(queryStr)
+      : new URLSearchParams();
     const sortParam = (params.get("sort") || "").trim();
     const dirParam = (params.get("dir") || "").trim();
     const sort = CATALOG_SORT_DEFAULTS.has(sortParam) ? sortParam : "";
@@ -730,26 +949,37 @@ function parseHashRoute(hash) {
         ? dirParam
         : CATALOG_SORT_DEFAULTS.get(sort)
       : "";
-    return { view: "catalog", sort, dir };
+    return {
+      view: "catalog",
+      sort,
+      dir,
+      rawQuery: queryStr,
+      needsNormalize: fromHash || hasTrailingSlash || hasTrailingQuery,
+    };
   }
   if (base === "auditoria") {
-    if (!queryStr) {
-      return { view: "audit", hasTrailingQuery: qIdx !== -1 };
+    if (fromHash && queryStr) {
+      return {
+        view: "findings",
+        legacyRedirect: true,
+        ...parseFindingsParams(queryStr),
+      };
     }
     return {
-      view: "findings",
-      legacyRedirect: true,
-      ...parseFindingsParams(queryStr),
+      view: "audit",
+      rawQuery: queryStr,
+      hasTrailingQuery,
+      needsNormalize: fromHash || hasTrailingSlash || hasTrailingQuery,
     };
   }
   if (base === "achados") {
     return {
       view: "findings",
-      legacyRedirect: false,
+      legacyRedirect: fromHash || hasTrailingSlash || hasTrailingQuery,
       ...parseFindingsParams(queryStr),
     };
   }
-  return { view: "home" };
+  return { view: "home", needsNormalize: fromHash };
 }
 
 function esc(s) {
@@ -886,7 +1116,7 @@ function buildStatTiles() {
       ach,
       highCount ? `${highCount} críticos` : "0 críticos",
       highCount ? "neg" : "pos",
-      highCount ? buildFindingsHash({ sev: "high" }) : "",
+      highCount ? buildFindingsUrl({ sev: "high" }) : "",
     ],
   ];
 }
@@ -1701,10 +1931,8 @@ function renderDonutChart(el, config) {
         }
         clearAllDonutTooltips(false);
         pendingFocusFindingsHeading = true;
-        if (location.hash === slice.href) {
-          if (e && typeof e.preventDefault === "function") e.preventDefault();
-          applyHashRoute(slice.href);
-        }
+        if (e && typeof e.preventDefault === "function") e.preventDefault();
+        navigateRoute(slice.href);
       } else {
         dismissedByEscape = false;
         setActive(k, targetEl);
@@ -1838,7 +2066,7 @@ function renderCatChart() {
     label: catLabel(cat),
     value: n,
     color: categoryColor(cat),
-    href: buildFindingsHash({ cat }),
+    href: buildFindingsUrl({ cat }),
     description: catDesc(cat),
   }));
 
@@ -2004,7 +2232,7 @@ function openYearFindings(year, achados) {
   if (achados <= 0) return false;
   hideYearTooltip();
   pendingFocusFindingsHeading = true;
-  navigateHash(buildFindingsHash({ ano: year }));
+  navigateRoute(buildFindingsUrl({ ano: year }));
   return true;
 }
 
@@ -2660,7 +2888,7 @@ function renderLegislatures() {
           validAuditLegs.has(legNum) &&
           rowCountByLeg.get(legNum) === count
         ) {
-          const href = buildFindingsHash({ leg: legNum });
+          const href = buildFindingsUrl({ leg: legNum });
           return `<li class="legislature-bar-item"><a class="legislature-bar-link" href="${esc(href)}">${innerHtml}</a></li>`;
         }
         return `<li class="legislature-bar-item${isUnid ? " is-unidentified" : ""}">${innerHtml}</li>`;
@@ -2731,8 +2959,8 @@ function renderGlossary() {
     .join("")}</dl>`;
 }
 
-function syncFindingsQueryHash() {
-  const hash = String(location.hash || "");
+function syncFindingsQueryUrl() {
+  const current = currentFullLocationStr();
   const hasAnyFilter = !!(
     state.lei > 0 ||
     state.sev ||
@@ -2746,14 +2974,13 @@ function syncFindingsQueryHash() {
   if (
     activeView !== "findings" &&
     !hasAnyFilter &&
-    !hash.startsWith("#achados?") &&
-    !hash.startsWith("#auditoria?")
+    !isFindingsDeepLinkHref(current)
   ) {
     return;
   }
-  const target = buildFindingsHash(currentListFilters());
-  if (hash !== target) {
-    history.replaceState(null, "", target);
+  const target = buildFindingsUrl(currentListFilters());
+  if (current !== target) {
+    replaceRouteUrl(target);
   }
 }
 
@@ -2801,7 +3028,7 @@ function renderFilterBar() {
       else if (k === "lei") state.lei = 0;
       else if (k === "leg") state.leg = 0;
       else state[k] = "";
-      syncFindingsQueryHash();
+      syncFindingsQueryUrl();
       state.page = 1;
       render();
     });
@@ -2815,7 +3042,7 @@ function renderFilterBar() {
     state.ano = 0;
     state.lei = 0;
     state.page = 1;
-    syncFindingsQueryHash();
+    syncFindingsQueryUrl();
     render();
   });
 }
@@ -3023,7 +3250,7 @@ if (auditSevSelect) {
   auditSevSelect.addEventListener("change", (e) => {
     state.sev = e.target.value;
     state.page = 1;
-    syncFindingsQueryHash();
+    syncFindingsQueryUrl();
     render();
   });
 }
@@ -3032,7 +3259,7 @@ if (auditCatSelect) {
   auditCatSelect.addEventListener("change", (e) => {
     state.cat = e.target.value;
     state.page = 1;
-    syncFindingsQueryHash();
+    syncFindingsQueryUrl();
     render();
   });
 }
@@ -3041,7 +3268,7 @@ if (auditLegSelect) {
   auditLegSelect.addEventListener("change", (e) => {
     state.leg = Number(e.target.value) || 0;
     state.page = 1;
-    syncFindingsQueryHash();
+    syncFindingsQueryUrl();
     render();
   });
 }
@@ -3050,7 +3277,7 @@ if (auditTipoSelect) {
   auditTipoSelect.addEventListener("change", (e) => {
     state.tipo = e.target.value;
     state.page = 1;
-    syncFindingsQueryHash();
+    syncFindingsQueryUrl();
     render();
   });
 }
@@ -3059,12 +3286,12 @@ if (auditAnoSelect) {
   auditAnoSelect.addEventListener("change", (e) => {
     state.ano = Number(e.target.value) || 0;
     state.page = 1;
-    syncFindingsQueryHash();
+    syncFindingsQueryUrl();
     render();
   });
 }
 function setFindingsSort(sort, dir) {
-  navigateHash(buildFindingsHash({ ...currentListFilters(), sort, dir }));
+  navigateRoute(buildFindingsUrl({ ...currentListFilters(), sort, dir }));
 }
 const auditSortSelect = document.getElementById("audit-sort");
 if (auditSortSelect) {
@@ -3100,7 +3327,7 @@ const searchInput = document.getElementById("q");
 searchInput.addEventListener("input", (e) => {
   state.q = e.target.value;
   state.page = 1;
-  syncFindingsQueryHash();
+  syncFindingsQueryUrl();
   renderFilterBar();
   renderTable();
 });
@@ -3231,8 +3458,9 @@ function fnv1a32(tok) {
 async function fetchShard(idx) {
   if (shardCache.has(idx)) return shardCache.get(idx);
   const hex = idx.toString(16).padStart(2, "0");
-  const url =
+  const rawUrl =
     typeof SITE_ASSETS.search[hex] === "string" ? SITE_ASSETS.search[hex] : "";
+  const url = resolveSiteAssetUrl(rawUrl);
   if (!url) {
     throw new Error(`Índice de busca indisponível (${hex})`);
   }
@@ -3261,7 +3489,7 @@ function loadCatalog() {
   }
   catalogPromise = (async () => {
     try {
-      const url = SITE_ASSETS.laws;
+      const url = resolveSiteAssetUrl(SITE_ASSETS.laws);
       if (!url) throw new Error("Catálogo indisponível");
       const res = await fetch(url);
       if (!res.ok) throw new Error(res.statusText || `HTTP ${res.status}`);
@@ -3599,15 +3827,13 @@ function onLawLinkClick(e) {
       "";
     if (!fromCatalog && e.currentTarget.id !== "modal-sidebar")
       pendingModalOpener = link;
-    if (
-      !fromCatalog &&
-      (rawHref.startsWith("#achados?") || rawHref.startsWith("#auditoria?"))
-    ) {
-      if (location.hash === rawHref) {
+    if (!fromCatalog && isFindingsDeepLinkHref(rawHref)) {
+      const targetUrl = resolveInternalRouteHref(rawHref);
+      if (targetUrl) {
         e.preventDefault();
-        applyHashRoute(rawHref);
+        navigateRoute(targetUrl);
+        return;
       }
-      return;
     }
     e.preventDefault();
     const id = Number(
@@ -3693,13 +3919,12 @@ findingsListEl.addEventListener("keydown", (e) => {
   e.preventDefault();
   pendingModalOpener = link;
   const rawHref = link.getAttribute("href") || "";
-  if (rawHref.startsWith("#achados?") || rawHref.startsWith("#auditoria?")) {
-    if (location.hash === rawHref) {
-      applyHashRoute(rawHref);
-    } else {
-      location.hash = rawHref;
+  if (isFindingsDeepLinkHref(rawHref)) {
+    const targetUrl = resolveInternalRouteHref(rawHref);
+    if (targetUrl) {
+      navigateRoute(targetUrl);
+      return;
     }
-    return;
   }
   const id = Number(
     (link.dataset && link.dataset.openId) ||
@@ -4572,7 +4797,7 @@ async function openLawModal(id, opts = {}) {
   }
   if (law.f > 0) {
     achadosLink.href = !fromCatalog
-      ? buildFindingsHash({ lawId: law.id, sort: state.sort, dir: state.dir })
+      ? buildFindingsUrl({ lawId: law.id, sort: state.sort, dir: state.dir })
       : auditLawHref(law.id);
     achadosLink.textContent = `Ver achados (${fmt(law.f)})`;
     achadosLink.style.display = "";
@@ -4595,10 +4820,11 @@ async function openLawModal(id, opts = {}) {
   body.innerHTML = renderModalSkeleton("Carregando texto integral...");
   let yearMapPromise = txtCache.get(law.y);
   if (!yearMapPromise) {
-    const txtUrl =
+    const rawTxtUrl =
       typeof SITE_ASSETS.txt[String(law.y)] === "string"
         ? SITE_ASSETS.txt[String(law.y)]
         : "";
+    const txtUrl = resolveSiteAssetUrl(rawTxtUrl);
     if (!txtUrl) {
       body.setAttribute("aria-busy", "false");
       body.textContent = "Não foi possível carregar o texto desta norma.";
@@ -4865,9 +5091,10 @@ function onStatPillClick(e) {
   if (!link || !e.currentTarget.contains(link)) return;
   const href = link.getAttribute("href");
   if (!href) return;
-  if (location.hash === href) {
+  const targetUrl = resolveInternalRouteHref(href);
+  if (targetUrl) {
     e.preventDefault();
-    applyHashRoute(href);
+    navigateRoute(targetUrl);
   }
 }
 
@@ -4928,8 +5155,8 @@ function applyRouteFiltersToState(route) {
   }
 }
 
-function buildCanonicalModalHash(route) {
-  return buildFindingsHash({
+function buildCanonicalModalUrl(route) {
+  return buildFindingsUrl({
     ...routeListFilters(route),
     trecho: route.trechoKey || "",
     rev: route.trechoKey ? EVIDENCE_FINGERPRINT || "" : "",
@@ -4938,21 +5165,29 @@ function buildCanonicalModalHash(route) {
   });
 }
 
-function applyHashRoute(hash = location.hash) {
-  const route = parseHashRoute(hash);
+function applyRoute(target) {
+  const route = parseRoute(target);
+  const currentUrl =
+    target !== undefined ? String(target) : currentFullLocationStr();
   if (route.view === "home") {
+    if (route.needsNormalize) {
+      replaceRouteUrl(buildRouteUrl("inicio"));
+    }
     setView("home");
     return;
   }
   if (route.view === "audit") {
-    if (route.hasQuery) {
-      history.replaceState(null, "", "#auditoria");
+    if (route.needsNormalize) {
+      replaceRouteUrl(buildRouteUrl("auditoria", route.rawQuery || ""));
     }
     setView("audit");
     return;
   }
   if (route.view === "catalog") {
     if (DATA.catalog_count > 0) {
+      if (route.needsNormalize) {
+        replaceRouteUrl(buildRouteUrl("catalogo", route.rawQuery || ""));
+      }
       const sortChanged =
         route.sort !== catState.sort || route.dir !== catState.dir;
       catState.sort = route.sort;
@@ -4973,15 +5208,15 @@ function applyHashRoute(hash = location.hash) {
       }
       return;
     }
-    history.replaceState(null, "", "#auditoria");
+    replaceRouteUrl(buildRouteUrl("auditoria"));
     setView("audit");
     return;
   }
 
-  const cleaned = buildFindingsHash(routeListFilters(route));
+  const cleaned = buildFindingsUrl(routeListFilters(route));
   if (route.trechoStale) {
-    if (String(hash || "") !== cleaned) {
-      history.replaceState(null, "", cleaned);
+    if (currentUrl !== cleaned) {
+      replaceRouteUrl(cleaned);
     }
     applyRouteFiltersToState(route);
     setView("findings");
@@ -4994,9 +5229,9 @@ function applyHashRoute(hash = location.hash) {
   setAuditRouteStatus("");
   if (route.trechoKey) {
     if (route.legacyRedirect) {
-      const canonical = buildCanonicalModalHash(route);
-      if (String(hash || "") !== canonical) {
-        history.replaceState(null, "", canonical);
+      const canonical = buildCanonicalModalUrl(route);
+      if (currentUrl !== canonical) {
+        replaceRouteUrl(canonical);
       }
     }
     const entry = evidenceByKey.get(route.trechoKey);
@@ -5022,9 +5257,9 @@ function applyHashRoute(hash = location.hash) {
   }
   if (route.normaId > 0) {
     if (route.legacyRedirect) {
-      const canonical = buildCanonicalModalHash(route);
-      if (String(hash || "") !== canonical) {
-        history.replaceState(null, "", canonical);
+      const canonical = buildCanonicalModalUrl(route);
+      if (currentUrl !== canonical) {
+        replaceRouteUrl(canonical);
       }
     }
     const hasExplicit = routeHasExplicitFilters(route);
@@ -5059,32 +5294,77 @@ function applyHashRoute(hash = location.hash) {
     routeFiltersMatchState(route) &&
     closeModalForRoute()
   ) {
-    if (
-      (route.hasQuery || route.legacyRedirect) &&
-      String(hash || "") !== cleaned
-    ) {
-      history.replaceState(null, "", cleaned);
+    if ((route.hasQuery || route.legacyRedirect) && currentUrl !== cleaned) {
+      replaceRouteUrl(cleaned);
     }
     return;
   }
-  if (
-    (route.hasQuery || route.legacyRedirect) &&
-    String(hash || "") !== cleaned
-  ) {
-    history.replaceState(null, "", cleaned);
+  if ((route.hasQuery || route.legacyRedirect) && currentUrl !== cleaned) {
+    replaceRouteUrl(cleaned);
   }
   applyRouteFiltersToState(route);
   setView("findings");
   render();
 }
 
-function navigateHash(targetHash) {
-  if (location.hash === targetHash) {
-    applyHashRoute(targetHash);
-  } else {
-    location.hash = targetHash;
+function navigateRoute(targetUrl, { replace = false } = {}) {
+  const hasHash = Boolean(typeof location !== "undefined" && location.hash);
+  if (!hasHash && currentRouteUrl() === targetUrl) {
+    applyRoute(targetUrl);
+    return;
+  }
+  if (typeof history !== "undefined") {
+    if (replace && typeof history.replaceState === "function") {
+      history.replaceState(null, "", targetUrl);
+    } else if (typeof history.pushState === "function") {
+      history.pushState(null, "", targetUrl);
+    } else if (typeof history.replaceState === "function") {
+      history.replaceState(null, "", targetUrl);
+    }
+  }
+  applyRoute(targetUrl);
+}
+
+function isPlainLeftClick(e) {
+  return (
+    !e ||
+    (!e.defaultPrevented &&
+      (typeof e.button !== "number" || e.button === 0) &&
+      !e.metaKey &&
+      !e.ctrlKey &&
+      !e.shiftKey &&
+      !e.altKey)
+  );
+}
+
+function syncStaticNavHrefs() {
+  const staticTargets = [
+    ["tab-home", buildRouteUrl("inicio")],
+    ["tab-audit", buildRouteUrl("auditoria")],
+    ["tab-findings", buildRouteUrl("achados")],
+    ["tab-catalog", buildRouteUrl("catalogo")],
+    ["home-cta-findings", buildRouteUrl("achados")],
+    ["home-cta-catalog", buildRouteUrl("catalogo")],
+    ["home-legislature-audit-link", buildRouteUrl("auditoria")],
+  ];
+  for (const [id, url] of staticTargets) {
+    const el = document.getElementById(id);
+    if (el && typeof el.setAttribute === "function") {
+      el.setAttribute("href", url);
+    }
+  }
+  const pipelineLink = document.getElementById("home-pipeline-audit-link");
+  if (pipelineLink && typeof pipelineLink.getAttribute === "function") {
+    const resolved = resolveInternalRouteHref(
+      pipelineLink.getAttribute("href"),
+    );
+    if (resolved && typeof pipelineLink.setAttribute === "function") {
+      pipelineLink.setAttribute("href", resolved);
+    }
   }
 }
+
+syncStaticNavHrefs();
 
 document.getElementById("tab-findings-count").textContent = fmt(
   DATA.rows.length,
@@ -5096,18 +5376,30 @@ if (DATA.catalog_count > 0) {
   );
   document.getElementById("home-cta-catalog").style.display = "";
 }
-document
-  .getElementById("tab-home")
-  .addEventListener("click", () => navigateHash("#inicio"));
-document
-  .getElementById("tab-audit")
-  .addEventListener("click", () => navigateHash("#auditoria"));
-document
-  .getElementById("tab-findings")
-  .addEventListener("click", () => navigateHash("#achados"));
-document.getElementById("tab-catalog").addEventListener("click", () => {
-  navigateHash(
-    activeView === "catalog" && location.hash ? location.hash : "#catalogo",
+document.getElementById("tab-home").addEventListener("click", (e) => {
+  if (!isPlainLeftClick(e)) return;
+  if (e && typeof e.preventDefault === "function") e.preventDefault();
+  navigateRoute(buildRouteUrl("inicio"));
+});
+document.getElementById("tab-audit").addEventListener("click", (e) => {
+  if (!isPlainLeftClick(e)) return;
+  if (e && typeof e.preventDefault === "function") e.preventDefault();
+  navigateRoute(buildRouteUrl("auditoria"));
+});
+document.getElementById("tab-findings").addEventListener("click", (e) => {
+  if (!isPlainLeftClick(e)) return;
+  if (e && typeof e.preventDefault === "function") e.preventDefault();
+  navigateRoute(buildRouteUrl("achados"));
+});
+document.getElementById("tab-catalog").addEventListener("click", (e) => {
+  if (!isPlainLeftClick(e)) return;
+  if (e && typeof e.preventDefault === "function") e.preventDefault();
+  const cur = currentRouteUrl();
+  const curParts = extractRouteParts(cur);
+  navigateRoute(
+    activeView === "catalog" && curParts && curParts.base === "catalogo"
+      ? buildRouteUrl("catalogo", curParts.queryStr)
+      : buildRouteUrl("catalogo"),
   );
 });
 const homeStatsEl = document.getElementById("home-stats");
@@ -5142,7 +5434,7 @@ if (lawQualidadeEl) {
   });
 }
 function setCatalogSort(sort, dir) {
-  navigateHash(buildCatalogHash(sort, dir));
+  navigateRoute(buildCatalogUrl(sort, dir));
 }
 const lawSortSelect = document.getElementById("law-sort");
 if (lawSortSelect) {
@@ -5196,18 +5488,18 @@ document.getElementById("law-modal").addEventListener("close", () => {
     resetModalFindings();
     const body = document.getElementById("modal-body");
     if (body) body.setAttribute("aria-busy", "false");
-    const hash = String(location.hash || "");
-    const modalPrefix = hash.startsWith("#achados?")
-      ? "#achados?"
-      : hash.startsWith("#auditoria?")
-        ? "#auditoria?"
-        : "";
-    if (modalPrefix) {
-      const params = new URLSearchParams(hash.slice(modalPrefix.length));
+    const current = currentFullLocationStr();
+    const parts = extractRouteParts(current);
+    if (
+      parts &&
+      (parts.base === "achados" || parts.base === "auditoria") &&
+      parts.queryStr
+    ) {
+      const params = new URLSearchParams(parts.queryStr);
       if (params.has("trecho") || params.has("norma") || params.has("achado")) {
-        const cleaned = buildFindingsHash(currentListFilters());
-        if (hash !== cleaned) {
-          history.replaceState(null, "", cleaned);
+        const cleaned = buildFindingsUrl(currentListFilters());
+        if (current !== cleaned) {
+          replaceRouteUrl(cleaned);
         }
       }
     }
@@ -5225,23 +5517,38 @@ document.getElementById("law-modal").addEventListener("click", (e) => {
   if (e.target === e.currentTarget) e.currentTarget.close();
 });
 document.getElementById("modal-achados").addEventListener("click", (e) => {
-  if (
-    e.defaultPrevented ||
-    e.button !== 0 ||
-    e.metaKey ||
-    e.ctrlKey ||
-    e.shiftKey ||
-    e.altKey
-  )
-    return;
+  if (!isPlainLeftClick(e)) return;
   const href = e.currentTarget.getAttribute("href");
   if (!href) return;
+  const targetUrl = resolveInternalRouteHref(href);
+  if (!targetUrl) return;
   const modal = document.getElementById("law-modal");
   if (modal.open) modal.close();
-  if (location.hash === href) {
-    e.preventDefault();
-    applyHashRoute(href);
+  e.preventDefault();
+  navigateRoute(targetUrl);
+});
+document.addEventListener("click", (e) => {
+  if (!isPlainLeftClick(e)) return;
+  const link =
+    e && e.target && typeof e.target.closest === "function"
+      ? e.target.closest("a[href]")
+      : null;
+  if (!link) return;
+  if (
+    typeof link.getAttribute === "function" &&
+    (link.getAttribute("target") === "_blank" ||
+      link.getAttribute("download") !== null)
+  ) {
+    return;
   }
+  const href =
+    typeof link.getAttribute === "function"
+      ? link.getAttribute("href")
+      : link.href;
+  const targetUrl = resolveInternalRouteHref(href);
+  if (!targetUrl) return;
+  if (typeof e.preventDefault === "function") e.preventDefault();
+  navigateRoute(targetUrl);
 });
 function isEditableTarget(el) {
   if (!el) return false;
@@ -5272,5 +5579,6 @@ document.addEventListener("keydown", (e) => {
     }
   }
 });
-window.addEventListener("hashchange", () => applyHashRoute());
-applyHashRoute();
+window.addEventListener("popstate", () => applyRoute());
+window.addEventListener("hashchange", () => applyRoute());
+applyRoute();

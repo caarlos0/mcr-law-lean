@@ -353,6 +353,7 @@ body::before {
   border-radius: var(--radius-pill);
   font-size: 13px;
   font-weight: 500;
+  text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
   transition: var(--transition-control);
@@ -360,6 +361,7 @@ body::before {
 .nav-link:hover {
   background: var(--surface-hover);
   color: var(--text);
+  text-decoration: none;
 }
 .nav-link.active {
   background: var(--accent-soft);

@@ -1765,7 +1765,7 @@ III - terceiro.
             self.assertIn('id="audit-findings-panel"', html)
             self.assertIn("auditLawHref", site["app_js"])
             self.assertIn("parseFindingsParams", site["app_js"])
-            self.assertIn("applyHashRoute", site["app_js"])
+            self.assertIn("applyRoute", site["app_js"])
 
     def test_evidence_spans_hashes_and_catalog_pointers(self) -> None:
         lc_base = NormaMeta(
@@ -2843,8 +2843,8 @@ III - terceiro.
             )
             self.assertIn('<option value="ELO">Emenda à Lei Orgânica (ELO)</option>', html)
             self.assertIn('ELO: "Emenda à Lei Orgânica"', site["app_js"])
-            self.assertIn('class="btn-primary" id="home-cta-findings" href="#achados"', home_html_norm)
-            self.assertIn('class="btn-secondary" id="home-cta-catalog" href="#catalogo"', home_html_norm)
+            self.assertIn('class="btn-primary" id="home-cta-findings" href="./achados"', home_html_norm)
+            self.assertIn('class="btn-secondary" id="home-cta-catalog" href="./catalogo"', home_html_norm)
             self.assertNotIn("BrLaw", home_html)
 
             # Framed legislature ranking panel sits after #home-stats and before explanatory sections
@@ -2893,7 +2893,7 @@ III - terceiro.
             )
             self.assertRegex(
                 pipeline_html_norm,
-                r'<a id="home-pipeline-audit-link" href="#achados">\s*Ver achados na auditoria\s*</a>',
+                r'<a id="home-pipeline-audit-link" href="\./achados">\s*Ver achados na auditoria\s*</a>',
             )
             self.assertNotIn("kernel_verified", pipeline_html)
             self.assertNotIn("verificada pelo Lean", pipeline_html)
@@ -2932,7 +2932,7 @@ III - terceiro.
             self.assertNotIn("Achados por 100 normas", home_html)
             self.assertRegex(
                 home_html_norm,
-                r'id="home-legislature-audit-link" href="#auditoria">\s*Ver detalhes na auditoria\s*</a>',
+                r'id="home-legislature-audit-link" href="\./auditoria">\s*Ver detalhes na auditoria\s*</a>',
             )
             self.assertNotIn("↗", home_html)
             self.assertNotIn("→", home_html)
@@ -2981,8 +2981,8 @@ III - terceiro.
             self.assertNotIn("decide +kernel", foot_html_norm)
 
             # Routing and search/shortcut guards
-            self.assertIn("parseHashRoute", site["app_js"])
-            self.assertIn("navigateHash", site["app_js"])
+            self.assertIn("parseRoute", site["app_js"])
+            self.assertIn("navigateRoute", site["app_js"])
             self.assertIn('base === "inicio"', site["app_js"])
             self.assertIn('base === "achados"', site["app_js"])
             self.assertIn('base === "catalogo"', site["app_js"])
@@ -3098,14 +3098,26 @@ getEl("site-assets").textContent = {json.dumps(site["asset_urls_raw"])};
 
 const winListeners = new Map();
 const docListeners = new Map();
-const locationObj = {{ hash: "" }};
+const locationObj = {{ pathname: "/", search: "", hash: "" }};
+function setLoc(url) {{
+  const s = String(url || "/");
+  const hIdx = s.indexOf("#");
+  const beforeHash = hIdx === -1 ? s : s.slice(0, hIdx);
+  locationObj.hash = hIdx === -1 ? "" : s.slice(hIdx);
+  const qIdx = beforeHash.indexOf("?");
+  locationObj.pathname = (qIdx === -1 ? beforeHash : beforeHash.slice(0, qIdx)) || "/";
+  locationObj.search = qIdx === -1 ? "" : beforeHash.slice(qIdx);
+}}
 const sandbox = {{
   console,
   URLSearchParams,
   setTimeout,
   clearTimeout,
   location: locationObj,
-  history: {{ replaceState(_s, _t, url) {{ locationObj.hash = url; }} }},
+  history: {{
+    replaceState(_s, _t, url) {{ setLoc(url); }},
+    pushState(_s, _t, url) {{ setLoc(url); }},
+  }},
   document: {{
     activeElement: null,
     getElementById: getEl,
@@ -3121,10 +3133,10 @@ const sandbox = {{
     }},
   }},
   fetch: async (url) => {{
-    if (url === {json.dumps(site["asset_urls"]["laws"])}) {{
+    if (url === {json.dumps(site["asset_urls"]["laws"].removeprefix("."))}) {{
       return {{ ok: true, json: async () => JSON.parse({json.dumps(laws_json)}) }};
     }}
-    if (url === {json.dumps(site["asset_urls"]["txt"]["2020"])}) {{
+    if (url === {json.dumps(site["asset_urls"]["txt"]["2020"].removeprefix("."))}) {{
       return {{ ok: true, json: async () => JSON.parse({json.dumps(txt_2020_json)}) }};
     }}
     return {{ ok: false, status: 404, json: async () => ({{}}) }};
@@ -3135,9 +3147,9 @@ const ctx = vm.createContext(sandbox);
 vm.runInContext({json.dumps(site["data_js"])}, ctx);
 vm.runInContext({json.dumps(site["app_js"])}, ctx);
 
-function fireHash(nextHash) {{
-  locationObj.hash = nextHash;
-  for (const fn of winListeners.get("hashchange") || []) fn();
+function firePop(nextUrl) {{
+  setLoc(nextUrl);
+  for (const fn of winListeners.get("popstate") || []) fn();
 }}
 
 // 1. Starts on Início
@@ -3146,7 +3158,7 @@ assert.equal(getEl("view-catalog").style.display, "none");
 assert.equal(getEl("law-modal").open, false);
 
 // 2. Follow catalog link
-fireHash("#catalogo");
+firePop("/catalogo");
 assert.equal(getEl("view-catalog").style.display, "");
 await sandbox.loadCatalog();
 
@@ -3155,19 +3167,19 @@ await sandbox.openLawModal(101, {{ fromCatalog: true }});
 assert.equal(getEl("law-modal").open, true);
 
 // 4. Press browser Back to Início
-fireHash("");
+firePop("/");
 assert.equal(getEl("view-home").style.display, "");
 assert.equal(getEl("view-catalog").style.display, "none");
 assert.equal(getEl("law-modal").open, false);
 
-// 5. Enter sorted catalog, open modal (hash unchanged), Back to Início closes modal
-fireHash("#catalogo?sort=achados&dir=desc");
+// 5. Enter sorted catalog, open modal (URL unchanged), Back to Início closes modal
+firePop("/catalogo?sort=achados&dir=desc");
 assert.equal(getEl("view-catalog").style.display, "");
-assert.equal(locationObj.hash, "#catalogo?sort=achados&dir=desc");
+assert.equal(locationObj.pathname + locationObj.search, "/catalogo?sort=achados&dir=desc");
 await sandbox.openLawModal(101, {{ fromCatalog: true }});
 assert.equal(getEl("law-modal").open, true);
-assert.equal(locationObj.hash, "#catalogo?sort=achados&dir=desc");
-fireHash("#inicio");
+assert.equal(locationObj.pathname + locationObj.search, "/catalogo?sort=achados&dir=desc");
+firePop("/");
 assert.equal(getEl("view-home").style.display, "");
 assert.equal(getEl("law-modal").open, false);
 """,
@@ -3761,6 +3773,20 @@ const customCrypto = {{
   }},
 }};
 
+function setLoc(url) {{
+  const s = String(url || "/");
+  const hIdx = s.indexOf("#");
+  const beforeHash = hIdx === -1 ? s : s.slice(0, hIdx);
+  locationObj.hash = hIdx === -1 ? "" : s.slice(hIdx);
+  const qIdx = beforeHash.indexOf("?");
+  locationObj.pathname = (qIdx === -1 ? beforeHash : beforeHash.slice(0, qIdx)) || "/";
+  locationObj.search = qIdx === -1 ? "" : beforeHash.slice(qIdx);
+}}
+function curUrl() {{
+  return (locationObj.pathname || "/") + (locationObj.search || "") + (locationObj.hash || "");
+}}
+setLoc("/achados");
+
 const sandbox = {{
   console,
   URLSearchParams,
@@ -3769,7 +3795,10 @@ const sandbox = {{
   setTimeout,
   clearTimeout,
   location: locationObj,
-  history: {{ replaceState(_s, _t, url) {{ locationObj.hash = url; }} }},
+  history: {{
+    replaceState(_s, _t, url) {{ setLoc(url); }},
+    pushState(_s, _t, url) {{ setLoc(url); }},
+  }},
   document: doc,
   window: {{
     matchMedia(q) {{
@@ -3782,10 +3811,10 @@ const sandbox = {{
   }},
   fetch: async (url) => {{
     fetchLog.push(url);
-    if (url === {json.dumps(site["asset_urls"]["laws"])}) {{
+    if (url === {json.dumps(site["asset_urls"]["laws"].removeprefix("."))}) {{
       return {{ ok: true, json: async () => JSON.parse({json.dumps(laws_json)}) }};
     }}
-    if (url === {json.dumps(site["asset_urls"]["txt"]["2020"])}) {{
+    if (url === {json.dumps(site["asset_urls"]["txt"]["2020"].removeprefix("."))}) {{
       if (delay2020Gate) {{
         const gate = delay2020Gate;
         delay2020Gate = null;
@@ -3793,10 +3822,10 @@ const sandbox = {{
       }}
       return {{ ok: true, json: async () => JSON.parse({json.dumps(txt_2020_json)}) }};
     }}
-    if (url === {json.dumps(site["asset_urls"]["txt"]["2021"])}) {{
+    if (url === {json.dumps(site["asset_urls"]["txt"]["2021"].removeprefix("."))}) {{
       return {{ ok: true, json: async () => JSON.parse({json.dumps(txt_2021_json)}) }};
     }}
-    if (url === {json.dumps(site["asset_urls"]["txt"]["2022"])}) {{
+    if (url === {json.dumps(site["asset_urls"]["txt"]["2022"].removeprefix("."))}) {{
       if (failNext2022) {{
         failNext2022 = false;
         return {{ ok: false, status: 503, json: async () => ({{}}) }};
@@ -3811,9 +3840,14 @@ const ctx = vm.createContext(sandbox);
 vm.runInContext({json.dumps(site["data_js"])}, ctx);
 vm.runInContext({json.dumps(site["app_js"])}, ctx);
 
-function fireHash(nextHash) {{
-  locationObj.hash = nextHash;
-  for (const fn of winListeners.get("hashchange") || []) fn();
+function fireRoute(nextUrl) {{
+  if (String(nextUrl || "").startsWith("#")) {{
+    locationObj.hash = nextUrl;
+    for (const fn of winListeners.get("hashchange") || []) fn();
+  }} else {{
+    setLoc(nextUrl);
+    for (const fn of winListeners.get("popstate") || []) fn();
+  }}
 }}
 
 // 1. Achados table renders semantic <tr> rows with modal links (no inline 'Ver trecho na norma' in the list)
@@ -3883,59 +3917,59 @@ const secondMark = marks.find(m => (m.getAttribute("data-evidence-keys") || "").
 assert.equal(doc.activeElement, secondMark);
 
 // 3. Cross-law passage route while a law modal is ALREADY open and new digest is pending:
-// queued close event from outgoing modal must not cancel the new request or rewrite the new hash.
+// queued close event from outgoing modal must not cancel the new request or rewrite the new URL.
 let releaseRouteDigest;
 delayDigestGate = new Promise(r => {{ releaseRouteDigest = r; }});
-const passageHash = `#achados?trecho=MCR-00001:3&rev={fp}`;
-fireHash(passageHash);
+const passageUrl = `/achados?trecho=MCR-00001:3&rev={fp}`;
+fireRoute(passageUrl);
 // Let the queued close event from the outgoing modal fire while the new digest is still pending
 await new Promise(r => setTimeout(r, 20));
 assert.equal(getEl("law-modal").open, true);
-assert.equal(locationObj.hash, passageHash, "queued close must not rewrite the new passage URL");
+assert.equal(curUrl(), passageUrl, "queued close must not rewrite the new passage URL");
 releaseRouteDigest();
 await new Promise(r => setTimeout(r, 25));
 assert.equal(getEl("law-modal").open, true);
-assert.equal(locationObj.hash, passageHash);
+assert.equal(curUrl(), passageUrl);
 assert.equal(body.textContent, {json.dumps(text_102)});
 const crossMarks = body.children.filter(c => c.nodeType === 1 && c.tagName === "MARK");
 assert.equal(crossMarks.length, 1);
 assert.equal(crossMarks[0].textContent, "<img src=x onerror=alert(1)> texto alvo.");
 assert.equal(crossMarks[0].getAttribute("data-evidence-keys"), "MCR-00001:3");
 assert.ok(crossMarks[0].classList.contains("is-selected"));
-// Close modal manually -> queued close cleans hash back to #achados
+// Close modal manually -> queued close cleans URL back to /achados
 getEl("law-modal").close();
 await new Promise(r => setTimeout(r, 15));
 assert.equal(getEl("law-modal").open, false);
-assert.equal(locationObj.hash, "#achados");
+assert.equal(curUrl(), "/achados");
 
 // Opening from a closed modal restores focus to the opener on close
 const opener = makeNode("A", "fake-opener");
 doc.activeElement = opener;
-fireHash(passageHash);
+fireRoute(passageUrl);
 await new Promise(r => setTimeout(r, 25));
 assert.equal(getEl("law-modal").open, true);
 getEl("law-modal").close();
 await new Promise(r => setTimeout(r, 15));
 assert.equal(getEl("law-modal").open, false);
-assert.equal(locationObj.hash, "#achados");
+assert.equal(curUrl(), "/achados");
 assert.equal(opener.focusCalls, 1);
 
-// 4. Stale route fingerprint (including legacy #auditoria?...): no fetch, cleans hash to #achados, sets status
+// 4. Stale route fingerprint (including legacy #auditoria?...): no fetch, cleans URL to /achados, sets status
 const fetchesBeforeStale = fetchLog.length;
-fireHash("#auditoria?trecho=MCR-00001:3&rev=deadbeef0000");
+fireRoute("#auditoria?trecho=MCR-00001:3&rev=deadbeef0000");
 await new Promise(r => setTimeout(r, 15));
 assert.equal(getEl("law-modal").open, false);
 assert.equal(fetchLog.length, fetchesBeforeStale);
-assert.equal(locationObj.hash, "#achados");
+assert.equal(curUrl(), "/achados");
 assert.equal(getEl("audit-route-status").hidden, false);
 assert.match(getEl("audit-route-status").textContent, /não corresponde/i);
 
-// 5. Legacy ?lei= filter semantics stay intact, redirect to #achados?lei=101, and do not open modal
-fireHash("#auditoria?lei=101");
+// 5. Legacy ?lei= filter semantics stay intact, redirect to /achados?lei=101, and do not open modal
+fireRoute("#auditoria?lei=101");
 assert.equal(getEl("law-modal").open, false);
 assert.equal(vm.runInContext("activeView", ctx), "findings");
 assert.equal(vm.runInContext("state.lei", ctx), 101);
-assert.equal(locationObj.hash, "#achados?lei=101");
+assert.equal(curUrl(), "/achados?lei=101");
 
 // 6. Failed shard fetch is not cached as empty map; retry succeeds, then stale SHA-256 falls back to plain text + status
 await sandbox.openLawModal(103, {{ fromCatalog: false, evidenceKey: "MCR-00003:0" }});
@@ -3969,38 +4003,38 @@ await pClosing;
 assert.equal(getEl("law-modal").open, false);
 assert.equal(getEl("modal-findings").hidden, true);
 
-// 9. Achados compact row links: native modal hash links (no target="_blank"), finding-only button fallback for uncataloged rows, zero arrows
-fireHash("#achados");
+// 9. Achados compact row links: native modal path links (no target="_blank"), finding-only button fallback for uncataloged rows, zero arrows
+fireRoute("/achados");
 const cardsHtml = getEl("tbody").innerHTML;
 assert.doesNotMatch(cardsHtml, /[↗→]/);
-// Metadata-only cataloged finding (11401): native hash href, no target=_blank
+// Metadata-only cataloged finding (11401): native path href, no target=_blank
 assert.match(
   cardsHtml,
-  /<a class="finding-row-link finding-norm num" href="#achados\\?norma=11401&amp;achado=MCR-00060" data-open-id="11401" data-finding-id="MCR-00060" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11401"/
+  /<a class="finding-row-link finding-norm num" href="\\/achados\\?norma=11401&amp;achado=MCR-00060" data-open-id="11401" data-finding-id="MCR-00060" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11401"/
 );
 // Cross-law finding with cataloged origin (101)
 assert.match(
   cardsHtml,
-  /<a class="finding-row-link finding-norm num" href="#achados\\?norma=101&amp;achado=MCR-00061" data-open-id="101" data-finding-id="MCR-00061" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101"/
+  /<a class="finding-row-link finding-norm num" href="\\/achados\\?norma=101&amp;achado=MCR-00061" data-open-id="101" data-finding-id="MCR-00061" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101"/
 );
 // Same label but distinct catalog IDs (origin 11401)
 assert.match(
   cardsHtml,
-  /<a class="finding-row-link finding-norm num" href="#achados\\?norma=11401&amp;achado=MCR-00062" data-open-id="11401" data-finding-id="MCR-00062" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11401"/
+  /<a class="finding-row-link finding-norm num" href="\\/achados\\?norma=11401&amp;achado=MCR-00062" data-open-id="11401" data-finding-id="MCR-00062" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11401"/
 );
 // Cataloged origin with external/plain targets still opens origin modal from row
 assert.match(
   cardsHtml,
-  /<a class="finding-row-link finding-norm num" href="#achados\\?norma=101&amp;achado=MCR-00063" data-open-id="101" data-finding-id="MCR-00063" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101"/
+  /<a class="finding-row-link finding-norm num" href="\\/achados\\?norma=101&amp;achado=MCR-00063" data-open-id="101" data-finding-id="MCR-00063" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101"/
 );
 assert.match(
   cardsHtml,
-  /<a class="finding-row-link finding-norm num" href="#achados\\?norma=101&amp;achado=MCR-00064" data-open-id="101" data-finding-id="MCR-00064" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101"/
+  /<a class="finding-row-link finding-norm num" href="\\/achados\\?norma=101&amp;achado=MCR-00064" data-open-id="101" data-finding-id="MCR-00064" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101"/
 );
 // Exact-URL fallback resolves origin (11401) modal link
 assert.match(
   cardsHtml,
-  /<a class="finding-row-link finding-norm num" href="#achados\\?norma=11401&amp;achado=MCR-00065" data-open-id="11401" data-finding-id="MCR-00065" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11401"/
+  /<a class="finding-row-link finding-norm num" href="\\/achados\\?norma=11401&amp;achado=MCR-00065" data-open-id="11401" data-finding-id="MCR-00065" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11401"/
 );
 // Ambiguous URN and shared catalog URL (no resolved catalog law ID) render a finding-only fallback button
 assert.match(
@@ -4008,11 +4042,11 @@ assert.match(
   /<button type="button" class="finding-row-link finding-norm num" data-finding-only="MCR-00066" data-row-index="\\d+"/
 );
 
-// 10. Plain click, in-place open preserving filters/page & #tbody, user close stripping norma/achado, Back, same-hash reopen, modified clicks, cold load, invalid IDs
-fireHash("#achados?sev=high&q=5585");
+// 10. Plain click, in-place open preserving filters/page & #tbody, user close stripping norma/achado, Back, same-URL reopen, modified clicks, cold load, invalid IDs
+fireRoute("/achados?sev=high&q=5585");
 vm.runInContext('state.page = 2;', ctx);
 const tbodyEl = getEl("tbody");
-const normHref = "#achados?sev=high&q=5585&norma=11401&achado=MCR-00060";
+const normHref = "/achados?sev=high&q=5585&norma=11401&achado=MCR-00060";
 const mockNormLink = makeNode("A", "norm-link-11401");
 mockNormLink.dataset = {{ openId: "11401", findingId: "MCR-00060", saplUrl: "https://example.org/norma/11401" }};
 mockNormLink.textContent = "LO 5585/2025";
@@ -4037,15 +4071,13 @@ function dispatchCardClick(overrides = {{}}) {{
   return ev;
 }}
 
-// Plain click with different hash lets native hash href navigate (defaultPrevented === false)
-const plainEv = dispatchCardClick();
-assert.equal(plainEv.defaultPrevented, false);
-
-// Browser navigates to hash in-place: #tbody must NOT be rewritten, filters/page preserved, modal opens for 11401
+// Plain click intercepts SPA path navigation in-place: #tbody must NOT be rewritten, filters/page preserved, modal opens for 11401
 const writesBeforeInPlace = tbodyEl.innerHTMLWrites;
 const htmlBeforeInPlace = tbodyEl.innerHTML;
-fireHash(normHref);
+const plainEv = dispatchCardClick();
+assert.equal(plainEv.defaultPrevented, true);
 await new Promise(r => setTimeout(r, 20));
+assert.equal(curUrl(), normHref);
 assert.equal(tbodyEl.innerHTMLWrites, writesBeforeInPlace, "in-place open must not replace #tbody");
 assert.equal(tbodyEl.innerHTML, htmlBeforeInPlace);
 assert.equal(vm.runInContext("state.sev", ctx), "high");
@@ -4056,23 +4088,23 @@ assert.match(getEl("modal-title").textContent, /LO 5585\\/2025/);
 assert.equal(getEl("modal-sapl").href, "https://example.org/norma/11401");
 assert.match(body.textContent, /Texto não extraído/);
 
-// User close strips norma/achado preserving underlying findings facets (#achados?sev=high&q=5585) and restores focus
+// User close strips norma/achado preserving underlying findings facets (/achados?sev=high&q=5585) and restores focus
 getEl("law-modal").close();
 await new Promise(r => setTimeout(r, 20));
 assert.equal(getEl("law-modal").open, false);
-assert.equal(locationObj.hash, "#achados?sev=high&q=5585");
+assert.equal(curUrl(), "/achados?sev=high&q=5585");
 assert.equal(vm.runInContext("state.page", ctx), 2);
 assert.equal(mockNormLink.focusCalls, 1);
 
-// Same-hash plain click intercepts to reopen; modified/middle clicks always keep native href semantics
+// Same-URL plain click intercepts to reopen; modified/middle clicks always keep native href semantics
 doc.activeElement = mockNormLink;
-locationObj.hash = normHref;
+setLoc(normHref);
 assert.equal(dispatchCardClick({{ metaKey: true }}).defaultPrevented, false);
 assert.equal(dispatchCardClick({{ ctrlKey: true }}).defaultPrevented, false);
 assert.equal(dispatchCardClick({{ button: 1 }}).defaultPrevented, false);
 assert.equal(getEl("law-modal").open, false);
-const sameHashEv = dispatchCardClick();
-assert.equal(sameHashEv.defaultPrevented, true);
+const sameUrlEv = dispatchCardClick();
+assert.equal(sameUrlEv.defaultPrevented, true);
 await new Promise(r => setTimeout(r, 20));
 assert.equal(getEl("law-modal").open, true);
 
@@ -4080,10 +4112,10 @@ assert.equal(getEl("law-modal").open, true);
 const writesBeforeBack = tbodyEl.innerHTMLWrites;
 const htmlBeforeBack = tbodyEl.innerHTML;
 const focusBeforeBack = mockNormLink.focusCalls;
-fireHash("#achados?sev=high&q=5585");
+fireRoute("/achados?sev=high&q=5585");
 await new Promise(r => setTimeout(r, 20));
 assert.equal(getEl("law-modal").open, false);
-assert.equal(locationObj.hash, "#achados?sev=high&q=5585");
+assert.equal(curUrl(), "/achados?sev=high&q=5585");
 assert.equal(vm.runInContext("pendingRouteCloses", ctx), 0);
 assert.equal(vm.runInContext("state.sev", ctx), "high");
 assert.equal(vm.runInContext("state.q", ctx), "5585");
@@ -4092,34 +4124,34 @@ assert.equal(tbodyEl.innerHTMLWrites, writesBeforeBack, "Back to unchanged findi
 assert.equal(tbodyEl.innerHTML, htmlBeforeBack, "Back to unchanged findings facets must keep card DOM intact");
 assert.equal(mockNormLink.focusCalls, focusBeforeBack + 1, "Back dismissal must return focus to opener");
 
-// Cold load from #inicio via legacy #auditoria?... enters #achados first, normalizes hash, and opens cataloged metadata-only target modal (11402)
-fireHash("#inicio");
+// Cold load from / via legacy #auditoria?... enters /achados first, normalizes URL, and opens cataloged metadata-only target modal (11402)
+fireRoute("/");
 assert.equal(vm.runInContext("activeView", ctx), "home");
-fireHash("#auditoria?sev=high&norma=11402&achado=MCR-00061");
+fireRoute("#auditoria?sev=high&norma=11402&achado=MCR-00061");
 await new Promise(r => setTimeout(r, 20));
 assert.equal(vm.runInContext("activeView", ctx), "findings");
-assert.equal(locationObj.hash, "#achados?sev=high&norma=11402&achado=MCR-00061");
+assert.equal(curUrl(), "/achados?sev=high&norma=11402&achado=MCR-00061");
 assert.equal(vm.runInContext("state.sev", ctx), "high");
 assert.equal(getEl("law-modal").open, true);
 assert.match(getEl("modal-title").textContent, /LO 5586\\/2025/);
 getEl("law-modal").close();
 await new Promise(r => setTimeout(r, 20));
-assert.equal(locationObj.hash, "#achados?sev=high");
+assert.equal(curUrl(), "/achados?sev=high");
 
 // Invalid norma IDs are rejected without opening modal or fetching
 const fetchesBeforeInvalid = fetchLog.length;
-for (const badHash of [
-  "#achados?norma=0",
-  "#achados?norma=-1",
-  "#achados?norma=abc",
-  "#achados?norma=999999",
-  "#achados?norma=9007199254740992",
+for (const badUrl of [
+  "/achados?norma=0",
+  "/achados?norma=-1",
+  "/achados?norma=abc",
+  "/achados?norma=999999",
+  "/achados?norma=9007199254740992",
 ]) {{
-  fireHash(badHash);
+  fireRoute(badUrl);
   await new Promise(r => setTimeout(r, 10));
-  assert.equal(getEl("law-modal").open, false, `bad hash must not open modal: ${{badHash}}`);
-  assert.equal(fetchLog.length, fetchesBeforeInvalid, `bad hash must not fetch: ${{badHash}}`);
-  assert.equal(locationObj.hash, "#achados");
+  assert.equal(getEl("law-modal").open, false, `bad url must not open modal: ${{badUrl}}`);
+  assert.equal(fetchLog.length, fetchesBeforeInvalid, `bad url must not fetch: ${{badUrl}}`);
+  assert.equal(curUrl(), "/achados");
 }}
 """,
                 encoding="utf-8",
@@ -4523,14 +4555,26 @@ function runDashboard(payloadObj) {{
 
   const winListeners = new Map();
   const docListeners = new Map();
-  const locationObj = {{ hash: "#auditoria" }};
+  const locationObj = {{ pathname: "/auditoria", search: "", hash: "" }};
+  function setLoc(url) {{
+    const s = String(url || "/");
+    const hIdx = s.indexOf("#");
+    const beforeHash = hIdx === -1 ? s : s.slice(0, hIdx);
+    locationObj.hash = hIdx === -1 ? "" : s.slice(hIdx);
+    const qIdx = beforeHash.indexOf("?");
+    locationObj.pathname = (qIdx === -1 ? beforeHash : beforeHash.slice(0, qIdx)) || "/";
+    locationObj.search = qIdx === -1 ? "" : beforeHash.slice(qIdx);
+  }}
   const sandbox = {{
     console,
     URLSearchParams,
     setTimeout,
     clearTimeout,
     location: locationObj,
-    history: {{ replaceState(_s, _t, url) {{ locationObj.hash = url; }} }},
+    history: {{
+      replaceState(_s, _t, url) {{ setLoc(url); }},
+      pushState(_s, _t, url) {{ setLoc(url); }},
+    }},
     document: {{
       activeElement: null,
       getElementById: getEl,
@@ -4604,18 +4648,17 @@ const plain = v => JSON.parse(JSON.stringify(v));
   // Clicking catalog-only year (2019) shows tooltip without navigating
   groups[0].dispatchEvent("click");
   assert.equal(getAno(), 0);
-  assert.equal(sandbox.location.hash, "#auditoria");
+  assert.equal(sandbox.location.pathname + sandbox.location.search, "/auditoria");
   assert.equal(getEl("year-tooltip").hidden, false);
   assert.match(getEl("year-tooltip").innerHTML, /2019/);
 
-  // Clicking year with findings (2020) navigates to #achados?ano=2020 (charts stay unfiltered on Auditoria)
+  // Clicking year with findings (2020) navigates to /achados?ano=2020 (charts stay unfiltered on Auditoria)
   groups[1].dispatchEvent("click");
-  assert.equal(sandbox.location.hash, "#achados?ano=2020");
+  assert.equal(sandbox.location.pathname + sandbox.location.search, "/achados?ano=2020");
   assert.equal(sandbox.buildYearTimelineData().years.length, 4);
 
   // Return to Auditoria to test hover/Escape and keyboard navigation
-  sandbox.location.hash = "#auditoria";
-  sandbox.applyHashRoute("#auditoria");
+  sandbox.navigateRoute("/auditoria");
   groups = svg.querySelectorAll(".year-group");
   assert.equal(groups[1].classList.contains("is-selected"), false);
   assert.equal(groups[0].classList.contains("is-dimmed"), false);
@@ -4638,28 +4681,25 @@ const plain = v => JSON.parse(JSON.stringify(v));
   groups[0].dispatchEvent("keydown", {{ key: "ArrowRight", preventDefault() {{}} }});
   assert.equal(sandbox.document.activeElement.dataset.ano, "2020");
 
-  // Pressing Enter on 2020 navigates to #achados?ano=2020
+  // Pressing Enter on 2020 navigates to /achados?ano=2020
   groups[1].dispatchEvent("keydown", {{ key: "Enter", preventDefault() {{}} }});
-  assert.equal(sandbox.location.hash, "#achados?ano=2020");
+  assert.equal(sandbox.location.pathname + sandbox.location.search, "/achados?ano=2020");
 
-  // Pressing Space on 2022 navigates to #achados?ano=2022
-  sandbox.location.hash = "#auditoria";
-  sandbox.applyHashRoute("#auditoria");
+  // Pressing Space on 2022 navigates to /achados?ano=2022
+  sandbox.navigateRoute("/auditoria");
   groups = svg.querySelectorAll(".year-group");
   groups[3].dispatchEvent("keydown", {{ key: " ", preventDefault() {{}} }});
-  assert.equal(sandbox.location.hash, "#achados?ano=2022");
+  assert.equal(sandbox.location.pathname + sandbox.location.search, "/achados?ano=2022");
 
-  // Touchstart -> click on a year with findings navigates to #achados?ano=2020
-  sandbox.location.hash = "#auditoria";
-  sandbox.applyHashRoute("#auditoria");
+  // Touchstart -> click on a year with findings navigates to /achados?ano=2020
+  sandbox.navigateRoute("/auditoria");
   groups = svg.querySelectorAll(".year-group");
   groups[1].dispatchEvent("touchstart");
   groups[1].dispatchEvent("click");
-  assert.equal(sandbox.location.hash, "#achados?ano=2020");
+  assert.equal(sandbox.location.pathname + sandbox.location.search, "/achados?ano=2020");
 
   // Resize preserves focused year on the replacement group so next arrow key keeps navigating years
-  sandbox.location.hash = "#auditoria";
-  sandbox.applyHashRoute("#auditoria");
+  sandbox.navigateRoute("/auditoria");
   groups = svg.querySelectorAll(".year-group");
   groups[2].focus();
   const oldFocused = sandbox.document.activeElement;
@@ -5377,7 +5417,7 @@ const plain = v => JSON.parse(JSON.stringify(v));
             generate_site(res_dir, no_cat_html, data_dir=root / "missing-data")
             self.assertRegex(
                 _normalize_html_ws(no_cat_html.read_text(encoding="utf-8")),
-                r'<a id="home-pipeline-audit-link" href="#achados\?categoria=data_impossivel&amp;tipo=LO&amp;ano=1989">\s*Ver achados na auditoria\s*</a>',
+                r'<a id="home-pipeline-audit-link" href="\./achados\?categoria=data_impossivel&amp;tipo=LO&amp;ano=1989">\s*Ver achados na auditoria\s*</a>',
             )
 
             out_html = docs_dir / "index.html"
@@ -5391,8 +5431,8 @@ const plain = v => JSON.parse(JSON.stringify(v));
             )
             self.assertIsNotNone(link_match)
             scoped_href = link_match.group(1)
-            self.assertEqual(scoped_href, "#achados?lei=12952&amp;categoria=data_impossivel")
-            scoped_hash = html_unescape(scoped_href)
+            self.assertEqual(scoped_href, "./achados?lei=12952&amp;categoria=data_impossivel")
+            scoped_url = html_unescape(scoped_href).removeprefix(".")
 
             data_js = site["data_js"]
             js_code = site["app_js"]
@@ -5455,7 +5495,16 @@ for (const id of ["law-modal"]) getEl(id, "DIALOG");
 
 const winListeners = new Map();
 const docListeners = new Map();
-const loc = {{ hash: "#achados" }};
+const loc = {{ pathname: "/achados", search: "", hash: "" }};
+function setLoc(u) {{
+  const s = String(u || "/");
+  const hIdx = s.indexOf("#");
+  const beforeHash = hIdx === -1 ? s : s.slice(0, hIdx);
+  loc.hash = hIdx === -1 ? "" : s.slice(hIdx);
+  const qIdx = beforeHash.indexOf("?");
+  loc.pathname = (qIdx === -1 ? beforeHash : beforeHash.slice(0, qIdx)) || "/";
+  loc.search = qIdx === -1 ? "" : beforeHash.slice(qIdx);
+}}
 const sandbox = {{
   console,
   URLSearchParams,
@@ -5475,8 +5524,8 @@ const sandbox = {{
   requestAnimationFrame: fn => fn(0),
   location: loc,
   history: {{
-    replaceState(_s, _t, u) {{ if (typeof u === "string" && u.startsWith("#")) loc.hash = u; }},
-    pushState(_s, _t, u) {{ if (typeof u === "string" && u.startsWith("#")) loc.hash = u; }},
+    replaceState(_s, _t, u) {{ setLoc(u); }},
+    pushState(_s, _t, u) {{ setLoc(u); }},
   }},
   window: {{
     addEventListener(type, fn) {{
@@ -5515,14 +5564,14 @@ assert.equal(getEl("match-count").textContent, "0 / 2");
 assert.doesNotMatch(getEl("tbody").innerHTML, /31\\/11\\/1989/);
 
 // 2. Return to Home
-loc.hash = "#inicio";
-sandbox.window.dispatchEvent("hashchange");
+setLoc("/");
+sandbox.window.dispatchEvent("popstate");
 assert.equal(getEl("view-home").style.display, "");
 assert.equal(getEl("view-findings").style.display, "none");
 
 // 3. Follow the pipeline example's scoped Findings link
-loc.hash = {json.dumps(scoped_hash)};
-sandbox.window.dispatchEvent("hashchange");
+setLoc({json.dumps(scoped_url)});
+sandbox.window.dispatchEvent("popstate");
 assert.equal(getEl("view-findings").style.display, "");
 assert.equal(getEl("view-audit").style.display, "none");
 assert.equal(qEl.value, "");
@@ -5720,7 +5769,18 @@ function runApp(opts = {{}}) {{
 
   const winListeners = new Map();
   const docListeners = new Map();
-  const locationObj = {{ hash: opts.hash ?? "#inicio" }};
+  const locationObj = {{ pathname: "/", search: "", hash: "" }};
+  function setLoc(url) {{
+    const s = String(url || "/");
+    const hIdx = s.indexOf("#");
+    const beforeHash = hIdx === -1 ? s : s.slice(0, hIdx);
+    locationObj.hash = hIdx === -1 ? "" : s.slice(hIdx);
+    const qIdx = beforeHash.indexOf("?");
+    locationObj.pathname = (qIdx === -1 ? beforeHash : beforeHash.slice(0, qIdx)) || "/";
+    locationObj.search = qIdx === -1 ? "" : beforeHash.slice(qIdx);
+  }}
+  if (opts.url) setLoc(opts.url);
+  else if (opts.hash) locationObj.hash = opts.hash;
   const timers = [];
 
   let nowMs = 1000;
@@ -5757,7 +5817,10 @@ function runApp(opts = {{}}) {{
       disconnect() {{ this.observed = []; }}
     }},
     location: locationObj,
-    history: {{ replaceState(_s, _t, url) {{ locationObj.hash = url; }} }},
+    history: {{
+      replaceState(_s, _t, url) {{ setLoc(url); }},
+      pushState(_s, _t, url) {{ setLoc(url); }},
+    }},
     document: {{
       activeElement: null,
       getElementById: getEl,
@@ -5838,7 +5901,8 @@ function runApp(opts = {{}}) {{
 }}
 // 3. Achados dropdown filters, pagination (25/page), chips, clear-all, deep links, and search isolation
 {{
-  const app = runApp({{ hash: "#achados" }});
+  const app = runApp({{ url: "/achados" }});
+  const curUrl = () => app.sandbox.location.pathname + app.sandbox.location.search + app.sandbox.location.hash;
   const catSel = app.getEl("audit-cat");
   const tipoSel = app.getEl("audit-tipo");
   const anoSel = app.getEl("audit-ano");
@@ -5860,25 +5924,25 @@ function runApp(opts = {{}}) {{
   assert.equal(app.getEl("page-info").textContent, "Página 1 / 5");
   assert.equal(app.getEl("prev-btn").disabled, true);
   assert.equal(app.getEl("next-btn").disabled, false);
-  assert.equal(app.sandbox.location.hash, "#achados");
+  assert.equal(curUrl(), "/achados");
 
-  // Advance to page 2 (105 rows -> 5 pages at 25/page) without changing hash
+  // Advance to page 2 (105 rows -> 5 pages at 25/page) without changing URL
   app.getEl("next-btn").dispatchEvent("click");
   assert.equal(app.evalExpr("state.page"), 2);
   assert.deepEqual(renderedFindingIds(), allAuditIds.slice(25, 50));
   assert.equal(app.getEl("page-info").textContent, "Página 2 / 5");
   assert.equal(app.getEl("prev-btn").disabled, false);
   assert.equal(app.getEl("next-btn").disabled, false);
-  assert.equal(app.sandbox.location.hash, "#achados");
+  assert.equal(curUrl(), "/achados");
 
-  // Previous button returns to page 1 without changing hash
+  // Previous button returns to page 1 without changing URL
   app.getEl("prev-btn").dispatchEvent("click");
   assert.equal(app.evalExpr("state.page"), 1);
   assert.deepEqual(renderedFindingIds(), allAuditIds.slice(0, 25));
   assert.equal(app.getEl("page-info").textContent, "Página 1 / 5");
   assert.equal(app.getEl("prev-btn").disabled, true);
   assert.equal(app.getEl("next-btn").disabled, false);
-  assert.equal(app.sandbox.location.hash, "#achados");
+  assert.equal(curUrl(), "/achados");
 
   // Advance to last partial page (page 5 -> 5 rows)
   for (let p = 1; p < 5; p++) app.getEl("next-btn").dispatchEvent("click");
@@ -5887,7 +5951,7 @@ function runApp(opts = {{}}) {{
   assert.equal(app.getEl("page-info").textContent, "Página 5 / 5");
   assert.equal(app.getEl("prev-btn").disabled, false);
   assert.equal(app.getEl("next-btn").disabled, true);
-  assert.equal(app.sandbox.location.hash, "#achados");
+  assert.equal(curUrl(), "/achados");
 
   // From page 2, applying a filter with >25 remaining matches (53 LO rows -> 3 pages) resets page to 1
   app.evalExpr("state.page = 2; renderTable();");
@@ -5940,36 +6004,36 @@ function runApp(opts = {{}}) {{
   assert.equal(tipoSel.value, "");
   assert.equal(anoSel.value, "0");
 
-  // Legacy #auditoria?... deep-link canonicalization to #achados?... & query parsing
+  // Legacy #auditoria?... deep-link canonicalization to /achados?... & query parsing
   app.sandbox.location.hash = "#auditoria?categoria=lacuna_numeracao&tipo=LC&ano=2021";
   app.sandbox.window.dispatchEvent("hashchange");
   assert.equal(app.evalExpr("activeView"), "findings");
   assert.equal(app.evalExpr("state.cat"), "lacuna_numeracao");
   assert.equal(app.evalExpr("state.tipo"), "LC");
   assert.equal(app.evalExpr("state.ano"), 2021);
-  assert.equal(app.sandbox.location.hash, "#achados?cat=lacuna_numeracao&tipo=LC&ano=2021");
+  assert.equal(curUrl(), "/achados?cat=lacuna_numeracao&tipo=LC&ano=2021");
 
-  // Invalid query params canonicalize cleanly to #achados
+  // Invalid query params canonicalize cleanly to /achados
   app.sandbox.location.hash = "#auditoria?categoria=nao_existe&ano=abc";
   app.sandbox.window.dispatchEvent("hashchange");
   assert.equal(app.evalExpr("activeView"), "findings");
   assert.equal(app.evalExpr("state.cat"), "");
   assert.equal(app.evalExpr("state.ano"), 0);
-  assert.equal(app.sandbox.location.hash, "#achados");
+  assert.equal(curUrl(), "/achados");
 
   // Law-scoped deep link preserves ?lei= when changing Achados dropdowns and restores on reload
-  app.sandbox.location.hash = "#achados?lei=1001";
-  app.sandbox.window.dispatchEvent("hashchange");
+  app.sandbox.navigateRoute("/achados?lei=1001");
   assert.equal(app.evalExpr("state.lei"), 1001);
   catSel.value = "lacuna_numeracao";
   catSel.dispatchEvent("change", {{ target: catSel }});
   tipoSel.value = "LO";
   tipoSel.dispatchEvent("change", {{ target: tipoSel }});
   assert.equal(app.evalExpr("state.lei"), 1001);
-  const scopedHash = app.sandbox.location.hash;
-  assert.equal(scopedHash, "#achados?lei=1001&cat=lacuna_numeracao&tipo=LO");
+  const scopedUrl = curUrl();
+  assert.equal(scopedUrl, "/achados?lei=1001&cat=lacuna_numeracao&tipo=LO");
 
-  const reloaded = runApp({{ hash: scopedHash }});
+  const reloaded = runApp({{ url: scopedUrl }});
+  const reloadedUrl = () => reloaded.sandbox.location.pathname + reloaded.sandbox.location.search + reloaded.sandbox.location.hash;
   assert.equal(reloaded.evalExpr("state.lei"), 1001);
   assert.equal(reloaded.evalExpr("state.cat"), "lacuna_numeracao");
   assert.equal(reloaded.evalExpr("state.tipo"), "LO");
@@ -5980,9 +6044,9 @@ function runApp(opts = {{}}) {{
   assert.ok(leiClearBtn);
   leiClearBtn.dispatchEvent("click");
   assert.equal(reloaded.evalExpr("state.lei"), 0);
-  assert.equal(reloaded.sandbox.location.hash, "#achados?cat=lacuna_numeracao&tipo=LO");
+  assert.equal(reloadedUrl(), "/achados?cat=lacuna_numeracao&tipo=LO");
   reloaded.getEl("clear-all").dispatchEvent("click");
-  assert.equal(reloaded.sandbox.location.hash, "#achados");
+  assert.equal(reloadedUrl(), "/achados");
 
   // Isolation between Achados #q and Catálogo #law-q
   app.getEl("q").value = "audit-only";
@@ -5998,14 +6062,14 @@ function runApp(opts = {{}}) {{
   const fetchMock = url => new Promise((resolve, reject) => {{
     pendingFetches.push({{ url, resolve, reject }});
   }});
-  const app = runApp({{ hash: "#catalogo", fetch: fetchMock }});
+  const app = runApp({{ url: "/catalogo", fetch: fetchMock }});
 
   // Initial load shows 5-column skeleton and aria-busy="true"
   assert.equal(app.getEl("catalog-results").getAttribute("aria-busy"), "true");
   assert.match(app.getEl("law-tbody").innerHTML, /skeleton-row/);
 
   // Resolve laws.json
-  assert.equal(pendingFetches[0].url, fakeAssets.laws);
+  assert.equal(pendingFetches[0].url, fakeAssets.laws.replace(/^\\./, ""));
   pendingFetches[0].resolve({{
     ok: true,
     json: async () => ([
@@ -6080,10 +6144,11 @@ function runApp(opts = {{}}) {{
     u: `https://example.org/${{idx + 1}}`,
   }}));
   const fetchMock = async url => {{
-    if (url === fakeAssets.laws) return {{ ok: true, json: async () => laws55 }};
+    if (url === fakeAssets.laws.replace(/^\\./, "")) return {{ ok: true, json: async () => laws55 }};
     throw new Error(`unexpected fetch: ${{url}}`);
   }};
-  const app = runApp({{ hash: "#catalogo", fetch: fetchMock }});
+  const app = runApp({{ url: "/catalogo", fetch: fetchMock }});
+  const curUrl = () => app.sandbox.location.pathname + app.sandbox.location.search + app.sandbox.location.hash;
   await new Promise(r => setImmediate(r));
 
   const renderedLawIds = () =>
@@ -6100,34 +6165,34 @@ function runApp(opts = {{}}) {{
   assert.equal(app.getEl("law-page-info").textContent, "Página 1 / 3");
   assert.equal(app.getEl("law-prev-btn").disabled, true);
   assert.equal(app.getEl("law-next-btn").disabled, false);
-  assert.equal(app.sandbox.location.hash, "#catalogo");
+  assert.equal(curUrl(), "/catalogo");
 
-  // Page 2 of 3 (25 rows: IDs 26..50), hash unchanged
+  // Page 2 of 3 (25 rows: IDs 26..50), URL unchanged
   app.getEl("law-next-btn").dispatchEvent("click");
   assert.equal(app.evalExpr("catState.page"), 2);
   assert.deepEqual(renderedLawIds(), rangeIds(26, 50));
   assert.equal(app.getEl("law-page-info").textContent, "Página 2 / 3");
   assert.equal(app.getEl("law-prev-btn").disabled, false);
   assert.equal(app.getEl("law-next-btn").disabled, false);
-  assert.equal(app.sandbox.location.hash, "#catalogo");
+  assert.equal(curUrl(), "/catalogo");
 
-  // Page 3 of 3 (last partial page -> 5 rows: IDs 51..55), hash unchanged
+  // Page 3 of 3 (last partial page -> 5 rows: IDs 51..55), URL unchanged
   app.getEl("law-next-btn").dispatchEvent("click");
   assert.equal(app.evalExpr("catState.page"), 3);
   assert.deepEqual(renderedLawIds(), rangeIds(51, 55));
   assert.equal(app.getEl("law-page-info").textContent, "Página 3 / 3");
   assert.equal(app.getEl("law-prev-btn").disabled, false);
   assert.equal(app.getEl("law-next-btn").disabled, true);
-  assert.equal(app.sandbox.location.hash, "#catalogo");
+  assert.equal(curUrl(), "/catalogo");
 
-  // Previous button returns to page 2 (IDs 26..50) without changing hash
+  // Previous button returns to page 2 (IDs 26..50) without changing URL
   app.getEl("law-prev-btn").dispatchEvent("click");
   assert.equal(app.evalExpr("catState.page"), 2);
   assert.deepEqual(renderedLawIds(), rangeIds(26, 50));
   assert.equal(app.getEl("law-page-info").textContent, "Página 2 / 3");
   assert.equal(app.getEl("law-prev-btn").disabled, false);
   assert.equal(app.getEl("law-next-btn").disabled, false);
-  assert.equal(app.sandbox.location.hash, "#catalogo");
+  assert.equal(curUrl(), "/catalogo");
 
   // Filter from page 2 with >25 remaining matches (35 LO laws -> 2 pages) resets to page 1
   const lawTipo = app.getEl("law-tipo");
@@ -6138,7 +6203,7 @@ function runApp(opts = {{}}) {{
   assert.equal(app.getEl("law-page-info").textContent, "Página 1 / 2");
   assert.equal(app.getEl("law-prev-btn").disabled, true);
   assert.equal(app.getEl("law-next-btn").disabled, false);
-  assert.equal(app.sandbox.location.hash, "#catalogo");
+  assert.equal(curUrl(), "/catalogo");
 
   // Empty page renders 0 rows, Página 1 / 1, and disables both buttons
   const lawStatus = app.getEl("law-status");
@@ -6329,7 +6394,18 @@ function runApp(opts = {{}}) {{
   }}
 
   getEl("site-assets").textContent = assetUrlsRaw;
-  const locationObj = {{ hash: opts.hash ?? "#catalogo" }};
+  const locationObj = {{ pathname: "/catalogo", search: "", hash: "" }};
+  function setLoc(url) {{
+    const s = String(url || "/");
+    const hIdx = s.indexOf("#");
+    const beforeHash = hIdx === -1 ? s : s.slice(0, hIdx);
+    locationObj.hash = hIdx === -1 ? "" : s.slice(hIdx);
+    const qIdx = beforeHash.indexOf("?");
+    locationObj.pathname = (qIdx === -1 ? beforeHash : beforeHash.slice(0, qIdx)) || "/";
+    locationObj.search = qIdx === -1 ? "" : beforeHash.slice(qIdx);
+  }}
+  if (opts.url) setLoc(opts.url);
+  else if (opts.hash) locationObj.hash = opts.hash;
 
   const sandbox = {{
     console,
@@ -6347,7 +6423,10 @@ function runApp(opts = {{}}) {{
     requestAnimationFrame(fn) {{ return 1; }},
     cancelAnimationFrame() {{}},
     location: locationObj,
-    history: {{ replaceState(_s, _t, url) {{ locationObj.hash = url; }} }},
+    history: {{
+      replaceState(_s, _t, url) {{ setLoc(url); }},
+      pushState(_s, _t, url) {{ setLoc(url); }},
+    }},
     document: {{
       activeElement: null,
       documentElement: makeEl("html"),
@@ -6371,8 +6450,11 @@ function runApp(opts = {{}}) {{
   vm.runInContext(dataSrc, ctx);
   vm.runInContext(scriptSrc, ctx);
 
-  function fireHashChange() {{
-    for (const fn of winListeners.get("hashchange") || []) fn();
+  function firePopState() {{
+    for (const fn of winListeners.get("popstate") || []) fn();
+  }}
+  function curUrl() {{
+    return (locationObj.pathname || "/") + (locationObj.search || "") + (locationObj.hash || "");
   }}
   function renderedIds() {{
     return Array.from(
@@ -6395,7 +6477,9 @@ function runApp(opts = {{}}) {{
     sandbox,
     getEl,
     timers,
-    fireHashChange,
+    setLoc,
+    curUrl,
+    firePopState,
     renderedIds,
     allSortedIds,
     getViewEnterCount: () => viewEnterCount,
@@ -6407,9 +6491,9 @@ function runApp(opts = {{}}) {{
 {{
   let lawsFetchCount = 0;
   const app = runApp({{
-    hash: "#catalogo",
+    url: "/catalogo",
     fetch: async url => {{
-      if (url === assetUrls.laws) {{
+      if (url === assetUrls.laws.replace(/^\\./, "")) {{
         lawsFetchCount++;
         return {{ ok: true, json: async () => structuredClone(fixtureLaws) }};
       }}
@@ -6428,8 +6512,7 @@ function runApp(opts = {{}}) {{
 
   // Clicking Achados header sorts globally, no re-fetch, no view-enter replay
   app.getEl("cat-sort-achados").dispatchEvent("click");
-  assert.equal(app.sandbox.location.hash, "#catalogo?sort=achados&dir=desc");
-  app.fireHashChange();
+  assert.equal(app.curUrl(), "/catalogo?sort=achados&dir=desc");
   assert.equal(app.evalExpr("catState.page"), 1);
   assert.equal(lawsFetchCount, 1);
   assert.equal(app.getViewEnterCount(), 1);
@@ -6442,16 +6525,14 @@ function runApp(opts = {{}}) {{
 
   // Clicking active Achados header toggles to ascending (ties STILL id ascending!)
   app.getEl("cat-sort-achados").dispatchEvent("click");
-  assert.equal(app.sandbox.location.hash, "#catalogo?sort=achados&dir=asc");
-  app.fireHashChange();
+  assert.equal(app.curUrl(), "/catalogo?sort=achados&dir=asc");
   assert.equal(app.getEl("law-sort").value, "achados:asc");
   assert.equal(app.getEl("cat-th-achados").getAttribute("aria-sort"), "ascending");
   assert.deepEqual(app.allSortedIds(), [8, 15, 22, 5, 25, 11, 30, 10, 20, 4, 18, 12]);
 
   // Clicking Data defaults to desc; missing/non-ISO dates (8, 25, 30) placed LAST in id-asc order
   app.getEl("cat-sort-data").dispatchEvent("click");
-  assert.equal(app.sandbox.location.hash, "#catalogo?sort=data&dir=desc");
-  app.fireHashChange();
+  assert.equal(app.curUrl(), "/catalogo?sort=data&dir=desc");
   assert.equal(app.getEl("law-sort").value, "data:desc");
   assert.equal(app.getEl("cat-th-data").getAttribute("aria-sort"), "descending");
   assert.equal(app.getEl("cat-th-achados").getAttribute("aria-sort"), "none");
@@ -6460,16 +6541,14 @@ function runApp(opts = {{}}) {{
 
   // Clicking Data again toggles to asc; missing/non-ISO dates STILL LAST in id-asc order
   app.getEl("cat-sort-data").dispatchEvent("click");
-  assert.equal(app.sandbox.location.hash, "#catalogo?sort=data&dir=asc");
-  app.fireHashChange();
+  assert.equal(app.curUrl(), "/catalogo?sort=data&dir=asc");
   assert.equal(app.getEl("law-sort").value, "data:asc");
   assert.equal(app.getEl("cat-th-data").getAttribute("aria-sort"), "ascending");
   assert.deepEqual(app.allSortedIds(), [18, 15, 10, 20, 5, 22, 4, 12, 11, 8, 25, 30]);
 
   // Clicking Norma defaults to asc: ELO < LC < LO < LOM, numeric n (2 < 10), year (2020 < 2021), tie id asc
   app.getEl("cat-sort-norma").dispatchEvent("click");
-  assert.equal(app.sandbox.location.hash, "#catalogo?sort=norma&dir=asc");
-  app.fireHashChange();
+  assert.equal(app.curUrl(), "/catalogo?sort=norma&dir=asc");
   assert.equal(app.getEl("law-sort").value, "norma:asc");
   assert.equal(app.getEl("cat-th-norma").getAttribute("aria-sort"), "ascending");
   // ELO 1/2023(4); LC 3/2019(8), 15/2022(30), 100/2024(25); LO 2/2022(5,22), 10/2020(15), 10/2021(10,20), 50/2025(11), 51/2024(12); LOM 0/1990(18)
@@ -6477,8 +6556,7 @@ function runApp(opts = {{}}) {{
 
   // Clicking Norma again toggles to desc; ties (5,22) and (10,20) remain id asc!
   app.getEl("cat-sort-norma").dispatchEvent("click");
-  assert.equal(app.sandbox.location.hash, "#catalogo?sort=norma&dir=desc");
-  app.fireHashChange();
+  assert.equal(app.curUrl(), "/catalogo?sort=norma&dir=desc");
   assert.equal(app.getEl("law-sort").value, "norma:desc");
   assert.equal(app.getEl("cat-th-norma").getAttribute("aria-sort"), "descending");
   assert.deepEqual(app.allSortedIds(), [18, 12, 11, 10, 20, 15, 5, 22, 25, 30, 8, 4]);
@@ -6487,15 +6565,13 @@ function runApp(opts = {{}}) {{
   const sortSel = app.getEl("law-sort");
   sortSel.value = "data:desc";
   sortSel.dispatchEvent("change", {{ target: sortSel }});
-  assert.equal(app.sandbox.location.hash, "#catalogo?sort=data&dir=desc");
-  app.fireHashChange();
+  assert.equal(app.curUrl(), "/catalogo?sort=data&dir=desc");
   assert.equal(app.getEl("cat-th-data").getAttribute("aria-sort"), "descending");
   assert.equal(app.renderedIds()[0], 11);
 
   sortSel.value = "";
   sortSel.dispatchEvent("change", {{ target: sortSel }});
-  assert.equal(app.sandbox.location.hash, "#catalogo");
-  app.fireHashChange();
+  assert.equal(app.curUrl(), "/catalogo");
   assert.equal(app.getEl("cat-th-data").getAttribute("aria-sort"), "none");
   assert.deepEqual(app.allSortedIds(), originalOrder);
 
@@ -6522,9 +6598,9 @@ function runApp(opts = {{}}) {{
   const laws27 = [...fillerLaws, ...fixtureLaws];
   let lawsFetchCount = 0;
   const app = runApp({{
-    hash: "#catalogo",
+    url: "/catalogo",
     fetch: async url => {{
-      if (url === assetUrls.laws) {{
+      if (url === assetUrls.laws.replace(/^\\./, "")) {{
         lawsFetchCount++;
         return {{ ok: true, json: async () => structuredClone(laws27) }};
       }}
@@ -6537,20 +6613,19 @@ function runApp(opts = {{}}) {{
   assert.equal(app.evalExpr("catState.page"), 2);
   assert.deepEqual(app.renderedIds(), [11, 12]);
   app.getEl("cat-sort-achados").dispatchEvent("click");
-  assert.equal(app.sandbox.location.hash, "#catalogo?sort=achados&dir=desc");
-  app.fireHashChange();
+  assert.equal(app.curUrl(), "/catalogo?sort=achados&dir=desc");
   assert.equal(app.evalExpr("catState.page"), 1);
   assert.equal(app.renderedIds()[0], 12);
   assert.equal(lawsFetchCount, 1);
   assert.equal(app.getViewEnterCount(), 1);
 
-  // Re-clicking active Catálogo tab on page 2 preserves hash, sort controls, page, and rows
+  // Re-clicking active Catálogo tab on page 2 preserves URL, sort controls, page, and rows
   app.getEl("law-next-btn").dispatchEvent("click");
   assert.equal(app.evalExpr("catState.page"), 2);
   const page2Ids = app.renderedIds();
   assert.equal(page2Ids.length, 2);
   app.getEl("tab-catalog").dispatchEvent("click");
-  assert.equal(app.sandbox.location.hash, "#catalogo?sort=achados&dir=desc");
+  assert.equal(app.curUrl(), "/catalogo?sort=achados&dir=desc");
   assert.equal(app.evalExpr("catState.page"), 2);
   assert.equal(app.getEl("law-sort").value, "achados:desc");
   assert.equal(app.getEl("cat-th-achados").getAttribute("aria-sort"), "descending");
@@ -6558,13 +6633,13 @@ function runApp(opts = {{}}) {{
   assert.equal(app.getViewEnterCount(), 1);
 }}
 
-// 2. Pre-fetch hash sync, Back/Forward, bad key/dir handling, and unrelated param preservation
+// 2. Pre-fetch URL sync, Back/Forward, bad key/dir handling, and unrelated param preservation
 {{
   let resolveLaws;
   const app = runApp({{
-    hash: "#catalogo?foo=bar&sort=achados&dir=desc",
+    url: "/catalogo?foo=bar&sort=achados&dir=desc",
     fetch: url => {{
-      if (url === assetUrls.laws) {{
+      if (url === assetUrls.laws.replace(/^\\./, "")) {{
         return new Promise(r => {{ resolveLaws = r; }});
       }}
       throw new Error(`unexpected fetch: ${{url}}`);
@@ -6582,34 +6657,32 @@ function runApp(opts = {{}}) {{
 
   // Changing sort preserves unrelated params (foo=bar)
   app.getEl("cat-sort-norma").dispatchEvent("click");
-  assert.equal(app.sandbox.location.hash, "#catalogo?foo=bar&sort=norma&dir=asc");
-  app.fireHashChange();
+  assert.equal(app.curUrl(), "/catalogo?foo=bar&sort=norma&dir=asc");
   assert.equal(app.renderedIds()[0], 4);
 
   // Clearing sort removes only sort & dir, keeping foo=bar
   const sortSel = app.getEl("law-sort");
   sortSel.value = "";
   sortSel.dispatchEvent("change", {{ target: sortSel }});
-  assert.equal(app.sandbox.location.hash, "#catalogo?foo=bar");
-  app.fireHashChange();
+  assert.equal(app.curUrl(), "/catalogo?foo=bar");
   assert.deepEqual(app.allSortedIds(), originalOrder);
 
   // Invalid sort key falls back to source order; valid key with missing/bad dir uses default
-  app.sandbox.location.hash = "#catalogo?sort=bogus&dir=asc";
-  app.fireHashChange();
+  app.setLoc("/catalogo?sort=bogus&dir=asc");
+  app.firePopState();
   assert.equal(app.evalExpr("catState.sort"), "");
   assert.equal(app.getEl("law-sort").value, "");
   assert.deepEqual(app.allSortedIds(), originalOrder);
 
-  app.sandbox.location.hash = "#catalogo?sort=data";
-  app.fireHashChange();
+  app.setLoc("/catalogo?sort=data");
+  app.firePopState();
   assert.equal(app.evalExpr("catState.sort"), "data");
   assert.equal(app.evalExpr("catState.dir"), "desc");
   assert.equal(app.getEl("law-sort").value, "data:desc");
   assert.equal(app.renderedIds()[0], 11);
 
-  app.sandbox.location.hash = "#catalogo?sort=norma&dir=invalid";
-  app.fireHashChange();
+  app.setLoc("/catalogo?sort=norma&dir=invalid");
+  app.firePopState();
   assert.equal(app.evalExpr("catState.sort"), "norma");
   assert.equal(app.evalExpr("catState.dir"), "asc");
   assert.equal(app.getEl("law-sort").value, "norma:asc");
@@ -6621,13 +6694,13 @@ function runApp(opts = {{}}) {{
   let resolveShard;
   let lawsFetchCount = 0;
   const app = runApp({{
-    hash: "#catalogo",
+    url: "/catalogo",
     fetch: url => {{
-      if (url === assetUrls.laws) {{
+      if (url === assetUrls.laws.replace(/^\\./, "")) {{
         lawsFetchCount++;
         return Promise.resolve({{ ok: true, json: async () => structuredClone(fixtureLaws) }});
       }}
-      if (url.startsWith("./search/")) {{
+      if (url.startsWith("/search/")) {{
         return new Promise(r => {{ resolveShard = r; }});
       }}
       throw new Error(`unexpected fetch: ${{url}}`);
@@ -6647,7 +6720,6 @@ function runApp(opts = {{}}) {{
 
   // Change sort while full-text shard is in flight -> no new laws.json fetch
   app.getEl("cat-sort-achados").dispatchEvent("click");
-  app.fireHashChange();
   assert.equal(lawsFetchCount, 1);
   assert.equal(app.evalExpr("catState.ftBusy"), true);
 
@@ -6663,9 +6735,9 @@ function runApp(opts = {{}}) {{
 {{
   let attempt = 0;
   const app = runApp({{
-    hash: "#catalogo?sort=achados&dir=desc",
+    url: "/catalogo?sort=achados&dir=desc",
     fetch: async url => {{
-      if (url === assetUrls.laws) {{
+      if (url === assetUrls.laws.replace(/^\\./, "")) {{
         attempt++;
         if (attempt === 1) throw new Error("network down");
         return {{ ok: true, json: async () => structuredClone(fixtureLaws) }};
@@ -6684,7 +6756,7 @@ function runApp(opts = {{}}) {{
   app.getEl("tab-catalog").dispatchEvent("click");
   await new Promise(r => setImmediate(r));
   assert.equal(attempt, 2);
-  assert.equal(app.sandbox.location.hash, "#catalogo?sort=achados&dir=desc");
+  assert.equal(app.curUrl(), "/catalogo?sort=achados&dir=desc");
   assert.equal(app.getEl("law-sort").value, "achados:desc");
   assert.equal(app.getEl("cat-th-achados").getAttribute("aria-sort"), "descending");
   assert.equal(app.renderedIds()[0], 12);
@@ -6935,14 +7007,22 @@ function getEl(id) {{
 
 getEl("site-assets").textContent = {json.dumps(site["asset_urls_raw"])};
 
-const locationObj = {{ hash: "#achados" }};
+const locationObj = {{ pathname: "/achados", search: "", hash: "" }};
 const sandbox = {{
   console,
   URLSearchParams,
   setTimeout,
   clearTimeout,
   location: locationObj,
-  history: {{ replaceState(_s, _t, url) {{ locationObj.hash = url; }} }},
+  history: {{
+    replaceState(_s, _t, url) {{
+      const s = String(url || "/");
+      const qIdx = s.indexOf("?");
+      locationObj.pathname = (qIdx === -1 ? s : s.slice(0, qIdx)) || "/";
+      locationObj.search = qIdx === -1 ? "" : s.slice(qIdx);
+      locationObj.hash = "";
+    }},
+  }},
   document: {{
     activeElement: null,
     getElementById: getEl,
@@ -6954,10 +7034,10 @@ const sandbox = {{
     getSelection() {{ return ""; }},
   }},
   fetch: async (url) => {{
-    if (url === {json.dumps(site["asset_urls"]["laws"])}) {{
+    if (url === {json.dumps(site["asset_urls"]["laws"].removeprefix("."))}) {{
       return {{ ok: true, json: async () => JSON.parse({json.dumps(laws_json)}) }};
     }}
-    if (url === {json.dumps(site["asset_urls"]["txt"]["2020"])}) {{
+    if (url === {json.dumps(site["asset_urls"]["txt"]["2020"].removeprefix("."))}) {{
       return {{ ok: true, json: async () => JSON.parse({json.dumps(txt_2020_json)}) }};
     }}
     return {{ ok: false, status: 404, json: async () => ({{}}) }};
@@ -6968,12 +7048,12 @@ const ctx = vm.createContext(sandbox);
 vm.runInContext({json.dumps(site["data_js"])}, ctx);
 vm.runInContext({json.dumps(site["app_js"])}, ctx);
 
-// 1. Audit table row has no → and uses a modal hash link in the Norma cell for cataloged origin
+// 1. Audit table row has no → and uses a modal path link in the Norma cell for cataloged origin
 const auditHtml = getEl("tbody").innerHTML;
 assert.doesNotMatch(auditHtml, /→/);
 assert.match(
   auditHtml,
-  /<tr class="finding-row"[^>]*data-open-id="101" data-finding-id="MCR-00001" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101">[\s\S]*?<a class="finding-row-link finding-norm num" href="#achados\\?norma=101&amp;achado=MCR-00001" data-open-id="101" data-finding-id="MCR-00001" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101" title="LO 100\\/2020" aria-label="LO 100\\/2020 \\(MCR-00001\\)">LO 100\\/2020<\\/a>/
+  /<tr class="finding-row"[^>]*data-open-id="101" data-finding-id="MCR-00001" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101">[\\s\\S]*?<a class="finding-row-link finding-norm num" href="\\/achados\\?norma=101&amp;achado=MCR-00001" data-open-id="101" data-finding-id="MCR-00001" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101" title="LO 100\\/2020" aria-label="LO 100\\/2020 \\(MCR-00001\\)">LO 100\\/2020<\\/a>/
 );
 
 // 2. Catálogo renders NORMA anchor with catalog-law-link class
@@ -10116,7 +10196,18 @@ function runApp(opts = {{}}) {{
 
   const winListeners = new Map();
   const docListeners = new Map();
-  const locationObj = {{ hash: opts.hash ?? "#inicio" }};
+  const locationObj = {{ pathname: "/", search: "", hash: "" }};
+  function setLoc(url) {{
+    const s = String(url || "/");
+    const hIdx = s.indexOf("#");
+    const beforeHash = hIdx === -1 ? s : s.slice(0, hIdx);
+    locationObj.hash = hIdx === -1 ? "" : s.slice(hIdx);
+    const qIdx = beforeHash.indexOf("?");
+    locationObj.pathname = (qIdx === -1 ? beforeHash : beforeHash.slice(0, qIdx)) || "/";
+    locationObj.search = qIdx === -1 ? "" : beforeHash.slice(qIdx);
+  }}
+  if (opts.url) setLoc(opts.url);
+  else if (opts.hash) locationObj.hash = opts.hash;
   const sandbox = {{
     console,
     URLSearchParams,
@@ -10127,7 +10218,10 @@ function runApp(opts = {{}}) {{
     requestAnimationFrame() {{ return 1; }},
     cancelAnimationFrame() {{}},
     location: locationObj,
-    history: {{ replaceState(_s, _t, url) {{ locationObj.hash = url; }} }},
+    history: {{
+      replaceState(_s, _t, url) {{ setLoc(url); }},
+      pushState(_s, _t, url) {{ setLoc(url); }},
+    }},
     fetch: opts.fetch || (async () => ({{ ok: false, status: 404, text: async () => "", json: async () => [] }})),
     document: {{
       activeElement: null,
@@ -10175,11 +10269,11 @@ function runApp(opts = {{}}) {{
     "proposições verificadas pelo Lean",
     "dados extraídos",
   ];
-  const app = runApp({{ hash: "#inicio" }});
+  const app = runApp({{ url: "/" }});
   const homeHtml = app.getEl("home-stats").innerHTML;
   assert.equal([...homeHtml.matchAll(/class="stat"/g)].length, 4);
   assert.match(homeHtml, /<span class="delta neu">SAPL<\\/span>/);
-  assert.match(homeHtml, /<a class="delta neg delta-link" href="#achados\\?sev=high"[^>]*>36 críticos<\\/a>/);
+  assert.match(homeHtml, /<a class="delta neg delta-link" href="\\/achados\\?sev=high"[^>]*>36 críticos<\\/a>/);
   assert.doesNotMatch(homeHtml, /[↗→]/);
   for (const s of droppedSubtitles) {{
     assert.equal(homeHtml.includes(s), false, `home-stats must not render ${{s}}`);
@@ -10209,9 +10303,10 @@ function runApp(opts = {{}}) {{
   }}
 }}
 
-// 2. Severity dropdown options, card severity labels, page-2 reset, hash creation from bare #achados, and facet composition
+// 2. Severity dropdown options, card severity labels, page-2 reset, URL creation from bare /achados, and facet composition
 {{
-  const app = runApp({{ hash: "#achados" }});
+  const app = runApp({{ url: "/achados" }});
+  const curUrl = () => app.sandbox.location.pathname + app.sandbox.location.search + app.sandbox.location.hash;
   const sevSel = app.getEl("audit-sev");
   const catSel = app.getEl("audit-cat");
   const tipoSel = app.getEl("audit-tipo");
@@ -10232,7 +10327,7 @@ function runApp(opts = {{}}) {{
   assert.doesNotMatch(cardsHtml, /ev-badge/);
   assert.doesNotMatch(cardsHtml, /Proposição codificada verificada pelo Lean|Extração verificada no kernel/);
 
-  // Advance to page 2, then select severity -> resets to page 1, filters rows, and writes #achados?sev=high
+  // Advance to page 2, then select severity -> resets to page 1, filters rows, and writes /achados?sev=high
   app.getEl("next-btn").dispatchEvent("click");
   assert.equal(app.evalExpr("state.page"), 2);
 
@@ -10241,7 +10336,7 @@ function runApp(opts = {{}}) {{
   assert.equal(app.evalExpr("state.page"), 1);
   assert.equal(app.evalExpr("state.sev"), "high");
   assert.equal(app.evalExpr("filteredRows().length"), 36);
-  assert.equal(app.sandbox.location.hash, "#achados?sev=high");
+  assert.equal(curUrl(), "/achados?sev=high");
   assert.match(app.getEl("active-filters").innerHTML, /Severidade: Crítico/);
 
   // Composes with cat, tipo, ano
@@ -10252,17 +10347,18 @@ function runApp(opts = {{}}) {{
   anoSel.value = "2020";
   anoSel.dispatchEvent("change", {{ target: anoSel }});
   assert.equal(app.evalExpr("filteredRows().length"), 18);
-  assert.equal(app.sandbox.location.hash, "#achados?sev=high&cat=data_impossivel&tipo=LO&ano=2020");
+  assert.equal(curUrl(), "/achados?sev=high&cat=data_impossivel&tipo=LO&ano=2020");
 
   // Reloading preserves sev and other facets
-  const reloaded = runApp({{ hash: app.sandbox.location.hash }});
+  const reloaded = runApp({{ url: curUrl() }});
+  const reloadedUrl = () => reloaded.sandbox.location.pathname + reloaded.sandbox.location.search + reloaded.sandbox.location.hash;
   assert.equal(reloaded.evalExpr("state.sev"), "high");
   assert.equal(reloaded.evalExpr("state.cat"), "data_impossivel");
   assert.equal(reloaded.evalExpr("state.tipo"), "LO");
   assert.equal(reloaded.evalExpr("state.ano"), 2020);
   assert.equal(reloaded.getEl("audit-sev").value, "high");
 
-  // Removing Severidade chip resets page 1 and syncs hash while keeping other facets
+  // Removing Severidade chip resets page 1 and syncs URL while keeping other facets
   const sevChipBtn = reloaded.getEl("active-filters").querySelectorAll("button[data-clear]").find(
     b => b.dataset.clear === "sev"
   );
@@ -10271,9 +10367,9 @@ function runApp(opts = {{}}) {{
   assert.equal(reloaded.evalExpr("state.sev"), "");
   assert.equal(reloaded.evalExpr("state.page"), 1);
   assert.equal(reloaded.getEl("audit-sev").value, "");
-  assert.equal(reloaded.sandbox.location.hash, "#achados?cat=data_impossivel&tipo=LO&ano=2020");
+  assert.equal(reloadedUrl(), "/achados?cat=data_impossivel&tipo=LO&ano=2020");
 
-  // Limpar resets sev + all filters, page 1, and hash to #achados
+  // Limpar resets sev + all filters, page 1, and URL to /achados
   reloaded.getEl("audit-sev").value = "med";
   reloaded.getEl("audit-sev").dispatchEvent("change", {{ target: reloaded.getEl("audit-sev") }});
   assert.equal(reloaded.evalExpr("state.sev"), "med");
@@ -10282,31 +10378,31 @@ function runApp(opts = {{}}) {{
   assert.equal(reloaded.evalExpr("state.cat"), "");
   assert.equal(reloaded.evalExpr("state.page"), 1);
   assert.equal(reloaded.getEl("audit-sev").value, "");
-  assert.equal(reloaded.sandbox.location.hash, "#achados");
+  assert.equal(reloadedUrl(), "/achados");
 }}
 
 // 3. Home KPI link navigation, transient search clearing, legacy #auditoria?... redirect, Back/Forward, and invalid sev cleanup
 {{
-  const app = runApp({{ hash: "#achados" }});
+  const app = runApp({{ url: "/achados" }});
+  const curUrl = () => app.sandbox.location.pathname + app.sandbox.location.search + app.sandbox.location.hash;
   app.getEl("q").value = "transient-search";
   app.getEl("q").dispatchEvent("input", {{ target: app.getEl("q") }});
   assert.equal(app.evalExpr("state.q"), "transient-search");
 
-  // Navigate to #achados?sev=high (as Home KPI pill does)
-  app.sandbox.location.hash = "#achados?sev=high";
-  app.sandbox.window.dispatchEvent("hashchange");
+  // Navigate to /achados?sev=high (as Home KPI pill does)
+  app.sandbox.navigateRoute("/achados?sev=high");
   assert.equal(app.evalExpr("activeView"), "findings");
   assert.equal(app.evalExpr("state.sev"), "high");
   assert.equal(app.evalExpr("state.q"), "");
   assert.equal(app.getEl("q").value, "");
 
-  // Clicking KPI pill while already on #achados?sev=high re-applies route
+  // Clicking KPI pill while already on /achados?sev=high re-applies route
   let prevented = false;
   const homeStatsEl = app.getEl("home-stats");
   const fakeLink = {{
     _parent: homeStatsEl,
     closest(sel) {{ return sel.includes("a.delta-link") ? fakeLink : null; }},
-    getAttribute(k) {{ return k === "href" ? "#achados?sev=high" : null; }},
+    getAttribute(k) {{ return k === "href" ? "/achados?sev=high" : null; }},
   }};
   homeStatsEl.dispatchEvent("click", {{
     button: 0,
@@ -10316,14 +10412,13 @@ function runApp(opts = {{}}) {{
   }});
   assert.equal(prevented, true);
 
-  // Back/Forward to bare #achados from a combined facet route clears all serialized facets and restores all rows
+  // Back/Forward to bare /achados from a combined facet route clears all serialized facets and restores all rows
   app.sandbox.location.hash = "#auditoria?sev=high&categoria=data_impossivel&tipo=LO&ano=2020";
   app.sandbox.window.dispatchEvent("hashchange");
   assert.equal(app.evalExpr("activeView"), "findings");
-  assert.equal(app.sandbox.location.hash, "#achados?sev=high&cat=data_impossivel&tipo=LO&ano=2020");
+  assert.equal(curUrl(), "/achados?sev=high&cat=data_impossivel&tipo=LO&ano=2020");
   assert.equal(app.evalExpr("filteredRows().length"), 18);
-  app.sandbox.location.hash = "#achados";
-  app.sandbox.window.dispatchEvent("hashchange");
+  app.sandbox.navigateRoute("/achados");
   assert.equal(app.evalExpr("state.sev"), "");
   assert.equal(app.evalExpr("state.cat"), "");
   assert.equal(app.evalExpr("state.tipo"), "");
@@ -10342,34 +10437,35 @@ function runApp(opts = {{}}) {{
   assert.equal(app.evalExpr("filteredRows().length"), 0);
   app.sandbox.location.hash = "#auditoria?sev=high&trecho=MCR-00001:0&rev=old";
   app.sandbox.window.dispatchEvent("hashchange");
-  assert.equal(app.sandbox.location.hash, "#achados?sev=high");
+  assert.equal(curUrl(), "/achados?sev=high");
   assert.equal(app.evalExpr("state.sev"), "high");
   assert.equal(app.evalExpr("state.q"), "");
   assert.equal(app.getEl("q").value, "");
   assert.equal(app.evalExpr("filteredRows().length"), 36);
   assert.equal(app.getEl("audit-route-status").hidden, false);
 
-  // Invalid sev cleans up to bare #achados
+  // Invalid sev cleans up to bare /achados
   app.sandbox.location.hash = "#auditoria?sev=critical";
   app.sandbox.window.dispatchEvent("hashchange");
   assert.equal(app.evalExpr("activeView"), "findings");
   assert.equal(app.evalExpr("state.sev"), "");
-  assert.equal(app.sandbox.location.hash, "#achados");
+  assert.equal(curUrl(), "/achados");
 
-  // Invalid sev mixed with valid facet cleans only invalid sev and redirects to #achados?tipo=LO
+  // Invalid sev mixed with valid facet cleans only invalid sev and redirects to /achados?tipo=LO
   app.sandbox.location.hash = "#auditoria?sev=bogus&tipo=LO";
   app.sandbox.window.dispatchEvent("hashchange");
   assert.equal(app.evalExpr("state.sev"), "");
   assert.equal(app.evalExpr("state.tipo"), "LO");
-  assert.equal(app.sandbox.location.hash, "#achados?tipo=LO");
+  assert.equal(curUrl(), "/achados?tipo=LO");
 }}
 
-// 4. Passage modal close preserves sev in state and URL hash
+// 4. Passage modal close preserves sev in state and URL path
 {{
   const parsed = JSON.parse(PAYLOAD);
   const fp = parsed.evidence_fingerprint;
   assert.ok(fp);
   const app = runApp({{ hash: `#auditoria?sev=high&trecho=MCR-00001:0&rev=${{fp}}` }});
+  const curUrl = () => app.sandbox.location.pathname + app.sandbox.location.search + app.sandbox.location.hash;
   assert.equal(app.evalExpr("activeView"), "findings");
   assert.equal(app.evalExpr("state.sev"), "high");
   assert.equal(app.getEl("law-modal").open, true);
@@ -10377,7 +10473,7 @@ function runApp(opts = {{}}) {{
   app.getEl("law-modal").close();
   assert.equal(app.getEl("law-modal").open, false);
   assert.equal(app.evalExpr("state.sev"), "high");
-  assert.equal(app.sandbox.location.hash, "#achados?sev=high");
+  assert.equal(curUrl(), "/achados?sev=high");
 }}
 """,
                 encoding="utf-8",
@@ -10934,7 +11030,7 @@ class TestLegislatureRankings(unittest.TestCase):
             self.assertNotIn("Prefeitura (galeria de prefeitos) ↗", site["app_js"])
             self.assertRegex(
                 html_norm,
-                r'id="home-legislature-audit-link" href="#auditoria">\s*Ver detalhes na auditoria\s*</a>',
+                r'id="home-legislature-audit-link" href="\./auditoria">\s*Ver detalhes na auditoria\s*</a>',
             )
 
             # Legacy resumo.json without achados_por_legislatura and WITHOUT catalog stays hidden
@@ -11553,10 +11649,29 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
   const winListeners = new Map();
   const docListeners = new Map();
   const replaceCalls = [];
-  const locationObj = {{ hash: initialHash }};
+  const locationObj = {{ pathname: "/", search: "", hash: "" }};
+  function setLoc(url) {{
+    const s = String(url || "/");
+    const hIdx = s.indexOf("#");
+    const beforeHash = hIdx === -1 ? s : s.slice(0, hIdx);
+    locationObj.hash = hIdx === -1 ? "" : s.slice(hIdx);
+    const qIdx = beforeHash.indexOf("?");
+    locationObj.pathname = (qIdx === -1 ? beforeHash : beforeHash.slice(0, qIdx)) || "/";
+    locationObj.search = qIdx === -1 ? "" : beforeHash.slice(qIdx);
+  }}
+  function curUrl() {{
+    return (locationObj.pathname || "/") + (locationObj.search || "") + (locationObj.hash || "");
+  }}
+  if (String(initialHash || "").startsWith("#")) locationObj.hash = initialHash;
+  else setLoc(initialHash);
   function fireHash(h) {{
-    locationObj.hash = h;
-    for (const fn of winListeners.get("hashchange") || []) fn();
+    if (String(h || "").startsWith("#")) {{
+      locationObj.hash = h;
+      for (const fn of winListeners.get("hashchange") || []) fn();
+    }} else {{
+      setLoc(h);
+      for (const fn of winListeners.get("popstate") || []) fn();
+    }}
   }}
   let activeEl = null;
   let nextTimerId = 1;
@@ -11751,7 +11866,10 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
     history: {{
       replaceState(_s, _t, url) {{
         replaceCalls.push(url);
-        locationObj.hash = url;
+        setLoc(url);
+      }},
+      pushState(_s, _t, url) {{
+        setLoc(url);
       }},
     }},
     localStorage: {{ getItem() {{ return null; }}, setItem() {{}} }},
@@ -11794,6 +11912,7 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
   return {{
     getEl,
     locationObj,
+    curUrl,
     replaceCalls,
     sandbox,
     flushTimers,
@@ -11838,12 +11957,12 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
   assert.equal([...catHtml.matchAll(/stroke-linecap="butt"/g)].length, 6);
   assert.equal([...catHtml.matchAll(/pointer-events="stroke"/g)].length, 6);
   assert.equal([...catHtml.matchAll(/<a class="donut-slice-target donut-slice-link"/g)].length, 6);
-  assert.match(catHtml, /href="#achados\?cat=remissao_norma_revogada"/);
-  assert.match(catHtml, /href="#achados\?cat=data_impossivel"/);
-  assert.match(catHtml, /href="#achados\?cat=lacuna_numeracao"/);
-  assert.match(catHtml, /href="#achados\?cat=alteracao_lei_revogada"/);
-  assert.match(catHtml, /href="#achados\?cat=vigencia_inconsistente"/);
-  assert.match(catHtml, /href="#achados\?cat=multa_contraditoria"/);
+  assert.match(catHtml, /href="\/achados\?cat=remissao_norma_revogada"/);
+  assert.match(catHtml, /href="\/achados\?cat=data_impossivel"/);
+  assert.match(catHtml, /href="\/achados\?cat=lacuna_numeracao"/);
+  assert.match(catHtml, /href="\/achados\?cat=alteracao_lei_revogada"/);
+  assert.match(catHtml, /href="\/achados\?cat=vigencia_inconsistente"/);
+  assert.match(catHtml, /href="\/achados\?cat=multa_contraditoria"/);
   assert.match(catHtml, /aria-label="[^"]*30,0%\)"/);
   assert.match(catHtml, /aria-label="[^"]*10,0%\)"/);
   // SVG decorative shapes must not be in tab order (one Tab stop per positive slice on <a>)
@@ -12002,10 +12121,10 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
   assert.match(donutTip.innerHTML, /12,0%/);
   assert.doesNotMatch(donutTip.innerHTML, /filtrar achados/i);
 
-  // Tap/click on extraction slice keeps tooltip visible without changing hash
+  // Tap/click on extraction slice keeps tooltip visible without changing URL
   extTargets[2].dispatchEvent("touchstart");
   extTargets[2].dispatchEvent("click");
-  assert.equal(app.locationObj.hash, "#auditoria");
+  assert.equal(app.curUrl(), "/auditoria");
   assert.equal(donutTip.hidden, false);
   assert.match(donutTip.innerHTML, /PDF indisponível no SAPL/);
 
@@ -12100,35 +12219,35 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
   app.sandbox.document.dispatchEvent("keydown", {{ key: "/", preventDefault() {{}} }});
   assert.equal(app.getEl("q").focusCalls, 1);
 
-  // Removing leg chip clears state.leg and hash
+  // Removing leg chip clears state.leg and URL
   const legClear = app.getEl("active-filters").querySelectorAll("button[data-clear]").find(b => b.dataset.clear === "leg");
   assert.ok(legClear);
   legClear.dispatchEvent("click");
   assert.equal(app.evalExpr("state.leg"), 0);
   assert.equal(app.getEl("audit-leg").value, "0");
-  assert.equal(app.locationObj.hash, "#achados");
+  assert.equal(app.curUrl(), "/achados");
 
-  // Changing #audit-leg dropdown filters rows and updates hash
+  // Changing #audit-leg dropdown filters rows and updates URL
   app.getEl("audit-leg").value = "16";
   app.getEl("audit-leg").dispatchEvent("change", {{ target: app.getEl("audit-leg") }});
   assert.equal(app.evalExpr("state.leg"), 16);
   assert.equal(app.evalExpr("filteredRows().length"), 3);
-  assert.equal(app.locationObj.hash, "#achados?leg=16");
+  assert.equal(app.curUrl(), "/achados?leg=16");
 
-  // Legacy #auditoria?categoria=...&law=...&leg=... redirects via history.replaceState to canonical #achados?...
+  // Legacy #auditoria?categoria=...&law=...&leg=... redirects via history.replaceState to canonical /achados?...
   const replacesBefore = app.replaceCalls.length;
   app.fireHash("#auditoria?categoria=data_impossivel&law=1002&leg=16");
   assert.equal(app.evalExpr("activeView"), "findings");
-  assert.equal(app.locationObj.hash, "#achados?lei=1002&cat=data_impossivel&leg=16");
+  assert.equal(app.curUrl(), "/achados?lei=1002&cat=data_impossivel&leg=16");
   assert.ok(app.replaceCalls.length > replacesBefore);
   assert.equal(app.evalExpr("state.lei"), 1002);
   assert.equal(app.evalExpr("state.cat"), "data_impossivel");
   assert.equal(app.evalExpr("state.leg"), 16);
 
   // Invalid leg params are rejected cleanly
-  app.fireHash("#achados?leg=99");
+  app.fireHash("/achados?leg=99");
   assert.equal(app.evalExpr("state.leg"), 0);
-  assert.equal(app.locationObj.hash, "#achados");
+  assert.equal(app.curUrl(), "/achados");
 }}
 
 // 2. Single-slice 100% category donut uses full <circle> (no stroke-dasharray) and legacy residual extraction bucket
@@ -12196,8 +12315,8 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
   // All 18 categories must have distinct colors (no palette recycling)
   assert.equal(new Set(colorByCat18.values()).size, 18);
   // 1-finding slices must have valid SVG arc targets and NO fallback pill list or hint text below the donut
-  assert.match(catHtml18, /href="#achados\?cat=data_impossivel"/);
-  assert.match(catHtml18, /href="#achados\?cat=revogacao_duplicada"/);
+  assert.match(catHtml18, /href="\/achados\?cat=data_impossivel"/);
+  assert.match(catHtml18, /href="\/achados\?cat=revogacao_duplicada"/);
   assert.doesNotMatch(catHtml18, /donut-small-slices/);
   assert.doesNotMatch(catHtml18, /donut-small-slice-link/);
   assert.doesNotMatch(catHtml18, /Fatias menores/);
@@ -12402,7 +12521,16 @@ function getEl(id) {{
 getEl("site-assets").textContent = assetsMatch[1];
 
 const winListeners = new Map();
-const locationObj = {{ hash: "#auditoria", pathname: "/index.html", search: "" }};
+const locationObj = {{ hash: "", pathname: "/auditoria", search: "" }};
+function setLoc(url) {{
+  const s = String(url || "/");
+  const hIdx = s.indexOf("#");
+  const beforeHash = hIdx === -1 ? s : s.slice(0, hIdx);
+  locationObj.hash = hIdx === -1 ? "" : s.slice(hIdx);
+  const qIdx = beforeHash.indexOf("?");
+  locationObj.pathname = (qIdx === -1 ? beforeHash : beforeHash.slice(0, qIdx)) || "/";
+  locationObj.search = qIdx === -1 ? "" : beforeHash.slice(qIdx);
+}}
 const sandbox = {{
   console,
   URLSearchParams,
@@ -12411,10 +12539,8 @@ const sandbox = {{
   requestAnimationFrame: fn => fn(),
   location: locationObj,
   history: {{
-    replaceState(_s, _t, url) {{
-      const i = String(url).indexOf("#");
-      locationObj.hash = i >= 0 ? String(url).slice(i) : "";
-    }},
+    replaceState(_s, _t, url) {{ setLoc(url); }},
+    pushState(_s, _t, url) {{ setLoc(url); }},
   }},
   window: {{
     innerWidth: 1200,
@@ -12443,15 +12569,15 @@ vm.runInContext(appJs, ctx);
 
 // Chart aggregate has 1 in 15ª Legislatura and 2 in Período não identificado
 const legChartHtml = getEl("legislature-chart").innerHTML;
-const leg15Link = legChartHtml.match(/<a class="legislature-bar-link" href="(#achados\?leg=15)">([\s\S]*?)<\/a>/);
+const leg15Link = legChartHtml.match(/<a class="legislature-bar-link" href="(\/achados\?leg=15)">([\s\S]*?)<\/a>/);
 assert.ok(leg15Link, "15ª Legislatura bar link missing");
 assert.match(leg15Link[2], /2021-2024/);
 assert.match(leg15Link[2], /<span class="legislature-bar-count">1<\/span>/);
 assert.match(legChartHtml, /Período não identificado[\s\S]*?<span class="legislature-bar-count">2<\/span>/);
 
 // Following the bar link returns ONLY MCR-2022-VALID (never the unidentified 2022 findings)
-locationObj.hash = leg15Link[1];
-for (const fn of winListeners.get("hashchange") || []) fn();
+setLoc(leg15Link[1]);
+for (const fn of winListeners.get("popstate") || []) fn();
 const reachedIds = Array.from(vm.runInContext("filteredRows().map(r => r.id)", ctx));
 assert.deepEqual(reachedIds, ["MCR-2022-VALID"]);
 """,
@@ -14216,13 +14342,13 @@ const sandbox = {{
     getSelection() {{ return ""; }},
   }},
   fetch: async (url) => {{
-    if (url === {json.dumps(site["asset_urls"]["laws"])}) {{
+    if (url === {json.dumps(site["asset_urls"]["laws"].removeprefix("."))}) {{
       return {{ ok: true, json: async () => JSON.parse({json.dumps(laws_json)}) }};
     }}
-    if (url === {json.dumps(site["asset_urls"]["txt"]["1972"])}) {{
+    if (url === {json.dumps(site["asset_urls"]["txt"]["1972"].removeprefix("."))}) {{
       return {{ ok: true, json: async () => JSON.parse({json.dumps(txt_1972)}) }};
     }}
-    if (url === {json.dumps(site["asset_urls"]["txt"]["2004"])}) {{
+    if (url === {json.dumps(site["asset_urls"]["txt"]["2004"].removeprefix("."))}) {{
       return {{ ok: true, json: async () => JSON.parse({json.dumps(txt_2004)}) }};
     }}
     return {{ ok: false, status: 404, json: async () => ({{}}) }};
@@ -14594,46 +14720,64 @@ assert.ok(appSrcMatch);
 const dataJs = fs.readFileSync(path.join(baseDir, dataSrcMatch[1].split("?")[0]), "utf8");
 const appJs = fs.readFileSync(path.join(baseDir, appSrcMatch[1].split("?")[0]), "utf8");
 
-function makeDom(initialHash = "#achados", extraRows = 0) {{
+function makeDom(initialUrl = "/achados", extraRows = 0) {{
   const elements = new Map();
   const winListeners = new Map();
-  let historyStack = [initialHash];
+  function splitUrl(u) {{
+    const s = String(u || "/");
+    if (s.startsWith("#")) return {{ pathname: "/", search: "", hash: s }};
+    const hIdx = s.indexOf("#");
+    const beforeHash = hIdx === -1 ? s : s.slice(0, hIdx);
+    const hash = hIdx === -1 ? "" : s.slice(hIdx);
+    const qIdx = beforeHash.indexOf("?");
+    const pathname = (qIdx === -1 ? beforeHash : beforeHash.slice(0, qIdx)) || "/";
+    const search = qIdx === -1 ? "" : beforeHash.slice(qIdx);
+    return {{ pathname, search, hash }};
+  }}
+  let historyStack = [splitUrl(initialUrl)];
   let historyIdx = 0;
 
   function fireWin(type) {{
     for (const fn of winListeners.get(type) || []) fn({{ type }});
   }}
+  function curUrl() {{
+    const e = historyStack[historyIdx] || {{ pathname: "/", search: "", hash: "" }};
+    return (e.pathname || "/") + (e.search || "") + (e.hash || "");
+  }}
 
   const locationObj = {{
-    pathname: "/index.html",
-    search: "",
-    get hash() {{ return historyStack[historyIdx] || ""; }},
+    get pathname() {{ return (historyStack[historyIdx] || {{}}).pathname || "/"; }},
+    get search() {{ return (historyStack[historyIdx] || {{}}).search || ""; }},
+    get hash() {{ return (historyStack[historyIdx] || {{}}).hash || ""; }},
     set hash(v) {{
-      const next = String(v || "");
-      if (next === historyStack[historyIdx]) return;
+      const next = splitUrl(String(v || ""));
+      if (next.pathname === this.pathname && next.search === this.search && next.hash === this.hash) return;
       historyStack = historyStack.slice(0, historyIdx + 1);
       historyStack.push(next);
       historyIdx = historyStack.length - 1;
-      fireWin("hashchange");
+      fireWin(String(v || "").startsWith("#") ? "hashchange" : "popstate");
     }},
   }};
 
   const historyObj = {{
     replaceState(_s, _t, url) {{
-      const s = String(url || "");
-      const idx = s.indexOf("#");
-      historyStack[historyIdx] = idx >= 0 ? s.slice(idx) : "";
+      historyStack[historyIdx] = splitUrl(url);
+    }},
+    pushState(_s, _t, url) {{
+      historyStack = historyStack.slice(0, historyIdx + 1);
+      historyStack.push(splitUrl(url));
+      historyIdx = historyStack.length - 1;
     }},
     back() {{
       if (historyIdx > 0) {{
         historyIdx--;
-        fireWin("hashchange");
+        fireWin("popstate");
       }}
     }},
     forward() {{
       if (historyIdx < historyStack.length - 1) {{
         historyIdx++;
-        fireWin("hashchange");
+        fireWin("popstate");
       }}
     }},
   }};
@@ -14788,7 +14932,7 @@ function makeDom(initialHash = "#achados", extraRows = 0) {{
     return renderedKeys();
   }}
 
-  return {{ ctx, getEl, locationObj, historyObj, renderedKeys, collectAllPages }};
+  return {{ ctx, getEl, locationObj, historyObj, curUrl, renderedKeys, collectAllPages }};
 }}
 
 const initialInputOrder = [
@@ -14796,9 +14940,9 @@ const initialInputOrder = [
   "MCR-8", "MCR-5", "MCR-12", "MCR-1", "MCR-DUP:1", "MCR-DUP:2",
 ];
 
-// 1. Default order preserves input order and omits sort/dir from hash.
-const app = makeDom("#achados");
-assert.equal(app.locationObj.hash, "#achados");
+// 1. Default order preserves input order and omits sort/dir from URL.
+const app = makeDom("/achados");
+assert.equal(app.curUrl(), "/achados");
 assert.equal(app.getEl("audit-sort").value, "");
 assert.equal(app.getEl("match-count").textContent, "12 / 12");
 assert.deepEqual(app.collectAllPages(), initialInputOrder);
@@ -14811,7 +14955,7 @@ function selectSort(val) {{
 
 // 2. Severity desc (high -> med -> low, using category severity NOT grau, natural ID + input order ties).
 selectSort("sev:desc");
-assert.equal(app.locationObj.hash, "#achados?sort=sev&dir=desc");
+assert.equal(app.curUrl(), "/achados?sort=sev&dir=desc");
 assert.deepEqual(app.collectAllPages(), [
   "MCR-2", "MCR-3", "MCR-4", "MCR-5", "MCR-DUP:1", "MCR-DUP:2",
   "MCR-7", "MCR-8", "MCR-12",
@@ -14820,7 +14964,7 @@ assert.deepEqual(app.collectAllPages(), [
 
 // 3. Severity asc (low -> med -> high).
 selectSort("sev:asc");
-assert.equal(app.locationObj.hash, "#achados?sort=sev&dir=asc");
+assert.equal(app.curUrl(), "/achados?sort=sev&dir=asc");
 assert.equal(app.getEl("page-info").textContent, "Página 1 / 1");
 assert.deepEqual(app.collectAllPages(), [
   "MCR-1", "MCR-10", "MCR-11",
@@ -14829,18 +14973,18 @@ assert.deepEqual(app.collectAllPages(), [
 ]);
 
 // 3b. Multi-page (>25 rows): switching sort from page 2 resets page to 1.
-const pagedApp = makeDom("#achados?sort=sev&dir=desc", 15);
+const pagedApp = makeDom("/achados?sort=sev&dir=desc", 15);
 pagedApp.getEl("next-btn").dispatch("click");
 assert.equal(pagedApp.getEl("page-info").textContent, "Página 2 / 2");
 const pagedSel = pagedApp.getEl("audit-sort");
 pagedSel.value = "sev:asc";
 pagedSel.dispatch("change");
-assert.equal(pagedApp.locationObj.hash, "#achados?sort=sev&dir=asc");
+assert.equal(pagedApp.curUrl(), "/achados?sort=sev&dir=asc");
 assert.equal(pagedApp.getEl("page-info").textContent, "Página 1 / 2");
 
 // 4. Norma de origem asc (tipo, numeric number 2 < 10, year; missing/unparseable last; natural ID + input order ties).
 selectSort("norma:asc");
-assert.equal(app.locationObj.hash, "#achados?sort=norma&dir=asc");
+assert.equal(app.curUrl(), "/achados?sort=norma&dir=asc");
 assert.deepEqual(app.collectAllPages(), [
   "MCR-4",          // ELO 1/2023
   "MCR-11",         // LC 15/2022
@@ -14858,7 +15002,7 @@ assert.deepEqual(app.collectAllPages(), [
 
 // 5. Norma de origem desc (missing/unparseable STILL last; ties STILL natural ascending ID + input order).
 selectSort("norma:desc");
-assert.equal(app.locationObj.hash, "#achados?sort=norma&dir=desc");
+assert.equal(app.curUrl(), "/achados?sort=norma&dir=desc");
 assert.deepEqual(app.collectAllPages(), [
   "MCR-8",          // LOM S/N/1990
   "MCR-2",          // LO 10/2021 (tie ascending ID: MCR-2 before MCR-10)
@@ -14876,7 +15020,7 @@ assert.deepEqual(app.collectAllPages(), [
 
 // 6. Ano desc (2023 -> 2022 -> 2021 -> 2020 -> 1990 -> 0 last) & Ano asc (1990 -> 2023 -> 0 last).
 selectSort("ano:desc");
-assert.equal(app.locationObj.hash, "#achados?sort=ano&dir=desc");
+assert.equal(app.curUrl(), "/achados?sort=ano&dir=desc");
 assert.deepEqual(app.collectAllPages(), [
   "MCR-4",                                        // 2023
   "MCR-5", "MCR-7", "MCR-11", "MCR-DUP:1", "MCR-DUP:2", // 2022
@@ -14887,7 +15031,7 @@ assert.deepEqual(app.collectAllPages(), [
 ]);
 
 selectSort("ano:asc");
-assert.equal(app.locationObj.hash, "#achados?sort=ano&dir=asc");
+assert.equal(app.curUrl(), "/achados?sort=ano&dir=asc");
 assert.deepEqual(app.collectAllPages(), [
   "MCR-8",                                        // 1990
   "MCR-3",                                        // 2020
@@ -14907,7 +15051,7 @@ assert.deepEqual(app.collectAllPages(), [
 // - Publicação < sanção (MCR-4)
 // - Revogação genérica (MCR-11)
 selectSort("cat:asc");
-assert.equal(app.locationObj.hash, "#achados?sort=cat&dir=asc");
+assert.equal(app.curUrl(), "/achados?sort=cat&dir=asc");
 assert.deepEqual(app.collectAllPages(), [
   "MCR-1", "MCR-10",
   "MCR-3",
@@ -14919,7 +15063,7 @@ assert.deepEqual(app.collectAllPages(), [
 ]);
 
 selectSort("cat:desc");
-assert.equal(app.locationObj.hash, "#achados?sort=cat&dir=desc");
+assert.equal(app.curUrl(), "/achados?sort=cat&dir=desc");
 assert.deepEqual(app.collectAllPages(), [
   "MCR-11",
   "MCR-4",
@@ -14932,34 +15076,34 @@ assert.deepEqual(app.collectAllPages(), [
 
 // 8. Back/Forward history restores prior sort & select value.
 app.historyObj.back();
-assert.equal(app.locationObj.hash, "#achados?sort=cat&dir=asc");
+assert.equal(app.curUrl(), "/achados?sort=cat&dir=asc");
 assert.equal(app.getEl("audit-sort").value, "cat:asc");
 app.historyObj.forward();
-assert.equal(app.locationObj.hash, "#achados?sort=cat&dir=desc");
+assert.equal(app.curUrl(), "/achados?sort=cat&dir=desc");
 assert.equal(app.getEl("audit-sort").value, "cat:desc");
 
 // 9. Filter + search + clear preserve sort & dir; selecting Ordem padrão removes only sort & dir.
 app.getEl("audit-sev").value = "high";
 app.getEl("audit-sev").dispatch("change");
-assert.equal(app.locationObj.hash, "#achados?sev=high&sort=cat&dir=desc");
+assert.equal(app.curUrl(), "/achados?sev=high&sort=cat&dir=desc");
 assert.equal(app.getEl("match-count").textContent, "6 / 12");
 assert.deepEqual(app.renderedKeys(), ["MCR-4", "MCR-2", "MCR-5", "MCR-DUP:1", "MCR-DUP:2", "MCR-3"]);
 
 app.getEl("q").value = "LO";
 app.getEl("q").dispatch("input");
-assert.equal(app.locationObj.hash, "#achados?sev=high&q=LO&sort=cat&dir=desc");
+assert.equal(app.curUrl(), "/achados?sev=high&q=LO&sort=cat&dir=desc");
 assert.equal(app.getEl("match-count").textContent, "6 / 12"); // ELO 1/2023 also contains "LO"
 
 // Clear all filters preserves sort & dir.
 app.getEl("clear-all").dispatch("click");
-assert.equal(app.locationObj.hash, "#achados?sort=cat&dir=desc");
+assert.equal(app.curUrl(), "/achados?sort=cat&dir=desc");
 assert.equal(app.getEl("audit-sort").value, "cat:desc");
 
 // Re-apply sev=high, then reset sort to Ordem padrão -> keeps sev=high, drops sort/dir.
 app.getEl("audit-sev").value = "high";
 app.getEl("audit-sev").dispatch("change");
 selectSort("");
-assert.equal(app.locationObj.hash, "#achados?sev=high");
+assert.equal(app.curUrl(), "/achados?sev=high");
 assert.equal(app.getEl("audit-sort").value, "");
 assert.deepEqual(app.renderedKeys(), ["MCR-2", "MCR-3", "MCR-4", "MCR-5", "MCR-DUP:1", "MCR-DUP:2"]);
 
@@ -14967,66 +15111,66 @@ assert.deepEqual(app.renderedKeys(), ["MCR-2", "MCR-3", "MCR-4", "MCR-5", "MCR-D
 const dataRowsOrder = Array.from(vm.runInContext("DATA.rows.map(r => r.id === 'MCR-DUP' ? (r.detalhe.includes('primeiro') ? 'MCR-DUP:1' : 'MCR-DUP:2') : r.id)", app.ctx));
 assert.deepEqual(dataRowsOrder, initialInputOrder);
 
-// 11. Cold hash load, per-key defaults, invalid/orphan params, overlays, stale cleanup, legacy redirect, independence.
+// 11. Cold URL/hash load, per-key defaults, invalid/orphan params, overlays, stale cleanup, legacy redirect, independence.
 for (const [raw, canonical, expectedVal] of [
-  ["#achados?sort=sev", "#achados?sort=sev&dir=desc", "sev:desc"],
-  ["#achados?sort=norma", "#achados?sort=norma&dir=asc", "norma:asc"],
-  ["#achados?sort=ano", "#achados?sort=ano&dir=desc", "ano:desc"],
-  ["#achados?sort=cat", "#achados?sort=cat&dir=asc", "cat:asc"],
-  ["#achados?sort=ano&dir=bogus", "#achados?sort=ano&dir=desc", "ano:desc"],
-  ["#achados?sort=bogus&dir=asc", "#achados", ""],
-  ["#achados?dir=desc", "#achados", ""],
-  ["#auditoria?sev=high&sort=norma&dir=desc", "#achados?sev=high&sort=norma&dir=desc", "norma:desc"],
+  ["/achados?sort=sev", "/achados?sort=sev&dir=desc", "sev:desc"],
+  ["/achados?sort=norma", "/achados?sort=norma&dir=asc", "norma:asc"],
+  ["/achados?sort=ano", "/achados?sort=ano&dir=desc", "ano:desc"],
+  ["/achados?sort=cat", "/achados?sort=cat&dir=asc", "cat:asc"],
+  ["/achados?sort=ano&dir=bogus", "/achados?sort=ano&dir=desc", "ano:desc"],
+  ["/achados?sort=bogus&dir=asc", "/achados", ""],
+  ["/achados?dir=desc", "/achados", ""],
+  ["#auditoria?sev=high&sort=norma&dir=desc", "/achados?sev=high&sort=norma&dir=desc", "norma:desc"],
 ]) {{
   const cold = makeDom(raw);
-  assert.equal(cold.locationObj.hash, canonical, `cold load canonical for ${{raw}}`);
+  assert.equal(cold.curUrl(), canonical, `cold load canonical for ${{raw}}`);
   assert.equal(cold.getEl("audit-sort").value, expectedVal, `cold select value for ${{raw}}`);
 }}
 
 // 12. Overlay links carry sort/dir + filters; closing modal or Back preserves sort/dir and page; stale trecho preserves sort/dir.
-const ov = makeDom("#achados?sort=ano&dir=asc", 15);
+const ov = makeDom("/achados?sort=ano&dir=asc", 15);
 assert.equal(ov.getEl("audit-sort").value, "ano:asc");
 const tbodyHtml = ov.getEl("tbody").innerHTML;
-assert.match(tbodyHtml, /href="#achados\?sort=ano&amp;dir=asc&amp;norma=901&amp;achado=MCR-10"/);
+assert.match(tbodyHtml, /href="\/achados\?sort=ano&amp;dir=asc&amp;norma=901&amp;achado=MCR-10"/);
 
 // Go to page 2, open overlay with same list state, close modal -> preserves page 2 and sort/dir!
 ov.getEl("next-btn").dispatch("click");
 assert.equal(ov.getEl("page-info").textContent, "Página 2 / 2");
-ov.locationObj.hash = "#achados?sort=ano&dir=asc&norma=901&achado=MCR-10";
+ov.locationObj.hash = "/achados?sort=ano&dir=asc&norma=901&achado=MCR-10";
 assert.equal(ov.getEl("law-modal").open, true);
 assert.equal(ov.getEl("page-info").textContent, "Página 2 / 2");
 await new Promise(resolve => setTimeout(resolve, 0));
-assert.equal(ov.getEl("modal-achados").href, "#achados?lei=901&sort=ano&dir=asc");
+assert.equal(ov.getEl("modal-achados").href, "/achados?lei=901&sort=ano&dir=asc");
 ov.getEl("law-modal").close();
-assert.equal(ov.locationObj.hash, "#achados?sort=ano&dir=asc");
+assert.equal(ov.curUrl(), "/achados?sort=ano&dir=asc");
 assert.equal(ov.getEl("page-info").textContent, "Página 2 / 2");
 
 // Following the modal "Ver achados" CTA from Achados retains active sort/dir and filtered order.
-const ovSingle = makeDom("#achados?sort=ano&dir=asc");
-ovSingle.locationObj.hash = "#achados?sort=ano&dir=asc&norma=901&achado=MCR-10";
+const ovSingle = makeDom("/achados?sort=ano&dir=asc");
+ovSingle.locationObj.hash = "/achados?sort=ano&dir=asc&norma=901&achado=MCR-10";
 await new Promise(resolve => setTimeout(resolve, 0));
 const modalCtaHref = ovSingle.getEl("modal-achados").href;
 ovSingle.locationObj.hash = modalCtaHref;
-assert.equal(ovSingle.locationObj.hash, "#achados?lei=901&sort=ano&dir=asc");
+assert.equal(ovSingle.curUrl(), "/achados?lei=901&sort=ano&dir=asc");
 assert.equal(ovSingle.getEl("audit-sort").value, "ano:asc");
 assert.deepEqual(ovSingle.renderedKeys(), ["MCR-2", "MCR-10"]);
 
 // Opening the same law modal from Catálogo keeps its "Ver achados" CTA at default sort (no sort/dir).
 await vm.runInContext("openLawModal(901, {{ fromCatalog: true }})", ov.ctx);
-assert.equal(ov.getEl("modal-achados").href, "#achados?lei=901");
+assert.equal(ov.getEl("modal-achados").href, "/achados?lei=901");
 ov.getEl("law-modal").close();
 
 // Stale trecho strips only trecho/rev and keeps sort/dir + filters.
-const stale = makeDom("#achados?sev=high&sort=norma&dir=desc&trecho=MCR-10:0&rev=deadbeef");
-assert.equal(stale.locationObj.hash, "#achados?sev=high&sort=norma&dir=desc");
+const stale = makeDom("/achados?sev=high&sort=norma&dir=desc&trecho=MCR-10:0&rev=deadbeef");
+assert.equal(stale.curUrl(), "/achados?sev=high&sort=norma&dir=desc");
 assert.equal(stale.getEl("audit-sort").value, "norma:desc");
 assert.equal(stale.getEl("audit-route-status").hidden, false);
 
-// 13. Bare #auditoria charts and #catalogo sort remain independent of #achados sort.
-ov.locationObj.hash = "#auditoria";
+// 13. Bare /auditoria charts and /catalogo sort remain independent of /achados sort.
+ov.locationObj.hash = "/auditoria";
 assert.equal(ov.getEl("view-audit").style.display, "");
 assert.equal(ov.getEl("view-findings").style.display, "none");
-ov.locationObj.hash = "#catalogo?sort=norma&dir=desc";
+ov.locationObj.hash = "/catalogo?sort=norma&dir=desc";
 assert.equal(ov.getEl("law-sort").value, "norma:desc");
 assert.equal(vm.runInContext("state.sort + ':' + state.dir", ov.ctx), "ano:asc");
 ov.locationObj.hash = "#achados?sort=ano&dir=asc";
@@ -15314,7 +15458,10 @@ const sandbox = {{
   setTimeout,
   clearTimeout,
   location: locationObj,
-  history: {{ replaceState(_s, _t, url) {{ locationObj.hash = url; }} }},
+  history: {{
+    replaceState(_s, _t, url) {{ setLoc(url); }},
+    pushState(_s, _t, url) {{ setLoc(url); }},
+  }},
   document: doc,
   window: {{
     matchMedia() {{ return {{ matches: true }}; }},
@@ -15324,18 +15471,32 @@ const sandbox = {{
     }},
   }},
   fetch: async (url) => {{
-    if (url === {json.dumps(site["asset_urls"]["laws"])}) {{
+    if (url === {json.dumps(site["asset_urls"]["laws"].removeprefix("."))}) {{
       return {{ ok: true, json: async () => JSON.parse({json.dumps(laws_json)}) }};
     }}
-    if (url === {json.dumps(site["asset_urls"]["txt"]["2020"])}) {{
+    if (url === {json.dumps(site["asset_urls"]["txt"]["2020"].removeprefix("."))}) {{
       return {{ ok: true, json: async () => JSON.parse({json.dumps(txt_2020)}) }};
     }}
-    if (url === {json.dumps(site["asset_urls"]["txt"]["2010"])}) {{
+    if (url === {json.dumps(site["asset_urls"]["txt"]["2010"].removeprefix("."))}) {{
       return {{ ok: true, json: async () => JSON.parse({json.dumps(txt_2010)}) }};
     }}
     return {{ ok: false, status: 404, json: async () => ({{}}) }};
   }},
 }};
+
+function setLoc(url) {{
+  const s = String(url || "/");
+  const hIdx = s.indexOf("#");
+  const beforeHash = hIdx === -1 ? s : s.slice(0, hIdx);
+  locationObj.hash = hIdx === -1 ? "" : s.slice(hIdx);
+  const qIdx = beforeHash.indexOf("?");
+  locationObj.pathname = (qIdx === -1 ? beforeHash : beforeHash.slice(0, qIdx)) || "/";
+  locationObj.search = qIdx === -1 ? "" : beforeHash.slice(qIdx);
+}}
+function curUrl() {{
+  return (locationObj.pathname || "/") + (locationObj.search || "") + (locationObj.hash || "");
+}}
+setLoc("/achados");
 
 const ctx = vm.createContext(sandbox);
 vm.runInContext({json.dumps(site["data_js"])}, ctx);
@@ -15355,12 +15516,12 @@ assert.match(tbodyHtml, /<tr class="finding-row"[^>]*data-open-id="101" data-fin
 assert.match(tbodyHtml, /<tr class="finding-row"[^>]*data-finding-only="MCR-00003" data-row-index="2"[\s\S]*?<button type="button" class="finding-row-link finding-norm num" data-finding-only="MCR-00003" data-row-index="2"[^>]*aria-label="LO 999\/1999 \(MCR-00003\)"/);
 assert.doesNotMatch(tbodyHtml, /<tr class="finding-detail-row"/);
 
-// 2. Modified click on cataloged row does not intercept; plain click opens modal and focus returns on close
+// 2. Modified click on cataloged row does not intercept; plain click opens modal via SPA pushState and focus returns on close
 const catalogRow = makeNode("A");
 catalogRow.className = "finding-row-link";
 catalogRow.dataset.openId = "101";
 catalogRow.dataset.findingId = "MCR-00001";
-catalogRow.setAttribute("href", "#achados?norma=101&achado=MCR-00001");
+catalogRow.setAttribute("href", "/achados?norma=101&achado=MCR-00001");
 catalogRow.closest = sel => (sel.includes("a[data-open-id]") ? catalogRow : null);
 
 let modPrevented = false;
@@ -15377,10 +15538,9 @@ getEl("tbody").dispatchEvent("click", {{
   button: 0, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, defaultPrevented: false,
   target: catalogRow, preventDefault() {{ clickPrevented = true; }},
 }});
-assert.equal(clickPrevented, false);
-locationObj.hash = catalogRow.getAttribute("href");
-for (const fn of winListeners.get("hashchange") || []) fn();
+assert.equal(clickPrevented, true);
 await new Promise(r => setTimeout(r, 25));
+assert.equal(curUrl(), "/achados?norma=101&achado=MCR-00001");
 assert.equal(getEl("law-modal").open, true);
 assert.equal(getEl("modal-sidebar").hidden, false);
 assert.equal(getEl("modal-layout").classList.contains("has-sidebar"), true);
@@ -15408,28 +15568,26 @@ const crossLinks = findNodes(
 assert.equal(crossLinks.length, 1);
 const crossLink = crossLinks[0];
 const crossHref = crossLink.getAttribute("href") || "";
-assert.match(crossHref, /^#achados\\?trecho=MCR-00001(?:%3A|:)1&rev=[0-9a-f]+$/);
+assert.match(crossHref, /^\\/achados\\?trecho=MCR-00001(?:%3A|:)1&rev=[0-9a-f]+$/);
 crossLink.closest = sel => (sel.includes("a[data-open-id]") ? crossLink : null);
+const prevUrl = curUrl();
+assert.equal(prevUrl, "/achados?norma=101&achado=MCR-00001");
 let crossPrevented = false;
 getEl("modal-sidebar").dispatchEvent("click", {{
   button: 0, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, defaultPrevented: false,
   target: crossLink, preventDefault() {{ crossPrevented = true; }},
 }});
-assert.equal(crossPrevented, false, "cross-law excerpt link must use native hash navigation");
-const prevHash = locationObj.hash;
-assert.equal(prevHash, "#achados?norma=101&achado=MCR-00001");
-locationObj.hash = crossHref;
-for (const fn of winListeners.get("hashchange") || []) fn();
+assert.equal(crossPrevented, true, "cross-law excerpt link must use SPA path navigation");
 await new Promise(r => setTimeout(r, 25));
 assert.equal(getEl("law-modal").open, true);
-assert.equal(locationObj.hash, crossHref);
+assert.equal(curUrl(), crossHref);
 assert.equal(getEl("modal-body").textContent, {json.dumps(text_102)});
 // Browser Back returns to law 101
-locationObj.hash = prevHash;
-for (const fn of winListeners.get("hashchange") || []) fn();
+setLoc(prevUrl);
+for (const fn of winListeners.get("popstate") || []) fn();
 await new Promise(r => setTimeout(r, 25));
 assert.equal(getEl("law-modal").open, true);
-assert.equal(locationObj.hash, "#achados?norma=101&achado=MCR-00001");
+assert.equal(curUrl(), "/achados?norma=101&achado=MCR-00001");
 assert.equal(getEl("modal-body").textContent, {json.dumps(text_101)});
 
 getEl("law-modal").close();
@@ -15443,8 +15601,7 @@ getEl("tbody").dispatchEvent("keydown", {{
   key: " ", target: catalogRow, preventDefault() {{ spacePrevented = true; }},
 }});
 assert.equal(spacePrevented, true);
-assert.equal(locationObj.hash, "#achados?norma=101&achado=MCR-00001");
-for (const fn of winListeners.get("hashchange") || []) fn();
+assert.equal(curUrl(), "/achados?norma=101&achado=MCR-00001");
 await new Promise(r => setTimeout(r, 25));
 assert.equal(getEl("law-modal").open, true);
 getEl("law-modal").close();
@@ -15627,6 +15784,430 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
             bad_ptr["ponteiro_json"] = "/ano"
             with self.assertRaises(ValueError):
                 resolve_catalog_evidence(cat_path, bad_ptr)
+
+    def test_path_routing_entrypoints_subpath_popstate_and_legacy_hash_migration(self) -> None:
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is required to execute dashboard path routing tests")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            res_dir = root / "resultados"
+            data_dir = root / "data"
+            docs_dir = root / "docs"
+            res_dir.mkdir(parents=True, exist_ok=True)
+            (data_dir / "txt").mkdir(parents=True, exist_ok=True)
+            docs_dir.mkdir(parents=True, exist_ok=True)
+
+            (data_dir / "catalog.json").write_text(
+                json.dumps(
+                    [
+                        {
+                            "source_id": 101,
+                            "tipo_sigla": "LO",
+                            "numero": "10",
+                            "ano": 2020,
+                            "data": "2020-05-01",
+                            "ementa": "Norma de exemplo.",
+                            "url_norma": "https://sapl.example/norma/101",
+                        }
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            (data_dir / "txt" / "101.txt").write_text("Art. 1º Texto da norma 101.\n", encoding="utf-8")
+            (res_dir / "achados.json").write_text(
+                json.dumps(
+                    [
+                        {
+                            "id": "MCR-00001",
+                            "categoria": "data_impossivel",
+                            "grau": "certeza",
+                            "norma_origem": "LO 10/2020",
+                            "norma_origem_id": 101,
+                            "detalhe": "Data 31/11/2020 não existe.",
+                            "teorema_lean": "achado_MCR_00001",
+                            "evidencias": [],
+                        }
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            (res_dir / "resumo.json").write_text(
+                json.dumps({"total_normas": 1, "total_achados": 1, "por_categoria": {"data_impossivel": 1}}),
+                encoding="utf-8",
+            )
+            (res_dir / "metadata.json").write_text(
+                json.dumps({"corpus_total_normas": 1, "corpus_com_texto": 1}),
+                encoding="utf-8",
+            )
+
+            out_html = docs_dir / "index.html"
+            generate_site(res_dir, out_html, data_dir=data_dir)
+
+            root_html = out_html.read_text(encoding="utf-8")
+            self.assertIn('href="./favicon.svg"', root_html)
+            self.assertIn('href="./assets/styles.css?v=', root_html)
+            self.assertIn('src="./assets/data.js?v=', root_html)
+            self.assertIn('src="./assets/app.js?v=', root_html)
+            self.assertIn('href="./auditoria"', root_html)
+            self.assertIn('href="./achados"', root_html)
+            self.assertIn('href="./catalogo"', root_html)
+            self.assertNotIn("<script>", root_html)
+
+            for route in ("inicio", "auditoria", "achados", "catalogo"):
+                route_html_path = docs_dir / route / "index.html"
+                self.assertTrue(route_html_path.exists(), f"missing entrypoint {route_html_path}")
+                route_html = route_html_path.read_text(encoding="utf-8")
+                self.assertIn('href="../favicon.svg"', route_html)
+                self.assertIn('href="../assets/styles.css?v=', route_html)
+                self.assertIn('src="../assets/data.js?v=', route_html)
+                self.assertIn('src="../assets/app.js?v=', route_html)
+                self.assertIn('href="../"', route_html)
+                self.assertIn('href="../auditoria"', route_html)
+                self.assertIn('href="../achados"', route_html)
+                self.assertIn('href="../catalogo"', route_html)
+                self.assertNotIn("<script>", route_html)
+
+            fallback_404_path = docs_dir / "404.html"
+            self.assertTrue(fallback_404_path.exists(), f"missing fallback {fallback_404_path}")
+            fallback_404_html = fallback_404_path.read_text(encoding="utf-8")
+            self.assertNotIn("<script src=", fallback_404_html)
+            self.assertNotIn("<link ", fallback_404_html)
+            fallback_script_match = re.search(
+                r"<script>([\s\S]*?)</script>",
+                fallback_404_html,
+            )
+            self.assertIsNotNone(fallback_script_match)
+            assert fallback_script_match is not None
+            fallback_404_script = fallback_script_match.group(1)
+
+            data_js = (docs_dir / "assets" / "data.js").read_text(encoding="utf-8")
+            app_js = (docs_dir / "assets" / "app.js").read_text(encoding="utf-8")
+            laws_json = (docs_dir / "laws.json").read_text(encoding="utf-8")
+            assets_match = re.search(
+                r'<script id="site-assets" type="application/json">([\s\S]*?)</script>',
+                root_html,
+            )
+            self.assertIsNotNone(assets_match)
+            assert assets_match is not None
+            site_assets_json = assets_match.group(1)
+            laws_rel_url = json.loads(site_assets_json)["laws"]
+
+            harness = root / "test_path_routing.mjs"
+            harness.write_text(
+                rf"""
+import assert from "node:assert/strict";
+import vm from "node:vm";
+
+const dataJs = {json.dumps(data_js)};
+const appJs = {json.dumps(app_js)};
+const fallback404Script = {json.dumps(fallback_404_script)};
+const lawsJson = {json.dumps(laws_json)};
+const siteAssetsJson = {json.dumps(site_assets_json)};
+const lawsRelUrl = {json.dumps(laws_rel_url)};
+
+function makeApp({{ initialUrl = "/", scriptSrc = null }} = {{}}) {{
+  const elements = new Map();
+  const winListeners = new Map();
+  const docListeners = new Map();
+  const fetchedUrls = [];
+
+  function splitUrl(u) {{
+    const s = String(u || "/");
+    if (s.startsWith("#")) return {{ pathname: "/", search: "", hash: s }};
+    const hIdx = s.indexOf("#");
+    const beforeHash = hIdx === -1 ? s : s.slice(0, hIdx);
+    const hash = hIdx === -1 ? "" : s.slice(hIdx);
+    const qIdx = beforeHash.indexOf("?");
+    const pathname = (qIdx === -1 ? beforeHash : beforeHash.slice(0, qIdx)) || "/";
+    const search = qIdx === -1 ? "" : beforeHash.slice(qIdx);
+    return {{ pathname, search, hash }};
+  }}
+
+  let stack = [splitUrl(initialUrl)];
+  let idx = 0;
+
+  function curUrl() {{
+    const e = stack[idx] || {{ pathname: "/", search: "", hash: "" }};
+    return (e.pathname || "/") + (e.search || "") + (e.hash || "");
+  }}
+  function fireWin(type) {{
+    for (const fn of winListeners.get(type) || []) fn({{ type }});
+  }}
+  function fireDoc(type, ev) {{
+    for (const fn of docListeners.get(type) || []) fn(ev);
+  }}
+
+  const locationObj = {{
+    origin: "https://example.github.io",
+    get pathname() {{ return (stack[idx] || {{}}).pathname || "/"; }},
+    get search() {{ return (stack[idx] || {{}}).search || ""; }},
+    get hash() {{ return (stack[idx] || {{}}).hash || ""; }},
+  }};
+
+  const historyObj = {{
+    pushState(_s, _t, url) {{
+      stack = stack.slice(0, idx + 1);
+      stack.push(splitUrl(url));
+      idx = stack.length - 1;
+    }},
+    replaceState(_s, _t, url) {{
+      stack[idx] = splitUrl(url);
+    }},
+    back() {{
+      if (idx > 0) {{
+        idx--;
+        fireWin("popstate");
+      }}
+    }},
+    forward() {{
+      if (idx < stack.length - 1) {{
+        idx++;
+        fireWin("popstate");
+      }}
+    }},
+  }};
+
+  function makeEl(id, tagName = "DIV") {{
+    const attrs = new Map();
+    const classes = new Set();
+    const listeners = new Map();
+    let _html = "";
+    const el = {{
+      id,
+      tagName,
+      hidden: false,
+      disabled: false,
+      open: false,
+      value: "",
+      textContent: "",
+      style: {{ display: "" }},
+      dataset: {{}},
+      classList: {{
+        add(c) {{ classes.add(c); }},
+        remove(c) {{ classes.delete(c); }},
+        toggle(c, f) {{
+          if (f === undefined) {{ if (classes.has(c)) classes.delete(c); else classes.add(c); }}
+          else if (f) classes.add(c);
+          else classes.delete(c);
+        }},
+        contains(c) {{ return classes.has(c); }},
+      }},
+      get innerHTML() {{ return _html; }},
+      set innerHTML(v) {{ _html = String(v); }},
+      get href() {{ return attrs.get("href") || ""; }},
+      set href(v) {{ attrs.set("href", String(v)); }},
+      setAttribute(k, v) {{ attrs.set(k, String(v)); }},
+      getAttribute(k) {{ return attrs.has(k) ? attrs.get(k) : null; }},
+      removeAttribute(k) {{ attrs.delete(k); }},
+      addEventListener(type, fn) {{
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      }},
+      dispatch(type, extra = {{}}) {{
+        for (const fn of listeners.get(type) || []) fn({{ target: el, currentTarget: el, preventDefault() {{}}, ...extra }});
+      }},
+      closest(sel) {{
+        if (sel === "a[href]" && el.tagName === "A" && attrs.has("href")) return el;
+        return null;
+      }},
+      querySelector() {{ return null; }},
+      querySelectorAll() {{ return []; }},
+      appendChild() {{}},
+      focus() {{}},
+      scrollIntoView() {{}},
+      showModal() {{ el.open = true; }},
+      close() {{ el.open = false; }},
+      getBoundingClientRect() {{ return {{ width: 600, height: 240 }}; }},
+    }};
+    return el;
+  }}
+
+  function getEl(id) {{
+    if (!elements.has(id)) {{
+      const tag = id.startsWith("tab-") || id === "brand-home-link" ? "A" : "DIV";
+      elements.set(id, makeEl(id, tag));
+    }}
+    return elements.get(id);
+  }}
+  getEl("site-assets").textContent = siteAssetsJson;
+
+  const doc = {{
+    currentScript: scriptSrc ? {{ src: scriptSrc }} : null,
+    documentElement: {{ setAttribute() {{}}, removeAttribute() {{}}, getAttribute() {{ return null; }} }},
+    body: makeEl("body"),
+    getElementById: getEl,
+    querySelector() {{ return null; }},
+    querySelectorAll() {{ return []; }},
+    createElement(tag) {{ return makeEl("", tag.toUpperCase()); }},
+    addEventListener(type, fn) {{
+      if (!docListeners.has(type)) docListeners.set(type, []);
+      docListeners.get(type).push(fn);
+    }},
+  }};
+
+  const sandbox = {{
+    console,
+    URL,
+    URLSearchParams,
+    setTimeout,
+    clearTimeout,
+    document: doc,
+    location: locationObj,
+    history: historyObj,
+    localStorage: {{ getItem() {{ return null; }}, setItem() {{}}, removeItem() {{}} }},
+    window: {{
+      matchMedia() {{ return {{ matches: true }}; }},
+      addEventListener(type, fn) {{
+        if (!winListeners.has(type)) winListeners.set(type, []);
+        winListeners.get(type).push(fn);
+      }},
+    }},
+    fetch: async (url) => {{
+      fetchedUrls.push(String(url));
+      if (String(url).endsWith(lawsRelUrl.replace(/^\.\//, "/"))) {{
+        return {{ ok: true, json: async () => JSON.parse(lawsJson) }};
+      }}
+      return {{ ok: false, status: 404, json: async () => ({{}}) }};
+    }},
+  }};
+
+  const ctx = vm.createContext(sandbox);
+  vm.runInContext(dataJs, ctx);
+  vm.runInContext(appJs, ctx);
+  return {{ ctx, getEl, curUrl, historyObj, fireDoc, fetchedUrls, makeEl }};
+}}
+
+// 1. Subpath BASE_PATH detected from document.currentScript.src + asset fetch resolution.
+const sub = makeApp({{
+  initialUrl: "/mcr-law-lean/catalogo?sort=norma&dir=desc",
+  scriptSrc: "https://example.github.io/mcr-law-lean/assets/app.js?v=deadbeef",
+}});
+assert.equal(vm.runInContext("BASE_PATH", sub.ctx), "/mcr-law-lean/");
+assert.equal(sub.curUrl(), "/mcr-law-lean/catalogo?sort=norma&dir=desc");
+assert.equal(sub.getEl("tab-home").getAttribute("href"), "/mcr-law-lean/");
+assert.equal(sub.getEl("tab-audit").getAttribute("href"), "/mcr-law-lean/auditoria");
+assert.equal(sub.getEl("tab-findings").getAttribute("href"), "/mcr-law-lean/achados");
+assert.equal(sub.getEl("tab-catalog").getAttribute("href"), "/mcr-law-lean/catalogo");
+await new Promise(r => setTimeout(r, 20));
+assert.equal(sub.fetchedUrls[0], "/mcr-law-lean/" + lawsRelUrl.replace(/^\.\//, ""));
+
+// 2. Subpath BASE_PATH detected from location.pathname fallback when currentScript is absent.
+const fallback = makeApp({{ initialUrl: "/mcr-law-lean/achados/" }});
+assert.equal(vm.runInContext("BASE_PATH", fallback.ctx), "/mcr-law-lean/");
+assert.equal(fallback.curUrl(), "/mcr-law-lean/achados");
+
+// 3. Delegated SPA click interception: plain click prevents default & pushes state; modified/middle click passes through.
+const nav = makeApp({{ initialUrl: "/" }});
+assert.equal(nav.curUrl(), "/");
+
+let plainPrevented = false;
+nav.fireDoc("click", {{
+  button: 0, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, defaultPrevented: false,
+  target: nav.getEl("tab-findings"),
+  preventDefault() {{ plainPrevented = true; }},
+}});
+assert.equal(plainPrevented, true);
+assert.equal(nav.curUrl(), "/achados");
+assert.equal(nav.getEl("view-findings").style.display, "");
+
+let ctrlPrevented = false;
+nav.fireDoc("click", {{
+  button: 0, ctrlKey: true, metaKey: false, shiftKey: false, altKey: false, defaultPrevented: false,
+  target: nav.getEl("tab-audit"),
+  preventDefault() {{ ctrlPrevented = true; }},
+}});
+assert.equal(ctrlPrevented, false);
+assert.equal(nav.curUrl(), "/achados");
+
+let middlePrevented = false;
+nav.fireDoc("click", {{
+  button: 1, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, defaultPrevented: false,
+  target: nav.getEl("tab-audit"),
+  preventDefault() {{ middlePrevented = true; }},
+}});
+assert.equal(middlePrevented, false);
+assert.equal(nav.curUrl(), "/achados");
+
+// 4. popstate back/forward restores views and query params cleanly.
+nav.fireDoc("click", {{
+  button: 0, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, defaultPrevented: false,
+  target: nav.getEl("tab-audit"),
+  preventDefault() {{}},
+}});
+assert.equal(nav.curUrl(), "/auditoria");
+assert.equal(nav.getEl("view-audit").style.display, "");
+
+nav.historyObj.back();
+assert.equal(nav.curUrl(), "/achados");
+assert.equal(nav.getEl("view-findings").style.display, "");
+
+nav.historyObj.back();
+assert.equal(nav.curUrl(), "/");
+assert.equal(nav.getEl("view-home").style.display, "");
+
+nav.historyObj.forward();
+assert.equal(nav.curUrl(), "/achados");
+
+// 5. Legacy hash URLs migrate via replaceState to clean paths without #.
+for (const [legacy, expected] of [
+  ["/#achados?sev=high", "/achados?sev=high"],
+  ["/#auditoria", "/auditoria"],
+  ["/#catalogo?sort=data&dir=desc", "/catalogo?sort=data&dir=desc"],
+  ["/#inicio", "/"],
+  ["/#auditoria?sev=high", "/achados?sev=high"],
+]) {{
+  const migrated = makeApp({{ initialUrl: legacy }});
+  assert.equal(migrated.curUrl(), expected, `legacy ${{legacy}} should migrate to ${{expected}}`);
+}}
+
+// 6. Tracked Audit path URLs stay on Audit and preserve query params; legacy #auditoria?... under subpath still redirects to Findings.
+const trackedAuditSub = makeApp({{
+  initialUrl: "/mcr-law-lean/auditoria/?utm_source=email",
+  scriptSrc: "https://example.github.io/mcr-law-lean/assets/app.js?v=deadbeef",
+}});
+assert.equal(trackedAuditSub.curUrl(), "/mcr-law-lean/auditoria?utm_source=email");
+assert.equal(trackedAuditSub.getEl("view-audit").style.display, "");
+assert.equal(trackedAuditSub.getEl("view-findings").style.display, "none");
+
+const trackedAuditRoot = makeApp({{ initialUrl: "/auditoria?utm_source=email" }});
+assert.equal(trackedAuditRoot.curUrl(), "/auditoria?utm_source=email");
+assert.equal(trackedAuditRoot.getEl("view-audit").style.display, "");
+assert.equal(trackedAuditRoot.getEl("view-findings").style.display, "none");
+
+const legacyAuditSub = makeApp({{
+  initialUrl: "/mcr-law-lean/#auditoria?sev=high",
+  scriptSrc: "https://example.github.io/mcr-law-lean/assets/app.js?v=deadbeef",
+}});
+assert.equal(legacyAuditSub.curUrl(), "/mcr-law-lean/achados?sev=high");
+assert.equal(legacyAuditSub.getEl("view-findings").style.display, "");
+assert.equal(legacyAuditSub.getEl("view-audit").style.display, "none");
+
+// 7. GitHub Pages 404.html fallback redirects unmatched paths to the project prefix or root without relative asset loads.
+for (const [hostname, pathname, expectedTarget] of [
+  ["caarlos0.github.io", "/mcr-law-lean/achados/12952", "/mcr-law-lean/"],
+  ["caarlos0.github.io", "/mcr-law-lean/unmatched/deep/path", "/mcr-law-lean/"],
+  ["mcr-law.example.com", "/achados/12952", "/"],
+  ["mcr-law.example.com", "/unmatched/deep/path", "/"],
+  ["caarlos0.github.io", "/mcr-law-lean/", null],
+]) {{
+  let replaced = null;
+  const ctx404 = vm.createContext({{
+    location: {{
+      hostname,
+      pathname,
+      replace(target) {{ replaced = target; }},
+    }},
+  }});
+  vm.runInContext(fallback404Script, ctx404);
+  assert.equal(replaced, expectedTarget, `404 fallback for ${{hostname}}${{pathname}}`);
+}}
+""",
+                encoding="utf-8",
+            )
+            proc = subprocess.run([node, str(harness)], capture_output=True, text=True, check=False)
+            self.assertEqual(proc.returncode, 0, f"stderr:\n{proc.stderr}\nstdout:\n{proc.stdout}")
 
     def test_resolve_quorum_config_evidence(self) -> None:
         cfg = {"membros": 13, "regras_por_tipo": {"LC": "maioriaAbsoluta"}}
