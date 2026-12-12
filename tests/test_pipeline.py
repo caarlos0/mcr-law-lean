@@ -5276,12 +5276,17 @@ const plain = v => JSON.parse(JSON.stringify(v));
             for pl_selector, expected_vars in (
                 (r"\.pl-bg", ("var(--bg)",)),
                 (r"\.pl-frame", ("var(--border)",)),
+                (r"\.pl-divider", ("var(--border)",)),
                 (r"\.pl-kicker", ("var(--text-muted)",)),
+                (r"\.pl-headline", ("var(--text)",)),
+                (r"\.pl-legend-text", ("var(--text-secondary)",)),
                 (r"\.pl-card", ("var(--surface)", "var(--border-strong)")),
                 (r"\.pl-card-kernel", ("var(--accent-soft)", "var(--accent)")),
                 (r"\.pl-card-meta", ("var(--surface-subtle)",)),
                 (r"\.pl-chip", ("var(--accent-soft)",)),
                 (r"\.pl-chip-num", ("var(--accent)",)),
+                (r"\.pl-tag", ("var(--text-muted)",)),
+                (r"\.pl-tag-kernel", ("var(--accent)",)),
                 (r"\.pl-kernel-rule", ("var(--accent)",)),
                 (r"\.pl-title", ("var(--text)",)),
                 (r"\.pl-detail", ("var(--text-secondary)",)),
@@ -5312,37 +5317,37 @@ const plain = v => JSON.parse(JSON.stringify(v));
         ]
         if layout == "desktop":
             expected_figure = "pipeline-infographic"
-            expected_dims = ("926", "224", "0 0 926 224")
+            expected_dims = ("960", "356", "0 0 960 356")
             expected_aria = ["pipeline-desktop-title", "pipeline-desktop-desc"]
             expected_marker = "pl-desktop-arrow"
             expected_solid = [
-                ("sapl", "pdf", "M128 96 H144"),
-                ("pdf", "texto", "M258 96 H274"),
-                ("texto", "parser", "M388 96 H404"),
-                ("parser", "regras", "M518 96 H534"),
-                ("regras", "lean", "M648 96 H664"),
-                ("lean", "painel", "M778 96 H794"),
+                ("sapl", "pdf", "M232 132 H258"),
+                ("pdf", "texto", "M466 132 H492"),
+                ("texto", "parser", "M700 132 H726"),
+                ("parser", "regras", "M832 178 V214"),
+                ("regras", "lean", "M730 264 H704"),
+                ("lean", "painel", "M496 264 H470"),
             ]
             expected_dashed = [
-                ("sapl", "metadados", "M73 144 V187 H310"),
-                ("metadados", "regras", "M482 187 H593 V148"),
+                ("sapl", "metadados", "M130 178 V214"),
+                ("metadados", "regras", "M130 310 V332 H832 V314"),
             ]
         elif layout == "mobile":
             expected_figure = "pipeline-infographic-mobile"
-            expected_dims = ("360", "712", "0 0 360 712")
+            expected_dims = ("360", "742", "0 0 360 742")
             expected_aria = ["pipeline-mobile-title", "pipeline-mobile-desc"]
             expected_marker = "pl-mobile-arrow"
             expected_solid = [
-                ("sapl", "pdf", "M244 116 V134"),
-                ("pdf", "texto", "M244 210 V228"),
-                ("texto", "parser", "M244 304 V322"),
-                ("parser", "regras", "M244 398 V416"),
-                ("regras", "lean", "M244 492 V510"),
-                ("lean", "painel", "M244 586 V604"),
+                ("sapl", "pdf", "M244 146 V164"),
+                ("pdf", "texto", "M244 240 V258"),
+                ("texto", "parser", "M244 334 V352"),
+                ("parser", "regras", "M244 428 V446"),
+                ("regras", "lean", "M244 522 V540"),
+                ("lean", "painel", "M244 616 V634"),
             ]
             expected_dashed = [
-                ("sapl", "metadados", "M144 80 H69 V260"),
-                ("metadados", "regras", "M69 316 V456 H140"),
+                ("sapl", "metadados", "M144 110 H70 V282"),
+                ("metadados", "regras", "M70 354 V486 H140"),
             ]
         else:
             self.fail(f"Unknown pipeline layout: {layout}")
@@ -5515,7 +5520,7 @@ const plain = v => JSON.parse(JSON.stringify(v));
         self.assertEqual(png_bytes[:8], b"\x89PNG\r\n\x1a\n")
         self.assertEqual(png_bytes[12:16], b"IHDR")
         width, height = struct.unpack(">II", png_bytes[16:24])
-        self.assertEqual((width, height), (1852, 448))
+        self.assertEqual((width, height), (1920, 712))
 
         readme = readme_path.read_text(encoding="utf-8")
         img_match = re.search(r"!\[([^\]]+)\]\((docs/pipeline-infographic\.png)\)", readme)

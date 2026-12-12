@@ -480,14 +480,14 @@ def _extract_theme_bg_colors(styles_css: str) -> tuple[str, str]:
     return light_bg.group(1), dark_bg.group(1)
 
 
-PIPELINE_STAGES: tuple[tuple[str, str, str, str], ...] = (
-    ("01", "sapl", "SAPL", "API / catálogo"),
-    ("02", "pdf", "PDF", "Arquivo oficial"),
-    ("03", "texto", "Texto", "UTF-8 / OCR"),
-    ("04", "parser", "Parser", "Artigos / refs."),
-    ("05", "regras", "Regras", "Trechos + hash"),
-    ("06", "lean", "Lean 4", "Kernel"),
-    ("07", "painel", "Painel", "Site estático"),
+PIPELINE_STAGES: tuple[tuple[str, str, str, str, str], ...] = (
+    ("01", "sapl", "SAPL", "API / catálogo", "FONTE"),
+    ("02", "pdf", "PDF", "Arquivo oficial", "DOCUMENTO"),
+    ("03", "texto", "Texto", "UTF-8 / OCR", "EXTRAÇÃO"),
+    ("04", "parser", "Parser", "Artigos / refs.", "ESTRUTURA"),
+    ("05", "regras", "Regras", "Trechos + hash", "AUDITORIA"),
+    ("06", "lean", "Lean 4", "Kernel", "decide +kernel"),
+    ("07", "painel", "Painel", "Site estático", "PUBLICAÇÃO"),
 )
 
 
@@ -507,33 +507,39 @@ def _load_pipeline_desktop_svg() -> str:
 def _render_pipeline_mobile_svg() -> str:
     x = 144
     nodes: list[str] = []
-    labels: list[str] = ['    <text class="pl-kicker" x="16" y="29">FLUXO DE AUDITORIA</text>']
-    for i, (num, key, title, artifact) in enumerate(PIPELINE_STAGES):
-        y = 44 + 94 * i
+    labels: list[str] = [
+        '    <text class="pl-kicker" x="16" y="28">FLUXO DE AUDITORIA</text>',
+        '    <text class="pl-headline" x="16" y="48">Do SAPL ao painel em Lean 4</text>',
+    ]
+    for i, (num, key, title, artifact, tag) in enumerate(PIPELINE_STAGES):
+        y = 74 + 94 * i
         card_class = "pl-card pl-card-kernel" if key == "lean" else "pl-card"
+        tag_class = "pl-tag-kernel" if key == "lean" else "pl-tag"
         node_lines = [
-            f'    <rect class="{card_class}" data-stage="{html_escape(key)}" x="{x}" y="{y}" width="200" height="72" rx="8" />',
-            f'    <rect class="pl-chip" x="{x + 12}" y="{y + 6}" width="28" height="19" rx="4" />',
+            f'    <rect class="{card_class}" data-stage="{html_escape(key)}" x="{x}" y="{y}" width="200" height="72" rx="10" />',
+            f'    <rect class="pl-chip" x="{x + 12}" y="{y + 7}" width="28" height="19" rx="5" />',
         ]
         if key == "lean":
             node_lines.append(
-                f'    <line class="pl-kernel-rule" x1="194" y1="{y + 15}" x2="332" y2="{y + 15}" />'
+                f'    <line class="pl-kernel-rule" x1="190" y1="{y + 16}" x2="226" y2="{y + 16}" />'
             )
         nodes.append("\n".join(node_lines))
         labels.append(
             f'    <g data-stage="{html_escape(key)}">\n'
-            f'      <text class="pl-chip-num" x="{x + 26}" y="{y + 20}" text-anchor="middle">{html_escape(num)}</text>\n'
-            f'      <text class="pl-title" x="{x + 12}" y="{y + 42}">{html_escape(title)}</text>\n'
-            f'      <text class="pl-detail" x="{x + 12}" y="{y + 61}">{html_escape(artifact)}</text>\n'
+            f'      <text class="pl-chip-num" x="{x + 26}" y="{y + 21}" text-anchor="middle">{html_escape(num)}</text>\n'
+            f'      <text class="{tag_class}" x="{x + 188}" y="{y + 21}" text-anchor="end">{html_escape(tag)}</text>\n'
+            f'      <text class="pl-title" x="{x + 12}" y="{y + 44}">{html_escape(title)}</text>\n'
+            f'      <text class="pl-detail" x="{x + 12}" y="{y + 63}">{html_escape(artifact)}</text>\n'
             "    </g>"
         )
     nodes.append(
-        '    <rect class="pl-card pl-card-meta" data-node="metadados" x="12" y="264" width="114" height="52" rx="8" />'
+        '    <rect class="pl-card pl-card-meta" data-node="metadados" x="12" y="286" width="116" height="68" rx="10" />'
     )
     labels.append(
         '    <g data-node="metadados">\n'
-        '      <text class="pl-meta-title" x="22" y="286">Metadados</text>\n'
-        '      <text class="pl-meta-detail" x="22" y="304">JSON / catálogo</text>\n'
+        '      <text class="pl-tag" x="22" y="305">VIA DIRETA</text>\n'
+        '      <text class="pl-meta-title" x="22" y="325">Metadados</text>\n'
+        '      <text class="pl-meta-detail" x="22" y="343">JSON / catálogo</text>\n'
         "    </g>"
     )
     nodes_svg = "\n".join(nodes)
@@ -541,9 +547,9 @@ def _render_pipeline_mobile_svg() -> str:
     return (
         '<svg xmlns="http://www.w3.org/2000/svg"\n'
         '     class="home-pipeline-svg home-pipeline-svg-mobile"\n'
-        '     viewBox="0 0 360 712"\n'
+        '     viewBox="0 0 360 742"\n'
         '     width="360"\n'
-        '     height="712"\n'
+        '     height="742"\n'
         '     role="img"\n'
         '     aria-labelledby="pipeline-mobile-title pipeline-mobile-desc"\n'
         '     data-figure="pipeline-infographic-mobile">\n'
@@ -555,18 +561,19 @@ def _render_pipeline_mobile_svg() -> str:
         "    </marker>\n"
         "  </defs>\n"
         '  <g data-layer="background">\n'
-        '    <rect class="pl-bg" x="0" y="0" width="360" height="712" />\n'
-        '    <rect class="pl-frame" x="6" y="8" width="348" height="696" rx="8" />\n'
+        '    <rect class="pl-bg" x="0" y="0" width="360" height="742" />\n'
+        '    <rect class="pl-frame" x="6" y="8" width="348" height="726" rx="12" />\n'
+        '    <line class="pl-divider" x1="16" y1="60" x2="344" y2="60" />\n'
         "  </g>\n"
         '  <g data-layer="connectors">\n'
-        '    <path class="pl-edge" data-from="sapl" data-to="pdf" d="M244 116 V134" marker-end="url(#pl-mobile-arrow)" />\n'
-        '    <path class="pl-edge" data-from="pdf" data-to="texto" d="M244 210 V228" marker-end="url(#pl-mobile-arrow)" />\n'
-        '    <path class="pl-edge" data-from="texto" data-to="parser" d="M244 304 V322" marker-end="url(#pl-mobile-arrow)" />\n'
-        '    <path class="pl-edge" data-from="parser" data-to="regras" d="M244 398 V416" marker-end="url(#pl-mobile-arrow)" />\n'
-        '    <path class="pl-edge" data-from="regras" data-to="lean" d="M244 492 V510" marker-end="url(#pl-mobile-arrow)" />\n'
-        '    <path class="pl-edge" data-from="lean" data-to="painel" d="M244 586 V604" marker-end="url(#pl-mobile-arrow)" />\n'
-        '    <path class="pl-edge pl-edge-bypass" data-from="sapl" data-to="metadados" d="M144 80 H69 V260" marker-end="url(#pl-mobile-arrow)" />\n'
-        '    <path class="pl-edge pl-edge-bypass" data-from="metadados" data-to="regras" d="M69 316 V456 H140" marker-end="url(#pl-mobile-arrow)" />\n'
+        '    <path class="pl-edge" data-from="sapl" data-to="pdf" d="M244 146 V164" marker-end="url(#pl-mobile-arrow)" />\n'
+        '    <path class="pl-edge" data-from="pdf" data-to="texto" d="M244 240 V258" marker-end="url(#pl-mobile-arrow)" />\n'
+        '    <path class="pl-edge" data-from="texto" data-to="parser" d="M244 334 V352" marker-end="url(#pl-mobile-arrow)" />\n'
+        '    <path class="pl-edge" data-from="parser" data-to="regras" d="M244 428 V446" marker-end="url(#pl-mobile-arrow)" />\n'
+        '    <path class="pl-edge" data-from="regras" data-to="lean" d="M244 522 V540" marker-end="url(#pl-mobile-arrow)" />\n'
+        '    <path class="pl-edge" data-from="lean" data-to="painel" d="M244 616 V634" marker-end="url(#pl-mobile-arrow)" />\n'
+        '    <path class="pl-edge pl-edge-bypass" data-from="sapl" data-to="metadados" d="M144 110 H70 V282" marker-end="url(#pl-mobile-arrow)" />\n'
+        '    <path class="pl-edge pl-edge-bypass" data-from="metadados" data-to="regras" d="M70 354 V486 H140" marker-end="url(#pl-mobile-arrow)" />\n'
         "  </g>\n"
         '  <g data-layer="nodes">\n'
         f"{nodes_svg}\n"
