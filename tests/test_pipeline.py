@@ -12988,6 +12988,85 @@ class TestSiteSocialMetaTags(unittest.TestCase):
             with self.assertRaises(ValueError):
                 _extract_theme_bg_colors(bad_css)
 
+    def test_category_metadata_and_color_token_parity(self) -> None:
+        from scripts.gen_lean import _EVIDENCE_FAMILY, _RULE_ONLY_FAMILY, VERIFIED_CATEGORIES
+
+        self.assertEqual(
+            VERIFIED_CATEGORIES,
+            frozenset(_EVIDENCE_FAMILY) | {"quorum_insuficiente"},
+        )
+        self.assertTrue(
+            set(VERIFIED_CATEGORIES).isdisjoint(set(_RULE_ONLY_FAMILY)),
+            "VERIFIED_CATEGORIES and _RULE_ONLY_FAMILY must not overlap",
+        )
+        lean_categories = set(VERIFIED_CATEGORIES) | set(_RULE_ONLY_FAMILY)
+        site_categories = set(CATEGORY_META.keys())
+        self.assertEqual(lean_categories, site_categories)
+        self.assertEqual(site_categories, EXPECTED_CATEGORIES)
+
+        slots: list[int] = []
+        for cat, meta in CATEGORY_META.items():
+            self.assertEqual(len(meta), 4, f"CATEGORY_META[{cat!r}] must have 4 elements")
+            slot = meta[3]
+            self.assertIs(type(slot), int, f"CATEGORY_META[{cat!r}][3] must be an int")
+            slots.append(slot)
+        expected_slots = set(range(1, len(CATEGORY_META) + 1))
+        self.assertEqual(len(slots), len(set(slots)), "Duplicate category color slots")
+        self.assertEqual(set(slots), expected_slots)
+        self.assertEqual(CATEGORY_META["remissao_dispositivo_duplicado"][3], 37)
+
+        css_text = SITE_STYLES_PATH.read_text(encoding="utf-8")
+        dark_marker = "@media (prefers-color-scheme: dark)"
+        dark_idx = css_text.index(dark_marker)
+        light_root_m = re.search(r":root\s*\{([^}]*)\}", css_text[:dark_idx], re.S)
+        dark_root_m = re.search(r":root\s*\{([^}]*)\}", css_text[dark_idx:], re.S)
+        self.assertIsNotNone(light_root_m, "Missing light :root block in styles.css")
+        self.assertIsNotNone(dark_root_m, "Missing dark :root block in styles.css")
+        light_tokens = {int(n) for n in re.findall(r"--cat-(\d+)\s*:", light_root_m.group(1))}
+        dark_tokens = {int(n) for n in re.findall(r"--cat-(\d+)\s*:", dark_root_m.group(1))}
+        self.assertEqual(light_tokens, expected_slots)
+        self.assertEqual(dark_tokens, expected_slots)
+
+        app_js = SITE_APP_JS_PATH.read_text(encoding="utf-8")
+        self.assertNotIn("CAT_DONUT_COLOR_BY_ID", app_js)
+        self.assertIn("var(--cat-${slot})", app_js)
+        self.assertIn("hsl(${hue} 52% var(--cat-fallback-l))", app_js)
+
+    def test_stopwords_emitted_in_site_data_without_app_js_duplication(self) -> None:
+        from scripts.gen_site import STOPWORDS
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            res_dir = root / "resultados"
+            res_dir.mkdir()
+            (res_dir / "resumo.json").write_text(
+                json.dumps(
+                    {
+                        "normas_no_catalogo": 0,
+                        "normas_com_texto": 0,
+                        "normas_revogadas_detectadas": 0,
+                        "total_achados": 0,
+                        "por_categoria": {},
+                        "revogadas": {},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (res_dir / "achados.json").write_text("[]", encoding="utf-8")
+            out_html = root / "docs" / "index.html"
+            generate_site(res_dir, out_html, data_dir=root / "missing-data")
+            site = _load_generated_site(out_html)
+
+        payload = site["payload"]
+        self.assertEqual(payload.get("stopwords"), sorted(STOPWORDS))
+        self.assertEqual(set(payload["categories"].keys()), set(CATEGORY_META.keys()))
+        for cat, meta in CATEGORY_META.items():
+            self.assertEqual(payload["categories"][cat][3], meta[3])
+
+        app_js = site["app_js"]
+        self.assertIn("DATA.stopwords", app_js)
+        self.assertNotRegex(app_js, r"const\s+STOPWORDS\s*=\s*new\s+Set\(\s*\[")
+
 
 class TestOcrPipelineUpgrade(unittest.TestCase):
     def test_looks_like_bad_ocr_catches_lo_870_1972_patterns_and_avoids_clean_false_positives(self) -> None:
