@@ -166,7 +166,7 @@ RE_CMD_DIV_GUARD = re.compile(
     re.IGNORECASE,
 )
 RE_CMD_DIV_MULTI_AFTER = re.compile(
-    r"^[ \t\r\n\u00a0]*(?:,[ \t\r\n\u00a0]*\d{1,4}|(?:e|a|at[ée])[ \t\r\n\u00a0]+\d{1,4})\b",
+    r"^[ \t\r\n\u00a0]*(?:,[ \t\r\n\u00a0]*\d|(?:e|a|at[ée])[ \t\r\n\u00a0]+\d)",
     re.IGNORECASE,
 )
 RE_CMD_DIV_BAD_ATTACHED_DASH = re.compile(r"^[-–—][A-Za-zÀ-ÖØ-öø-ÿ0-9\-–—]")

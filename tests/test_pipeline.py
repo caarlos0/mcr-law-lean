@@ -17202,6 +17202,12 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
                 "“Art. 11. Novo texto.”\n",
             ),
             (
+                "wrapped_article_list_newline_e_ordinal",
+                "Art. 1º Dá-se nova redação ao art. 8º e\n"
+                "9º da Lei nº 100/2020, com a seguinte redação:\n"
+                "“Art. 9º. Novo texto.”\n",
+            ),
+            (
                 "wrapped_article_list_newline_comma",
                 "Art. 1º Dá-se nova redação ao art. 10,\n"
                 "11 da Lei nº 100/2020, com a seguinte redação:\n"
