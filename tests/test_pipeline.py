@@ -3230,10 +3230,10 @@ III - terceiro.
             pipeline_html = pipeline_match.group(1)
             self.assertIn("Como o pipeline funciona", pipeline_html)
             self.assertIn(
-                "As linhas tracejadas mostram caminhos de metadados sem extração de PDF ou o modo opcional sem Lean (regras checadas pelo analisador). Quando a verificação está habilitada, o kernel do Lean 4 (<code>decide +kernel</code>) checa proposições em todas as categorias: decodifica o trecho citado quando aplicável e checa a regra sobre valores extraídos pelo analisador nos demais casos.",
+                "A linha tracejada mostra o caminho de metadados sem extração de PDF. O kernel do Lean 4 (<code>decide +kernel</code>) checa proposições em todas as categorias para cada achado publicado: decodifica o trecho citado quando aplicável e checa a regra sobre valores extraídos pelo analisador nos demais casos.",
                 pipeline_html,
             )
-            self.assertIn("Modo sem Lean: regras checadas pelo analisador", pipeline_html)
+            self.assertNotIn("sem lean", pipeline_html.lower())
             self.assertIn("Provas em todas", pipeline_html)
             self.assertIn("as categorias", pipeline_html)
             self.assertIn("e status da prova", pipeline_html)
@@ -3313,14 +3313,34 @@ III - terceiro.
                 desc_el = root_el.find("svg:desc", svg_ns)
                 self.assertIsNotNone(desc_el)
                 self.assertIn(
-                    "Quando a verificação está habilitada, o kernel do Lean 4 (decide +kernel) checa proposições em todas as categorias, decodificando o trecho citado quando aplicável e checando a regra sobre valores extraídos pelo analisador nos demais casos, sem certificar a fidelidade do PDF, do OCR ou dos metadados do SAPL.",
+                    "O kernel do Lean 4 (decide +kernel) checa proposições em todas as categorias para cada achado publicado, decodificando o trecho citado quando aplicável e checando a regra sobre valores extraídos pelo analisador nos demais casos, sem certificar a fidelidade do PDF, do OCR ou dos metadados do SAPL.",
                     desc_el.text or "",
                 )
+                self.assertNotIn("sem lean", (desc_el.text or "").lower())
                 self.assertNotIn(
                     "Estamos trabalhando para provar todos os achados no Lean",
                     desc_el.text or "",
                 )
                 self.assertNotIn("26 categorias", desc_el.text or "")
+                connector_paths = root_el.findall(
+                    ".//svg:g[@data-layer='connectors']/svg:path", svg_ns
+                )
+                solid_paths = [
+                    p for p in connector_paths if p.attrib.get("class") == "pl-edge"
+                ]
+                dashed_paths = [
+                    p
+                    for p in connector_paths
+                    if p.attrib.get("class") == "pl-edge pl-edge-bypass"
+                ]
+                self.assertEqual(len(solid_paths), 5)
+                self.assertEqual(len(dashed_paths), 1)
+                expected_dashed_d = (
+                    "M168 112 V146 H782 V185"
+                    if root_el.attrib.get("data-figure") == "pipeline-infographic"
+                    else "M34 56 H14 V440 H29"
+                )
+                self.assertEqual(dashed_paths[0].attrib.get("d"), expected_dashed_d)
             self.assertIn('<h2 class="panel-title" id="home-legislature-title">Achados por legislatura</h2>', home_html)
             self.assertIn('id="home-legislature-chart"', home_html)
             self.assertNotIn('id="home-legislature-metric-total"', home_html)
@@ -5322,8 +5342,11 @@ const plain = v => JSON.parse(JSON.stringify(v));
         self.assertTrue(png_path.is_file(), f"Missing {png_path}")
 
         svg_ns = {"svg": "http://www.w3.org/2000/svg"}
-        svg_root = ET.fromstring(svg_path.read_text(encoding="utf-8"))
-        self.assertEqual(svg_root.attrib.get("viewBox"), "0 0 960 348")
+        svg_text = svg_path.read_text(encoding="utf-8")
+        self.assertNotIn("sem lean", svg_text.lower())
+        svg_root = ET.fromstring(svg_text)
+        self.assertEqual(svg_root.attrib.get("viewBox"), "0 0 960 302")
+        self.assertEqual(svg_root.attrib.get("height"), "302")
         title_el = svg_root.find("svg:title", svg_ns)
         desc_el = svg_root.find("svg:desc", svg_ns)
         self.assertIsNotNone(title_el)
@@ -5331,9 +5354,10 @@ const plain = v => JSON.parse(JSON.stringify(v));
         self.assertTrue((title_el.text or "").strip())
         self.assertTrue((desc_el.text or "").strip())
         self.assertIn(
-            "Quando a verificação está habilitada, o kernel do Lean 4 (decide +kernel) checa proposições em todas as categorias, decodificando o trecho citado quando aplicável e checando a regra sobre valores extraídos pelo analisador nos demais casos, sem certificar a fidelidade do PDF, do OCR ou dos metadados do SAPL.",
+            "O kernel do Lean 4 (decide +kernel) checa proposições em todas as categorias para cada achado publicado, decodificando o trecho citado quando aplicável e checando a regra sobre valores extraídos pelo analisador nos demais casos, sem certificar a fidelidade do PDF, do OCR ou dos metadados do SAPL.",
             desc_el.text or "",
         )
+        self.assertNotIn("sem lean", (desc_el.text or "").lower())
         self.assertNotIn(
             "Estamos trabalhando para provar todos os achados no Lean",
             desc_el.text or "",
@@ -5343,11 +5367,28 @@ const plain = v => JSON.parse(JSON.stringify(v));
             "".join(t.itertext()).strip()
             for t in svg_root.findall(".//svg:text[@class='pl-bypass-label']", svg_ns)
         ]
-        self.assertIn("Metadados direto às regras", bypass_labels)
-        self.assertIn("Modo sem Lean: regras checadas pelo analisador", bypass_labels)
+        self.assertEqual(bypass_labels, ["Metadados direto às regras"])
         self.assertNotIn("Modo opcional: execução sem o kernel do Lean", bypass_labels)
         self.assertNotIn("Em andamento: provar todos os achados no Lean", bypass_labels)
         self.assertNotIn("Sem verificação no Lean", bypass_labels)
+
+        def _assert_connectors(el: ET.Element, expected_dashed_d: str) -> None:
+            connector_paths = el.findall(
+                ".//svg:g[@data-layer='connectors']/svg:path", svg_ns
+            )
+            solid_paths = [
+                p for p in connector_paths if p.attrib.get("class") == "pl-edge"
+            ]
+            dashed_paths = [
+                p
+                for p in connector_paths
+                if p.attrib.get("class") == "pl-edge pl-edge-bypass"
+            ]
+            self.assertEqual(len(solid_paths), 5)
+            self.assertEqual(len(dashed_paths), 1)
+            self.assertEqual(dashed_paths[0].attrib.get("d"), expected_dashed_d)
+
+        _assert_connectors(svg_root, "M168 112 V146 H782 V185")
 
         def _extract_stages(el: ET.Element) -> list[tuple[str, list[str]]]:
             titles = [
@@ -5367,19 +5408,26 @@ const plain = v => JSON.parse(JSON.stringify(v));
         self.assertEqual(standalone_stages[5], ("Painel público", ["Achados, fontes", "e status da prova"]))
         from scripts.gen_site import _load_pipeline_desktop_svg, _render_pipeline_mobile_svg
 
-        desktop_svg = ET.fromstring(_load_pipeline_desktop_svg())
-        mobile_svg = ET.fromstring(_render_pipeline_mobile_svg())
+        desktop_svg_raw = _load_pipeline_desktop_svg()
+        mobile_svg_raw = _render_pipeline_mobile_svg()
+        self.assertNotIn("sem lean", desktop_svg_raw.lower())
+        self.assertNotIn("sem lean", mobile_svg_raw.lower())
+        desktop_svg = ET.fromstring(desktop_svg_raw)
+        mobile_svg = ET.fromstring(mobile_svg_raw)
         desktop_stages = _extract_stages(desktop_svg)
         mobile_stages = _extract_stages(mobile_svg)
         self.assertEqual(desktop_stages, standalone_stages)
         self.assertEqual(mobile_stages, standalone_stages)
+        _assert_connectors(desktop_svg, "M168 112 V146 H782 V185")
+        _assert_connectors(mobile_svg, "M34 56 H14 V440 H29")
         for embedded_svg in (desktop_svg, mobile_svg):
             embedded_desc = embedded_svg.find("svg:desc", svg_ns)
             self.assertIsNotNone(embedded_desc)
             self.assertIn(
-                "Quando a verificação está habilitada, o kernel do Lean 4 (decide +kernel) checa proposições em todas as categorias, decodificando o trecho citado quando aplicável e checando a regra sobre valores extraídos pelo analisador nos demais casos, sem certificar a fidelidade do PDF, do OCR ou dos metadados do SAPL.",
+                "O kernel do Lean 4 (decide +kernel) checa proposições em todas as categorias para cada achado publicado, decodificando o trecho citado quando aplicável e checando a regra sobre valores extraídos pelo analisador nos demais casos, sem certificar a fidelidade do PDF, do OCR ou dos metadados do SAPL.",
                 embedded_desc.text or "",
             )
+            self.assertNotIn("sem lean", (embedded_desc.text or "").lower())
             self.assertNotIn(
                 "Estamos trabalhando para provar todos os achados no Lean",
                 embedded_desc.text or "",
@@ -5390,16 +5438,25 @@ const plain = v => JSON.parse(JSON.stringify(v));
         self.assertEqual(png_bytes[:8], b"\x89PNG\r\n\x1a\n")
         self.assertEqual(png_bytes[12:16], b"IHDR")
         width, height = struct.unpack(">II", png_bytes[16:24])
-        self.assertEqual((width, height), (1920, 696))
+        self.assertEqual((width, height), (1920, 604))
 
         readme = readme_path.read_text(encoding="utf-8")
         img_match = re.search(r"!\[([^\]]+)\]\((docs/pipeline-infographic\.png)\)", readme)
         self.assertIsNotNone(img_match)
         self.assertGreaterEqual(len(img_match.group(1).strip()), 30)
         self.assertIn(
-            "checks propositions across all categories when verification runs",
+            "Lean 4 kernel checks across all categories for every published finding",
             img_match.group(1),
         )
+        self.assertNotIn("no-lean", img_match.group(1).lower())
+        pipeline_section_match = re.search(
+            r"## From PDFs to auditable findings\n(.*?)\n## ",
+            readme,
+            re.S,
+        )
+        self.assertIsNotNone(pipeline_section_match)
+        self.assertNotIn("no-lean", pipeline_section_match.group(1).lower())
+        self.assertNotIn("sem lean", pipeline_section_match.group(1).lower())
         self.assertNotIn("26 audit categories", readme)
         self.assertIn("decoding the quoted excerpt when applicable", readme)
         self.assertIn("checking the rule over analyzer-extracted values in the remaining cases", readme)

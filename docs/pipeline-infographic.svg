@@ -1,12 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg"
-     viewBox="0 0 960 348"
+     viewBox="0 0 960 302"
      width="960"
-     height="348"
+     height="302"
      role="img"
      aria-labelledby="pipeline-desktop-title pipeline-desktop-desc"
      data-figure="pipeline-infographic">
   <title id="pipeline-desktop-title">Pipeline em seis etapas do SAPL ao painel público</title>
-  <desc id="pipeline-desktop-desc">Fluxo em seis etapas: 01 SAPL (PDFs e metadados da Câmara Municipal), 02 Extração de texto (texto do PDF ou OCR quando necessário), 03 Parser estrutural (artigos, referências e datas), 04 Regras e evidências (checagens objetivas com trechos e hashes), 05 Kernel do Lean 4 (provas em todas as categorias) e 06 Painel público (achados, fontes e status da prova). Duas linhas tracejadas mostram caminhos diretos: metadados do SAPL direto às regras e saída direto ao painel no modo sem Lean (regras checadas pelo analisador). Quando a verificação está habilitada, o kernel do Lean 4 (decide +kernel) checa proposições em todas as categorias, decodificando o trecho citado quando aplicável e checando a regra sobre valores extraídos pelo analisador nos demais casos, sem certificar a fidelidade do PDF, do OCR ou dos metadados do SAPL.</desc>
+  <desc id="pipeline-desktop-desc">Fluxo em seis etapas: 01 SAPL (PDFs e metadados da Câmara Municipal), 02 Extração de texto (texto do PDF ou OCR quando necessário), 03 Parser estrutural (artigos, referências e datas), 04 Regras e evidências (checagens objetivas com trechos e hashes), 05 Kernel do Lean 4 (provas em todas as categorias) e 06 Painel público (achados, fontes e status da prova). Uma linha tracejada leva metadados do SAPL direto às regras. O kernel do Lean 4 (decide +kernel) checa proposições em todas as categorias para cada achado publicado, decodificando o trecho citado quando aplicável e checando a regra sobre valores extraídos pelo analisador nos demais casos, sem certificar a fidelidade do PDF, do OCR ou dos metadados do SAPL.</desc>
   <style>
     .pl-bg {
       fill: #FCF9F3;
@@ -64,7 +64,7 @@
   </defs>
 
   <g data-layer="background">
-    <rect class="pl-bg" x="0" y="0" width="960" height="348" />
+    <rect class="pl-bg" x="0" y="0" width="960" height="302" />
   </g>
 
   <g data-layer="connectors">
@@ -74,7 +74,6 @@
     <path class="pl-edge" d="M656 230 H621" marker-end="url(#pl-desktop-arrow)" />
     <path class="pl-edge" d="M344 230 H309" marker-end="url(#pl-desktop-arrow)" />
     <path class="pl-edge pl-edge-bypass" d="M168 112 V146 H782 V185" marker-end="url(#pl-desktop-arrow)" />
-    <path class="pl-edge pl-edge-bypass" d="M792 270 V306 H168 V275" marker-end="url(#pl-desktop-arrow)" />
   </g>
 
   <g data-layer="nodes">
@@ -141,6 +140,5 @@
     </text>
 
     <text class="pl-bypass-label" x="182" y="138">Metadados direto às regras</text>
-    <text class="pl-bypass-label" x="480" y="331" text-anchor="middle">Modo sem Lean: regras checadas pelo analisador</text>
   </g>
 </svg>
