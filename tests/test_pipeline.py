@@ -4702,10 +4702,36 @@ for (const badHash of [
             donut_legend_css = re.search(r"\.donut-legend\s*\{([^}]*)\}", styles_css)
             self.assertIsNotNone(donut_legend_css)
             self.assertIn("display: grid;", donut_legend_css.group(1))
+            self.assertIn("max-width: 380px;", donut_legend_css.group(1))
 
             donut_legend_multi_css = re.search(r"\.donut-legend--multi\s*\{([^}]*)\}", styles_css)
             self.assertIsNotNone(donut_legend_multi_css)
+            self.assertIn("max-width: none;", donut_legend_multi_css.group(1))
             self.assertIn("grid-template-columns: repeat(2, minmax(0, 1fr));", donut_legend_multi_css.group(1))
+
+            donut_legend_target_css = re.search(r"\.donut-legend-target\s*\{([^}]*)\}", styles_css)
+            self.assertIsNotNone(donut_legend_target_css)
+            self.assertIn("min-width: 0;", donut_legend_target_css.group(1))
+            self.assertIn("align-items: baseline;", donut_legend_target_css.group(1))
+
+            donut_legend_label_css = re.search(r"\.donut-legend-label\s*\{([^}]*)\}", styles_css)
+            self.assertIsNotNone(donut_legend_label_css)
+            self.assertIn("min-width: 0;", donut_legend_label_css.group(1))
+            self.assertIn("white-space: nowrap;", donut_legend_label_css.group(1))
+            self.assertIn("overflow: hidden;", donut_legend_label_css.group(1))
+            self.assertIn("text-overflow: ellipsis;", donut_legend_label_css.group(1))
+            self.assertNotIn("overflow-wrap: anywhere;", donut_legend_label_css.group(1))
+
+            donut_legend_val_css = re.search(r"\.donut-legend-val\s*\{([^}]*)\}", styles_css)
+            self.assertIsNotNone(donut_legend_val_css)
+            self.assertIn("min-width: 5ch;", donut_legend_val_css.group(1))
+            self.assertIn("text-align: right;", donut_legend_val_css.group(1))
+
+            donut_legend_pct_css = re.search(r"\.donut-legend-pct\s*\{([^}]*)\}", styles_css)
+            self.assertIsNotNone(donut_legend_pct_css)
+            self.assertIn("min-width: 5.5ch;", donut_legend_pct_css.group(1))
+            self.assertIn("text-align: right;", donut_legend_pct_css.group(1))
+
             self.assertNotRegex(
                 styles_css,
                 r"\.donut-figure\.has-active\s+\.donut-legend-target[^{]*\{[^}]*opacity:",
@@ -12341,7 +12367,8 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
   assert.equal([...catHtml.matchAll(/<a class="donut-legend-target donut-legend-link"/g)].length, 6);
   assert.doesNotMatch(catHtml, /data-donut-detail/);
   assert.doesNotMatch(catHtml, /Passe o cursor ou navegue com Tab/);
-  assert.doesNotMatch(catHtml, /\stitle="/);
+  assert.doesNotMatch(catHtml, /<(?:a|g|path|circle|button)\b[^>]*\stitle="/);
+  assert.equal([...catHtml.matchAll(/<span class="donut-legend-label" title="[^"]+">/g)].length, 6);
   assert.equal([...catHtml.matchAll(/<path class="donut-segment"/g)].length, 6);
   assert.equal([...catHtml.matchAll(/stroke-linecap="butt"/g)].length, 6);
   assert.equal([...catHtml.matchAll(/pointer-events="stroke"/g)].length, 6);
