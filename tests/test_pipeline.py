@@ -4706,6 +4706,10 @@ for (const badHash of [
             donut_legend_multi_css = re.search(r"\.donut-legend--multi\s*\{([^}]*)\}", styles_css)
             self.assertIsNotNone(donut_legend_multi_css)
             self.assertIn("grid-template-columns: repeat(2, minmax(0, 1fr));", donut_legend_multi_css.group(1))
+            self.assertNotRegex(
+                styles_css,
+                r"\.donut-figure\.has-active\s+\.donut-legend-target[^{]*\{[^}]*opacity:",
+            )
 
             donut_focus_css = re.search(r"\.donut-slice-target:focus-visible\s*\{([^}]*)\}", styles_css)
             self.assertIsNotNone(donut_focus_css)

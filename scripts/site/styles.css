@@ -652,8 +652,7 @@ a.delta-link:hover {
   cursor: default;
   transition:
     background-color var(--ease-fast),
-    border-color var(--ease-fast),
-    opacity var(--ease-fast);
+    border-color var(--ease-fast);
 }
 .donut-legend-target .donut-swatch {
   align-self: center;
@@ -670,9 +669,6 @@ a.delta-link:hover {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
   border-color: var(--accent);
-}
-.donut-figure.has-active .donut-legend-target:not(.is-active) {
-  opacity: 0.55;
 }
 .donut-legend-label {
   min-width: 0;
