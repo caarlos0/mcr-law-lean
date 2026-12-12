@@ -77,6 +77,11 @@ CATEGORY_META = {
         "high",
         "Vinculação de remuneração, bolsa, auxílio, subsídio ou taxa ao salário mínimo (vedada pela CF/88, art. 7º, IV, e Súmula Vinculante nº 4/STF; excluídas multas administrativas, STF Tema 1.244).",
     ),
+    "delegacao_decreto_reserva_legal": (
+        "Delegação a Decreto em matéria sob reserva legal estrita (multas e tributos)",
+        "high",
+        "Lei delega a Decreto a fixação de multas sem faixa legal, reduções tributárias ou atualização da Tabela de Valores do IPTU sem índice oficial (CF/88 art. 5º, II e art. 150, I e § 6º; CTN art. 97, II, V e VI; Súmula 160/STJ).",
+    ),
     "quorum_insuficiente": (
         "Quórum insuficiente",
         "high",
