@@ -18,7 +18,9 @@ from scripts.desig import (
     decode_artigo,
     decode_inciso,
     decode_paragrafo,
+    encode_alinea,
     encode_artigo,
+    encode_inciso,
     encode_paragrafo,
 )
 from scripts.legislaturas import compute_legislature_aggregates
@@ -254,6 +256,134 @@ def decode_citation_strict(quote: str) -> dict | None:
         "artigo": art,
         "paragrafo": par,
         "data_escrita": data_escrita,
+    }
+
+
+_STRICT_CITACAO_DISPOSITIVO_RE = re.compile(
+    r"^\s*"
+    r"(?:al[íi]nea\s+[\"'“‘]?(?P<ali>[a-zA-Z])(?:\s*-\s*(?P<ali_suf>[a-zA-Z]))?[\"'”’]?\)?\s*,?\s*d[oa]\s+)?"
+    r"(?:inciso\s+(?P<inc>[IVXLCDMivxlcdm]+)(?:\s*-\s*(?P<inc_suf>[a-zA-Z]))?\s*,?\s*d[oa]\s+)?"
+    r"(?:(?P<caput>caput)\s*,?\s*d[oa]\s+|(?:§\s*(?P<par1>\d{1,3})(?:\s*[º°o])?(?:\s*-\s*(?P<par1_suf>[a-zA-Z]))?|(?P<par1_u>par[áa]grafo\s+[úu]nico))\s*,?\s*d[oa]\s+)?"
+    r"art(?:igo)?\.?\s*(?P<art>\d{1,4})(?:\s*[º°o])?(?:\s*-\s*(?P<art_suf>[a-zA-Z]))?\s*,?\s*"
+    r"(?:(?:§\s*(?P<par2>\d{1,3})(?:\s*[º°o])?(?:\s*-\s*(?P<par2_suf>[a-zA-Z]))?|(?P<par2_u>par[áa]grafo\s+[úu]nico))\s*,?\s*)?"
+    r"(?:"
+    r"(?P<self_ref>(?:desta|da\s+presente|da\s+mesma)\s+lei(?:\s+(?:complementar|municipal|ordin[áa]ria))?)"
+    r"|"
+    r"d[oa]\s+(?P<tipo>lei\s+complementar|lei\s+municipal|lei\s+ordin[áa]ria|lei)\s+"
+    r"(?:(?:n\.?\s*[º°o]?\.?|no\.?)\s*)?(?P<num>\d{1,5}(?:\.\d{3})?)"
+    r"(?:\s*/\s*(?P<y_slash>\d{2}|\d{4})|\s*,?\s*de\s+(?P<w_dia>\d{1,2})\s*[º°o]?\s+de\s+(?P<w_mes>[a-zçáéíóúâêôãõ]+)\s+de\s+(?P<w_ano>\d{4}))"
+    r")"
+    r"\s*$",
+    re.IGNORECASE,
+)
+
+
+def _caminho_valido(artigo: int, paragrafo: int, inciso: int, alinea: int) -> bool:
+    if artigo < 100 or (artigo % 100) > 26:
+        return False
+    if paragrafo not in (0, 1) and (paragrafo < 100 or (paragrafo % 100) > 26):
+        return False
+    if inciso != 0 and (inciso < 100 or (inciso % 100) > 26):
+        return False
+    if alinea != 0 and (inciso == 0 or alinea < 100 or (alinea // 100) > 26 or (alinea % 100) > 26):
+        return False
+    return True
+
+
+def format_caminho_dispositivo(
+    artigo: int,
+    paragrafo: int = 0,
+    inciso: int = 0,
+    alinea: int = 0,
+) -> str:
+    parts = [decode_artigo(artigo)]
+    if paragrafo != 0:
+        parts.append(decode_paragrafo(paragrafo))
+    if inciso != 0:
+        parts.append(f"inciso {decode_inciso(inciso)}")
+    if alinea != 0:
+        parts.append(f"alínea {decode_alinea(alinea)}")
+    return ", ".join(p for p in parts if p)
+
+
+def decode_device_citation_strict(quote: str) -> dict | None:
+    """Decode a full-path device citation matching `BrLaw.Evidencia.decodificarCitacaoDispositivo`."""
+    m = _STRICT_CITACAO_DISPOSITIVO_RE.match(quote)
+    if not m:
+        return None
+    has_par1 = bool(m.group("par1") or m.group("par1_u"))
+    has_par2 = bool(m.group("par2") or m.group("par2_u"))
+    has_caput = bool(m.group("caput"))
+    ali_raw = m.group("ali")
+    inc_raw = m.group("inc")
+    if ali_raw and not inc_raw:
+        return None
+    if has_par2 and (ali_raw or inc_raw or has_caput or has_par1):
+        return None
+
+    art_n = int(m.group("art"))
+    if art_n <= 0:
+        return None
+    art = encode_artigo(art_n, m.group("art_suf").upper() if m.group("art_suf") else None)
+
+    par = 0
+    if m.group("par1_u") or m.group("par2_u"):
+        par = encode_paragrafo(unico=True)
+    elif m.group("par1"):
+        par_n = int(m.group("par1"))
+        if par_n <= 0:
+            return None
+        par = encode_paragrafo(par_n, m.group("par1_suf").upper() if m.group("par1_suf") else None)
+    elif m.group("par2"):
+        par_n = int(m.group("par2"))
+        if par_n <= 0:
+            return None
+        par = encode_paragrafo(par_n, m.group("par2_suf").upper() if m.group("par2_suf") else None)
+
+    inc = 0
+    if inc_raw:
+        inc_val = encode_inciso(inc_raw.upper(), m.group("inc_suf").upper() if m.group("inc_suf") else None)
+        if inc_val is None:
+            return None
+        inc = inc_val
+
+    ali = 0
+    if ali_raw:
+        ali_val = encode_alinea(ali_raw.lower(), m.group("ali_suf").upper() if m.group("ali_suf") else None)
+        if ali_val is None:
+            return None
+        ali = ali_val
+
+    if not _caminho_valido(art, par, inc, ali):
+        return None
+
+    if m.group("self_ref"):
+        return {
+            "modo": "interna_explicita",
+            "artigo": art,
+            "paragrafo": par,
+            "inciso": inc,
+            "alinea": ali,
+        }
+
+    num = _parse_positive_norm_num(m.group("num"))
+    if num is None:
+        return None
+    yd = _decode_norm_year_and_date(m.group("y_slash"), m.group("w_dia"), m.group("w_mes"), m.group("w_ano"))
+    if yd is None:
+        return None
+    ano, data_escrita = yd
+    tipo = "LC" if "complementar" in _strip_ascii_lower(m.group("tipo")) else "LO"
+    return {
+        "modo": "nomeada",
+        "tipo": tipo,
+        "numero": num,
+        "ano": ano,
+        "data_escrita": data_escrita,
+        "artigo": art,
+        "paragrafo": par,
+        "inciso": inc,
+        "alinea": ali,
     }
 
 
@@ -959,6 +1089,159 @@ def verify_duplicado_recorte_strict(quote: str, tipo: str, dups: list[int]) -> b
         return False
     found = set(_lean_duplicados(seq))
     return all(d in found for d in dups)
+
+
+def verify_remissao_dispositivo_duplicado_alvo_strict(
+    quote: str,
+    caminho: dict[str, int],
+    pos1: int,
+    pos2: int,
+) -> bool:
+    """Mirror BrLaw.Evidencia.verificarAlvoDuplicadoLinhas over `_scan_recorte_strict`."""
+    art = int(caminho.get("artigo", 0))
+    par = int(caminho.get("paragrafo", 0))
+    inc = int(caminho.get("inciso", 0))
+    ali = int(caminho.get("alinea", 0))
+    if not _caminho_valido(art, par, inc, ali) or not (0 <= pos1 < pos2):
+        return False
+    lines = _scan_recorte_strict(quote)
+    if lines is None:
+        return False
+
+    eh_artigo = par == 0 and inc == 0 and ali == 0
+    eh_paragrafo = par != 0 and inc == 0 and ali == 0
+    eh_inciso = inc != 0 and ali == 0
+
+    def par_ok(cur_par: int | None, cur_par_rev: bool) -> bool:
+        if par == 0:
+            return cur_par is None
+        return cur_par == par and not cur_par_rev
+
+    cur_par: int | None = None
+    cur_par_rev = False
+    par_seen = 0
+    cur_inc: int | None = None
+    cur_inc_rev = False
+    inc_seen = 0
+    m1 = False
+    m2 = False
+
+    for idx, (kind, ltipo, desig, rev) in enumerate(lines):
+        if kind == "fim_norma":
+            return False
+        if idx == 0:
+            if kind != "cabecalho" or ltipo != "artigo" or desig != art or rev:
+                return False
+            if eh_artigo:
+                if pos1 != 0:
+                    return False
+                m1 = True
+            else:
+                if pos1 == 0:
+                    return False
+            continue
+
+        if eh_artigo:
+            if idx == pos2:
+                if kind == "cabecalho" and ltipo == "artigo" and desig == art and not rev:
+                    m2 = True
+                else:
+                    return False
+        elif eh_paragrafo:
+            if kind == "cabecalho" and ltipo == "artigo":
+                return False
+            if idx == pos1:
+                if kind == "cabecalho" and ltipo == "paragrafo" and desig == par and not rev:
+                    m1 = True
+                else:
+                    return False
+            elif idx == pos2:
+                if kind == "cabecalho" and ltipo == "paragrafo" and desig == par and not rev:
+                    m2 = True
+                else:
+                    return False
+        elif eh_inciso:
+            if kind == "cabecalho" and ltipo == "artigo":
+                return False
+            if kind == "cabecalho" and ltipo == "paragrafo":
+                if idx == pos1 or idx == pos2 or par == 0 or m1:
+                    return False
+                if desig == par:
+                    par_seen += 1
+                    if par_seen > 1:
+                        return False
+                cur_par = desig
+                cur_par_rev = rev
+                cur_inc = None
+                cur_inc_rev = False
+                inc_seen = 0
+            elif kind == "cabecalho" and ltipo == "inciso":
+                if idx == pos1:
+                    if desig == inc and not rev and par_ok(cur_par, cur_par_rev):
+                        m1 = True
+                    else:
+                        return False
+                elif idx == pos2:
+                    if desig == inc and not rev and par_ok(cur_par, cur_par_rev):
+                        m2 = True
+                    else:
+                        return False
+            else:
+                if idx == pos1 or idx == pos2:
+                    return False
+        else:
+            # Alínea
+            if kind == "cabecalho" and ltipo == "artigo":
+                return False
+            if kind == "cabecalho" and ltipo == "paragrafo":
+                if idx == pos1 or idx == pos2 or par == 0 or m1:
+                    return False
+                if desig == par:
+                    par_seen += 1
+                    if par_seen > 1:
+                        return False
+                cur_par = desig
+                cur_par_rev = rev
+                cur_inc = None
+                cur_inc_rev = False
+                inc_seen = 0
+            elif kind == "cabecalho" and ltipo == "inciso":
+                if idx == pos1 or idx == pos2 or m1:
+                    return False
+                if par_ok(cur_par, cur_par_rev) and desig == inc:
+                    inc_seen += 1
+                    if inc_seen > 1:
+                        return False
+                cur_inc = desig
+                cur_inc_rev = rev
+            elif kind == "cabecalho" and ltipo == "alinea":
+                if idx == pos1:
+                    if (
+                        desig == ali
+                        and not rev
+                        and par_ok(cur_par, cur_par_rev)
+                        and cur_inc == inc
+                        and not cur_inc_rev
+                    ):
+                        m1 = True
+                    else:
+                        return False
+                elif idx == pos2:
+                    if (
+                        desig == ali
+                        and not rev
+                        and par_ok(cur_par, cur_par_rev)
+                        and cur_inc == inc
+                        and not cur_inc_rev
+                    ):
+                        m2 = True
+                    else:
+                        return False
+            else:
+                if idx == pos1 or idx == pos2:
+                    return False
+
+    return m1 and m2
 
 
 def verify_salto_recorte_strict(quote: str, tipo: str, anterior: int, posterior: int) -> bool:
@@ -4002,6 +4285,277 @@ def analyze_corpus(
                         extracao_motivo=extracao_motivo,
                     )
                 )
+
+    # 3b. Ambiguous references to duplicated provisions (remissao_dispositivo_duplicado)
+    target_dup_index: dict[int, dict[tuple[int, int, int, int], tuple[int, int, TextSpan, TextSpan]]] = {}
+    for t_meta in catalog:
+        t_parsed = parsed_by_urn.get(t_meta.urn)
+        if (
+            t_parsed is None
+            or t_parsed.has_consolidated_history
+            or t_parsed.has_duplicate_scan
+            or t_parsed.has_ocr_noise
+            or t_parsed.has_truncation
+            or t_parsed.has_unparsed_artigo
+            or t_parsed.self_revogada
+            or t_meta.urn in revogada_norma
+        ):
+            continue
+        scopes: dict[tuple[int, int, int, int], tuple[int, int, TextSpan, TextSpan]] = {}
+        art_groups: dict[int, list] = {}
+        for occ in t_parsed.artigo_ocorrencias:
+            art_groups.setdefault(occ.desig, []).append(occ)
+        for art_d, occs in art_groups.items():
+            if (t_meta.urn, art_d) in revogado_artigo:
+                continue
+            if len(occs) >= 2:
+                if all(
+                    not o.revogado
+                    and not o.suspect_ocr
+                    and not o.has_ocr_noise
+                    and not o.has_truncation
+                    and not o.has_amendment_block
+                    and o.span is not None
+                    for o in occs
+                ):
+                    o1, o2 = occs[0], occs[1]
+                    if o1.span.inicio < o2.span.inicio and o1.span.linha_inicio < o2.span.linha_inicio:
+                        scopes[(art_d, 0, 0, 0)] = (o1.span.inicio, o2.span.fim, o1.span, o2.span)
+                continue
+            occ = occs[0]
+            if (
+                occ.revogado
+                or occ.suspect_ocr
+                or occ.has_ocr_noise
+                or occ.has_truncation
+                or occ.has_amendment_block
+                or occ.span is None
+            ):
+                continue
+            # Caput incisos and their alíneas (paragrafo == 0)
+            if not occ.has_unparsed_inciso:
+                caput_inc_groups: dict[int, list] = {}
+                for inc_o in occ.incisos:
+                    caput_inc_groups.setdefault(inc_o.desig, []).append(inc_o)
+                for inc_d, incs in caput_inc_groups.items():
+                    if len(incs) >= 2:
+                        if all(
+                            not i.revogado and not i.has_ocr_noise and not i.has_truncation and i.span is not None
+                            for i in incs
+                        ):
+                            i1, i2 = incs[0], incs[1]
+                            if i1.span.inicio < i2.span.inicio and i1.span.linha_inicio < i2.span.linha_inicio:
+                                scopes[(art_d, 0, inc_d, 0)] = (occ.span.inicio, i2.span.fim, i1.span, i2.span)
+                        continue
+                    inc_o = incs[0]
+                    if (
+                        inc_o.revogado
+                        or inc_o.has_ocr_noise
+                        or inc_o.has_truncation
+                        or inc_o.has_unparsed_alinea
+                        or inc_o.span is None
+                    ):
+                        continue
+                    ali_groups: dict[int, list] = {}
+                    for ali_o in inc_o.alineas:
+                        ali_groups.setdefault(ali_o.desig, []).append(ali_o)
+                    for ali_d, alis in ali_groups.items():
+                        if len(alis) >= 2 and all(not a.revogado and a.span is not None for a in alis):
+                            a1, a2 = alis[0], alis[1]
+                            if a1.span.inicio < a2.span.inicio and a1.span.linha_inicio < a2.span.linha_inicio:
+                                scopes[(art_d, 0, inc_d, ali_d)] = (occ.span.inicio, a2.span.fim, a1.span, a2.span)
+            # Paragraphs, their incisos, and their alíneas (paragrafo != 0)
+            if not occ.has_unparsed_paragrafo:
+                par_groups: dict[int, list] = {}
+                for par_o in occ.paragrafos:
+                    par_groups.setdefault(par_o.desig, []).append(par_o)
+                for par_d, pars in par_groups.items():
+                    if len(pars) >= 2:
+                        if all(
+                            not p.revogado and not p.has_ocr_noise and not p.has_truncation and p.span is not None
+                            for p in pars
+                        ):
+                            p1, p2 = pars[0], pars[1]
+                            if p1.span.inicio < p2.span.inicio and p1.span.linha_inicio < p2.span.linha_inicio:
+                                scopes[(art_d, par_d, 0, 0)] = (occ.span.inicio, p2.span.fim, p1.span, p2.span)
+                        continue
+                    par_o = pars[0]
+                    if (
+                        par_o.revogado
+                        or par_o.has_ocr_noise
+                        or par_o.has_truncation
+                        or par_o.has_unparsed_inciso
+                        or par_o.span is None
+                    ):
+                        continue
+                    inc_groups: dict[int, list] = {}
+                    for inc_o in par_o.incisos:
+                        inc_groups.setdefault(inc_o.desig, []).append(inc_o)
+                    for inc_d, incs in inc_groups.items():
+                        if len(incs) >= 2:
+                            if all(
+                                not i.revogado and not i.has_ocr_noise and not i.has_truncation and i.span is not None
+                                for i in incs
+                            ):
+                                i1, i2 = incs[0], incs[1]
+                                if i1.span.inicio < i2.span.inicio and i1.span.linha_inicio < i2.span.linha_inicio:
+                                    scopes[(art_d, par_d, inc_d, 0)] = (occ.span.inicio, i2.span.fim, i1.span, i2.span)
+                            continue
+                        inc_o = incs[0]
+                        if (
+                            inc_o.revogado
+                            or inc_o.has_ocr_noise
+                            or inc_o.has_truncation
+                            or inc_o.has_unparsed_alinea
+                            or inc_o.span is None
+                        ):
+                            continue
+                        ali_groups = {}
+                        for ali_o in inc_o.alineas:
+                            ali_groups.setdefault(ali_o.desig, []).append(ali_o)
+                        for ali_d, alis in ali_groups.items():
+                            if len(alis) >= 2 and all(not a.revogado and a.span is not None for a in alis):
+                                a1, a2 = alis[0], alis[1]
+                                if a1.span.inicio < a2.span.inicio and a1.span.linha_inicio < a2.span.linha_inicio:
+                                    scopes[(art_d, par_d, inc_d, ali_d)] = (
+                                        occ.span.inicio,
+                                        a2.span.fim,
+                                        a1.span,
+                                        a2.span,
+                                    )
+        if scopes:
+            target_dup_index[t_meta.source_id] = scopes
+
+    seen_rem_dup: set[tuple[int, int, int, int, int, int]] = set()
+    for meta in catalog:
+        parsed = parsed_by_urn.get(meta.urn)
+        if (
+            parsed is None
+            or not parsed.remissoes_dispositivo
+            or parsed.has_consolidated_history
+            or parsed.has_duplicate_scan
+            or parsed.has_ocr_noise
+            or parsed.has_truncation
+            or parsed.self_revogada
+            or meta.urn in revogada_norma
+        ):
+            continue
+        label_origem = f"{meta.tipo_sigla} {meta.numero}/{meta.ano}"
+        meta_date_int = _valid_iso_date_int(meta.data)
+        for rem in parsed.remissoes_dispositivo:
+            if rem.span is None:
+                continue
+            dec_cit = decode_device_citation_strict(rem.span.trecho_exato)
+            if (
+                dec_cit is None
+                or dec_cit["modo"] != rem.modo
+                or dec_cit["artigo"] != rem.artigo
+                or dec_cit["paragrafo"] != rem.paragrafo
+                or dec_cit["inciso"] != rem.inciso
+                or dec_cit["alinea"] != rem.alinea
+            ):
+                continue
+
+            if rem.modo == "interna_explicita":
+                target = meta
+                ctx_mode = "interna_explicita"
+            else:
+                key_matches = by_key_all.get(_norm_key(rem.target_tipo, rem.target_numero, rem.target_ano))
+                if not key_matches or len(key_matches) != 1:
+                    continue
+                target = key_matches[0]
+                if not (_catalog_meta_verifiable(meta) and _catalog_meta_verifiable(target)):
+                    continue
+                if not _decoded_key_matches_meta(dec_cit, target):
+                    continue
+                if target.urn == meta.urn:
+                    if target.source_id != meta.source_id:
+                        continue
+                    ctx_mode = "interna_nomeada"
+                else:
+                    target_date_int = _valid_iso_date_int(target.data)
+                    if meta_date_int is None or target_date_int is None or target_date_int > meta_date_int:
+                        continue
+                    ctx_mode = "externa"
+
+            path_key = (rem.artigo, rem.paragrafo, rem.inciso, rem.alinea)
+            dedup_key = (meta.source_id, target.source_id, *path_key)
+            if dedup_key in seen_rem_dup:
+                continue
+
+            t_scopes = target_dup_index.get(target.source_id)
+            if not t_scopes or path_key not in t_scopes:
+                continue
+            target_parsed = parsed_by_urn.get(target.urn)
+            if target_parsed is None:
+                continue
+
+            slice_start, slice_end, span1, span2 = t_scopes[path_key]
+            slice_sp = target_parsed.slice_span(slice_start, slice_end)
+            if slice_sp is None:
+                continue
+            pos1 = span1.linha_inicio - slice_sp.linha_inicio
+            pos2 = span2.linha_inicio - slice_sp.linha_inicio
+            caminho_dict = {
+                "artigo": rem.artigo,
+                "paragrafo": rem.paragrafo,
+                "inciso": rem.inciso,
+                "alinea": rem.alinea,
+            }
+            if not verify_remissao_dispositivo_duplicado_alvo_strict(
+                slice_sp.trecho_exato, caminho_dict, pos1, pos2
+            ):
+                continue
+
+            seen_rem_dup.add(dedup_key)
+            aid, thm = next_id("rem_dup")
+            label_alvo = f"{target.tipo_sigla} {target.numero}/{target.ano}"
+            caminho_fmt = format_caminho_dispositivo(rem.artigo, rem.paragrafo, rem.inciso, rem.alinea)
+            linha1 = span1.linha_inicio
+            linha2 = span2.linha_inicio
+            evidencias = [
+                text_span_evidence(meta, parsed, rem.span, "remissao_origem"),
+                text_span_evidence(target, target_parsed, slice_sp, "recorte_estrutural"),
+                text_span_evidence(target, target_parsed, span1, "alvo_ocorrencia_1"),
+                text_span_evidence(target, target_parsed, span2, "alvo_ocorrencia_2"),
+            ]
+            if ctx_mode in ("interna_nomeada", "externa"):
+                evidencias.extend(catalog_record_evidence(meta, "cat_origem"))
+                evidencias.extend(catalog_record_evidence(target, "cat_alvo"))
+
+            achados.append(
+                Achado(
+                    id=aid,
+                    categoria="remissao_dispositivo_duplicado",
+                    grau="provavel",
+                    urn_origem=meta.urn,
+                    norma_origem=label_origem,
+                    url_origem=meta.url_norma,
+                    urn_alvo=target.urn,
+                    norma_alvo=label_alvo,
+                    url_alvo=target.url_norma,
+                    artigo=rem.artigo,
+                    paragrafo=rem.paragrafo,
+                    detalhe=(
+                        f"Remissão ambígua a {caminho_fmt} em {label_alvo}: "
+                        f"duas ocorrências no mesmo escopo (linhas {linha1} e {linha2})."
+                    ),
+                    trecho=rem.snippet,
+                    teorema=thm,
+                    payload={
+                        "modo": ctx_mode,
+                        "caminho": caminho_dict,
+                        "pos1": pos1,
+                        "pos2": pos2,
+                        "linha1": linha1,
+                        "linha2": linha2,
+                        "source_id_origem": meta.source_id,
+                        "source_id_alvo": target.source_id,
+                    },
+                    evidencias=evidencias,
+                    extracao="verificada_no_kernel",
+                )
+            )
 
     by_urn = {m.urn: m for m in catalog}
     quorum_summary: dict | None = None

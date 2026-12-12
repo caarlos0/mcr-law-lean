@@ -2887,6 +2887,382 @@ instance (evRemissao : FonteTrecho) (catOrigem : EvidenciaCatalogo)
       resultadoEsperado) :=
   inferInstanceAs (Decidable (_ = true))
 
+/-! ## Remissão ambígua a dispositivo duplicado -/
+
+/-- Modo da remissão decodificada em `decodificarCitacaoDispositivo`. -/
+inductive ModoCitacaoDispositivo where
+  | internaExplicita
+  | nomeada (alvo : ChaveNorma) (dataEscrita : Option Dia)
+deriving Repr, DecidableEq
+
+/-- Citação completa de um dispositivo (artigo, parágrafo/caput, inciso e alínea). -/
+structure CitacaoDispositivo where
+  modo : ModoCitacaoDispositivo
+  caminho : BrLaw.Regras.CaminhoDispositivo
+deriving Repr, DecidableEq
+
+/-- Contexto de identidade da remissão a dispositivo duplicado. -/
+inductive ContextoRemissaoDuplicado where
+  | internaExplicita
+  | internaNomeada (catOrigem catAlvo : EvidenciaCatalogo)
+  | externa (catOrigem catAlvo : EvidenciaCatalogo)
+deriving Repr
+
+private def ehAspaAlinea (c : Char) : Bool :=
+  c == '"' || c == '\'' || c == '“' || c == '”' || c == '‘' || c == '’'
+
+private def pularAspaAlinea : List Tok → List Tok
+  | .sym c :: rest => if ehAspaAlinea c then rest else .sym c :: rest
+  | ts => ts
+
+private def pularFechaParen : List Tok → List Tok
+  | .sym ')' :: rest => rest
+  | ts => ts
+
+private def consumirAlinea : List Tok → Option (Desig × List Tok)
+  | .word "alinea" :: rest =>
+    let rest1 := pularAspaAlinea rest
+    match rest1 with
+    | .word w :: rest2 =>
+      match BrLaw.Texto.stringToChars w with
+      | [c] =>
+        if 'a' ≤ c && c ≤ 'z' then
+          let (suf, rest3) := consumirSufixoLetra rest2
+          let rest4 := pularFechaParen (pularAspaAlinea rest3)
+          some ((c.toNat - 'a'.toNat + 1) * 100 + suf, rest4)
+        else none
+      | _ => none
+    | _ => none
+  | _ => none
+
+private def maiusculaAscii (c : Char) : Char :=
+  if 'a' ≤ c && c ≤ 'z' then Char.ofNat (c.toNat - 32) else c
+
+private def consumirInciso : List Tok → Option (Desig × List Tok)
+  | .word "inciso" :: .word rom :: rest =>
+    let romUpper := String.ofList ((BrLaw.Texto.stringToChars rom).map maiusculaAscii)
+    match decodificarRomanoCanonico romUpper with
+    | none => none
+    | some val =>
+      let (suf, rest1) := consumirSufixoLetra rest
+      some (val * 100 + suf, rest1)
+  | _ => none
+
+private def consumirCaput : List Tok → Option (List Tok)
+  | .word "caput" :: rest => some rest
+  | _ => none
+
+private def pularQualificadorLeiPropria : List Tok → List Tok
+  | .word w :: rest =>
+    if w == "complementar" || w == "municipal" || w == "ordinaria" then rest
+    else .word w :: rest
+  | ts => ts
+
+private def consumirRefPropria : List Tok → Option (List Tok)
+  | .word "desta" :: .word "lei" :: rest => some (pularQualificadorLeiPropria rest)
+  | .word "da" :: .word "presente" :: .word "lei" :: rest => some (pularQualificadorLeiPropria rest)
+  | .word "da" :: .word "mesma" :: .word "lei" :: rest => some (pularQualificadorLeiPropria rest)
+  | _ => none
+
+private def consumirAlvoLei (ts : List Tok) : Option (ModoCitacaoDispositivo × List Tok) :=
+  match consumirRefPropria ts with
+  | some rest => some (.internaExplicita, rest)
+  | none =>
+    match consumirPreposicaoDoDa ts with
+    | none => none
+    | some rest1 =>
+      match consumirRefLei rest1 with
+      | some (chave, dataEsc, rest2) => some (.nomeada chave dataEsc, rest2)
+      | none => none
+
+/-- Decodifica estritamente uma citação singular completa a dispositivo (até 4 níveis) com
+    alvo próprio explícito (`desta`/`da presente`/`da mesma` Lei) ou lei nomeada. -/
+def decodificarCitacaoDispositivo (s : String) : Option CitacaoDispositivo :=
+  let ts0 := tokenizarTexto s
+  let stepAlinea : Option (Desig × List Tok) :=
+    match consumirAlinea ts0 with
+    | some (a, rest) =>
+      match consumirPreposicaoDoDa (pularVirgula rest) with
+      | some rest2 => some (a, rest2)
+      | none => none
+    | none => some (0, ts0)
+  match stepAlinea with
+  | none => none
+  | some (ali, ts1) =>
+    let stepInciso : Option (Desig × List Tok) :=
+      match consumirInciso ts1 with
+      | some (i, rest) =>
+        match consumirPreposicaoDoDa (pularVirgula rest) with
+        | some rest2 => some (i, rest2)
+        | none => none
+      | none =>
+        if ali != 0 then none else some (0, ts1)
+    match stepInciso with
+    | none => none
+    | some (inc, ts2) =>
+      let stepCaputOuPar : Option (Bool × Desig × List Tok) :=
+        match consumirCaput ts2 with
+        | some rest =>
+          match consumirPreposicaoDoDa (pularVirgula rest) with
+          | some rest2 => some (true, 0, rest2)
+          | none => none
+        | none =>
+          match consumirParagrafo ts2 with
+          | some (p, rest) =>
+            match consumirPreposicaoDoDa (pularVirgula rest) with
+            | some rest2 => some (false, p, rest2)
+            | none => none
+          | none => some (false, 0, ts2)
+      match stepCaputOuPar with
+      | none => none
+      | some (hasCaput, parAntes, ts3) =>
+        match consumirArtigo ts3 with
+        | none => none
+        | some (art, restArt) =>
+          let restArt1 := pularVirgula restArt
+          let (parFinal, restPar) :=
+            if ali == 0 && inc == 0 && !hasCaput && parAntes == 0 then
+              match consumirParagrafo restArt1 with
+              | some (p2, r2) => (p2, pularVirgula r2)
+              | none => (0, restArt1)
+            else
+              (parAntes, restArt1)
+          match consumirAlvoLei restPar with
+          | some (modo, []) =>
+            let caminho : BrLaw.Regras.CaminhoDispositivo :=
+              { artigo := art, paragrafo := parFinal, inciso := inc, alinea := ali }
+            if caminho.valido then some { modo := modo, caminho := caminho } else none
+          | _ => none
+
+/-- Verifica a citação, o contexto de identidade (interna explícita, interna nomeada ou externa)
+    e o vínculo com os registros de catálogo quando aplicável. -/
+def verificarCitacaoRemissaoDuplicado
+    (evCit evAlvo : FonteTrecho)
+    (ctx : ContextoRemissaoDuplicado)
+    (caminho : BrLaw.Regras.CaminhoDispositivo) : Bool :=
+  if !caminho.valido then false
+  else
+    match decodificarCitacaoDispositivo evCit.trechoExato with
+    | none => false
+    | some cit =>
+      if cit.caminho != caminho then false
+      else
+        match ctx, cit.modo with
+        | .internaExplicita, .internaExplicita =>
+          evCit.tipoFonte == .textoExtraido &&
+          evAlvo.tipoFonte == .textoExtraido &&
+          !evCit.sha256.isEmpty &&
+          evCit.sourceId == evAlvo.sourceId &&
+          evCit.urn == evAlvo.urn &&
+          evCit.snapshot == evAlvo.snapshot &&
+          evCit.sha256 == evAlvo.sha256
+        | .internaNomeada catOrig catAlvo, .nomeada chave dataEsc =>
+          match decodificarRegistroCatalogo catOrig, decodificarRegistroCatalogo catAlvo with
+          | some orig, some alvo =>
+            orig.urn == alvo.urn &&
+            orig.sourceId == alvo.sourceId &&
+            trechoPertenceAoRegistro evCit orig &&
+            trechoPertenceAoRegistro evAlvo alvo &&
+            evCit.snapshot == evAlvo.snapshot &&
+            evCit.sha256 == evAlvo.sha256 &&
+            chave == alvo.chave &&
+            dataEscritaConfereComCatalogo dataEsc alvo
+          | _, _ => false
+        | .externa catOrig catAlvo, .nomeada chave dataEsc =>
+          match decodificarRegistroCatalogo catOrig, decodificarRegistroCatalogo catAlvo with
+          | some orig, some alvo =>
+            orig.urn != alvo.urn &&
+            orig.sourceId != alvo.sourceId &&
+            trechoPertenceAoRegistro evCit orig &&
+            trechoPertenceAoRegistro evAlvo alvo &&
+            chave == alvo.chave &&
+            dataEscritaConfereComCatalogo dataEsc alvo
+          | _, _ => false
+        | _, _ => false
+
+/-- Verifica sobre as linhas escaneadas do recorte contíguo `evAlvo` que `pos1 < pos2` apontam
+    para duas ocorrências ativas distintas do dispositivo folha em `caminho` dentro de uma única
+    ocorrência ativa de cada ancestral, sem saídas de escopo, ancestrais duplicados ou marcadores
+    inválidos/revogados. Suporta `parágrafo único` repetido e incisos no `caput`. -/
+def verificarAlvoDuplicadoLinhas
+    (linhas : List LinhaEscaneada)
+    (caminho : BrLaw.Regras.CaminhoDispositivo)
+    (pos1 pos2 : Nat) : Bool :=
+  if !BrLaw.Regras.remissaoDispositivoDuplicadoValida caminho
+      { caminho := caminho, pos1 := pos1, pos2 := pos2 } then false
+  else
+    let parOk (curPar : Option Desig) (curParRev : Bool) : Bool :=
+      if caminho.paragrafo == 0 then curPar == none
+      else curPar == some caminho.paragrafo && !curParRev
+    let ehArtigo := caminho.paragrafo == 0 && caminho.inciso == 0 && caminho.alinea == 0
+    let ehParagrafo := caminho.paragrafo != 0 && caminho.inciso == 0 && caminho.alinea == 0
+    let ehInciso := caminho.inciso != 0 && caminho.alinea == 0
+    let rec go
+        (idx : Nat)
+        (rest : List LinhaEscaneada)
+        (curPar : Option Desig) (curParRev : Bool) (parSeen : Nat)
+        (curInc : Option Desig) (curIncRev : Bool) (incSeen : Nat)
+        (m1 m2 : Bool) : Bool :=
+      match rest with
+      | [] => m1 && m2
+      | .fimNorma :: _ => false
+      | .invalida :: _ => false
+      | ln :: tail =>
+        if idx == 0 then
+          match ln with
+          | .cabecalho .artigo d rev =>
+            if d != caminho.artigo || rev then false
+            else if ehArtigo then
+              if pos1 != 0 then false
+              else go 1 tail none false 0 none false 0 true false
+            else
+              if pos1 == 0 then false
+              else go 1 tail none false 0 none false 0 false false
+          | _ => false
+        else if ehArtigo then
+          match ln with
+          | .cabecalho .artigo d rev =>
+            if idx == pos2 then
+              if d == caminho.artigo && !rev then
+                go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen m1 true
+              else false
+            else
+              go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen m1 m2
+          | _ =>
+            if idx == pos2 then false
+            else go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen m1 m2
+        else if ehParagrafo then
+          match ln with
+          | .cabecalho .artigo _ _ => false
+          | .cabecalho .paragrafo d rev =>
+            if idx == pos1 then
+              if d == caminho.paragrafo && !rev then
+                go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen true m2
+              else false
+            else if idx == pos2 then
+              if d == caminho.paragrafo && !rev then
+                go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen m1 true
+              else false
+            else
+              go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen m1 m2
+          | _ =>
+            if idx == pos1 || idx == pos2 then false
+            else go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen m1 m2
+        else if ehInciso then
+          match ln with
+          | .cabecalho .artigo _ _ => false
+          | .cabecalho .paragrafo d rev =>
+            if idx == pos1 || idx == pos2 then false
+            else if caminho.paragrafo == 0 then false
+            else if m1 then false
+            else
+              let parSeen' := if d == caminho.paragrafo then parSeen + 1 else parSeen
+              if parSeen' > 1 then false
+              else go (idx + 1) tail (some d) rev parSeen' none false 0 m1 m2
+          | .cabecalho .inciso d rev =>
+            if idx == pos1 then
+              if d == caminho.inciso && !rev && parOk curPar curParRev then
+                go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen true m2
+              else false
+            else if idx == pos2 then
+              if d == caminho.inciso && !rev && parOk curPar curParRev then
+                go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen m1 true
+              else false
+            else
+              go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen m1 m2
+          | _ =>
+            if idx == pos1 || idx == pos2 then false
+            else go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen m1 m2
+        else
+          -- Alínea (caminho.alinea != 0 && caminho.inciso != 0)
+          match ln with
+          | .cabecalho .artigo _ _ => false
+          | .cabecalho .paragrafo d rev =>
+            if idx == pos1 || idx == pos2 then false
+            else if caminho.paragrafo == 0 then false
+            else if m1 then false
+            else
+              let parSeen' := if d == caminho.paragrafo then parSeen + 1 else parSeen
+              if parSeen' > 1 then false
+              else go (idx + 1) tail (some d) rev parSeen' none false 0 m1 m2
+          | .cabecalho .inciso d rev =>
+            if idx == pos1 || idx == pos2 then false
+            else if m1 then false
+            else
+              let incSeen' :=
+                if parOk curPar curParRev && d == caminho.inciso then incSeen + 1 else incSeen
+              if incSeen' > 1 then false
+              else go (idx + 1) tail curPar curParRev parSeen (some d) rev incSeen' m1 m2
+          | .cabecalho .alinea d rev =>
+            if idx == pos1 then
+              if d == caminho.alinea && !rev && parOk curPar curParRev &&
+                 curInc == some caminho.inciso && !curIncRev then
+                go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen true m2
+              else false
+            else if idx == pos2 then
+              if d == caminho.alinea && !rev && parOk curPar curParRev &&
+                 curInc == some caminho.inciso && !curIncRev then
+                go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen m1 true
+              else false
+            else
+              go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen m1 m2
+          | _ =>
+            if idx == pos1 || idx == pos2 then false
+            else go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen m1 m2
+    go 0 linhas none false 0 none false 0 false false
+
+def checkRemissaoDispositivoDuplicado
+    (evCit evAlvo : FonteTrecho)
+    (ctx : ContextoRemissaoDuplicado)
+    (caminho : BrLaw.Regras.CaminhoDispositivo)
+    (pos1 pos2 : Nat) : Bool :=
+  if !verificarCitacaoRemissaoDuplicado evCit evAlvo ctx caminho then false
+  else
+    match escanearRecorte evAlvo with
+    | none => false
+    | some linhas => verificarAlvoDuplicadoLinhas linhas caminho pos1 pos2
+
+def RemissaoDispositivoDuplicadoConfere
+    (evCit evAlvo : FonteTrecho)
+    (ctx : ContextoRemissaoDuplicado)
+    (caminho : BrLaw.Regras.CaminhoDispositivo)
+    (pos1 pos2 : Nat) : Prop :=
+  checkRemissaoDispositivoDuplicado evCit evAlvo ctx caminho pos1 pos2 = true
+
+instance (evCit evAlvo : FonteTrecho) (ctx : ContextoRemissaoDuplicado)
+    (caminho : BrLaw.Regras.CaminhoDispositivo) (pos1 pos2 : Nat) :
+    Decidable (RemissaoDispositivoDuplicadoConfere evCit evAlvo ctx caminho pos1 pos2) :=
+  inferInstanceAs (Decidable (_ = true))
+
+theorem remissaoDispositivoDuplicadoConfere_of_partes
+    {evCit evAlvo : FonteTrecho} {partes : List String}
+    {stFinal : CursorScan}
+    {emitidas : List (LinhaEscaneada × Bool)}
+    {ultima : LinhaEscaneada × Bool}
+    {ctx : ContextoRemissaoDuplicado}
+    {caminho : BrLaw.Regras.CaminhoDispositivo}
+    {pos1 pos2 : Nat}
+    (hPartes : evAlvo.partesTexto = some partes)
+    (hScan : escanearPartes cursorScanInicial partes = some (stFinal, emitidas))
+    (hFim : finalizarScan stFinal = some ultima)
+    (hCit : verificarCitacaoRemissaoDuplicado evCit evAlvo ctx caminho = true)
+    (hAlvo : verificarAlvoDuplicadoLinhas (propagarRevogacaoClausula (emitidas ++ [ultima])) caminho pos1 pos2 = true) :
+    RemissaoDispositivoDuplicadoConfere evCit evAlvo ctx caminho pos1 pos2 := by
+  simp [RemissaoDispositivoDuplicadoConfere, checkRemissaoDispositivoDuplicado,
+        escanearRecorte, hPartes, hScan, hFim, hCit, hAlvo]
+
+example : decodificarCitacaoDispositivo "art. 1º desta Lei" =
+    some { modo := .internaExplicita, caminho := { artigo := 100, paragrafo := 0, inciso := 0, alinea := 0 } } := by decide
+example : decodificarCitacaoDispositivo "parágrafo único do art. 2º da Lei nº 100/2020" =
+    some { modo := .nomeada { tipo := .lo, numero := 100, ano := 2020 } none,
+           caminho := { artigo := 200, paragrafo := 1, inciso := 0, alinea := 0 } } := by decide
+example : decodificarCitacaoDispositivo "inciso II-A do caput do art. 3º da presente Lei" =
+    some { modo := .internaExplicita, caminho := { artigo := 300, paragrafo := 0, inciso := 201, alinea := 0 } } := by decide
+example : decodificarCitacaoDispositivo "alínea \"a\" do inciso II do § 1º do art. 4º desta Lei" =
+    some { modo := .internaExplicita, caminho := { artigo := 400, paragrafo := 100, inciso := 200, alinea := 100 } } := by decide
+example : decodificarCitacaoDispositivo "alínea a do art. 4º desta Lei" = none := by decide
+example : decodificarCitacaoDispositivo "inciso IIV do art. 4º desta Lei" = none := by decide
+
 example : decodificarDataExtenso "31 de abril de 2024" = some (31, 4, 2024) := by decide
 example : decodificarDataExtenso "31 de Março de 2024" = some (31, 3, 2024) := by decide
 example : decodificarDataExtenso "31º de abril de 2024" = some (31, 4, 2024) := by decide
