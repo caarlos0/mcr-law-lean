@@ -307,6 +307,47 @@ RE_REMISSAO = re.compile(
     re.IGNORECASE,
 )
 
+# Fully qualified singular device citation (up to 4 levels: alínea -> inciso -> caput/§ -> art.)
+# targeting either explicit self ("desta/da presente/da mesma Lei") or a named municipal law.
+RE_REMISSAO_DISPOSITIVO = re.compile(
+    r"(?:"
+    # Leaf-to-root optional alínea + inciso + (caput | § | parágrafo único)
+    r"(?:al[íi]nea\s+[\"'“‘]?([a-z])(?:\s*-\s*([A-Z]))?[\"'”’]?\)?\s*,?\s*d[oa]\s+)?"
+    r"(?:inciso\s+([IVXLCDM]+)(?:\s*-\s*([A-Z]))?\s*,?\s*d[oa]\s+)?"
+    r"(?:(caput)\s*,?\s*d[oa]\s+|(?:§\s*(\d{1,3})(?:\s*[º°o])?(?:\s*-\s*([A-Z]))?|(par[áa]grafo\s+[úu]nico))\s*,?\s*d[oa]\s+)?"
+    r"art(?:igo)?\.?\s*(\d{1,4})(?:\s*[º°o])?(?:\s*-\s*([A-Z]))?\s*,?\s*"
+    r"(?:(?:§\s*(\d{1,3})(?:\s*[º°o])?(?:\s*-\s*([A-Z]))?|(par[áa]grafo\s+[úu]nico))\s*,?\s*)?"
+    r")"
+    r"(?:"
+    r"((?:desta|da\s+presente)\s+Lei(?:\s+(?:Complementar|Municipal|Ordin[áa]ria))?)"
+    r"|"
+    r"d[oa]\s+(Lei\s+Complementar|Lei\s+Municipal|Lei\s+Ordin[áa]ria|Lei)\s+"
+    r"(?:n[º°o\.]*\s*)?(\d{1,5}(?:\.\d{3})?)"
+    r"(?:\s*/\s*(\d{2,4})|\s*,?\s*de\s+\d{1,2}\s*[º°o]?\s+de\s+[a-zçáéíóúâêôãõ]+\s+de\s+(\d{4}))"
+    r")",
+    re.IGNORECASE,
+)
+
+_RE_REM_DISP_PREFIX_SELECTOR = re.compile(
+    r"(?:"
+    r"(?:\bal[íi]neas?\b|\bincisos?\b|\bpar[áa]grafos?\b|§|\bcaput\b|\bitens?\b|\bitem\b"
+    r"|\bsubitens?\b|\bsubitem\b|\banexos?\b|\btabelas?\b|\bquadros?\b|\bartigos?\b"
+    r"|\barts?\.?|\bletras?\b)"
+    r"(?:\s+[0-9IVXLCDMivxlcdmº°o\-a-z\"'“”]{1,12})?\s*(?:,?\s*d[oa]s?|\be|\bou|\ba)"
+    r"|\b(?:primeir[oa]|segund[oa]|terceir[oa]|quart[oa]|quint[oa]|[úu]ltim[oa]|pen[úu]ltim[oa]|anterior|seguinte)\b"
+    r")\s*$",
+    re.IGNORECASE,
+)
+
+_RE_REM_DISP_CLAUSE_EXCL = re.compile(
+    r"\b(?:[rfk]evo[gcçq][a-zçãõ\-]{1,}|disposi[çc][õo]es\s+em\s+contr[áa]rio"
+    r"|altera(?:m|d[oa]s?)?|acrescenta(?:m|d[oa]s?)?|acrescid[oa]s?"
+    r"|inclu[íi]d[oa]s?|inclui(?:m)?|suprimid[oa]s?|suprime(?:m)?|vetad[oa]s?"
+    r"|passa(?:m)?\s+a\s+(?:vigorar|ter)|d[áa]\s+nova\s+reda[çc][ãa]o"
+    r"|seguinte\s+(?:reda[çc][ãa]o|altera[çc][ãa]o)|modifica(?:m|d[oa]s?)?|renumerad[oa]s?)\b",
+    re.IGNORECASE,
+)
+
 # Explicit active amendment clause targeting a Lei Complementar (for hierarchy checking)
 RE_ALTERA_NORMA = re.compile(
     r"\b(?:altera(?:m)?|d[áa]\s+nova\s+reda[çc][ãa]o|acrescenta(?:m)?|modifica(?:m)?)\b"
@@ -342,6 +383,321 @@ RE_ASSINATURA_INTERNA = re.compile(
     r"Prefeitura\s+Municipal|C[aâ]mara\s+Municipal)[^\n]{0,160}?(?:\n[^\n]{0,80}?)?"
     r"(?:,\s*(?:em\s+)?|\s+em\s+)(\d{1,2})\s*[º°]?\s+de\s+([A-Za-zÀ-ÖØ-öø-ÿ]+)\s+de\s+(\d{4})\.?)",
 )
+
+# Minimum-wage indexation reference (CF/88 art. 7º, IV; Súmula Vinculante 4/STF)
+RE_SALARIO_MINIMO = re.compile(r"\bsal[aá]rios?[-\s]+m[ií]nimos?\b", re.IGNORECASE)
+RE_SM_CLAUSE_HEAD = re.compile(
+    r"(?m)^[ \t\f]*(?:"
+    r"Art\.?\s*\d+|"
+    r"§\s*\d+|"
+    r"Par[aá]grafo\s+[uú]nico\b|"
+    r"(?:[IVXLCDM]+|\d+)\s*[-–—?.\)]\s+|"
+    r"[a-z]\)\s+"
+    r")",
+    re.IGNORECASE,
+)
+RE_SM_REVOGADO = re.compile(r"\(\s*(?:revogad[oa]|vetad[oa]|suprimid[oa])\b", re.IGNORECASE)
+
+_SM_WS = " \t\n\r\xa0"
+_SM_MAX_CODEPOINTS = 1024
+_SM_CHAR_MAP = {
+    "Á": "a", "À": "a", "Â": "a", "Ã": "a", "Ä": "a",
+    "á": "a", "à": "a", "â": "a", "ã": "a", "ä": "a",
+    "Ç": "c", "ç": "c",
+    "É": "e", "È": "e", "Ê": "e", "Ë": "e",
+    "é": "e", "è": "e", "ê": "e", "ë": "e",
+    "Í": "i", "Ì": "i", "Î": "i", "Ï": "i",
+    "í": "i", "ì": "i", "î": "i", "ï": "i",
+    "Ó": "o", "Ò": "o", "Ô": "o", "Õ": "o", "Ö": "o",
+    "ó": "o", "ò": "o", "ô": "o", "õ": "o", "ö": "o",
+    "Ú": "u", "Ù": "u", "Û": "u", "Ü": "u",
+    "ú": "u", "ù": "u", "û": "u", "ü": "u",
+}
+_SM_INDEXED_TERMS = frozenset({
+    "bolsa", "bolsas", "estagio", "estagiario", "estagiarios",
+    "auxilio", "auxilios", "subsidio", "subsidios",
+    "subvencao", "subvencoes",
+    "taxa", "taxas", "tarifa", "tarifas",
+    "adicional", "adicionais", "insalubridade", "periculosidade",
+    "jeton", "jetons", "jetom", "gratificacao", "gratificacoes",
+    "diaria", "diarias", "abono", "abonos",
+    "indenizacao", "remuneracao", "vencimento", "vencimentos",
+    "labore",
+})
+_SM_AFFIRMATIVE_TERMS = frozenset({
+    "valor", "valores", "quantia", "importancia",
+    "equivalente", "equivale", "equivalencia",
+    "correspondente", "corresponde",
+    "calculado", "calculada", "calculados", "calculadas", "calculo",
+    "incide", "incidira", "incidente",
+    "fixado", "fixada", "fixados", "fixadas",
+    "estipulado", "estipulada", "estabelecido", "estabelecida",
+    "acrescido", "acrescida", "razao", "percentual",
+    "base", "ate", "maximo", "limite", "limitado", "limitada",
+    "proporcional", "reajustado", "reajustada",
+    "indexado", "indexada", "vinculado", "vinculada", "referencia",
+})
+_SM_EXCLUSION_SINGLE = frozenset({
+    "percapita", "hipossuficiencia", "equiparacao",
+    "rpv", "precatorio", "precatorios", "bpc", "loas",
+    "multa", "multas",
+    "desvinculado", "desvinculada", "desvinculacao",
+})
+_SM_RENDA_FOLLOWERS = frozenset({
+    "familiar", "per", "mensal", "bruta", "liquida",
+    "nao", "igual", "inferior", "superior", "de", "entre",
+})
+_SM_NAO_SAFE_MODIFIERS = frozenset({
+    "superior", "excedente",
+    "contributiva", "contributivo",
+    "cumulativa", "cumulativo",
+    "incorporavel", "incorporaveis",
+    "remunerada", "remunerado",
+    "obrigatoria", "obrigatorio",
+    "presencial", "docente",
+    "efetiva", "efetivo", "permanente",
+})
+_SM_PROHIBITION_TARGET_TERMS = frozenset({
+    "vinculacao", "indexacao", "utilizacao", "adocao",
+    "fixacao", "calculo", "base", "referencia", "equivalencia",
+})
+_SM_SEM_DETERMINERS = frozenset({
+    "qualquer", "quaisquer", "nenhuma", "nenhum",
+    "alguma", "algum", "a", "o", "uma", "um",
+    "tipo", "especie", "forma", "de", "que",
+    "haja", "ter", "tenha", "possuir", "manter",
+})
+_SM_CARDINAL_BPS = {
+    "meio": 5000, "meia": 5000, "½": 5000, "1/2": 5000,
+    "⅓": 3333, "1/3": 3333,
+    "¼": 2500, "1/4": 2500,
+    "um": 10000, "uma": 10000,
+    "dois": 20000, "duas": 20000,
+    "tres": 30000, "quatro": 40000, "cinco": 50000,
+    "seis": 60000, "sete": 70000, "oito": 80000,
+    "nove": 90000, "dez": 100000,
+}
+
+
+def _sm_char_ascii_lower(ch: str) -> str:
+    if "A" <= ch <= "Z":
+        return chr(ord(ch) + 32)
+    return _SM_CHAR_MAP.get(ch, ch)
+
+
+def _tokenize_sm_clause_strict(quote: str) -> list[str] | None:
+    """Exact Python mirror of BrLaw.Evidencia.tokenizarClausulaSM."""
+    if not quote or len(quote) > _SM_MAX_CODEPOINTS:
+        return None
+    if quote[0] in _SM_WS or quote[-1] in _SM_WS:
+        return None
+    tokens: list[str] = []
+    cur: list[str] = []
+    n = len(quote)
+    for i, raw in enumerate(quote):
+        c = _sm_char_ascii_lower(raw)
+        if c in ("(", ")", "½", "⅓", "¼"):
+            if cur:
+                tokens.append("".join(cur))
+                cur = []
+            tokens.append(c)
+        elif ("a" <= c <= "z") or ("0" <= c <= "9"):
+            cur.append(c)
+        elif c in (",", "/"):
+            if cur and "0" <= cur[-1] <= "9" and i + 1 < n and "0" <= _sm_char_ascii_lower(quote[i + 1]) <= "9":
+                cur.append(c)
+            else:
+                if cur:
+                    tokens.append("".join(cur))
+                    cur = []
+        elif c == "%":
+            if cur and "0" <= cur[-1] <= "9":
+                cur.append("%")
+                tokens.append("".join(cur))
+                cur = []
+            else:
+                if cur:
+                    tokens.append("".join(cur))
+                    cur = []
+        else:
+            if cur:
+                tokens.append("".join(cur))
+                cur = []
+    if cur:
+        tokens.append("".join(cur))
+    return tokens
+
+
+def _is_sm_pair(a: str, b: str) -> bool:
+    return (a == "salario" and b == "minimo") or (a == "salarios" and b == "minimos")
+
+
+def _contains_sm_pair(tokens: list[str]) -> bool:
+    return any(_is_sm_pair(tokens[i], tokens[i + 1]) for i in range(len(tokens) - 1))
+
+
+def _sem_governs_indexation(rest: list[str]) -> bool:
+    for t in rest:
+        if t in _SM_PROHIBITION_TARGET_TERMS:
+            return True
+        if t not in _SM_SEM_DETERMINERS:
+            return False
+    return False
+
+
+def _has_sm_exclusion(tokens: list[str]) -> bool:
+    sem_par = [t for t in tokens if t not in ("(", ")")]
+    has_vinculacao_ou_indexacao = any(t in ("vinculacao", "indexacao") for t in sem_par)
+    n = len(sem_par)
+    for i, t1 in enumerate(sem_par):
+        rest = sem_par[i + 1 :]
+        if t1 in _SM_EXCLUSION_SINGLE:
+            return True
+        if t1 == "sem" and _sem_governs_indexation(rest):
+            return True
+        if t1 in ("vedada", "vedado", "proibida", "proibido") and (
+            _contains_sm_pair(rest)
+            or any(t in _SM_PROHIBITION_TARGET_TERMS for t in rest)
+            or has_vinculacao_ou_indexacao
+        ):
+            return True
+        if i + 1 < n:
+            t2 = sem_par[i + 1]
+            if (
+                (t1 == "renda" and t2 in _SM_RENDA_FOLLOWERS)
+                or (t1 in ("possuir", "comprovar", "com") and t2 == "renda")
+                or (t1 == "recebem" and t2 == "mensalmente")
+                or (t1 in ("minimo", "minimos") and t2 == "per")
+                or (
+                    t1 in ("nao", "nunca", "jamais")
+                    and (
+                        t2 == "inferior"
+                        or (
+                            t2 not in _SM_NAO_SAFE_MODIFIERS
+                            and (
+                                _contains_sm_pair(rest)
+                                or any(t in _SM_AFFIRMATIVE_TERMS for t in rest)
+                            )
+                        )
+                    )
+                )
+                or (t1 == "piso" and t2 == "salarial")
+                or (t1 in ("nenhum", "nenhuma") and t2 in ("servidor", "servidora"))
+                or (t1 == "debitos" and t2 == "judiciais")
+                or (t1 == "pequeno" and t2 == "valor")
+                or (t1 == "prestacao" and t2 == "continuada")
+            ):
+                return True
+        if i + 2 < n:
+            t2, t3 = sem_par[i + 1], sem_par[i + 2]
+            if (
+                (t1 == "abaixo" and t2 == "do" and t3 in ("salario", "salarios"))
+                or (t1 == "inferior" and t2 == "ao" and t3 in ("salario", "salarios"))
+            ):
+                return True
+    return False
+
+
+def _decode_decimal_scaled(s: str, scale: int) -> int | None:
+    if s.count(",") > 1:
+        return None
+    if "," in s:
+        int_s, frac_s = s.split(",", 1)
+    else:
+        int_s, frac_s = s, ""
+    if not int_s or len(int_s) > 5 or len(frac_s) > 4:
+        return None
+    if not int_s.isascii() or not int_s.isdigit():
+        return None
+    if frac_s and (not frac_s.isascii() or not frac_s.isdigit()):
+        return None
+    int_val = int(int_s)
+    if not frac_s:
+        return int_val * scale
+    denom = 10 ** len(frac_s)
+    return int_val * scale + (int(frac_s) * scale) // denom
+
+
+def _decode_sm_multiplier_token(tok: str) -> int | None:
+    if tok.endswith("%"):
+        num = tok[:-1]
+        if not num:
+            return None
+        return _decode_decimal_scaled(num, 100)
+    if tok in _SM_CARDINAL_BPS:
+        return _SM_CARDINAL_BPS[tok]
+    return _decode_decimal_scaled(tok, 10000)
+
+
+def is_sm_indexation_clause_strict(quote: str) -> bool:
+    """Exact Python mirror of BrLaw.Evidencia.ehClausulaVinculacaoSalarioMinimo."""
+    tokens = _tokenize_sm_clause_strict(quote)
+    if tokens is None:
+        return False
+    has_sm = any(_is_sm_pair(tokens[i], tokens[i + 1]) for i in range(len(tokens) - 1))
+    if not has_sm:
+        return False
+    if not any(t in _SM_INDEXED_TERMS for t in tokens):
+        return False
+    if not any(t in _SM_AFFIRMATIVE_TERMS for t in tokens):
+        return False
+    return not _has_sm_exclusion(tokens)
+
+
+def decode_sm_multiplier_bps_strict(quote: str) -> int | None:
+    """Exact Python mirror of BrLaw.Evidencia.decodificarMultiplicadorBpsSM."""
+    tokens = _tokenize_sm_clause_strict(quote)
+    if tokens is None:
+        return None
+    sm_idx: int | None = None
+    for i in range(len(tokens) - 1):
+        if _is_sm_pair(tokens[i], tokens[i + 1]):
+            sm_idx = i
+            break
+    if sm_idx is None:
+        return None
+    pref_rev = list(reversed(tokens[:sm_idx]))
+
+    def _skip_connectors(xs: list[str]) -> tuple[list[str], bool]:
+        idx = 0
+        saw_direct = False
+        while idx < len(xs):
+            t = xs[idx]
+            if t in ("do", "ao", "no", "o"):
+                saw_direct = True
+                idx += 1
+            elif t in ("da", "de", "a", "sobre", "vezes"):
+                idx += 1
+            else:
+                break
+        return xs[idx:], saw_direct
+
+    def _skip_paren_rev(xs: list[str]) -> list[str]:
+        if not xs or xs[0] != ")":
+            return xs
+        depth = 0
+        for idx in range(1, len(xs)):
+            if xs[idx] == ")":
+                depth += 1
+            elif xs[idx] == "(":
+                if depth == 0:
+                    return xs[idx + 1 :]
+                depth -= 1
+        return []
+
+    sem_con1, viu1 = _skip_connectors(pref_rev)
+    sem_par = _skip_paren_rev(sem_con1)
+    sem_con2, viu2 = _skip_connectors(sem_par)
+    viu_direto = viu1 or viu2
+    if len(sem_con2) >= 3 and sem_con2[0] == "cento" and sem_con2[1] == "por":
+        v = _decode_decimal_scaled(sem_con2[2], 100)
+        return v if v and v > 0 else None
+    if sem_con2:
+        v = _decode_sm_multiplier_token(sem_con2[0])
+        if v is not None:
+            return v if v > 0 else None
+        return 10000 if viu_direto else None
+    return 10000 if viu_direto else None
 
 # Budget credit opening (Lei 4.320/1964, art. 43)
 RE_CREDITO_HEAD = re.compile(
@@ -655,6 +1011,22 @@ class ParsedRemissao:
 
 
 @dataclass
+class ParsedRemissaoDispositivo:
+    modo: str  # "interna_explicita" | "nomeada"
+    artigo: int
+    paragrafo: int = 0  # 0 = none/caput, 1 = parágrafo único
+    inciso: int = 0
+    alinea: int = 0
+    target_tipo: str = ""
+    target_numero: str = ""
+    target_ano: int = 0
+    snippet: str = ""
+    span: TextSpan | None = None
+    clause_start: int = 0
+    clause_end: int = 0
+
+
+@dataclass
 class ParsedRevogacao:
     target_tipo: str
     target_numero: str
@@ -773,6 +1145,15 @@ class ParsedVigenciaFixa:
 
 
 @dataclass
+class ParsedVinculacaoSalarioMinimo:
+    artigo: int
+    paragrafo: int
+    multiplicador_bps: int
+    snippet: str
+    span: TextSpan
+
+
+@dataclass
 class ParsedDelegacaoDecreto:
     materia: str
     artigo: int
@@ -788,6 +1169,7 @@ class ParsedNorma:
     artigo_ocorrencias: list[ParsedArtigoOccurrence] = field(default_factory=list)
     artigos_ordem_spans: list[tuple[int, TextSpan]] = field(default_factory=list)
     remissoes: list[ParsedRemissao] = field(default_factory=list)
+    remissoes_dispositivo: list[ParsedRemissaoDispositivo] = field(default_factory=list)
     revogacoes: list[ParsedRevogacao] = field(default_factory=list)
     alteracoes: list[ParsedAlteracao] = field(default_factory=list)
     artigos_alterados: list[ParsedArtigoAlterado] = field(default_factory=list)
@@ -799,6 +1181,7 @@ class ParsedNorma:
     creditos_orcamentarios: list[ParsedCredito] = field(default_factory=list)
     numerais: list[ParsedNumeralPair] = field(default_factory=list)
     faixas_multa: list[ParsedFineRange] = field(default_factory=list)
+    vinculacoes_salario_minimo: list[ParsedVinculacaoSalarioMinimo] = field(default_factory=list)
     delegacoes_decreto: list[ParsedDelegacaoDecreto] = field(default_factory=list)
     clausula_revogacao_generica: str | None = None
     clausula_revogacao_generica_span: TextSpan | None = None
@@ -1729,6 +2112,191 @@ def _extract_acoes_dispositivo(
     return results
 
 
+_RE_QUOTED_BLOCK = re.compile(r'"[^"\n]{4,}"|“[^”\n]{4,}”|^\s*["“][^\n]*', re.MULTILINE)
+_RE_ALINEA_QUOTE = re.compile(r'al[íi]nea\s+["\'“‘][a-z](?:\s*-\s*[A-Z])?["\'”’]', re.IGNORECASE)
+_RE_REM_DISP_EDITORIAL = re.compile(
+    r"\(\s*(?:reda[çc][ãa]o\s+dada|acrescid[oa]|inclu[íi]d[oa]|alterad[oa]|revogad[oa]|suprimid[oa]|vetad[oa]|vide)\b",
+    re.IGNORECASE,
+)
+_RE_REM_DISP_EXT_JURIS = re.compile(r"\b(?:federal|estadual|nacional|constitui[çc][ãa]o|org[âa]nica)\b", re.IGNORECASE)
+_RE_REM_DISP_POST_BAD = re.compile(
+    r"^\s*(?:federal|estadual|nacional|org[âa]nica|e\s+(?:art|§|inciso|al[íi]nea|\d)|a\s+\d"
+    r"|,\s*(?:§|par[áa]grafo|inciso|al[íi]nea|item|caput)\b)",
+    re.IGNORECASE,
+)
+
+
+def _clause_bounds(articles_text: str, seg_start: int, seg_end: int, abs_start: int, abs_end: int) -> tuple[int, int]:
+    c_start = seg_start
+    for pos in range(abs_start - 1, seg_start - 1, -1):
+        ch = articles_text[pos]
+        if ch in ";:\n":
+            c_start = pos + 1
+            break
+        if ch == "." and pos + 1 < abs_start and articles_text[pos + 1].isspace():
+            before = articles_text[max(seg_start, pos - 6) : pos].lower()
+            if not (before.endswith("art") or before.endswith("n") or before.endswith("no") or before[-1:].isdigit()):
+                c_start = pos + 1
+                break
+    c_end = seg_end
+    for pos in range(abs_end, seg_end):
+        ch = articles_text[pos]
+        if ch in ";\n":
+            c_end = pos + 1
+            break
+        if ch == "." and (pos + 1 == seg_end or articles_text[pos + 1].isspace()):
+            before = articles_text[max(abs_end, pos - 6) : pos].lower()
+            if not (before.endswith("art") or before.endswith("n") or before.endswith("no") or before[-1:].isdigit()):
+                c_end = pos + 1
+                break
+    return c_start, c_end
+
+
+def _harvest_remissoes_dispositivo(
+    *,
+    parsed: ParsedNorma,
+    text: str,
+    articles_text: str,
+    line_starts: list[int],
+    enacting_spans: list[tuple[int, int]],
+    repeal_spans: list[tuple[int, int]],
+) -> None:
+    for seg_start, seg_end in enacting_spans:
+        seg = articles_text[seg_start:seg_end]
+        if not seg:
+            continue
+        quoted_ranges = [(seg_start + qm.start(), seg_start + qm.end()) for qm in _RE_QUOTED_BLOCK.finditer(seg)]
+        for m in RE_REMISSAO_DISPOSITIVO.finditer(seg):
+            abs_start = seg_start + m.start()
+            abs_end = seg_start + m.end()
+
+            # Token boundary checks
+            if abs_start > 0 and (articles_text[abs_start - 1].isalnum() or articles_text[abs_start - 1] == "§"):
+                continue
+            if abs_end < len(articles_text) and (
+                articles_text[abs_end].isalnum() or articles_text[abs_end] in "/-"
+            ):
+                continue
+
+            # Exclude source headings (match at start of line)
+            line_start = articles_text.rfind("\n", 0, abs_start) + 1
+            line_before = articles_text[line_start:abs_start]
+            if not line_before.strip():
+                continue
+
+            # Exclude quoted / operative replacement blocks
+            if any(qs <= abs_start < qe or qs < abs_end <= qe for qs, qe in quoted_ranges):
+                continue
+            cleaned_before = _RE_ALINEA_QUOTE.sub("", line_before)
+            if cleaned_before.count('"') % 2 == 1 or cleaned_before.count("“") > cleaned_before.count("”"):
+                continue
+
+            # Reject malformed/unsupported/plural selector prefixes instead of accepting their suffix
+            pre_win_start = max(seg_start, line_start, abs_start - 80)
+            pre_ctx = articles_text[pre_win_start:abs_start]
+            if _RE_REM_DISP_PREFIX_SELECTOR.search(pre_ctx):
+                continue
+            if re.search(r"(?:\bal[íi]nea|\binciso|\bpar[áa]grafo|§)\s*$", pre_ctx, re.IGNORECASE):
+                continue
+            if _RE_REM_DISP_EXT_JURIS.search(pre_ctx[-40:]):
+                continue
+            if _RE_REM_DISP_EDITORIAL.search(pre_ctx[-40:]):
+                continue
+
+            post_ctx = articles_text[abs_end : min(seg_end, abs_end + 40)]
+            if _RE_REM_DISP_POST_BAD.search(post_ctx):
+                continue
+
+            # Decode path strictly
+            ali_letter, ali_suf = m.group(1), m.group(2)
+            inc_rom, inc_suf = m.group(3), m.group(4)
+            has_caput = bool(m.group(5))
+            par_pre_num, par_pre_suf, par_pre_unico = m.group(6), m.group(7), m.group(8)
+            art_num, art_suf = m.group(9), m.group(10)
+            par_post_num, par_post_suf, par_post_unico = m.group(11), m.group(12), m.group(13)
+            self_ref = m.group(14)
+            law_tipo, law_num, law_y1, law_y2 = m.group(15), m.group(16), m.group(17), m.group(18)
+
+            # Alínea requires inciso; reject double paragraph or caput + trailing paragraph
+            if ali_letter and not inc_rom:
+                continue
+            has_par_pre = bool(par_pre_num or par_pre_unico)
+            has_par_post = bool(par_post_num or par_post_unico)
+            if has_par_post and (ali_letter or inc_rom or has_caput or has_par_pre):
+                continue
+
+            art_desig = encode_artigo(int(art_num), art_suf)
+            if art_desig < 100:
+                continue
+
+            par_desig = 0
+            if par_pre_unico or par_post_unico:
+                par_desig = encode_paragrafo(unico=True)
+            elif par_pre_num:
+                par_desig = encode_paragrafo(int(par_pre_num), par_pre_suf)
+            elif par_post_num:
+                par_desig = encode_paragrafo(int(par_post_num), par_post_suf)
+
+            inc_desig = 0
+            if inc_rom:
+                inc_val = encode_inciso(inc_rom, inc_suf)
+                if inc_val is None:
+                    continue
+                inc_desig = inc_val
+
+            ali_desig = 0
+            if ali_letter:
+                ali_val = encode_alinea(ali_letter, ali_suf)
+                if ali_val is None:
+                    continue
+                ali_desig = ali_val
+
+            # Exclude repeal, amendment, addition, and suppression clauses
+            c_start, c_end = _clause_bounds(articles_text, seg_start, seg_end, abs_start, abs_end)
+            clause_ctx = articles_text[c_start:c_end]
+            if any(s <= abs_start < e or s < abs_end <= e for s, e in repeal_spans):
+                continue
+            if _RE_REM_DISP_CLAUSE_EXCL.search(clause_ctx):
+                continue
+            if _RE_REM_DISP_EDITORIAL.search(clause_ctx):
+                continue
+
+            if self_ref:
+                parsed.remissoes_dispositivo.append(
+                    ParsedRemissaoDispositivo(
+                        modo="interna_explicita",
+                        artigo=art_desig,
+                        paragrafo=par_desig,
+                        inciso=inc_desig,
+                        alinea=ali_desig,
+                        snippet=_snippet(articles_text, abs_start, abs_end),
+                        span=_make_span(text, line_starts, abs_start, abs_end),
+                        clause_start=c_start,
+                        clause_end=c_end,
+                    )
+                )
+            else:
+                ano = _norm_year(law_y1, law_y2)
+                if ano is None:
+                    continue
+                parsed.remissoes_dispositivo.append(
+                    ParsedRemissaoDispositivo(
+                        modo="nomeada",
+                        artigo=art_desig,
+                        paragrafo=par_desig,
+                        inciso=inc_desig,
+                        alinea=ali_desig,
+                        target_tipo=_norm_tipo(law_tipo),
+                        target_numero=_norm_num(law_num),
+                        target_ano=ano,
+                        snippet=_snippet(articles_text, abs_start, abs_end),
+                        span=_make_span(text, line_starts, abs_start, abs_end),
+                        clause_start=c_start,
+                        clause_end=c_end,
+                    )
+                )
+
+
 def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma:
     """Parse a law's extracted text into structured articles, references, repeals, and text facts."""
     parsed = ParsedNorma(
@@ -1804,6 +2372,7 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
     )
     matches = list(RE_ARTIGO_HEAD.finditer(articles_text))
     seen_artigos: dict[int, ParsedArtigo] = {}
+    enacting_spans: list[tuple[int, int]] = []
     in_plural_amend = False
     for idx, m in enumerate(matches):
         # Advance past leading whitespace/blank lines matched by ^\s*
@@ -1852,6 +2421,8 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
         # Truncate before "seguinte redação:" so children of quoted amended articles are not attributed here
         red_m = RE_SEGUINTE_REDACAO.search(body)
         own_body = body[: red_m.start()] if red_m else body
+        if len(own_body) > (m.end() - m.start()):
+            enacting_spans.append((m.end(), m.start() + len(own_body)))
 
         # Scan child headings in document order while resetting child scopes on parent transitions
         head_len = m.end() - m.start()
@@ -2154,6 +2725,16 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
                 span=_make_span(text, line_starts, m.start(), m.end()),
             )
         )
+
+    # 3b. Fully qualified singular device citations (internal explicit self + named municipal laws)
+    _harvest_remissoes_dispositivo(
+        parsed=parsed,
+        text=text,
+        articles_text=articles_text,
+        line_starts=line_starts,
+        enacting_spans=enacting_spans,
+        repeal_spans=repeal_spans,
+    )
 
     # 4. Written Portuguese dates (in body text)
     for m in RE_DATA_PT.finditer(body_text):
@@ -2478,7 +3059,104 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
     found_numerais.sort(key=lambda pair: pair[0])
     parsed.numerais = [pair for _, pair in found_numerais]
 
-    # 10. Delegation to Decreto in matters under strict legal reserve (fines, tax reductions, IPTU tables)
+    # 10. Minimum-wage indexation clauses (CF/88 art. 7º, IV; SV 4/STF)
+    if RE_SALARIO_MINIMO.search(articles_text):
+        art_starts = [(sp.inicio, art_num) for art_num, sp in parsed.artigos_ordem_spans]
+        seen_sm_ranges: list[tuple[int, int]] = []
+        for sm in RE_SALARIO_MINIMO.finditer(articles_text):
+            win_start = max(0, sm.start() - 480)
+            prefix = articles_text[win_start : sm.start()]
+            # Prefer nearest clause heading on a line start before the match
+            clause_start = win_start
+            last_head = None
+            for hm in RE_SM_CLAUSE_HEAD.finditer(prefix):
+                last_head = hm
+            if last_head is not None:
+                clause_start = win_start + last_head.start()
+            else:
+                # Fallback to nearest paragraph break or semicolon
+                for sep in ("\n\n", ";"):
+                    idx = prefix.rfind(sep)
+                    if idx != -1:
+                        clause_start = max(clause_start, win_start + idx + len(sep))
+
+            win_end = min(len(articles_text), sm.end() + 220)
+            suffix = articles_text[sm.end() : win_end]
+            clause_end = win_end
+            # Stop at next clause heading, semicolon, double newline, or sentence period
+            next_head = RE_SM_CLAUSE_HEAD.search(suffix)
+            if next_head is not None:
+                clause_end = min(clause_end, sm.end() + next_head.start())
+            for sep_rx in (r";", r"\n\s*\n", r"\.(?=\s|$)"):
+                em = re.search(sep_rx, suffix)
+                if em is not None:
+                    clause_end = min(clause_end, sm.end() + em.start() + (1 if sep_rx.startswith(r"\.") else 0))
+
+            # Trim leading/trailing whitespace so span satisfies strict kernel boundary check
+            while clause_start < clause_end and articles_text[clause_start].isspace():
+                clause_start += 1
+            while clause_end > clause_start and articles_text[clause_end - 1].isspace():
+                clause_end -= 1
+            if clause_end <= clause_start or (clause_end - clause_start) > _SM_MAX_CODEPOINTS:
+                continue
+            if any(not (clause_end <= a or clause_start >= b) for a, b in seen_sm_ranges):
+                continue
+
+            clause_text = articles_text[clause_start:clause_end]
+            if RE_SM_REVOGADO.search(clause_text):
+                continue
+            if not is_sm_indexation_clause_strict(clause_text):
+                continue
+            bps = decode_sm_multiplier_bps_strict(clause_text)
+            if bps is None or bps <= 0:
+                continue
+
+            # Tighten the verbatim evidence span to [nearest subject keyword .. salario minimo]
+            # (still verified against the full clause window above) so Lean kernel reduction stays fast.
+            ev_start, ev_end = clause_start, clause_end
+            best_kw_start = None
+            for wm in re.finditer(r"[A-Za-zÀ-ÖØ-öø-ÿ]+", articles_text[clause_start : sm.start()]):
+                if "".join(_sm_char_ascii_lower(c) for c in wm.group(0)) in _SM_INDEXED_TERMS:
+                    best_kw_start = clause_start + wm.start()
+            if best_kw_start is not None:
+                cand_start, cand_end = best_kw_start, sm.end()
+            else:
+                cand_start, cand_end = clause_start, clause_end
+                for wm in re.finditer(r"[A-Za-zÀ-ÖØ-öø-ÿ]+", articles_text[sm.end() : clause_end]):
+                    if "".join(_sm_char_ascii_lower(c) for c in wm.group(0)) in _SM_INDEXED_TERMS:
+                        cand_end = sm.end() + wm.end()
+                        break
+            while cand_start < cand_end and articles_text[cand_start].isspace():
+                cand_start += 1
+            while cand_end > cand_start and articles_text[cand_end - 1].isspace():
+                cand_end -= 1
+            cand_text = articles_text[cand_start:cand_end]
+            if (
+                cand_end > cand_start
+                and is_sm_indexation_clause_strict(cand_text)
+                and decode_sm_multiplier_bps_strict(cand_text) == bps
+            ):
+                ev_start, ev_end = cand_start, cand_end
+
+            enclosing_art = 0
+            for a_start, a_num in art_starts:
+                if a_start <= ev_start:
+                    enclosing_art = a_num
+                else:
+                    break
+
+            seen_sm_ranges.append((clause_start, clause_end))
+            parsed.vinculacoes_salario_minimo.append(
+                ParsedVinculacaoSalarioMinimo(
+                    artigo=enclosing_art,
+                    paragrafo=0,
+                    multiplicador_bps=bps,
+                    snippet=_snippet(articles_text, ev_start, ev_end),
+                    span=_make_span(text, line_starts, ev_start, ev_end),
+                )
+            )
+
+    # 11. Delegation to Decreto in matters under strict legal reserve (fines, tax reductions, IPTU tables)
     parsed.delegacoes_decreto = _extract_delegacoes_decreto(
         full_text=text,
         articles_text=articles_text,

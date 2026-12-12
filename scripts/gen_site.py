@@ -72,6 +72,11 @@ CATEGORY_META = {
         "high",
         "Duas normas que entram em vigor na mesma data alteram o mesmo dispositivo sem revogação expressa entre si (LINDB art. 2º, § 1º), ou o mesmo ato simultaneamente altera e revoga o mesmo dispositivo (LC 95/1998 arts. 9º e 12).",
     ),
+    "vinculacao_salario_minimo": (
+        "Vinculação ao salário mínimo",
+        "high",
+        "Vinculação de remuneração, bolsa, auxílio, subsídio ou taxa ao salário mínimo (vedada pela CF/88, art. 7º, IV, e Súmula Vinculante nº 4/STF; excluídas multas administrativas, STF Tema 1.244).",
+    ),
     "delegacao_decreto_reserva_legal": (
         "Delegação a Decreto em matéria sob reserva legal estrita (multas e tributos)",
         "high",
@@ -146,6 +151,11 @@ CATEGORY_META = {
         "Norma revogada",
         "med",
         "Lei em vigor cita outra lei que já perdeu validade, gerando dúvida sobre qual regra vale.",
+    ),
+    "remissao_dispositivo_duplicado": (
+        "Remissão a dispositivo duplicado",
+        "med",
+        "A norma cita um dispositivo cuja designação aparece mais de uma vez na mesma lei ou dentro do mesmo dispositivo pai, sem indicar a ocorrência pretendida.",
     ),
     "prazo_vencido_na_publicacao": (
         "Prazo vencido",

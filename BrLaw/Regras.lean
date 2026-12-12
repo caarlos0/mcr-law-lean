@@ -95,6 +95,34 @@ def inicioVedacaoRevogacaoGenerica : Dia := 20010427
 def clausulaRevogacaoGenericaProibida (dataNorma : Dia) : Bool :=
   dataNorma ≥ inicioVedacaoRevogacaoGenerica
 
+/-- Data de promulgação da Constituição Federal de 1988 (05/10/1988), que vedou a vinculação
+    do salário mínimo para qualquer fim (CF/88, art. 7º, IV, parte final; Súmula Vinculante nº 4/STF). -/
+def inicioVedacaoSalarioMinimo : Dia := 19881005
+
+/-- Finalidade do emprego do salário mínimo em dispositivo normativo. -/
+inductive UsoSalarioMinimo where
+  | pisoRemuneratorioConstitucional
+  | criterioRendaAssistencial
+  | multaAdministrativa
+  | indexadorAuxilioBolsaTaxa
+deriving Repr, DecidableEq
+
+/-- Fatos estruturados de uma norma que referencia o salário mínimo. -/
+structure NormaIndexacaoSM where
+  dataNorma : Dia
+  uso : UsoSalarioMinimo
+  multiplicadorBps : Nat
+deriving Repr, DecidableEq
+
+/-- CF/88, art. 7º, IV (parte final) e Súmula Vinculante nº 4/STF (excluída a multa administrativa
+    em múltiplos do salário mínimo, admitida pelo STF no Tema 1.244 / ARE 1409059):
+    norma editada a partir de 05/10/1988 não pode usar o salário mínimo como indexador de
+    remuneração, bolsa, auxílio, subsídio ou taxa (`multiplicadorBps > 0`). -/
+def violaVedacaoSalarioMinimo (n : NormaIndexacaoSM) : Bool :=
+  n.dataNorma ≥ inicioVedacaoSalarioMinimo &&
+  n.uso == .indexadorAuxilioBolsaTaxa &&
+  n.multiplicadorBps > 0
+
 /-- Faixa de multa ordenada (valores em inteiros escalados com 2 casas decimais): `minVal ≤ maxVal`. -/
 def faixaOrdenada (minVal maxVal : Nat) : Bool :=
   minVal ≤ maxVal
@@ -153,6 +181,39 @@ def autocontradicaoMesmoAto (a b : AcaoDispositivo) : Bool :=
 def colisaoNormativaSimultanea (a b : AcaoDispositivo) : Bool :=
   colisaoMesmaData a b || autocontradicaoMesmoAto a b
 
+/-- Caminho estrutural de um dispositivo (artigo obrigatório; parágrafo, inciso e alínea opcionais).
+    `paragrafo = 0` indica ausência ou `caput` quando há inciso; `paragrafo = 1` indica `parágrafo único`. -/
+structure CaminhoDispositivo where
+  artigo : Desig
+  paragrafo : Desig
+  inciso : Desig
+  alinea : Desig
+deriving Repr, DecidableEq
+
+private def sufixoValido (d : Desig) : Bool :=
+  d % 100 ≤ 26
+
+/-- Forma válida de `CaminhoDispositivo`: artigo obrigatório (≥ 100), parágrafo 0/1/≥100,
+    inciso 0/≥100, alínea 0 ou 100..2626 exigindo inciso presente, e sufixos em 0..26. -/
+def CaminhoDispositivo.valido (c : CaminhoDispositivo) : Bool :=
+  c.artigo ≥ 100 && sufixoValido c.artigo &&
+  (c.paragrafo == 0 || c.paragrafo == 1 || (c.paragrafo ≥ 100 && sufixoValido c.paragrafo)) &&
+  (c.inciso == 0 || (c.inciso ≥ 100 && sufixoValido c.inciso)) &&
+  (c.alinea == 0 || (c.inciso != 0 && c.alinea ≥ 100 && c.alinea / 100 ≤ 26 && sufixoValido c.alinea))
+
+/-- Testemunha estrutural de duas ocorrências distintas e ordenadas de um dispositivo alvo. -/
+structure TestemunhaDuplicidadeAlvo where
+  caminho : CaminhoDispositivo
+  pos1 : Nat
+  pos2 : Nat
+deriving Repr, DecidableEq
+
+/-- Validação estrutural de remissão a dispositivo duplicado: caminhos iguais e válidos,
+    com duas posições distintas e ordenadas (`pos1 < pos2`). -/
+def remissaoDispositivoDuplicadoValida
+    (caminhoCitado : CaminhoDispositivo) (alvo : TestemunhaDuplicidadeAlvo) : Bool :=
+  caminhoCitado.valido && caminhoCitado == alvo.caminho && alvo.pos1 < alvo.pos2
+
 /-- Espécie normativa empregada para veicular a norma delegada. -/
 inductive EspecieNormativa where
   | decreto
@@ -210,6 +271,13 @@ example : vigenciaAnteriorSancao ⟨20160218, 20160218, 20160218, false⟩ = fal
 example : vigenciaAnteriorSancao ⟨20160230, 20160318, 20160318, false⟩ = false := by decide
 example : clausulaRevogacaoGenericaProibida 20050101 = true := by decide
 example : clausulaRevogacaoGenericaProibida 19950101 = false := by decide
+example : violaVedacaoSalarioMinimo ⟨20230316, .indexadorAuxilioBolsaTaxa, 1000⟩ = true := by decide
+example : violaVedacaoSalarioMinimo ⟨19881005, .indexadorAuxilioBolsaTaxa, 10000⟩ = true := by decide
+example : violaVedacaoSalarioMinimo ⟨19881004, .indexadorAuxilioBolsaTaxa, 10000⟩ = false := by decide
+example : violaVedacaoSalarioMinimo ⟨20230316, .pisoRemuneratorioConstitucional, 10000⟩ = false := by decide
+example : violaVedacaoSalarioMinimo ⟨20230316, .criterioRendaAssistencial, 30000⟩ = false := by decide
+example : violaVedacaoSalarioMinimo ⟨20230316, .multaAdministrativa, 50000⟩ = false := by decide
+example : violaVedacaoSalarioMinimo ⟨20230316, .indexadorAuxilioBolsaTaxa, 0⟩ = false := by decide
 example : faixaOrdenada 10000 50000 = true := by decide
 example : faixaOrdenada 25000 25000 = true := by decide
 example : faixaOrdenada 50000 10000 = false := by decide
@@ -237,6 +305,16 @@ example : autocontradicaoMesmoAto
 example : colisaoNormativaSimultanea
     ⟨10352, 20210629, 42, "art.10", .altera, false⟩
     ⟨10353, 20210629, 42, "art.10", .revoga, false⟩ = true := by decide
+example : ({ artigo := 100, paragrafo := 0, inciso := 0, alinea := 0 } : CaminhoDispositivo).valido = true := by decide
+example : ({ artigo := 100, paragrafo := 1, inciso := 200, alinea := 100 } : CaminhoDispositivo).valido = true := by decide
+example : ({ artigo := 100, paragrafo := 0, inciso := 0, alinea := 100 } : CaminhoDispositivo).valido = false := by decide
+example : ({ artigo := 0, paragrafo := 100, inciso := 0, alinea := 0 } : CaminhoDispositivo).valido = false := by decide
+example : remissaoDispositivoDuplicadoValida
+    { artigo := 100, paragrafo := 0, inciso := 200, alinea := 0 }
+    { caminho := { artigo := 100, paragrafo := 0, inciso := 200, alinea := 0 }, pos1 := 1, pos2 := 4 } = true := by decide
+example : remissaoDispositivoDuplicadoValida
+    { artigo := 100, paragrafo := 0, inciso := 200, alinea := 0 }
+    { caminho := { artigo := 100, paragrafo := 0, inciso := 200, alinea := 0 }, pos1 := 4, pos2 := 4 } = false := by decide
 example : violaReservaLegal { materia := .fixacaoMultaSemFaixa, instrumento := .decreto, possuiLimiteInflacaoOuFaixaLegal := false } := by decide
 example : violaReservaLegal { materia := .reducaoTributaria, instrumento := .decreto, possuiLimiteInflacaoOuFaixaLegal := false } := by decide
 example : violaReservaLegal { materia := .atualizacaoTabelaIptuSemIndice, instrumento := .decreto, possuiLimiteInflacaoOuFaixaLegal := false } := by decide

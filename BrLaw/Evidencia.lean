@@ -1719,6 +1719,338 @@ instance (evClausula : FonteTrecho) (c : BrLaw.Regras.ClausulaDelegacao) :
   unfold DelegacaoDecretoReservaLegalConfere
   infer_instance
 
+/-- Limite de codepoints para cláusula de vinculação ao salário mínimo no kernel. -/
+private def maxCodepointsClausulaSM : Nat := 1024
+
+private def ehCharTokenSM (c : Char) : Bool :=
+  ('a' ≤ c && c ≤ 'z') || ('0' ≤ c && c ≤ '9')
+
+private def ehDigitoChar (c : Char) : Bool :=
+  '0' ≤ c && c ≤ '9'
+
+private def tokenizarClausulaSM (s : String) : Option (List String) :=
+  let cs := BrLaw.Texto.stringToChars s
+  if cs.isEmpty || cs.length > maxCodepointsClausulaSM then none
+  else
+    match cs with
+    | [] => none
+    | c0 :: _ =>
+      if ehEspaco c0 then none
+      else
+        let rec ultimoEspaco : List Char → Bool
+          | [] => false
+          | [c] => ehEspaco c
+          | _ :: rest => ultimoEspaco rest
+        if ultimoEspaco cs then none
+        else
+          let flush (cur : List Char) (acc : List String) : List String :=
+            if cur.isEmpty then acc else String.ofList cur.reverse :: acc
+          let rec go (rest : List Char) (cur : List Char) (acc : List String) : List String :=
+            match rest with
+            | [] => (flush cur acc).reverse
+            | raw :: more =>
+              let c := charAsciiMinuscula raw
+              if c == '(' then
+                go more [] ("(" :: flush cur acc)
+              else if c == ')' then
+                go more [] (")" :: flush cur acc)
+              else if c == '½' then
+                go more [] ("½" :: flush cur acc)
+              else if c == '⅓' then
+                go more [] ("⅓" :: flush cur acc)
+              else if c == '¼' then
+                go more [] ("¼" :: flush cur acc)
+              else if ehCharTokenSM c then
+                go more (c :: cur) acc
+              else if (c == ',' || c == '/') then
+                match cur, more with
+                | prev :: _, nxt :: _ =>
+                  if ehDigitoChar prev && ehDigitoChar (charAsciiMinuscula nxt) then
+                    go more (c :: cur) acc
+                  else
+                    go more [] (flush cur acc)
+                | _, _ => go more [] (flush cur acc)
+              else if c == '%' then
+                match cur with
+                | prev :: _ =>
+                  if ehDigitoChar prev then
+                    go more [] (String.ofList (('%' :: cur).reverse) :: acc)
+                  else
+                    go more [] (flush cur acc)
+                | [] => go more [] acc
+              else
+                go more [] (flush cur acc)
+          some (go cs [] [])
+
+private def ehParSalarioMinimo (a b : String) : Bool :=
+  (a == "salario" && b == "minimo") || (a == "salarios" && b == "minimos")
+
+private def contemParSalarioMinimo : List String → Bool
+  | a :: b :: rest => ehParSalarioMinimo a b || contemParSalarioMinimo (b :: rest)
+  | _ => false
+
+private def ehTermoIndexadoSM (t : String) : Bool :=
+  t == "bolsa" || t == "bolsas" || t == "estagio" || t == "estagiario" || t == "estagiarios" ||
+  t == "auxilio" || t == "auxilios" || t == "subsidio" || t == "subsidios" ||
+  t == "subvencao" || t == "subvencoes" ||
+  t == "taxa" || t == "taxas" || t == "tarifa" || t == "tarifas" ||
+  t == "adicional" || t == "adicionais" || t == "insalubridade" || t == "periculosidade" ||
+  t == "jeton" || t == "jetons" || t == "jetom" || t == "gratificacao" || t == "gratificacoes" ||
+  t == "diaria" || t == "diarias" || t == "abono" || t == "abonos" ||
+  t == "indenizacao" || t == "remuneracao" || t == "vencimento" || t == "vencimentos" ||
+  t == "labore"
+
+private def ehTermoVinculacaoAfirmativaSM (t : String) : Bool :=
+  t == "valor" || t == "valores" || t == "quantia" || t == "importancia" ||
+  t == "equivalente" || t == "equivale" || t == "equivalencia" ||
+  t == "correspondente" || t == "corresponde" ||
+  t == "calculado" || t == "calculada" || t == "calculados" || t == "calculadas" || t == "calculo" ||
+  t == "incide" || t == "incidira" || t == "incidente" ||
+  t == "fixado" || t == "fixada" || t == "fixados" || t == "fixadas" ||
+  t == "estipulado" || t == "estipulada" || t == "estabelecido" || t == "estabelecida" ||
+  t == "acrescido" || t == "acrescida" || t == "razao" || t == "percentual" ||
+  t == "base" || t == "ate" || t == "maximo" || t == "limite" || t == "limitado" || t == "limitada" ||
+  t == "proporcional" || t == "reajustado" || t == "reajustada" ||
+  t == "indexado" || t == "indexada" || t == "vinculado" || t == "vinculada" || t == "referencia"
+
+private def ehModificadorNaoAfirmativoSM (t : String) : Bool :=
+  t == "superior" || t == "excedente" ||
+  t == "contributiva" || t == "contributivo" ||
+  t == "cumulativa" || t == "cumulativo" ||
+  t == "incorporavel" || t == "incorporaveis" ||
+  t == "remunerada" || t == "remunerado" ||
+  t == "obrigatoria" || t == "obrigatorio" ||
+  t == "presencial" || t == "docente" ||
+  t == "efetiva" || t == "efetivo" || t == "permanente"
+
+private def ehTermoProibicaoVinculacaoSM (t : String) : Bool :=
+  t == "vinculacao" || t == "indexacao" || t == "utilizacao" || t == "adocao" ||
+  t == "fixacao" || t == "calculo" || t == "base" || t == "referencia" || t == "equivalencia"
+
+private def ehDeterminanteSemSM (t : String) : Bool :=
+  t == "qualquer" || t == "quaisquer" || t == "nenhuma" || t == "nenhum" ||
+  t == "alguma" || t == "algum" || t == "a" || t == "o" || t == "uma" || t == "um" ||
+  t == "tipo" || t == "especie" || t == "forma" || t == "de" || t == "que" ||
+  t == "haja" || t == "ter" || t == "tenha" || t == "possuir" || t == "manter"
+
+private def semGovernaVinculacaoSM : List String → Bool
+  | [] => false
+  | t :: rest =>
+    if ehTermoProibicaoVinculacaoSM t then true
+    else if ehDeterminanteSemSM t then semGovernaVinculacaoSM rest
+    else false
+
+private def temExclusaoSM (toks : List String) : Bool :=
+  let semPar := toks.filter (fun t => t != "(" && t != ")")
+  let temVinculacaoOuIndexacao := semPar.any (fun t => t == "vinculacao" || t == "indexacao")
+  let rec go : List String → Bool
+    | [] => false
+    | t1 :: rest =>
+      let ex1 :=
+        t1 == "percapita" || t1 == "hipossuficiencia" || t1 == "equiparacao" ||
+        t1 == "rpv" || t1 == "precatorio" || t1 == "precatorios" ||
+        t1 == "bpc" || t1 == "loas" ||
+        t1 == "multa" || t1 == "multas" ||
+        t1 == "desvinculado" || t1 == "desvinculada" || t1 == "desvinculacao" ||
+        (t1 == "sem" && semGovernaVinculacaoSM rest) ||
+        ((t1 == "vedada" || t1 == "vedado" || t1 == "proibida" || t1 == "proibido") &&
+          (contemParSalarioMinimo rest || rest.any ehTermoProibicaoVinculacaoSM || temVinculacaoOuIndexacao))
+      if ex1 then true
+      else
+        match rest with
+        | [] => false
+        | t2 :: rest2 =>
+          let ex2 :=
+            (t1 == "renda" && (t2 == "familiar" || t2 == "per" || t2 == "mensal" ||
+              t2 == "bruta" || t2 == "liquida" || t2 == "nao" || t2 == "igual" ||
+              t2 == "inferior" || t2 == "superior" || t2 == "de" || t2 == "entre")) ||
+            ((t1 == "possuir" || t1 == "comprovar" || t1 == "com") && t2 == "renda") ||
+            (t1 == "recebem" && t2 == "mensalmente") ||
+            ((t1 == "minimo" || t1 == "minimos") && t2 == "per") ||
+            ((t1 == "nao" || t1 == "nunca" || t1 == "jamais") &&
+              (t2 == "inferior" ||
+                (!ehModificadorNaoAfirmativoSM t2 &&
+                  (contemParSalarioMinimo rest || rest.any ehTermoVinculacaoAfirmativaSM)))) ||
+            (t1 == "piso" && t2 == "salarial") ||
+            ((t1 == "nenhum" || t1 == "nenhuma") && (t2 == "servidor" || t2 == "servidora")) ||
+            (t1 == "debitos" && t2 == "judiciais") ||
+            (t1 == "pequeno" && t2 == "valor") ||
+            (t1 == "prestacao" && t2 == "continuada")
+          if ex2 then true
+          else
+            match rest2 with
+            | t3 :: _ =>
+              let ex3 :=
+                (t1 == "abaixo" && t2 == "do" && (t3 == "salario" || t3 == "salarios")) ||
+                (t1 == "inferior" && t2 == "ao" && (t3 == "salario" || t3 == "salarios"))
+              if ex3 then true else go rest
+            | [] => go rest
+  go semPar
+
+private def decodificarDecimalEscala (s : String) (escala : Nat) : Option Nat :=
+  let cs := BrLaw.Texto.stringToChars s
+  let rec splitVirgula (rest : List Char) (intAcc : List Char) : Option (List Char × List Char) :=
+    match rest with
+    | [] => some (intAcc.reverse, [])
+    | ',' :: frac =>
+      if frac.contains ',' then none else some (intAcc.reverse, frac)
+    | c :: more => splitVirgula more (c :: intAcc)
+  let rec parseDigs : List Char → Nat → Option Nat
+    | [], acc => some acc
+    | c :: more, acc =>
+      match digitoNat c with
+      | none => none
+      | some d => parseDigs more (acc * 10 + d)
+  match splitVirgula cs [] with
+  | none => none
+  | some (intCs, fracCs) =>
+    if intCs.isEmpty || intCs.length > 5 || fracCs.length > 4 then none
+    else
+      match parseDigs intCs 0 with
+      | none => none
+      | some intVal =>
+        if fracCs.isEmpty then some (intVal * escala)
+        else
+          match parseDigs fracCs 0 with
+          | none => none
+          | some fracVal =>
+            let rec pow10 : Nat → Nat
+              | 0 => 1
+              | n + 1 => 10 * pow10 n
+            let denom := pow10 fracCs.length
+            some (intVal * escala + (fracVal * escala) / denom)
+
+private def decodificarCardinalSM (t : String) : Option Nat :=
+  match t with
+  | "meio" | "meia" | "½" | "1/2" => some 5000
+  | "⅓" | "1/3" => some 3333
+  | "¼" | "1/4" => some 2500
+  | "um" | "uma" => some 10000
+  | "dois" | "duas" => some 20000
+  | "tres" => some 30000
+  | "quatro" => some 40000
+  | "cinco" => some 50000
+  | "seis" => some 60000
+  | "sete" => some 70000
+  | "oito" => some 80000
+  | "nove" => some 90000
+  | "dez" => some 100000
+  | _ => none
+
+private def decodificarTokenMultiplicadorSM (t : String) : Option Nat :=
+  let cs := BrLaw.Texto.stringToChars t
+  match cs.reverse with
+  | '%' :: numRev =>
+    if numRev.isEmpty then none
+    else decodificarDecimalEscala (String.ofList numRev.reverse) 100
+  | _ =>
+    match decodificarCardinalSM t with
+    | some v => some v
+    | none => decodificarDecimalEscala t 10000
+
+private def pularParenteseRev : List String → List String
+  | ")" :: rest =>
+    let rec dropUntilOpen (depth : Nat) : List String → List String
+      | [] => []
+      | ")" :: more => dropUntilOpen (depth + 1) more
+      | "(" :: more => if depth == 0 then more else dropUntilOpen (depth - 1) more
+      | _ :: more => dropUntilOpen depth more
+    dropUntilOpen 0 rest
+  | xs => xs
+
+private def pularConectoresSM (rev : List String) : List String × Bool :=
+  let rec go (xs : List String) (viuDireto : Bool) : List String × Bool :=
+    match xs with
+    | t :: more =>
+      if t == "do" || t == "ao" || t == "no" || t == "o" then
+        go more true
+      else if t == "da" || t == "de" || t == "a" || t == "sobre" || t == "vezes" then
+        go more viuDireto
+      else
+        (xs, viuDireto)
+    | [] => ([], viuDireto)
+  go rev false
+
+private def decodificarMultiplicadorToksSM (toks : List String) : Option Nat :=
+  let rec buscarPrefixo (xs : List String) (prefRev : List String) : Option (List String) :=
+    match xs with
+    | a :: b :: rest =>
+      if ehParSalarioMinimo a b then some prefRev
+      else buscarPrefixo (b :: rest) (a :: prefRev)
+    | _ => none
+  match buscarPrefixo toks [] with
+  | none => none
+  | some prefRev =>
+    let (semCon1, viuDireto1) := pularConectoresSM prefRev
+    let semPar := pularParenteseRev semCon1
+    let (semCon2, viuDireto2) := pularConectoresSM semPar
+    let viuDireto := viuDireto1 || viuDireto2
+    match semCon2 with
+    | "cento" :: "por" :: numTok :: _ =>
+      match decodificarDecimalEscala numTok 100 with
+      | some v => if v > 0 then some v else none
+      | none => none
+    | t :: _ =>
+      match decodificarTokenMultiplicadorSM t with
+      | some v => if v > 0 then some v else none
+      | none => if viuDireto then some 10000 else none
+    | [] => if viuDireto then some 10000 else none
+
+/-- Decodifica o multiplicador em basis points (10000 = 1 salário mínimo, 1000 = 10%)
+    a partir do trecho exato de uma cláusula de vinculação ao salário mínimo. -/
+def decodificarMultiplicadorBpsSM (s : String) : Option Nat :=
+  match tokenizarClausulaSM s with
+  | none => none
+  | some toks => decodificarMultiplicadorToksSM toks
+
+/-- Reconhece estritamente o trecho-fonte de cláusula que indexa afirmativamente bolsa, auxílio,
+    subsídio, remuneração ou taxa ao salário mínimo, excluindo multas administrativas (STF Tema 1.244),
+    negações expressas de vinculação, critérios de renda/hipossuficiência, garantias de piso salarial
+    constitucional, RPV e BPC/LOAS. -/
+def ehClausulaVinculacaoSalarioMinimo (s : String) : Bool :=
+  match tokenizarClausulaSM s with
+  | none => false
+  | some toks =>
+    contemParSalarioMinimo toks &&
+    toks.any ehTermoIndexadoSM &&
+    toks.any ehTermoVinculacaoAfirmativaSM &&
+    !temExclusaoSM toks
+
+/-- Decodifica em passagem única de tokenização: valida a cláusula e retorna o multiplicador
+    em basis points se e somente se `ehClausulaVinculacaoSalarioMinimo s = true`. -/
+def decodificarClausulaSalarioMinimoBps (s : String) : Option Nat :=
+  match tokenizarClausulaSM s with
+  | none => none
+  | some toks =>
+    if contemParSalarioMinimo toks &&
+       toks.any ehTermoIndexadoSM &&
+       toks.any ehTermoVinculacaoAfirmativaSM &&
+       !temExclusaoSM toks then
+      decodificarMultiplicadorToksSM toks
+    else none
+
+/-- Evidência verificada pelo kernel para `vinculacao_salario_minimo` (CF/88, art. 7º, IV; SV 4/STF):
+    o trecho textual é reconhecido estritamente como cláusula de indexação ao salário mínimo,
+    seu multiplicador em basis points confere com `n.multiplicadorBps`, o metadado canônico `/data`
+    da mesma norma decodifica para `n.dataNorma`, e `violaVedacaoSalarioMinimo n = true`. -/
+def VinculacaoSalarioMinimoConfere
+    (evClausula evData : FonteTrecho) (n : BrLaw.Regras.NormaIndexacaoSM) : Prop :=
+  evClausula.papel = "clausula_vinculacao_salario_minimo" ∧
+  evClausula.tipoFonte = .textoExtraido ∧
+  evClausula.ponteiroJson = "" ∧
+  evData.papel = "data_norma" ∧
+  evData.tipoFonte = .catalogoSapl ∧
+  evData.ponteiroJson = "/data" ∧
+  mesmaFonteTextoCatalogo evClausula evData = true ∧
+  decodificarClausulaSalarioMinimoBps evClausula.trechoExato = some n.multiplicadorBps ∧
+  decodificarDataSancao evData.trechoExato = some n.dataNorma ∧
+  BrLaw.Regras.violaVedacaoSalarioMinimo n = true
+
+instance (evClausula evData : FonteTrecho) (n : BrLaw.Regras.NormaIndexacaoSM) :
+    Decidable (VinculacaoSalarioMinimoConfere evClausula evData n) := by
+  unfold VinculacaoSalarioMinimoConfere
+  infer_instance
+
 /-- Evidência verificada pelo kernel: campos canônicos `/data` e `/data_publicacao` do mesmo
     registro de catálogo decodificam para `(dataSancao, dataPublicacao)` e publicação < sanção. -/
 def PublicacaoAnteriorSancaoExtraidaConfere
@@ -2882,6 +3214,382 @@ instance (evRemissao : FonteTrecho) (catOrigem : EvidenciaCatalogo)
       evRevogacaoArtigo catRevogadora baseData dataCorte artigoEsperado paragrafoEsperado
       resultadoEsperado) :=
   inferInstanceAs (Decidable (_ = true))
+
+/-! ## Remissão ambígua a dispositivo duplicado -/
+
+/-- Modo da remissão decodificada em `decodificarCitacaoDispositivo`. -/
+inductive ModoCitacaoDispositivo where
+  | internaExplicita
+  | nomeada (alvo : ChaveNorma) (dataEscrita : Option Dia)
+deriving Repr, DecidableEq
+
+/-- Citação completa de um dispositivo (artigo, parágrafo/caput, inciso e alínea). -/
+structure CitacaoDispositivo where
+  modo : ModoCitacaoDispositivo
+  caminho : BrLaw.Regras.CaminhoDispositivo
+deriving Repr, DecidableEq
+
+/-- Contexto de identidade da remissão a dispositivo duplicado. -/
+inductive ContextoRemissaoDuplicado where
+  | internaExplicita
+  | internaNomeada (catOrigem catAlvo : EvidenciaCatalogo)
+  | externa (catOrigem catAlvo : EvidenciaCatalogo)
+deriving Repr
+
+private def ehAspaAlinea (c : Char) : Bool :=
+  c == '"' || c == '\'' || c == '“' || c == '”' || c == '‘' || c == '’'
+
+private def pularAspaAlinea : List Tok → List Tok
+  | .sym c :: rest => if ehAspaAlinea c then rest else .sym c :: rest
+  | ts => ts
+
+private def pularFechaParen : List Tok → List Tok
+  | .sym ')' :: rest => rest
+  | ts => ts
+
+private def consumirAlinea : List Tok → Option (Desig × List Tok)
+  | .word "alinea" :: rest =>
+    let rest1 := pularAspaAlinea rest
+    match rest1 with
+    | .word w :: rest2 =>
+      match BrLaw.Texto.stringToChars w with
+      | [c] =>
+        if 'a' ≤ c && c ≤ 'z' then
+          let (suf, rest3) := consumirSufixoLetra rest2
+          let rest4 := pularFechaParen (pularAspaAlinea rest3)
+          some ((c.toNat - 'a'.toNat + 1) * 100 + suf, rest4)
+        else none
+      | _ => none
+    | _ => none
+  | _ => none
+
+private def maiusculaAscii (c : Char) : Char :=
+  if 'a' ≤ c && c ≤ 'z' then Char.ofNat (c.toNat - 32) else c
+
+private def consumirInciso : List Tok → Option (Desig × List Tok)
+  | .word "inciso" :: .word rom :: rest =>
+    let romUpper := String.ofList ((BrLaw.Texto.stringToChars rom).map maiusculaAscii)
+    match decodificarRomanoCanonico romUpper with
+    | none => none
+    | some val =>
+      let (suf, rest1) := consumirSufixoLetra rest
+      some (val * 100 + suf, rest1)
+  | _ => none
+
+private def consumirCaput : List Tok → Option (List Tok)
+  | .word "caput" :: rest => some rest
+  | _ => none
+
+private def pularQualificadorLeiPropria : List Tok → List Tok
+  | .word w :: rest =>
+    if w == "complementar" || w == "municipal" || w == "ordinaria" then rest
+    else .word w :: rest
+  | ts => ts
+
+private def consumirRefPropria : List Tok → Option (List Tok)
+  | .word "desta" :: .word "lei" :: rest => some (pularQualificadorLeiPropria rest)
+  | .word "da" :: .word "presente" :: .word "lei" :: rest => some (pularQualificadorLeiPropria rest)
+  | _ => none
+
+private def consumirAlvoLei (ts : List Tok) : Option (ModoCitacaoDispositivo × List Tok) :=
+  match consumirRefPropria ts with
+  | some rest => some (.internaExplicita, rest)
+  | none =>
+    match consumirPreposicaoDoDa ts with
+    | none => none
+    | some rest1 =>
+      match consumirRefLei rest1 with
+      | some (chave, dataEsc, rest2) => some (.nomeada chave dataEsc, rest2)
+      | none => none
+
+/-- Decodifica estritamente uma citação singular completa a dispositivo (até 4 níveis) com
+    alvo próprio explícito (`desta`/`da presente` Lei) ou lei nomeada. -/
+def decodificarCitacaoDispositivo (s : String) : Option CitacaoDispositivo :=
+  let ts0 := tokenizarTexto s
+  let stepAlinea : Option (Desig × List Tok) :=
+    match consumirAlinea ts0 with
+    | some (a, rest) =>
+      match consumirPreposicaoDoDa (pularVirgula rest) with
+      | some rest2 => some (a, rest2)
+      | none => none
+    | none => some (0, ts0)
+  match stepAlinea with
+  | none => none
+  | some (ali, ts1) =>
+    let stepInciso : Option (Desig × List Tok) :=
+      match consumirInciso ts1 with
+      | some (i, rest) =>
+        match consumirPreposicaoDoDa (pularVirgula rest) with
+        | some rest2 => some (i, rest2)
+        | none => none
+      | none =>
+        if ali != 0 then none else some (0, ts1)
+    match stepInciso with
+    | none => none
+    | some (inc, ts2) =>
+      let stepCaputOuPar : Option (Bool × Desig × List Tok) :=
+        match consumirCaput ts2 with
+        | some rest =>
+          match consumirPreposicaoDoDa (pularVirgula rest) with
+          | some rest2 => some (true, 0, rest2)
+          | none => none
+        | none =>
+          match consumirParagrafo ts2 with
+          | some (p, rest) =>
+            match consumirPreposicaoDoDa (pularVirgula rest) with
+            | some rest2 => some (false, p, rest2)
+            | none => none
+          | none => some (false, 0, ts2)
+      match stepCaputOuPar with
+      | none => none
+      | some (hasCaput, parAntes, ts3) =>
+        match consumirArtigo ts3 with
+        | none => none
+        | some (art, restArt) =>
+          let restArt1 := pularVirgula restArt
+          let (parFinal, restPar) :=
+            if ali == 0 && inc == 0 && !hasCaput && parAntes == 0 then
+              match consumirParagrafo restArt1 with
+              | some (p2, r2) => (p2, pularVirgula r2)
+              | none => (0, restArt1)
+            else
+              (parAntes, restArt1)
+          match consumirAlvoLei restPar with
+          | some (modo, []) =>
+            let caminho : BrLaw.Regras.CaminhoDispositivo :=
+              { artigo := art, paragrafo := parFinal, inciso := inc, alinea := ali }
+            if caminho.valido then some { modo := modo, caminho := caminho } else none
+          | _ => none
+
+/-- Verifica a citação, o contexto de identidade (interna explícita, interna nomeada ou externa)
+    e o vínculo com os registros de catálogo quando aplicável. -/
+def verificarCitacaoRemissaoDuplicado
+    (evCit evAlvo : FonteTrecho)
+    (ctx : ContextoRemissaoDuplicado)
+    (caminho : BrLaw.Regras.CaminhoDispositivo) : Bool :=
+  if !caminho.valido then false
+  else
+    match decodificarCitacaoDispositivo evCit.trechoExato with
+    | none => false
+    | some cit =>
+      if cit.caminho != caminho then false
+      else
+        match ctx, cit.modo with
+        | .internaExplicita, .internaExplicita =>
+          evCit.tipoFonte == .textoExtraido &&
+          evAlvo.tipoFonte == .textoExtraido &&
+          !evCit.sha256.isEmpty &&
+          evCit.sourceId == evAlvo.sourceId &&
+          evCit.urn == evAlvo.urn &&
+          evCit.snapshot == evAlvo.snapshot &&
+          evCit.sha256 == evAlvo.sha256
+        | .internaNomeada catOrig catAlvo, .nomeada chave dataEsc =>
+          match decodificarRegistroCatalogo catOrig, decodificarRegistroCatalogo catAlvo with
+          | some orig, some alvo =>
+            orig.urn == alvo.urn &&
+            orig.sourceId == alvo.sourceId &&
+            trechoPertenceAoRegistro evCit orig &&
+            trechoPertenceAoRegistro evAlvo alvo &&
+            evCit.snapshot == evAlvo.snapshot &&
+            evCit.sha256 == evAlvo.sha256 &&
+            chave == alvo.chave &&
+            dataEscritaConfereComCatalogo dataEsc alvo
+          | _, _ => false
+        | .externa catOrig catAlvo, .nomeada chave dataEsc =>
+          match decodificarRegistroCatalogo catOrig, decodificarRegistroCatalogo catAlvo with
+          | some orig, some alvo =>
+            orig.urn != alvo.urn &&
+            orig.sourceId != alvo.sourceId &&
+            trechoPertenceAoRegistro evCit orig &&
+            trechoPertenceAoRegistro evAlvo alvo &&
+            chave == alvo.chave &&
+            dataEscritaConfereComCatalogo dataEsc alvo
+          | _, _ => false
+        | _, _ => false
+
+/-- Verifica sobre as linhas escaneadas do recorte contíguo `evAlvo` que `pos1 < pos2` apontam
+    para duas ocorrências ativas distintas do dispositivo folha em `caminho` dentro de uma única
+    ocorrência ativa de cada ancestral, sem saídas de escopo, ancestrais duplicados ou marcadores
+    inválidos/revogados. Suporta `parágrafo único` repetido e incisos no `caput`. -/
+def verificarAlvoDuplicadoLinhas
+    (linhas : List LinhaEscaneada)
+    (caminho : BrLaw.Regras.CaminhoDispositivo)
+    (pos1 pos2 : Nat) : Bool :=
+  if !BrLaw.Regras.remissaoDispositivoDuplicadoValida caminho
+      { caminho := caminho, pos1 := pos1, pos2 := pos2 } then false
+  else
+    let parOk (curPar : Option Desig) (curParRev : Bool) : Bool :=
+      if caminho.paragrafo == 0 then curPar == none
+      else curPar == some caminho.paragrafo && !curParRev
+    let ehArtigo := caminho.paragrafo == 0 && caminho.inciso == 0 && caminho.alinea == 0
+    let ehParagrafo := caminho.paragrafo != 0 && caminho.inciso == 0 && caminho.alinea == 0
+    let ehInciso := caminho.inciso != 0 && caminho.alinea == 0
+    let rec go
+        (idx : Nat)
+        (rest : List LinhaEscaneada)
+        (curPar : Option Desig) (curParRev : Bool) (parSeen : Nat)
+        (curInc : Option Desig) (curIncRev : Bool) (incSeen : Nat)
+        (m1 m2 : Bool) : Bool :=
+      match rest with
+      | [] => m1 && m2
+      | .fimNorma :: _ => false
+      | .invalida :: _ => false
+      | ln :: tail =>
+        if idx == 0 then
+          match ln with
+          | .cabecalho .artigo d rev =>
+            if d != caminho.artigo || rev then false
+            else if ehArtigo then
+              if pos1 != 0 then false
+              else go 1 tail none false 0 none false 0 true false
+            else
+              if pos1 == 0 then false
+              else go 1 tail none false 0 none false 0 false false
+          | _ => false
+        else if ehArtigo then
+          match ln with
+          | .cabecalho .artigo d rev =>
+            if idx == pos2 then
+              if d == caminho.artigo && !rev then
+                go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen m1 true
+              else false
+            else
+              go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen m1 m2
+          | _ =>
+            if idx == pos2 then false
+            else go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen m1 m2
+        else if ehParagrafo then
+          match ln with
+          | .cabecalho .artigo _ _ => false
+          | .cabecalho .paragrafo d rev =>
+            if idx == pos1 then
+              if d == caminho.paragrafo && !rev then
+                go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen true m2
+              else false
+            else if idx == pos2 then
+              if d == caminho.paragrafo && !rev then
+                go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen m1 true
+              else false
+            else
+              go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen m1 m2
+          | _ =>
+            if idx == pos1 || idx == pos2 then false
+            else go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen m1 m2
+        else if ehInciso then
+          match ln with
+          | .cabecalho .artigo _ _ => false
+          | .cabecalho .paragrafo d rev =>
+            if idx == pos1 || idx == pos2 then false
+            else if caminho.paragrafo == 0 then false
+            else if m1 then false
+            else
+              let parSeen' := if d == caminho.paragrafo then parSeen + 1 else parSeen
+              if parSeen' > 1 then false
+              else go (idx + 1) tail (some d) rev parSeen' none false 0 m1 m2
+          | .cabecalho .inciso d rev =>
+            if idx == pos1 then
+              if d == caminho.inciso && !rev && parOk curPar curParRev then
+                go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen true m2
+              else false
+            else if idx == pos2 then
+              if d == caminho.inciso && !rev && parOk curPar curParRev then
+                go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen m1 true
+              else false
+            else
+              go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen m1 m2
+          | _ =>
+            if idx == pos1 || idx == pos2 then false
+            else go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen m1 m2
+        else
+          -- Alínea (caminho.alinea != 0 && caminho.inciso != 0)
+          match ln with
+          | .cabecalho .artigo _ _ => false
+          | .cabecalho .paragrafo d rev =>
+            if idx == pos1 || idx == pos2 then false
+            else if caminho.paragrafo == 0 then false
+            else if m1 then false
+            else
+              let parSeen' := if d == caminho.paragrafo then parSeen + 1 else parSeen
+              if parSeen' > 1 then false
+              else go (idx + 1) tail (some d) rev parSeen' none false 0 m1 m2
+          | .cabecalho .inciso d rev =>
+            if idx == pos1 || idx == pos2 then false
+            else if m1 then false
+            else
+              let incSeen' :=
+                if parOk curPar curParRev && d == caminho.inciso then incSeen + 1 else incSeen
+              if incSeen' > 1 then false
+              else go (idx + 1) tail curPar curParRev parSeen (some d) rev incSeen' m1 m2
+          | .cabecalho .alinea d rev =>
+            if idx == pos1 then
+              if d == caminho.alinea && !rev && parOk curPar curParRev &&
+                 curInc == some caminho.inciso && !curIncRev then
+                go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen true m2
+              else false
+            else if idx == pos2 then
+              if d == caminho.alinea && !rev && parOk curPar curParRev &&
+                 curInc == some caminho.inciso && !curIncRev then
+                go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen m1 true
+              else false
+            else
+              go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen m1 m2
+          | _ =>
+            if idx == pos1 || idx == pos2 then false
+            else go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen m1 m2
+    go 0 linhas none false 0 none false 0 false false
+
+def checkRemissaoDispositivoDuplicado
+    (evCit evAlvo : FonteTrecho)
+    (ctx : ContextoRemissaoDuplicado)
+    (caminho : BrLaw.Regras.CaminhoDispositivo)
+    (pos1 pos2 : Nat) : Bool :=
+  if !verificarCitacaoRemissaoDuplicado evCit evAlvo ctx caminho then false
+  else
+    match escanearRecorte evAlvo with
+    | none => false
+    | some linhas => verificarAlvoDuplicadoLinhas linhas caminho pos1 pos2
+
+def RemissaoDispositivoDuplicadoConfere
+    (evCit evAlvo : FonteTrecho)
+    (ctx : ContextoRemissaoDuplicado)
+    (caminho : BrLaw.Regras.CaminhoDispositivo)
+    (pos1 pos2 : Nat) : Prop :=
+  checkRemissaoDispositivoDuplicado evCit evAlvo ctx caminho pos1 pos2 = true
+
+instance (evCit evAlvo : FonteTrecho) (ctx : ContextoRemissaoDuplicado)
+    (caminho : BrLaw.Regras.CaminhoDispositivo) (pos1 pos2 : Nat) :
+    Decidable (RemissaoDispositivoDuplicadoConfere evCit evAlvo ctx caminho pos1 pos2) :=
+  inferInstanceAs (Decidable (_ = true))
+
+theorem remissaoDispositivoDuplicadoConfere_of_partes
+    {evCit evAlvo : FonteTrecho} {partes : List String}
+    {stFinal : CursorScan}
+    {emitidas : List (LinhaEscaneada × Bool)}
+    {ultima : LinhaEscaneada × Bool}
+    {ctx : ContextoRemissaoDuplicado}
+    {caminho : BrLaw.Regras.CaminhoDispositivo}
+    {pos1 pos2 : Nat}
+    (hPartes : evAlvo.partesTexto = some partes)
+    (hScan : escanearPartes cursorScanInicial partes = some (stFinal, emitidas))
+    (hFim : finalizarScan stFinal = some ultima)
+    (hCit : verificarCitacaoRemissaoDuplicado evCit evAlvo ctx caminho = true)
+    (hAlvo : verificarAlvoDuplicadoLinhas (propagarRevogacaoClausula (emitidas ++ [ultima])) caminho pos1 pos2 = true) :
+    RemissaoDispositivoDuplicadoConfere evCit evAlvo ctx caminho pos1 pos2 := by
+  simp [RemissaoDispositivoDuplicadoConfere, checkRemissaoDispositivoDuplicado,
+        escanearRecorte, hPartes, hScan, hFim, hCit, hAlvo]
+
+example : decodificarCitacaoDispositivo "art. 1º desta Lei" =
+    some { modo := .internaExplicita, caminho := { artigo := 100, paragrafo := 0, inciso := 0, alinea := 0 } } := by decide
+example : decodificarCitacaoDispositivo "parágrafo único do art. 2º da Lei nº 100/2020" =
+    some { modo := .nomeada { tipo := .lo, numero := 100, ano := 2020 } none,
+           caminho := { artigo := 200, paragrafo := 1, inciso := 0, alinea := 0 } } := by decide
+example : decodificarCitacaoDispositivo "inciso II-A do caput do art. 3º da presente Lei" =
+    some { modo := .internaExplicita, caminho := { artigo := 300, paragrafo := 0, inciso := 201, alinea := 0 } } := by decide
+example : decodificarCitacaoDispositivo "alínea \"a\" do inciso II do § 1º do art. 4º desta Lei" =
+    some { modo := .internaExplicita, caminho := { artigo := 400, paragrafo := 100, inciso := 200, alinea := 100 } } := by decide
+example : decodificarCitacaoDispositivo "alínea a do art. 4º desta Lei" = none := by decide
+example : decodificarCitacaoDispositivo "inciso IIV do art. 4º desta Lei" = none := by decide
+example : decodificarCitacaoDispositivo "art. 2º da mesma Lei" = none := by decide
 
 example : decodificarDataExtenso "31 de abril de 2024" = some (31, 4, 2024) := by decide
 example : decodificarDataExtenso "31 de Março de 2024" = some (31, 3, 2024) := by decide

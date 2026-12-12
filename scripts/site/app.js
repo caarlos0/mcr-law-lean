@@ -1615,7 +1615,8 @@ const CAT_DONUT_COLOR_BY_ID = {
   palavra_repetida: "var(--cat-27)",
   vigencia_anterior_sancao: "var(--cat-28)",
   colisao_normativa_simultanea: "var(--cat-29)",
-  delegacao_decreto_reserva_legal: "var(--cat-30)",
+  vinculacao_salario_minimo: "var(--cat-30)",
+  delegacao_decreto_reserva_legal: "var(--cat-31)",
 };
 
 function categoryColor(cat) {

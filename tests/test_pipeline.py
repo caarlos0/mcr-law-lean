@@ -31,10 +31,13 @@ from scripts.analyze import (
     canonical_catalog_record,
     catalog_record_evidence,
     decode_delegation_clause_strict,
+    decode_device_citation_strict,
     decode_fixed_vigencia_clause_strict,
     decode_repeated_word_pair_strict,
     decode_signature_date_strict,
+    decode_sm_multiplier_bps_strict,
     is_generic_repeal_clause_strict,
+    is_sm_indexation_clause_strict,
     resolve_catalog_evidence,
     resolve_quorum_config_evidence,
     resolve_vote_evidence,
@@ -4608,7 +4611,7 @@ for (const badHash of [
             light_panel = re.search(r"--surface:\s*(#[0-9A-Fa-f]{6})", light_css).group(1)
             dark_bg = re.search(r"--surface-subtle:\s*(#[0-9A-Fa-f]{6})", dark_css).group(1)
             dark_panel = re.search(r"--surface:\s*(#[0-9A-Fa-f]{6})", dark_css).group(1)
-            for idx in range(1, 30):
+            for idx in range(1, 31):
                 lm = re.search(rf"--cat-{idx}:\s*(#[0-9A-Fa-f]{{6}})", light_css)
                 dm = re.search(rf"--cat-{idx}:\s*(#[0-9A-Fa-f]{{6}})", dark_css)
                 self.assertIsNotNone(lm, f"missing light --cat-{idx}")
@@ -7425,6 +7428,8 @@ EXPECTED_CATEGORIES = {
     "remissao_norma_revogada",
     "remissao_artigo_inexistente",
     "remissao_artigo_revogado",
+    "remissao_dispositivo_duplicado",
+    "vinculacao_salario_minimo",
 }
 
 _TIPO_INFO = {
@@ -8070,6 +8075,34 @@ def _build_negative_control_cases() -> list[dict]:
             },
         },
         {
+            "name": "remissao_dispositivo_duplicado",
+            "categoria": "remissao_dispositivo_duplicado",
+            "lean_token": "BrLaw.Evidencia.RemissaoDispositivoDuplicadoConfere",
+            "bad": [
+                (
+                    _make_meta(935, "LO", "935", "2024-06-15", data_publicacao="2024-06-16"),
+                    "Art. 1º Aplica-se o disposto no art. 2º desta Lei.\n"
+                    "Art. 2º Primeira regra.\n"
+                    "Art. 2º Segunda regra.\n",
+                )
+            ],
+            "clean": [
+                [
+                    (
+                        _make_meta(935, "LO", "935", "2024-06-15", data_publicacao="2024-06-16"),
+                        "Art. 1º Aplica-se o disposto no art. 2º desta Lei.\n"
+                        "Art. 2º Primeira regra.\n"
+                        "Art. 3º Segunda regra.\n",
+                    )
+                ]
+            ],
+            "expect": {
+                "norma_origem": "LO 935/2024",
+                "norma_alvo": "LO 935/2024",
+                "payload_subset": {"modo": "interna_explicita"},
+            },
+        },
+        {
             "name": "formatacao_artigo_lc95",
             "categoria": "formatacao_artigo_lc95",
             "lean_token": "BrLaw.Evidencia.ArtigoFormatacaoLC95Confere",
@@ -8500,6 +8533,89 @@ def _build_negative_control_cases() -> list[dict]:
             "expect": {
                 "norma_origem": "LC 952/2024",
                 "payload_subset": {"regra": "maioriaAbsoluta", "membros": 13, "sim": 6, "nao": 5, "abstencoes": 1},
+            },
+        },
+        {
+            "name": "vinculacao_salario_minimo",
+            "categoria": "vinculacao_salario_minimo",
+            "lean_token": "BrLaw.Evidencia.VinculacaoSalarioMinimoConfere",
+            "bad": [
+                (
+                    _make_meta(953, "LO", "953", "2023-03-16", data_publicacao="2023-03-17"),
+                    "Art. 1º Fica instituída bolsa de estágio estipulada em valor equivalente a 85% (oitenta e cinco por cento) do salário mínimo nacional vigente.\n",
+                )
+            ],
+            "clean": [
+                # Pre-CF/88 law (1988-10-04) is excluded from post-CF/88 prohibition
+                [
+                    (
+                        _make_meta(953, "LO", "953", "1988-10-04", data_publicacao="1988-10-05"),
+                        "Art. 1º Fica instituída bolsa de estágio no valor de 85% do salário mínimo vigente.\n",
+                    )
+                ],
+                # Constitutional income / poverty eligibility criterion
+                [
+                    (
+                        _make_meta(953, "LO", "953", "2023-03-16", data_publicacao="2023-03-17"),
+                        "Art. 1º Terão direito à isenção de taxa as famílias com renda familiar mensal de até 3 (três) salários mínimos.\n",
+                    )
+                ],
+                # Constitutional minimum-wage salary floor guarantee
+                [
+                    (
+                        _make_meta(953, "LO", "953", "2023-03-16", data_publicacao="2023-03-17"),
+                        "Art. 1º Nenhum servidor municipal perceberá vencimento inferior ao salário mínimo nacional.\n",
+                    )
+                ],
+                # Constitutional RPV ceiling (ADCT art. 87)
+                [
+                    (
+                        _make_meta(953, "LO", "953", "2023-03-16", data_publicacao="2023-03-17"),
+                        "Art. 1º Os débitos judiciais de até 10 (dez) salários mínimos serão pagos mediante Requisição de Pequeno Valor (RPV).\n",
+                    )
+                ],
+                # Administrative fine in multiples of the minimum wage (permitted by STF Tema 1.244)
+                [
+                    (
+                        _make_meta(953, "LO", "953", "2023-03-16", data_publicacao="2023-03-17"),
+                        "Art. 1º A infração sujeita o infrator a multa de 5 (cinco) salários mínimos vigentes.\n",
+                    )
+                ],
+                # Expressly negated minimum-wage indexation (including 'não tem como base de cálculo')
+                [
+                    (
+                        _make_meta(953, "LO", "953", "2023-03-16", data_publicacao="2023-03-17"),
+                        "Art. 1º O adicional de insalubridade não será calculado com base no salário mínimo.\n",
+                    )
+                ],
+                [
+                    (
+                        _make_meta(953, "LO", "953", "2023-03-16", data_publicacao="2023-03-17"),
+                        "Art. 1º O adicional de insalubridade não tem como base de cálculo o salário mínimo.\n",
+                    )
+                ],
+                [
+                    (
+                        _make_meta(953, "LO", "953", "2023-03-16", data_publicacao="2023-03-17"),
+                        "Art. 1º O auxílio será pago em valor fixo, sem qualquer vinculação ao salário mínimo.\n",
+                    )
+                ],
+                # Valid non-SM municipal index (UFM)
+                [
+                    (
+                        _make_meta(953, "LO", "953", "2023-03-16", data_publicacao="2023-03-17"),
+                        "Art. 1º A infração sujeita o infrator a multa de 10 (dez) UFM.\n",
+                    )
+                ],
+            ],
+            "expect": {
+                "norma_origem": "LO 953/2023",
+                "artigo": 100,
+                "payload": {
+                    "data_norma": 20230316,
+                    "uso": "indexadorAuxilioBolsaTaxa",
+                    "multiplicador_bps": 8500,
+                },
             },
         },
         {
@@ -16215,6 +16331,131 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
         with self.assertRaises(ValueError):
             _render_module("VigAntBadSha", [forged_sha])
 
+    def test_vinculacao_salario_minimo_verified_extraction_and_validation(self) -> None:
+        valid_cases = (
+            ("bolsa de estágio equivalente a 85% (oitenta e cinco por cento) do salário mínimo", 8500),
+            ("auxílio-transporte no valor equivalente a 10% (dez por cento) do salário mínimo", 1000),
+            ("bolsa de estágio equivalente a 1,25 (um vírgula vinte e cinco) salário mínimo", 12500),
+            ("subsídio financeiro acrescido de ½ salário mínimo", 5000),
+            ("adicional de insalubridade incide à razão de 20% sobre o salário mínimo", 2000),
+            ("adicional de insalubridade será calculado com base no salário mínimo", 10000),
+            ("adicional de insalubridade tem como base de cálculo o salário mínimo", 10000),
+            ("auxílio financeiro em importância não superior ao salário mínimo", 10000),
+            (
+                "Os membros do Conselho Deliberativo receberão auxílio financeiro para exercício de suas funções e comparecimento à reuniões ordinárias em importância não superior ao salário mínimo vigente, sendo vedada a remuneração para comparecimento a sessões extraordinárias.",
+                10000,
+            ),
+            ("subvenção financeira de até três salários mínimos", 30000),
+        )
+        for phrase, expected_bps in valid_cases:
+            with self.subTest(valid_sm=phrase):
+                self.assertTrue(is_sm_indexation_clause_strict(phrase))
+                self.assertEqual(decode_sm_multiplier_bps_strict(phrase), expected_bps)
+
+        rejected_cases = (
+            "",
+            " bolsa de 85% do salário mínimo",
+            "bolsa de 85% do salário mínimo ",
+            "multa de 5 (cinco) salários mínimos",
+            "A infração sujeita o infrator a multa de 5 (cinco) salários mínimos vigentes",
+            "O adicional de insalubridade não será calculado com base no salário mínimo",
+            "O adicional de insalubridade não tem como base de cálculo o salário mínimo",
+            "É vedada a vinculação da bolsa de estágio ao salário mínimo",
+            "A vinculação da bolsa de estágio ao salário mínimo é vedada",
+            "O auxílio será pago em valor fixo, sem qualquer vinculação ao salário mínimo",
+            "O auxílio será pago em valor fixo, sem vinculação ao salário mínimo",
+            "O servidor mencionou o salário mínimo em sua declaração de auxílio",
+            "isenção de taxa para renda familiar de até 3 salários mínimos",
+            "benefício assistencial para renda per capita inferior a ½ salário mínimo",
+            "nenhum servidor receberá vencimento abaixo do salário mínimo",
+            "fica assegurado o piso salarial nunca inferior ao salário mínimo",
+            "débitos judiciais de até 10 salários mínimos serão pagos por RPV",
+            "benefício de prestação continuada (BPC/LOAS) de 1 salário mínimo",
+            "menciona o salário mínimo em exposição de motivos sem indexação",
+        )
+        for bad_phrase in rejected_cases:
+            with self.subTest(rejected_sm=bad_phrase):
+                self.assertFalse(is_sm_indexation_clause_strict(bad_phrase))
+
+        # Exact CF/88 boundary: 1988-10-05 emits finding, 1988-10-04 does not.
+        meta_on = _make_meta(9301, "LO", "9301", "1988-10-05", data_publicacao="1988-10-06")
+        meta_pre = _make_meta(9302, "LO", "9302", "1988-10-04", data_publicacao="1988-10-05")
+        text = "Art. 1º Fica instituído auxílio-transporte no valor equivalente a 2 (dois) salários mínimos.\n"
+        ach_on, _ = _run_fixture([(meta_on, text)])
+        ach_pre, _ = _run_fixture([(meta_pre, text)])
+        vsm_on = [a for a in ach_on if a.categoria == "vinculacao_salario_minimo"]
+        vsm_pre = [a for a in ach_pre if a.categoria == "vinculacao_salario_minimo"]
+        self.assertEqual(len(vsm_on), 1)
+        self.assertEqual(len(vsm_pre), 0)
+        self.assertEqual(vsm_on[0].extracao, "verificada_no_kernel")
+        self.assertEqual(
+            vsm_on[0].payload,
+            {
+                "data_norma": 19881005,
+                "uso": "indexadorAuxilioBolsaTaxa",
+                "multiplicador_bps": 20000,
+            },
+        )
+
+        content, count = _render_module("VincSMVerified", [asdict(vsm_on[0])])
+        self.assertEqual(count, 1)
+        self.assertIn("BrLaw.Evidencia.VinculacaoSalarioMinimoConfere", content)
+
+        # Corpus positive control: LO 4542/2013 with unrelated trailing prohibition ('sendo vedada ...').
+        lo4542_meta = _make_meta(1579, "LO", "4542", "2013-05-03", data_publicacao="2013-05-04")
+        lo4542_text = (
+            "Art. 4º Os membros do Conselho Deliberativo receberão auxílio financeiro para exercício "
+            "de suas funções e comparecimento à reuniões ordinárias em importância não superior ao "
+            "salário mínimo vigente, sendo vedada a remuneração para comparecimento a sessões extraordinárias.\n"
+        )
+        ach_4542, _ = _run_fixture([(lo4542_meta, lo4542_text)])
+        vsm_4542 = [a for a in ach_4542 if a.categoria == "vinculacao_salario_minimo"]
+        self.assertEqual(len(vsm_4542), 1)
+        self.assertEqual(vsm_4542[0].extracao, "verificada_no_kernel")
+        self.assertEqual(vsm_4542[0].payload["multiplicador_bps"], 10000)
+
+        # Express negation ('não tem como base de cálculo') vs affirmative counterpart.
+        neg_meta = _make_meta(9304, "LO", "9304", "2023-03-16", data_publicacao="2023-03-17")
+        ach_aff, _ = _run_fixture(
+            [(neg_meta, "Art. 1º O adicional de insalubridade tem como base de cálculo o salário mínimo.\n")]
+        )
+        ach_neg, _ = _run_fixture(
+            [(neg_meta, "Art. 1º O adicional de insalubridade não tem como base de cálculo o salário mínimo.\n")]
+        )
+        vsm_aff = [a for a in ach_aff if a.categoria == "vinculacao_salario_minimo"]
+        vsm_neg = [a for a in ach_neg if a.categoria == "vinculacao_salario_minimo"]
+        self.assertEqual(len(vsm_aff), 1)
+        self.assertEqual(vsm_aff[0].extracao, "verificada_no_kernel")
+        self.assertEqual(vsm_aff[0].payload["multiplicador_bps"], 10000)
+        self.assertEqual(len(vsm_neg), 0)
+        self.assertNotIn("BrLaw.Evidencia.RegraSobreDadosExtraidos", content)
+
+        # Python validation rejects forged clause, forged multiplier, pre-CF/88 cutoff, and mismatched source_id.
+        base_dict = asdict(vsm_on[0])
+        forged_phrase = json.loads(json.dumps(base_dict))
+        forged_phrase["evidencias"][0]["trecho_exato"] = "renda familiar de até 2 salários mínimos"
+        forged_phrase["evidencias"][0]["fim"] = (
+            forged_phrase["evidencias"][0]["inicio"] + len(forged_phrase["evidencias"][0]["trecho_exato"])
+        )
+        with self.assertRaises(ValueError):
+            _render_module("VincSMBadPhrase", [forged_phrase])
+
+        forged_bps = json.loads(json.dumps(base_dict))
+        forged_bps["payload"]["multiplicador_bps"] = 30000
+        with self.assertRaises(ValueError):
+            _render_module("VincSMBadBps", [forged_bps])
+
+        forged_cutoff = json.loads(json.dumps(base_dict))
+        forged_cutoff["evidencias"][1]["trecho_exato"] = '"data":"1988-10-04"'
+        forged_cutoff["payload"]["data_norma"] = 19881004
+        with self.assertRaises(ValueError):
+            _render_module("VincSMBadCutoff", [forged_cutoff])
+
+        forged_source = json.loads(json.dumps(base_dict))
+        forged_source["evidencias"][1]["source_id"] = 99999
+        with self.assertRaises(ValueError):
+            _render_module("VincSMBadSource", [forged_source])
+
     def test_duplicates_and_generic_repeal_tampering_under_lean(self) -> None:
         lake = _require_lean_fixture_lake(self, "verify Lean kernel tampering for fallback duplicates and generic repeal")
         repo_root = Path(__file__).resolve().parent.parent
@@ -16305,6 +16546,44 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
                         mut_res.returncode,
                         0,
                         f"Tampered ClausulaRevogacaoGenericaConfere ({mut_name}) unexpectedly compiled",
+                    )
+
+            # Minimum-wage indexation positive + negative tampering controls under Lean kernel.
+            sm_meta = _make_meta(9303, "LO", "9303", "2023-03-16", data_publicacao="2023-03-17")
+            sm_text = "Art. 1º Fica instituída subvenção financeira de até 5 (cinco) salários mínimos vigentes.\n"
+            sm_achados, _ = _run_fixture([(sm_meta, sm_text)])
+            vsm = next(a for a in sm_achados if a.categoria == "vinculacao_salario_minimo")
+            vsm.id = "SM-00001"
+            vsm.teorema = "sm_00001"
+            sm_content, _ = _render_module("VincSMCheck", [asdict(vsm)])
+            sm_good = Path(tmp) / "vsm_good.lean"
+            sm_good.write_text(sm_content, encoding="utf-8")
+            sm_ok = subprocess.run([lake, "env", "lean", str(sm_good)], cwd=repo_root, capture_output=True, text=True)
+            self.assertEqual(sm_ok.returncode, 0, sm_ok.stdout + "\n" + sm_ok.stderr)
+
+            for mut_name, repls in (
+                ("administrative_fine", [("subvenção financeira de até 5 (cinco) salários mínimos", "multa administrativa de até 5 (cinco) salários mínimos")]),
+                ("negated_indexation", [("subvenção financeira de até 5 (cinco) salários mínimos", "adicional de insalubridade não será calculado com base no salário mínimo"), ("50000⟩ :=", "10000⟩ :=")]),
+                ("negated_nao_tem_base", [("subvenção financeira de até 5 (cinco) salários mínimos", "adicional de insalubridade não tem como base de cálculo o salário mínimo"), ("50000⟩ :=", "10000⟩ :=")]),
+                ("sem_qualquer_vinculacao", [("subvenção financeira de até 5 (cinco) salários mínimos", "auxílio será pago em valor fixo, sem qualquer vinculação ao salário mínimo"), ("50000⟩ :=", "10000⟩ :=")]),
+                ("income_criterion", [("subvenção financeira de até 5 (cinco) salários mínimos", "renda familiar de até 5 (cinco) salários mínimos")]),
+                ("tampered_bps", [("50000⟩ :=", "60000⟩ :=")]),
+                ("pre_cf88_date", [('\\"data\\":\\"2023-03-16\\"', '\\"data\\":\\"1988-10-04\\"'), ("⟨20230316,", "⟨19881004,")]),
+                ("mismatched_source", [("sourceId := 9303", "sourceId := 9999")]),
+            ):
+                with self.subTest(vinculacao_sm_mutation=mut_name):
+                    mut_code = sm_content
+                    for old_tok, new_tok in repls:
+                        updated = mut_code.replace(old_tok, new_tok, 1)
+                        self.assertNotEqual(updated, mut_code, f"Token {old_tok!r} not found")
+                        mut_code = updated
+                    mut_file = Path(tmp) / f"vsm_{mut_name}.lean"
+                    mut_file.write_text(mut_code, encoding="utf-8")
+                    mut_res = subprocess.run([lake, "env", "lean", str(mut_file)], cwd=repo_root, capture_output=True, text=True)
+                    self.assertNotEqual(
+                        mut_res.returncode,
+                        0,
+                        f"Tampered VinculacaoSalarioMinimoConfere ({mut_name}) unexpectedly compiled",
                     )
 
     def test_delegacao_decreto_reserva_legal_verified_extraction_and_guardrails(self) -> None:
@@ -17659,6 +17938,374 @@ class TestColisaoNormativaSimultanea(unittest.TestCase):
                 text=True,
             )
             self.assertEqual(res.returncode, 0, res.stdout + "\n" + res.stderr)
+
+
+class TestRemissaoDispositivoDuplicado(unittest.TestCase):
+    """Parser, analyzer, generator, and Lean 4 kernel tests for remissao_dispositivo_duplicado."""
+
+    def test_parser_harvests_explicit_and_named_device_citations(self) -> None:
+        text = (
+            "LEI Nº 100/2024\n"
+            "Ementa: Altera o art. 2º desta Lei.\n"
+            "Art. 1º Aplica-se o disposto no art. 2º desta Lei.\n"
+            "Art. 2º Observa-se o § 1º do art. 3º da Lei nº 10/2010.\n"
+            "Art. 3º Cumpre-se o parágrafo único do art. 4º desta Lei.\n"
+            "Art. 4º Segue-se o inciso II do art. 5º da Lei Complementar nº 20/2015.\n"
+            "Art. 5º Aplica-se a alínea \"a\" do inciso I do § 2º do art. 6º desta Lei.\n"
+            "Art. 6º Fica alterado o art. 2º desta Lei.\n"
+            "Art. 7º Revoga-se o art. 2º da Lei nº 10/2010.\n"
+            "Art. 8º Aplica-se o primeiro art. 2º desta Lei.\n"
+            "Art. 9º Conforme art. 2º, sem qualificador de norma.\n"
+            "Art. 10. Aplica-se o § 1º deste artigo.\n"
+            "Art. 11. Seguem os arts. 2º e 3º desta Lei.\n"
+            "Art. 12. \"Art. 99. Citação dentro de redação citada no art. 2º desta Lei.\"\n"
+        )
+        parsed = parse_norma_text(text)
+        cits = parsed.remissoes_dispositivo
+        got = [
+            (c.modo, c.artigo, c.paragrafo, c.inciso, c.alinea, c.target_tipo, c.target_numero, c.target_ano)
+            for c in cits
+        ]
+        self.assertEqual(
+            got,
+            [
+                ("interna_explicita", 200, 0, 0, 0, "", "", 0),
+                ("nomeada", 300, 100, 0, 0, "LO", "10", 2010),
+                ("interna_explicita", 400, 1, 0, 0, "", "", 0),
+                ("nomeada", 500, 0, 200, 0, "LC", "20", 2015),
+                ("interna_explicita", 600, 200, 100, 100, "", "", 0),
+            ],
+        )
+
+    def test_analyzer_all_depths_modes_and_deduplication(self) -> None:
+        alvo_meta = _make_meta(8101, "LO", "10", "2010-05-10", data_publicacao="2010-05-11")
+        alvo_text = (
+            "Art. 1º Regras gerais.\n"
+            "Art. 2º Caput com incisos duplicados:\n"
+            "I - primeiro inciso;\n"
+            "II - segundo inciso A;\n"
+            "II - segundo inciso B.\n"
+            "Art. 3º Artigo com alínea duplicada:\n"
+            "I - inciso único:\n"
+            "a) primeira alínea A;\n"
+            "a) segunda alínea A.\n"
+        )
+        origem_meta = _make_meta(8102, "LO", "20", "2024-06-15", data_publicacao="2024-06-16")
+        origem_text = (
+            "Art. 1º Aplica-se o inciso II do art. 2º da Lei nº 10/2010 e também a alínea \"a\" do inciso I do art. 3º da Lei nº 10/2010.\n"
+            "Art. 2º Reitera-se o inciso II do art. 2º da Lei nº 10/2010.\n"
+            "Art. 3º Observa-se o § 1º do art. 4º da Lei nº 20/2024 e o parágrafo único do art. 5º desta Lei.\n"
+            "Art. 4º Artigo com parágrafo duplicado.\n"
+            "§ 1º Primeiro parágrafo um.\n"
+            "§ 1º Segundo parágrafo um.\n"
+            "Art. 5º Artigo com parágrafo único duplicado.\n"
+            "Parágrafo único. Primeiro parágrafo único.\n"
+            "Parágrafo único. Segundo parágrafo único.\n"
+        )
+        achados, _ = _run_fixture([(alvo_meta, alvo_text), (origem_meta, origem_text)])
+        found = [a for a in achados if a.categoria == "remissao_dispositivo_duplicado"]
+        summary = sorted(
+            (
+                a.payload["modo"],
+                a.norma_alvo,
+                a.payload["caminho"]["artigo"],
+                a.payload["caminho"]["paragrafo"],
+                a.payload["caminho"]["inciso"],
+                a.payload["caminho"]["alinea"],
+                a.extracao,
+                a.grau,
+            )
+            for a in found
+        )
+        self.assertEqual(
+            summary,
+            [
+                ("externa", "LO 10/2010", 200, 0, 200, 0, "verificada_no_kernel", "provavel"),
+                ("externa", "LO 10/2010", 300, 0, 100, 100, "verificada_no_kernel", "provavel"),
+                ("interna_explicita", "LO 20/2024", 500, 1, 0, 0, "verificada_no_kernel", "provavel"),
+                ("interna_nomeada", "LO 20/2024", 400, 100, 0, 0, "verificada_no_kernel", "provavel"),
+            ],
+        )
+
+    def test_analyzer_negative_controls_no_false_positives(self) -> None:
+        # 1) Unique target
+        m1 = _make_meta(8201, "LO", "101", "2024-06-15", data_publicacao="2024-06-16")
+        t1 = "Art. 1º Aplica-se o art. 2º desta Lei.\nArt. 2º Regra única.\nArt. 3º Outra regra.\n"
+        # 2) One of two occurrences revoked
+        m2 = _make_meta(8202, "LO", "102", "2024-06-15", data_publicacao="2024-06-16")
+        t2 = (
+            "Art. 1º Aplica-se o art. 2º desta Lei.\n"
+            "Art. 2º Primeira regra. (Revogado pela Lei nº 500/2024)\n"
+            "Art. 2º Segunda regra ativa.\n"
+        )
+        # 3) Distinct parents (§ 1º in Art. 2º and § 1º in Art. 3º; I in caput vs I in § 1º)
+        m3 = _make_meta(8203, "LO", "103", "2024-06-15", data_publicacao="2024-06-16")
+        t3 = (
+            "Art. 1º Aplica-se o § 1º do art. 2º desta Lei e o inciso I do art. 2º desta Lei.\n"
+            "Art. 2º Caput.\n"
+            "I - inciso do caput.\n"
+            "§ 1º Parágrafo de art 2:\n"
+            "I - inciso do parágrafo.\n"
+            "Art. 3º Outro artigo.\n"
+            "§ 1º Parágrafo de art 3.\n"
+        )
+        # 4) Suffixed article (Art. 2º vs Art. 2º-A)
+        m4 = _make_meta(8204, "LO", "104", "2024-06-15", data_publicacao="2024-06-16")
+        t4 = (
+            "Art. 1º Aplica-se o art. 2º desta Lei.\n"
+            "Art. 2º Regra base.\n"
+            "Art. 2º-A Regra acrescida.\n"
+        )
+        # 5) Ambiguous parent: two active Art. 2º when citing § 1º do art. 2º
+        m5 = _make_meta(8205, "LO", "105", "2024-06-15", data_publicacao="2024-06-16")
+        t5 = (
+            "Art. 1º Aplica-se o § 1º do art. 2º desta Lei.\n"
+            "Art. 2º Primeiro art. 2º.\n"
+            "§ 1º Único § 1º do primeiro art. 2º.\n"
+            "Art. 2º Segundo art. 2º.\n"
+            "§ 1º Único § 1º do segundo art. 2º.\n"
+        )
+        # 6) Target law wholly revoked or enacted after source
+        m6_tgt_rev = _make_meta(8206, "LO", "106", "2010-01-10", data_publicacao="2010-01-11")
+        t6_tgt_rev = "Art. 1º Um.\nArt. 2º A.\nArt. 2º B.\n"
+        m6_repealer = _make_meta(8207, "LO", "107", "2015-01-10", data_publicacao="2015-01-11")
+        t6_repealer = "Art. 1º Fica revogada a Lei nº 106/2010.\n"
+        m6_future = _make_meta(8208, "LO", "108", "2025-01-10", data_publicacao="2025-01-11")
+        t6_future = "Art. 1º Um.\nArt. 2º A.\nArt. 2º B.\n"
+        m6_src = _make_meta(8209, "LO", "109", "2020-01-10", data_publicacao="2020-01-11")
+        t6_src = (
+            "Art. 1º Aplica-se o art. 2º da Lei nº 106/2010 e o art. 2º da Lei nº 108/2025.\n"
+        )
+
+        achados, _ = _run_fixture(
+            [
+                (m1, t1),
+                (m2, t2),
+                (m3, t3),
+                (m4, t4),
+                (m5, t5),
+                (m6_tgt_rev, t6_tgt_rev),
+                (m6_repealer, t6_repealer),
+                (m6_future, t6_future),
+                (m6_src, t6_src),
+            ]
+        )
+        found = [a for a in achados if a.categoria == "remissao_dispositivo_duplicado"]
+        self.assertEqual(found, [])
+
+    def test_analyzer_rejects_non_lean_whitespace_and_da_mesma_lei(self) -> None:
+        # 1) Page-break form feed (\f) and narrow no-break space (\u202f) fail strict decoding just like Lean.
+        self.assertIsNone(decode_device_citation_strict("art. 2º\f\n desta Lei"))
+        self.assertIsNone(decode_device_citation_strict("art. 2º\u202fdesta Lei"))
+        self.assertIsNone(decode_device_citation_strict("art. 2º da mesma Lei"))
+
+        m_ff = _make_meta(8210, "LO", "110", "2024-06-15", data_publicacao="2024-06-16")
+        t_ff = (
+            "Art. 1º Aplica-se o art. 2º\f\n desta Lei e o art. 2º\u202fdesta Lei.\n"
+            "Art. 2º Primeira regra.\n"
+            "Art. 2º Segunda regra.\n"
+        )
+        ach_ff, _ = _run_fixture([(m_ff, t_ff)])
+        self.assertEqual([a for a in ach_ff if a.categoria == "remissao_dispositivo_duplicado"], [])
+
+        # Control: the identical fixture with an ordinary space emits a verified finding.
+        t_sp = (
+            "Art. 1º Aplica-se o art. 2º desta Lei.\n"
+            "Art. 2º Primeira regra.\n"
+            "Art. 2º Segunda regra.\n"
+        )
+        ach_sp, _ = _run_fixture([(m_ff, t_sp)])
+        self.assertEqual(len([a for a in ach_sp if a.categoria == "remissao_dispositivo_duplicado"]), 1)
+
+        # 2) Two-law negative control: `da mesma Lei` refers back to LO 10/2010 (unique Art. 2º), not LO 11/2024.
+        m_10 = _make_meta(8211, "LO", "10", "2010-05-10", data_publicacao="2010-05-11")
+        t_10 = "Art. 1º Regra 1.\nArt. 2º Regra única na LO 10.\n"
+        m_11 = _make_meta(8212, "LO", "11", "2024-06-15", data_publicacao="2024-06-16")
+        t_11 = (
+            "Art. 1º Aplica-se o art. 1º da Lei nº 10/2010 e o art. 2º da mesma Lei.\n"
+            "Art. 2º Primeira regra na LO 11.\n"
+            "Art. 2º Segunda regra na LO 11.\n"
+        )
+        ach_mesma, _ = _run_fixture([(m_10, t_10), (m_11, t_11)])
+        self.assertEqual([a for a in ach_mesma if a.categoria == "remissao_dispositivo_duplicado"], [])
+
+    def test_gen_lean_rejects_unverified_fallback_and_tampered_evidence(self) -> None:
+        m = _make_meta(8301, "LO", "301", "2024-06-15", data_publicacao="2024-06-16")
+        t = (
+            "Art. 1º Aplica-se o art. 2º desta Lei.\n"
+            "Art. 2º Primeira regra.\n"
+            "Art. 2º Segunda regra.\n"
+        )
+        achados, _ = _run_fixture([(m, t)])
+        item = next(a for a in achados if a.categoria == "remissao_dispositivo_duplicado")
+        raw = asdict(item)
+        raw["id"] = "RD-00001"
+        raw["teorema"] = "rd_00001"
+
+        fallback = json.loads(json.dumps(raw))
+        fallback["extracao"] = "nao_verificada"
+        with self.assertRaises(ValueError):
+            _render_module("FallbackBlocked", [fallback])
+
+        bad_pos = json.loads(json.dumps(raw))
+        bad_pos["payload"]["pos2"] = bad_pos["payload"]["pos1"]
+        with self.assertRaises(ValueError):
+            _render_module("BadPosBlocked", [bad_pos])
+
+    def test_remissao_dispositivo_duplicado_under_lean(self) -> None:
+        lake = _require_lean_fixture_lake(self, "verify Lean kernel proofs for remissao_dispositivo_duplicado")
+        repo_root = Path(__file__).resolve().parent.parent
+
+        # 1) Short internal explicit
+        m_int = _make_meta(8401, "LO", "401", "2024-06-15", data_publicacao="2024-06-16")
+        t_int = (
+            "Art. 1º Aplica-se o art. 2º desta Lei.\n"
+            "Art. 2º Primeira regra.\n"
+            "Art. 2º Segunda regra.\n"
+        )
+        # 2) External cross-law
+        m_ext_tgt = _make_meta(8402, "LO", "402", "2010-05-10", data_publicacao="2010-05-11")
+        t_ext_tgt = (
+            "Art. 1º Base.\n"
+            "Art. 2º Caput:\n"
+            "I - primeiro inciso A;\n"
+            "I - primeiro inciso B.\n"
+        )
+        m_ext_src = _make_meta(8403, "LO", "403", "2024-06-15", data_publicacao="2024-06-16")
+        t_ext_src = "Art. 1º Aplica-se o inciso I do art. 2º da Lei nº 402/2010.\n"
+        # 3) Chunked (> 192 UTF-8 bytes) target recorte
+        filler = "Texto administrativo extenso para forçar divisão em partes no recorte estrutural. " * 4
+        m_chunk = _make_meta(8404, "LO", "404", "2024-06-15", data_publicacao="2024-06-16")
+        t_chunk = (
+            "Art. 1º Aplica-se o § 1º do art. 2º desta Lei.\n"
+            f"Art. 2º {filler}\n"
+            f"§ 1º {filler}\n"
+            f"§ 1º {filler}\n"
+        )
+
+        achados, _ = _run_fixture(
+            [
+                (m_int, t_int),
+                (m_ext_tgt, t_ext_tgt),
+                (m_ext_src, t_ext_src),
+                (m_chunk, t_chunk),
+            ]
+        )
+        items = [asdict(a) for a in achados if a.categoria == "remissao_dispositivo_duplicado"]
+        self.assertEqual(len(items), 3)
+        for idx, it in enumerate(items, 1):
+            it["id"] = f"RD-{idx:05d}"
+            it["teorema"] = f"rd_{idx:05d}"
+
+        content, count = _render_module("RemissaoDupKernelCheck", items)
+        self.assertEqual(count, 3)
+        self.assertIn("remissaoDispositivoDuplicadoConfere_of_partes", content)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            good_file = Path(tmp) / "remissao_dup_good.lean"
+            good_file.write_text(content, encoding="utf-8")
+            ok = subprocess.run([lake, "env", "lean", str(good_file)], cwd=repo_root, capture_output=True, text=True)
+            self.assertEqual(ok.returncode, 0, ok.stdout + "\n" + ok.stderr)
+
+            # Prove negations directly with `decide +kernel` for mutated witnesses.
+            neg_lean = """import BrLaw.Evidencia
+
+namespace BrLaw.TestNegRemissaoDup
+
+private def citOk : BrLaw.Evidencia.FonteTrecho := {
+  papel := "remissao_origem"
+  tipoFonte := .textoExtraido
+  urn := "urn:lex:br;pr;mcr:lei:2024;401"
+  sourceId := 8401
+  snapshot := "txt/8401.txt"
+  sha256 := "abc"
+  trechoExato := "art. 2º desta Lei"
+  inicio := 0
+  fim := 17
+  linhaInicio := 1
+  linhaFim := 1
+  ponteiroJson := ""
+}
+
+private def alvoOk : BrLaw.Evidencia.FonteTrecho := {
+  papel := "recorte_estrutural"
+  tipoFonte := .textoExtraido
+  urn := "urn:lex:br;pr;mcr:lei:2024;401"
+  sourceId := 8401
+  snapshot := "txt/8401.txt"
+  sha256 := "abc"
+  trechoExato := "Art. 2º Primeira regra.\\nArt. 2º Segunda regra."
+  inicio := 0
+  fim := 47
+  linhaInicio := 2
+  linhaFim := 3
+  ponteiroJson := ""
+}
+
+private def alvoCrossParent : BrLaw.Evidencia.FonteTrecho := {
+  alvoOk with
+  trechoExato := "Art. 2º Um.\\n§ 1º A.\\nArt. 3º Dois.\\n§ 1º B."
+}
+
+private def citPar : BrLaw.Evidencia.FonteTrecho := {
+  citOk with
+  trechoExato := "§ 1º do art. 2º desta Lei"
+}
+
+private def alvoWrongSid : BrLaw.Evidencia.FonteTrecho := {
+  alvoOk with sourceId := 9999
+}
+
+-- 1) Wrong target designator / suffix (200 -> 201 = Art. 2º-A)
+theorem neg_wrong_designator :
+    ¬ BrLaw.Evidencia.RemissaoDispositivoDuplicadoConfere
+        citOk alvoOk .internaExplicita { artigo := 201, paragrafo := 0, inciso := 0, alinea := 0 } 0 1 := by
+  decide +kernel
+
+-- 2) Wrong second head position
+theorem neg_wrong_pos2 :
+    ¬ BrLaw.Evidencia.RemissaoDispositivoDuplicadoConfere
+        citOk alvoOk .internaExplicita { artigo := 200, paragrafo := 0, inciso := 0, alinea := 0 } 0 2 := by
+  decide +kernel
+
+-- 3) Mismatched source identity
+theorem neg_wrong_source_id :
+    ¬ BrLaw.Evidencia.RemissaoDispositivoDuplicadoConfere
+        citOk alvoWrongSid .internaExplicita { artigo := 200, paragrafo := 0, inciso := 0, alinea := 0 } 0 1 := by
+  decide +kernel
+
+-- 4) Target occurrence crossing parent boundary (Art. 2º § 1º vs Art. 3º § 1º)
+theorem neg_cross_parent :
+    ¬ BrLaw.Evidencia.RemissaoDispositivoDuplicadoConfere
+        citPar alvoCrossParent .internaExplicita { artigo := 200, paragrafo := 100, inciso := 0, alinea := 0 } 1 3 := by
+  decide +kernel
+
+-- 5) Form-feed page break inside citation fails Lean whitespace decoding
+private def citFormFeed : BrLaw.Evidencia.FonteTrecho := {
+  citOk with trechoExato := "art. 2º\\x0c\\n desta Lei"
+}
+
+theorem neg_form_feed :
+    ¬ BrLaw.Evidencia.RemissaoDispositivoDuplicadoConfere
+        citFormFeed alvoOk .internaExplicita { artigo := 200, paragrafo := 0, inciso := 0, alinea := 0 } 0 1 := by
+  decide +kernel
+
+-- 6) Ambiguous anaphoric `da mesma Lei` is not accepted as explicit self-reference
+private def citMesmaLei : BrLaw.Evidencia.FonteTrecho := {
+  citOk with trechoExato := "art. 2º da mesma Lei"
+}
+
+theorem neg_da_mesma_lei :
+    ¬ BrLaw.Evidencia.RemissaoDispositivoDuplicadoConfere
+        citMesmaLei alvoOk .internaExplicita { artigo := 200, paragrafo := 0, inciso := 0, alinea := 0 } 0 1 := by
+  decide +kernel
+
+end BrLaw.TestNegRemissaoDup
+"""
+            neg_file = Path(tmp) / "remissao_dup_neg.lean"
+            neg_file.write_text(neg_lean, encoding="utf-8")
+            neg_res = subprocess.run([lake, "env", "lean", str(neg_file)], cwd=repo_root, capture_output=True, text=True)
+            self.assertEqual(neg_res.returncode, 0, neg_res.stdout + "\n" + neg_res.stderr)
 
 
 if __name__ == "__main__":
