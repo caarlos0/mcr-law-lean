@@ -154,6 +154,16 @@ const EVIDENCE_FINGERPRINT =
     : "";
 const QUALITY_REASONS = DATA.quality_reasons || {};
 const LOW_QUALITY_SOURCES = DATA.low_quality_sources || {};
+const AI_DRAFTING_META =
+  DATA.ai_drafting_meta && typeof DATA.ai_drafting_meta === "object"
+    ? DATA.ai_drafting_meta
+    : null;
+const AI_MODEL_NAME =
+  AI_DRAFTING_META &&
+  typeof AI_DRAFTING_META.model === "string" &&
+  AI_DRAFTING_META.model
+    ? AI_DRAFTING_META.model
+    : "jev-1.14.0";
 const catalogLawsById = new Map();
 const QUALITY_BAND_META = {
   alta: { label: "Alta", cls: "ok" },
@@ -161,6 +171,54 @@ const QUALITY_BAND_META = {
   baixa: { label: "Baixa", cls: "rev" },
   sem_texto: { label: "Sem texto", cls: "muted" },
 };
+const AI_BAND_META = {
+  baixo: { label: "Baixo", cls: "ok" },
+  moderado: { label: "Moderado", cls: "warn" },
+  alto: { label: "Alto", cls: "rev" },
+};
+function aiScoreValue(law) {
+  const ai = law && law.ai && typeof law.ai === "object" ? law.ai : null;
+  if (!ai || typeof ai.s !== "number" || !Number.isFinite(ai.s)) return null;
+  return Math.max(0, Math.min(100, Math.round(ai.s)));
+}
+function aiBand(law) {
+  const score = aiScoreValue(law);
+  if (score === null) return "";
+  if (score >= 70) return "alto";
+  if (score >= 50) return "moderado";
+  return "baixo";
+}
+function aiSectionLabel(law) {
+  const ai = law && law.ai && typeof law.ai === "object" ? law.ai : null;
+  const k = ai && typeof ai.k === "string" ? ai.k.trim() : "";
+  const truncated = Boolean(ai && ai.tr);
+  if (k === "justificativa") {
+    return truncated
+      ? "de trecho truncado da justificativa"
+      : "da justificativa";
+  }
+  if (k === "exposicao_de_motivos") {
+    return truncated
+      ? "de trecho truncado da exposição de motivos"
+      : "da exposição de motivos";
+  }
+  if (k === "mensagem") {
+    return truncated ? "de trecho truncado da mensagem" : "da mensagem";
+  }
+  return truncated
+    ? "de trecho truncado do texto da matéria (justificativa não isolada)"
+    : "do texto extraído da matéria (justificativa não isolada)";
+}
+function aiBadgeHtml(law) {
+  const score = aiScoreValue(law);
+  if (score === null) {
+    return `<span class="ai-unscored" style="color:var(--text-muted)" title="Sem avaliação heurística de sinais de IA">—</span>`;
+  }
+  const band = aiBand(law);
+  const meta = AI_BAND_META[band] || AI_BAND_META.baixo;
+  const title = `Triagem heurística ${aiSectionLabel(law)} no SAPL (${AI_MODEL_NAME}): ${meta.label} (${score}%). Não constitui prova formal em Lean 4.`;
+  return `<span class="badge ${meta.cls}" data-ai-band="${esc(band)}" title="${esc(title)}">${esc(`${meta.label} (${score}%)`)}</span>`;
+}
 function qualityReasonText(code) {
   return QUALITY_REASONS[code] || code;
 }
@@ -242,12 +300,73 @@ function syncModalSidebarVisibility() {
   const sidebar = document.getElementById("modal-sidebar");
   const layout = document.getElementById("modal-layout");
   const qualityEl = document.getElementById("modal-quality");
+  const aiEl = document.getElementById("modal-ai");
   const findingsEl = document.getElementById("modal-findings");
   const show = Boolean(
-    (qualityEl && !qualityEl.hidden) || (findingsEl && !findingsEl.hidden),
+    (qualityEl && !qualityEl.hidden) ||
+      (aiEl && !aiEl.hidden) ||
+      (findingsEl && !findingsEl.hidden),
   );
   if (sidebar) sidebar.hidden = !show;
   if (layout && layout.classList) layout.classList.toggle("has-sidebar", show);
+}
+function renderModalAi(law) {
+  const el = document.getElementById("modal-ai");
+  if (!el) return;
+  const score = aiScoreValue(law);
+  if (score === null) {
+    el.hidden = true;
+    el.className = "modal-ai";
+    el.innerHTML = "";
+    syncModalSidebarVisibility();
+    return;
+  }
+  const ai = law.ai;
+  const band = aiBand(law);
+  const meta = AI_BAND_META[band] || AI_BAND_META.baixo;
+  const desc = `Triagem heurística ${aiSectionLabel(law)} no SAPL via TypeSafe ${AI_MODEL_NAME} (datas e números redigidos). Não constitui prova formal em Lean 4 nem confirma autoria por IA.`;
+  const signals = [];
+  if (typeof ai.p === "number" && Number.isFinite(ai.p)) {
+    signals.push(`Estilo de prosa LLM: ${Math.round(ai.p)}%`);
+  }
+  if (typeof ai.t === "number" && Number.isFinite(ai.t)) {
+    signals.push(`Modelo federal ou padrão institucional: ${Math.round(ai.t)}%`);
+  }
+  if (typeof ai.o === "number" && Number.isFinite(ai.o)) {
+    signals.push(`Artefatos de OCR/extração: ${Math.round(ai.o)}%`);
+  }
+  if (typeof ai.l === "number" && Number.isFinite(ai.l)) {
+    signals.push(
+      `Índice de estilo (0–4): ${ai.l.toFixed(2).replace(".", ",")}`,
+    );
+  }
+  const signalsHtml = signals.length
+    ? `<ul class="modal-ai-signals">${signals.map((s) => `<li>${esc(s)}</li>`).join("")}</ul>`
+    : "";
+  const pdfUrl =
+    typeof ai.u === "string" && /^https?:\/\//i.test(ai.u.trim())
+      ? ai.u.trim()
+      : "";
+  const linksHtml = pdfUrl
+    ? `<div class="modal-ai-links"><a href="${esc(pdfUrl)}" target="_blank" rel="noopener noreferrer">Abrir PDF da matéria no SAPL</a></div>`
+    : "";
+  el.className =
+    band === "alto"
+      ? "modal-ai is-high"
+      : band === "moderado"
+        ? "modal-ai is-med"
+        : "modal-ai";
+  el.innerHTML = `
+        <div class="modal-ai-head">
+          <span class="modal-ai-label">Sinais de IA (heurístico)</span>
+          <span class="badge ${meta.cls}" data-ai-band="${esc(band)}">${esc(`${meta.label} (${score}%)`)}</span>
+        </div>
+        <p class="modal-ai-desc">${esc(desc)}</p>
+        ${signalsHtml}
+        ${linksHtml}
+      `;
+  el.hidden = false;
+  syncModalSidebarVisibility();
 }
 function renderModalQuality(law) {
   const el = document.getElementById("modal-quality");
@@ -567,6 +686,7 @@ function parseFindingsParams(queryStr) {
 const CATALOG_SORT_DEFAULTS = new Map([
   ["norma", "asc"],
   ["data", "desc"],
+  ["ia", "desc"],
   ["achados", "desc"],
 ]);
 
@@ -3067,16 +3187,16 @@ function setCatalogBusy(busy) {
 
 function renderTableSkeleton(message, rowCount = 4) {
   const widths = [
-    ["72%", "70%", "88%", "68%", "72%", "45%"],
-    ["64%", "70%", "74%", "62%", "66%", "40%"],
-    ["78%", "70%", "92%", "64%", "70%", "48%"],
-    ["68%", "70%", "80%", "66%", "68%", "42%"],
+    ["72%", "70%", "88%", "68%", "72%", "64%", "45%"],
+    ["64%", "70%", "74%", "62%", "66%", "58%", "40%"],
+    ["78%", "70%", "92%", "64%", "70%", "62%", "48%"],
+    ["68%", "70%", "80%", "66%", "68%", "60%", "42%"],
   ];
   const rowsHtml = Array.from({ length: rowCount }, (_, i) => {
     const w = widths[i % widths.length];
     return `<tr class="skeleton-row" aria-hidden="true">${w.map((pct) => `<td><span class="skeleton-line" style="width:${pct}"></span></td>`).join("")}</tr>`;
   }).join("");
-  return `<tr><td colspan="6" class="skeleton-status">${esc(message)}</td></tr>${rowsHtml}`;
+  return `<tr><td colspan="7" class="skeleton-status">${esc(message)}</td></tr>${rowsHtml}`;
 }
 
 function renderModalSkeleton(message) {
@@ -3178,7 +3298,7 @@ function loadCatalog() {
       if (activeView === "catalog") {
         setCatalogBusy(false);
         document.getElementById("law-tbody").innerHTML =
-          `<tr><td colspan="6" class="empty">Não foi possível carregar laws.json.</td></tr>`;
+          `<tr><td colspan="7" class="empty">Não foi possível carregar laws.json.</td></tr>`;
       }
       throw err;
     } finally {
@@ -3287,6 +3407,14 @@ function compareCatalogLaws(a, b, key, dir) {
     if (!da) return 1;
     if (!db) return -1;
     if (da !== db) return (da < db ? -1 : 1) * mult;
+  } else if (key === "ia") {
+    const sa = aiScoreValue(a);
+    const sb = aiScoreValue(b);
+    if (sa === null && sb === null)
+      return (Number(a.id) || 0) - (Number(b.id) || 0);
+    if (sa === null) return 1;
+    if (sb === null) return -1;
+    if (sa !== sb) return (sa - sb) * mult;
   } else if (key === "achados") {
     const cmp = (Number(a.f) || 0) - (Number(b.f) || 0);
     if (cmp !== 0) return cmp * mult;
@@ -3344,7 +3472,7 @@ function renderCatalog() {
         3,
       );
     } else {
-      tbody.innerHTML = `<tr><td colspan="6" class="empty">Nenhuma lei encontrada com esses filtros.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="7" class="empty">Nenhuma lei encontrada com esses filtros.</td></tr>`;
     }
   } else {
     tbody.innerHTML = slice
@@ -3354,6 +3482,7 @@ function renderCatalog() {
           ? `<span class="badge rev" title="Revogada por ${esc(l.r)}">Revogada</span>`
           : `<span class="badge ok">Em vigor</span>`;
         const qualHtml = qualityBadgeHtml(l);
+        const aiHtml = aiBadgeHtml(l);
         const achHtml =
           l.f > 0
             ? `<a class="badge-btn" href="${esc(auditLawHref(l.id))}">${l.f}</a>`
@@ -3370,6 +3499,7 @@ function renderCatalog() {
               </td>
               <td>${statusHtml}</td>
               <td>${qualHtml}</td>
+              <td>${aiHtml}</td>
               <td class="r">${achHtml}</td>
             </tr>`;
       })
@@ -4296,6 +4426,7 @@ function openFindingOnlyModal(row, opts = {}) {
   if (!modal.open) captureModalOpener(opts.opener || null);
   resetModalFindings();
   renderModalQuality(null);
+  renderModalAi(null);
 
   titleEl.textContent = row.norma_origem
     ? `${row.id} · ${row.norma_origem}`
@@ -4361,6 +4492,7 @@ async function openLawModal(id, opts = {}) {
   }
   resetModalFindings();
   renderModalQuality(null);
+  renderModalAi(null);
 
   function resetLinks(saplUrl) {
     achadosLink.removeAttribute("href");
@@ -4433,6 +4565,7 @@ async function openLawModal(id, opts = {}) {
   subEl.textContent = law.e || "";
   resetLinks(law.u || fallbackUrl);
   renderModalQuality(law);
+  renderModalAi(law);
   if (law.p) {
     pdfLink.href = law.p;
     pdfLink.style.display = "";
@@ -4708,7 +4841,7 @@ function setView(view) {
         if (activeView === "catalog") {
           setCatalogBusy(false);
           document.getElementById("law-tbody").innerHTML =
-            `<tr><td colspan="6" class="empty">Não foi possível carregar laws.json.</td></tr>`;
+            `<tr><td colspan="7" class="empty">Não foi possível carregar laws.json.</td></tr>`;
         }
       });
     }

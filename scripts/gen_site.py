@@ -11,6 +11,7 @@ except ImportError:  # pragma: no cover - non-POSIX
 import hashlib
 from html import escape as html_escape
 import json
+import math
 import os
 import re
 import sqlite3
@@ -518,6 +519,87 @@ def _cleanup_orphan_txt_years(
     return removed_rel_paths
 
 
+def _finite_float(val: object) -> float | None:
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        return None
+    try:
+        f = float(val)
+    except OverflowError:
+        return None
+    return f if math.isfinite(f) else None
+
+
+def _load_ai_drafting(resultados_dir: Path) -> tuple[dict[int, dict], dict | None]:
+    """Optionally load heuristic AI-drafting scores from resultados/ai_drafting.json.
+
+    Returns ``(by_sid, meta)``. Missing or malformed files fall back cleanly to
+    ``({}, None)``. Never touches Lean 4 formal findings.
+    """
+    path = resultados_dir / "ai_drafting.json"
+    if not path.is_file():
+        return {}, None
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}, None
+    if not isinstance(raw, dict):
+        return {}, None
+    items = raw.get("items")
+    if not isinstance(items, list):
+        return {}, None
+
+    model = str(raw.get("model") or "jev-1.14.0").strip() or "jev-1.14.0"
+    threshold_val = _finite_float(raw.get("threshold"))
+    threshold = threshold_val if threshold_val is not None and 0.0 <= threshold_val <= 1.0 else 0.5
+
+    by_sid: dict[int, dict] = {}
+    for item in items:
+        if not isinstance(item, dict) or item.get("status") != "ok":
+            continue
+        sid = item.get("norma_source_id")
+        if isinstance(sid, bool) or not isinstance(sid, int) or sid <= 0:
+            continue
+        scores = item.get("scores")
+        if not isinstance(scores, dict):
+            continue
+        ai_drafted = _finite_float(scores.get("ai_drafted"))
+        if ai_drafted is None or not (0.0 <= ai_drafted <= 1.0):
+            continue
+
+        compact: dict[str, object] = {
+            "s": round(ai_drafted * 100),
+        }
+        ai_likelihood = _finite_float(scores.get("ai_likelihood"))
+        if ai_likelihood is not None and 0.0 <= ai_likelihood <= 4.0:
+            compact["l"] = round(ai_likelihood, 2)
+        for src_key, dst_key in (
+            ("llm_prose_style", "p"),
+            ("federal_or_model_template", "t"),
+            ("ocr_artifacts", "o"),
+        ):
+            v = _finite_float(scores.get(src_key))
+            if v is not None and 0.0 <= v <= 1.0:
+                compact[dst_key] = round(v * 100)
+
+        pdf_url = str(item.get("source_pdf_url") or "").strip()
+        if pdf_url.startswith(("https://", "http://")):
+            compact["u"] = pdf_url
+        mat_url = str(item.get("source_materia_url") or "").strip()
+        if mat_url.startswith(("https://", "http://")):
+            compact["m"] = mat_url
+        section_kind = str(item.get("section_kind") or "").strip()
+        if section_kind:
+            compact["k"] = section_kind
+        if item.get("truncated") is True:
+            compact["tr"] = 1
+
+        by_sid[sid] = compact
+
+    if not by_sid:
+        return {}, None
+    return by_sid, {"model": model, "threshold": threshold}
+
+
 def generate_catalog_assets(
     data_dir: Path,
     achados: list[dict],
@@ -530,6 +612,7 @@ def generate_catalog_assets(
     quality_by_sid_out: dict[int, dict] | None = None,
     asset_urls_out: dict | None = None,
     use_cache: bool = True,
+    ai_drafting_by_sid: dict[int, dict] | None = None,
 ) -> int:
     """Write docs/laws.json, docs/txt/<year>.json, and 64 inverted-index shards."""
     catalog_path = data_dir / "catalog.json"
@@ -757,23 +840,26 @@ def generate_catalog_assets(
             if topics_out is not None:
                 topics_out[label] = topic
 
-            laws.append(
-                {
-                    "id": sid,
-                    "t": sigla,
-                    "n": numero,
-                    "y": ano,
-                    "d": entry.get("data") or "",
-                    "e": ementa,
-                    "u": entry.get("url_norma") or "",
-                    "p": entry.get("url_pdf") or "",
-                    "r": revogadas.get(str(sid), ""),
-                    "f": findings_by_sid.get(sid, 0),
-                    "x": usable,
-                    "c": topic,
-                    "q": quality,
-                }
-            )
+            law_row = {
+                "id": sid,
+                "t": sigla,
+                "n": numero,
+                "y": ano,
+                "d": entry.get("data") or "",
+                "e": ementa,
+                "u": entry.get("url_norma") or "",
+                "p": entry.get("url_pdf") or "",
+                "r": revogadas.get(str(sid), ""),
+                "f": findings_by_sid.get(sid, 0),
+                "x": usable,
+                "c": topic,
+                "q": quality,
+            }
+            if ai_drafting_by_sid:
+                ai_entry = ai_drafting_by_sid.get(sid)
+                if ai_entry is not None:
+                    law_row["ai"] = ai_entry
+            laws.append(law_row)
 
         removed_sids: list[int] = []
         if conn is not None:
@@ -1371,6 +1457,7 @@ def generate_site(
     usable_text_ids: set[int] = set()
     quality_by_sid: dict[int, dict] = {}
     asset_urls: dict[str, object] = {}
+    ai_drafting_by_sid, ai_drafting_meta = _load_ai_drafting(resultados_dir)
     catalog_count = generate_catalog_assets(
         data_dir,
         achados,
@@ -1383,6 +1470,7 @@ def generate_site(
         quality_by_sid_out=quality_by_sid,
         asset_urls_out=asset_urls,
         use_cache=use_cache,
+        ai_drafting_by_sid=ai_drafting_by_sid,
     )
     origin_link_ids = _resolve_norm_link_ids(
         achados,
@@ -1464,6 +1552,7 @@ def generate_site(
             "evidence_fingerprint": evidence_fingerprint,
             "quality_reasons": QUALITY_REASON_META,
             "low_quality_sources": low_quality_sources,
+            "ai_drafting_meta": ai_drafting_meta,
         },
         ensure_ascii=True,
         separators=(",", ":"),
