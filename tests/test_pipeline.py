@@ -11540,24 +11540,43 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
   target0.dispatchEvent("mousemove", {{ clientX: 1100, clientY: 260 }});
   assert.equal(donutTip.style.left, "866px");
 
-  // WCAG 1.4.13 hoverable tooltip: moving pointer from slice onto #donut-tooltip keeps it visible
-  target0.dispatchEvent("mouseleave");
-  assert.equal(donutTip.hidden, false);
-  donutTip.dispatchEvent("mouseenter");
+  // WCAG 1.4.13 hoverable tooltip without time limit: slow pointer crossing from slice into #donut-tooltip stays open
+  target0.dispatchEvent("mouseenter", {{ clientX: 300, clientY: 260 }});
+  assert.equal(donutTip.style.left, "314px");
+  assert.equal(donutTip.style.top, "148px");
+  // Leave slice & figure into the 12-16px gap toward #donut-tooltip (314..534, 148..248)
+  target0.dispatchEvent("mouseleave", {{ clientX: 307, clientY: 254 }});
+  catFigure.dispatchEvent("mouseleave", {{ clientX: 307, clientY: 254 }});
+  // Flushing all timers simulates taking arbitrarily longer than 200ms to cross the gap
   app.flushTimers();
   assert.equal(donutTip.hidden, false);
   assert.equal(donutTip.getAttribute("data-active-key"), "remissao_norma_revogada");
+  app.sandbox.document.dispatchEvent("mousemove", {{ clientX: 311, clientY: 250 }});
+  app.flushTimers();
+  assert.equal(donutTip.hidden, false);
+  donutTip.dispatchEvent("mouseenter");
+  assert.equal(donutTip.hidden, false);
   app.sandbox.document.dispatchEvent("pointerdown", {{ target: donutTip }});
   assert.equal(donutTip.hidden, false);
-  // Escape dismisses even while pointer is over #donut-tooltip
+  // Escape dismisses immediately even while pointer is over #donut-tooltip
   app.sandbox.document.dispatchEvent("keydown", {{ key: "Escape" }});
   assert.equal(donutTip.hidden, true);
-  // Leaving both slice and tooltip dismisses after grace timer
+
+  // Moving outside the slice-to-tooltip corridor dismisses immediately
   target0.dispatchEvent("mouseenter", {{ clientX: 300, clientY: 260 }});
-  target0.dispatchEvent("mouseleave");
+  target0.dispatchEvent("mouseleave", {{ clientX: 307, clientY: 254 }});
+  assert.equal(donutTip.hidden, false);
+  app.sandbox.document.dispatchEvent("mousemove", {{ clientX: 250, clientY: 310 }});
+  assert.equal(catFigure.classList.contains("has-active"), false);
+  assert.equal(seg0.classList.contains("is-active"), false);
+  assert.equal(donutTip.hidden, true);
+  assert.equal(donutTip.getAttribute("data-active-key"), null);
+
+  // Leaving #donut-tooltip dismisses immediately
+  target0.dispatchEvent("mouseenter", {{ clientX: 300, clientY: 260 }});
+  target0.dispatchEvent("mouseleave", {{ clientX: 307, clientY: 254 }});
   donutTip.dispatchEvent("mouseenter");
-  donutTip.dispatchEvent("mouseleave");
-  app.flushTimers();
+  donutTip.dispatchEvent("mouseleave", {{ clientX: 600, clientY: 220 }});
   assert.equal(catFigure.classList.contains("has-active"), false);
   assert.equal(seg0.classList.contains("is-active"), false);
   assert.equal(donutTip.hidden, true);

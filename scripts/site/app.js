@@ -849,33 +849,44 @@
     }
 
     const donutControllers = new Map();
-    const DONUT_HOVER_GRACE_MS = 200;
+    const DONUT_BRIDGE_PAD_PX = 12;
     const DONUT_SMALL_SLICE_ARC_PX = 10;
     let activeDonutOwner = null;
     let donutGlobalEventsBound = false;
     let donutTooltipHovered = false;
-    let donutHideTimer = null;
+    let donutTargetHovered = false;
 
-    function cancelDonutHideTimer() {
-      if (donutHideTimer !== null) {
-        clearTimeout(donutHideTimer);
-        donutHideTimer = null;
-      }
+    function getDonutTooltipRect(tip) {
+      if (!tip || tip.hidden) return null;
+      const r = typeof tip.getBoundingClientRect === "function" ? tip.getBoundingClientRect() : {};
+      const styleLeft = parseFloat(tip.style && tip.style.left);
+      const styleTop = parseFloat(tip.style && tip.style.top);
+      const left = Number.isFinite(styleLeft) ? styleLeft : (r.left || 0);
+      const top = Number.isFinite(styleTop) ? styleTop : (r.top || 0);
+      const width = r.width || 220;
+      const height = r.height || 104;
+      return { left, top, right: left + width, bottom: top + height };
     }
 
-    function scheduleDonutHoverClose(ownerEl) {
-      cancelDonutHideTimer();
-      donutHideTimer = setTimeout(() => {
-        donutHideTimer = null;
-        if (donutTooltipHovered) return;
-        const targetOwner = ownerEl || activeDonutOwner;
-        const ctrl = targetOwner ? donutControllers.get(targetOwner) : null;
-        if (ctrl && typeof ctrl.onHoverGraceEnd === "function") {
-          ctrl.onHoverGraceEnd();
-        } else if (!ownerEl) {
-          hideDonutTooltip(null);
-        }
-      }, DONUT_HOVER_GRACE_MS);
+    function isPointInDonutCorridor(clientX, clientY, origin, tip) {
+      if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) return false;
+      const tipRect = getDonutTooltipRect(tip);
+      if (!tipRect) return false;
+      const hasOrigin = origin && Number.isFinite(origin.x) && Number.isFinite(origin.y);
+      const minX = (hasOrigin ? Math.min(tipRect.left, origin.x) : tipRect.left) - DONUT_BRIDGE_PAD_PX;
+      const maxX = (hasOrigin ? Math.max(tipRect.right, origin.x) : tipRect.right) + DONUT_BRIDGE_PAD_PX;
+      const minY = (hasOrigin ? Math.min(tipRect.top, origin.y) : tipRect.top) - DONUT_BRIDGE_PAD_PX;
+      const maxY = (hasOrigin ? Math.max(tipRect.bottom, origin.y) : tipRect.bottom) + DONUT_BRIDGE_PAD_PX;
+      return clientX >= minX && clientX <= maxX && clientY >= minY && clientY <= maxY;
+    }
+
+    function shouldKeepDonutHoverOpen(e, origin) {
+      if (donutTooltipHovered || donutTargetHovered) return true;
+      const tip = document.getElementById("donut-tooltip");
+      if (e && e.relatedTarget && tip && typeof tip.contains === "function" && tip.contains(e.relatedTarget)) {
+        return true;
+      }
+      return Boolean(e && isPointInDonutCorridor(e.clientX, e.clientY, origin, tip));
     }
 
     function positionFloatingTooltip(tip, anchorEl, clientX, clientY) {
@@ -935,8 +946,8 @@
 
     function hideDonutTooltip(ownerEl = null) {
       if (ownerEl && activeDonutOwner && activeDonutOwner !== ownerEl) return;
-      cancelDonutHideTimer();
       donutTooltipHovered = false;
+      donutTargetHovered = false;
       const tip = document.getElementById("donut-tooltip");
       if (tip) {
         tip.hidden = true;
@@ -950,7 +961,6 @@
     function showDonutTooltip(ownerEl, slice, anchorEl, clientX, clientY) {
       const tip = document.getElementById("donut-tooltip");
       if (!tip || !slice) return;
-      cancelDonutHideTimer();
       if (activeDonutOwner && activeDonutOwner !== ownerEl) {
         const prevCtrl = donutControllers.get(activeDonutOwner);
         if (prevCtrl) prevCtrl.clear(false);
@@ -969,13 +979,38 @@
       if (tip && typeof tip.addEventListener === "function") {
         tip.addEventListener("mouseenter", () => {
           donutTooltipHovered = true;
-          cancelDonutHideTimer();
         });
-        tip.addEventListener("mouseleave", () => {
+        tip.addEventListener("mouseleave", e => {
           donutTooltipHovered = false;
-          scheduleDonutHoverClose(activeDonutOwner);
+          if (donutTargetHovered) return;
+          if (e && e.relatedTarget && activeDonutOwner && typeof activeDonutOwner.contains === "function" && activeDonutOwner.contains(e.relatedTarget)) {
+            return;
+          }
+          const ctrl = activeDonutOwner ? donutControllers.get(activeDonutOwner) : null;
+          if (ctrl && typeof ctrl.onHoverExit === "function") {
+            ctrl.onHoverExit();
+          } else {
+            hideDonutTooltip(null);
+          }
         });
       }
+      document.addEventListener("mousemove", e => {
+        if (!activeDonutOwner || donutTooltipHovered || donutTargetHovered) return;
+        const ctrl = donutControllers.get(activeDonutOwner);
+        if (!ctrl || typeof ctrl.hasHover !== "function" || !ctrl.hasHover()) return;
+        const tipEl = document.getElementById("donut-tooltip");
+        if (!e || !isPointInDonutCorridor(e.clientX, e.clientY, ctrl.getHoverOrigin(), tipEl)) {
+          ctrl.onHoverExit();
+        }
+      });
+      document.addEventListener("mouseleave", () => {
+        donutTooltipHovered = false;
+        donutTargetHovered = false;
+        const ctrl = activeDonutOwner ? donutControllers.get(activeDonutOwner) : null;
+        if (ctrl && typeof ctrl.onHoverExit === "function") {
+          ctrl.onHoverExit();
+        }
+      });
       window.addEventListener("scroll", () => clearAllDonutTooltips(false), { passive: true });
       document.addEventListener("pointerdown", e => {
         const target = e && e.target;
@@ -1187,6 +1222,7 @@
 
       function finishHoverClear() {
         if (donutTooltipHovered) return;
+        donutTargetHovered = false;
         hoveredKey = null;
         hoveredAnchorEl = null;
         hoveredCoords = null;
@@ -1202,7 +1238,7 @@
         if (k === null) return;
         const slice = sliceByKey.get(k);
         targetEl.addEventListener("mouseenter", e => {
-          cancelDonutHideTimer();
+          donutTargetHovered = true;
           hoveredKey = k;
           hoveredAnchorEl = targetEl;
           hoveredCoords = { x: e && e.clientX, y: e && e.clientY };
@@ -1215,13 +1251,15 @@
             positionFloatingTooltip(document.getElementById("donut-tooltip"), targetEl, hoveredCoords.x, hoveredCoords.y);
           }
         });
-        targetEl.addEventListener("mouseleave", () => {
+        targetEl.addEventListener("mouseleave", e => {
           if (hoveredKey === k) {
-            scheduleDonutHoverClose(el);
+            donutTargetHovered = false;
+            if (!shouldKeepDonutHoverOpen(e, hoveredCoords)) {
+              finishHoverClear();
+            }
           }
         });
         targetEl.addEventListener("focus", () => {
-          cancelDonutHideTimer();
           focusedKey = k;
           focusedAnchorEl = targetEl;
           dismissedByEscape = false;
@@ -1245,7 +1283,6 @@
           }
         });
         targetEl.addEventListener("touchstart", () => {
-          cancelDonutHideTimer();
           dismissedByEscape = false;
           setActive(k, targetEl);
         }, { passive: true });
@@ -1281,17 +1318,27 @@
         bindInteractiveTarget(linkEl);
       }
 
-      figure.addEventListener("mouseleave", () => {
+      figure.addEventListener("mouseleave", e => {
         if (hoveredKey !== null) {
-          scheduleDonutHoverClose(el);
+          donutTargetHovered = false;
+          if (!shouldKeepDonutHoverOpen(e, hoveredCoords)) {
+            finishHoverClear();
+          }
         }
       });
 
       donutControllers.set(el, {
-        onHoverGraceEnd() {
+        hasHover() {
+          return hoveredKey !== null;
+        },
+        getHoverOrigin() {
+          return hoveredCoords;
+        },
+        onHoverExit() {
           finishHoverClear();
         },
         clear(fromEscape) {
+          donutTargetHovered = false;
           hoveredKey = null;
           hoveredAnchorEl = null;
           hoveredCoords = null;
