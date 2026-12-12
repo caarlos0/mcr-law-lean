@@ -16148,6 +16148,239 @@ for (const badValue of [undefined, null, "broken", {{ rows: "not-an-array" }}]) 
             res = subprocess.run([node, str(probe)], capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, res.stderr or res.stdout)
 
+    def test_modal_evidence_excerpt_formatting(self) -> None:
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            res_dir = root / "resultados"
+            evidencias = [
+                {"tipo_fonte": "catalogo_sapl", "ponteiro_json": "/tipo_sigla", "trecho_exato": '"tipo_sigla":"LO"'},
+                {"tipo_fonte": "catalogo_sapl", "ponteiro_json": "/numero", "trecho_exato": '"numero":"4767"'},
+                {"tipo_fonte": "catalogo_sapl", "ponteiro_json": "/ano", "trecho_exato": '"ano":2015'},
+                {"tipo_fonte": "catalogo_sapl", "ponteiro_json": "/data", "trecho_exato": '"data":"2015-06-25"'},
+                {"tipo_fonte": "catalogo_sapl", "ponteiro_json": "/data_publicacao", "trecho_exato": '"data_publicacao":"2025-05-26"'},
+                {"tipo_fonte": "catalogo_sapl", "ponteiro_json": "/source_id", "trecho_exato": '"source_id":1318'},
+                {
+                    "tipo_fonte": "catalogo_sapl",
+                    "ponteiro_json": "/urn",
+                    "trecho_exato": '"urn":"urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2011-08-31;4353"',
+                },
+                {"tipo_fonte": "catalogo_sapl", "ponteiro_json": "/materia_id", "trecho_exato": '"materia_id":9001'},
+                {"tipo_fonte": "catalogo_sapl", "ponteiro_json": "/ementa", "trecho_exato": '"ementa":"Dispõe sobre \\"orçamento\\" municipal"'},
+                {"tipo_fonte": "catalogo_sapl", "ponteiro_json": "/campo_extra", "trecho_exato": '"campo_extra":"valor"'},
+                {"tipo_fonte": "catalogo_sapl", "ponteiro_json": "/constructor", "trecho_exato": '"constructor":"x"'},
+                {"tipo_fonte": "catalogo_sapl", "ponteiro_json": "/data_publicacao", "trecho_exato": '"data_publicacao":null'},
+                {"tipo_fonte": "catalogo_sapl", "ponteiro_json": "/ementa", "trecho_exato": '"ementa":"Texto truncado sem fechar'},
+                {"tipo_fonte": "catalogo_sapl", "trecho_exato": "data=2020-01-10; publicacao=2020-01-05"},
+                {"tipo_fonte": "votacao_sapl", "trecho_exato": '{"sim":8,"nao":4,"abstencao":0}'},
+                {"tipo_fonte": "config_quorum", "trecho_exato": '{"total_cadeiras":13,"tipo":"maioria_absoluta"}'},
+                {"tipo_fonte": "texto_extraido", "trecho_exato": "Art. 1º Fica revogada a Lei nº 123."},
+            ]
+            achados = [
+                {
+                    "id": "MCR-90001",
+                    "categoria": "publicacao_anterior_sancao",
+                    "grau": "certeza",
+                    "norma_origem": "LO 4767/2015",
+                    "url_origem": "https://sapl.example.org/norma/1318",
+                    "norma_alvo": "LO 4767/2015",
+                    "url_alvo": "https://sapl.example.org/norma/1318",
+                    "ano_origem": 2015,
+                    "topico": "administrativo",
+                    "detalhe": "Evidências diversas para validar formatação de trechos no modal.",
+                    "teorema": "achado_MCR_90001",
+                    "evidencia": "kernel_verified",
+                    "extracao": "verificada_no_kernel",
+                    "evidencias": [
+                        {
+                            "papel": f"ev_{idx}",
+                            "snapshot": "catalog.json",
+                            "inicio": 0,
+                            "fim": len(ev["trecho_exato"]),
+                            "sha256": f"{idx:064x}",
+                            **ev,
+                        }
+                        for idx, ev in enumerate(evidencias)
+                    ],
+                }
+            ]
+            self._write_minimal_results(res_dir, achados, {"normas_no_catalogo": 0, "normas_com_texto": 0, "total_achados": 1})
+            docs_dir = root / "docs"
+            generate_site(res_dir, docs_dir / "index.html")
+            site = _load_generated_site(docs_dir / "index.html")
+
+            probe = root / "probe_modal_excerpts.mjs"
+            probe.write_text(
+                f"""
+import assert from "node:assert/strict";
+import vm from "node:vm";
+
+function makeNode(tagName = "DIV", id = "") {{
+  const listeners = new Map();
+  const attrs = new Map();
+  const classes = new Set();
+  const node = {{
+    nodeType: 1,
+    tagName: tagName.toUpperCase(),
+    id,
+    type: "",
+    href: "",
+    target: "",
+    rel: "",
+    title: "",
+    className: "",
+    hidden: false,
+    open: false,
+    disabled: false,
+    value: "",
+    style: {{}},
+    dataset: {{}},
+    children: [],
+    _text: "",
+    _html: "",
+    get textContent() {{
+      if (node.children.length) return node.children.map(c => c.textContent ?? "").join("");
+      return node._text;
+    }},
+    set textContent(v) {{
+      node.children = [];
+      node._html = "";
+      node._text = String(v ?? "");
+    }},
+    get innerHTML() {{ return node._html; }},
+    set innerHTML(v) {{
+      node.children = [];
+      node._text = "";
+      node._html = String(v ?? "");
+    }},
+    appendChild(child) {{
+      if (child && child.nodeType === 11) {{
+        for (const c of child.children) node.children.push(c);
+        child.children = [];
+        return child;
+      }}
+      node.children.push(child);
+      return child;
+    }},
+    classList: {{
+      toggle(name, force) {{
+        if (force) classes.add(name);
+        else classes.delete(name);
+      }},
+      contains(name) {{ return classes.has(name); }},
+    }},
+    addEventListener(type, fn) {{
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    }},
+    dispatchEvent(type, ev = {{}}) {{
+      for (const fn of listeners.get(type) || []) fn({{ currentTarget: node, ...ev }});
+    }},
+    contains() {{ return true; }},
+    querySelectorAll() {{ return []; }},
+    setAttribute(k, v) {{ attrs.set(k, String(v)); }},
+    getAttribute(k) {{ return attrs.has(k) ? attrs.get(k) : null; }},
+    removeAttribute(k) {{ attrs.delete(k); }},
+    getBoundingClientRect() {{ return {{ width: 600 }}; }},
+    blur() {{}},
+    focus() {{}},
+    scrollIntoView() {{}},
+    showModal() {{ node.open = true; }},
+    close() {{ node.open = false; }},
+  }};
+  return node;
+}}
+
+const elements = new Map();
+function getEl(id) {{
+  if (!elements.has(id)) elements.set(id, makeNode("DIV", id));
+  return elements.get(id);
+}}
+getEl("site-assets").textContent = {json.dumps(site["asset_urls_raw"])};
+
+const doc = {{
+  activeElement: null,
+  documentElement: {{ dataset: {{}} }},
+  getElementById: getEl,
+  createTextNode(text) {{ return {{ nodeType: 3, textContent: String(text ?? "") }}; }},
+  createElement(tag) {{ return makeNode(tag); }},
+  createDocumentFragment() {{
+    return {{ nodeType: 11, children: [], appendChild(c) {{ this.children.push(c); return c; }} }};
+  }},
+  addEventListener() {{}},
+}};
+
+const sandbox = {{
+  console,
+  URLSearchParams,
+  setTimeout,
+  clearTimeout,
+  location: {{ hash: "#achados" }},
+  history: {{ replaceState() {{}} }},
+  document: doc,
+  window: {{
+    matchMedia() {{ return {{ matches: true }}; }},
+    addEventListener() {{}},
+  }},
+  fetch: async () => ({{ ok: false, status: 404, json: async () => ({{}}) }}),
+}};
+
+const ctx = vm.createContext(sandbox);
+vm.runInContext({json.dumps(site["data_js"])}, ctx);
+vm.runInContext({json.dumps(site["app_js"])}, ctx);
+
+const fallbackBtn = makeNode("BUTTON");
+fallbackBtn.className = "finding-row-link";
+fallbackBtn.dataset.findingOnly = "MCR-90001";
+fallbackBtn.dataset.rowIndex = "0";
+fallbackBtn.closest = sel => (sel.includes("button[data-finding-only]") ? fallbackBtn : null);
+getEl("tbody").dispatchEvent("click", {{
+  button: 0, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, defaultPrevented: false,
+  target: fallbackBtn, preventDefault() {{}},
+}});
+assert.equal(getEl("law-modal").open, true);
+
+function findNodes(root, pred, out = []) {{
+  if (pred(root)) out.push(root);
+  for (const c of root.children || []) findNodes(c, pred, out);
+  return out;
+}}
+const rendered = findNodes(
+  getEl("modal-jump-list"),
+  n => n.className === "modal-excerpt-quote"
+).map(n => n.textContent);
+
+assert.deepEqual(rendered, [
+  "Tipo: LO",
+  "Número: 4767",
+  "Ano: 2015",
+  "Data: 2015-06-25",
+  "Data de publicação: 2025-05-26",
+  "ID no SAPL: 1318",
+  "URN: urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2011-08-31;4353",
+  "ID da matéria: 9001",
+  'Ementa: Dispõe sobre "orçamento" municipal',
+  "Campo extra: valor",
+  "Constructor: x",
+  "Data de publicação: —",
+  '"ementa":"Texto truncado sem fechar',
+  "data=2020-01-10; publicacao=2020-01-05",
+  '{{"sim":8,"nao":4,"abstencao":0}}',
+  '{{"total_cadeiras":13,"tipo":"maioria_absoluta"}}',
+  "“Art. 1º Fica revogada a Lei nº 123.”",
+]);
+
+// Raw trecho_exato in DATA remains untouched for hash/audit/search fidelity
+assert.equal(ctx.MCR_SITE_DATA.rows[0].evidencias[0].trecho_exato, '"tipo_sigla":"LO"');
+""",
+                encoding="utf-8",
+            )
+            res = subprocess.run([node, str(probe)], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr or res.stdout)
+
 
 class TestSiteGenerationCache(unittest.TestCase):
     def _write_fixture(
