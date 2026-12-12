@@ -25,9 +25,10 @@ _FORBIDDEN_LEAN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 
 _BANNED_ARROW_GLYPHS = "↗→←↖↘↙⇒⇐➜➔➝➞➡"
 _BANNED_ARROW_RE = re.compile(f"[{re.escape(_BANNED_ARROW_GLYPHS)}]")
-_THEOREM_START_RE = re.compile(r"^(?:private\s+)?theorem\s+([A-Za-z_][A-Za-z0-9_']*)\b")
+_DECL_MODIFIERS = r"(?:(?:private|protected|noncomputable|partial|unsafe|local|scoped)\s+)*"
+_THEOREM_START_RE = re.compile(rf"^{_DECL_MODIFIERS}theorem\s+([A-Za-z_][A-Za-z0-9_']*)\b")
 _TOPLEVEL_DECL_RE = re.compile(
-    r"^(?:(?:private|protected|noncomputable|partial|unsafe|local|scoped)\s+)*"
+    rf"^{_DECL_MODIFIERS}"
     r"(?:theorem|lemma|def|abbrev|structure|inductive|class|instance|axiom|example|namespace|end|section|import|open|variable|set_option)\b"
 )
 _IMPORT_RE = re.compile(r"^\s*import\s+([A-Za-z0-9_.]+)\b", re.MULTILINE)
@@ -37,13 +38,18 @@ _MD_LINK_RE = re.compile(r"\[([^\]]+)\]\(([^)]+)\)")
 
 
 def _strip_lean_comments_and_strings(source: str) -> str:
-    """Replace Lean comments, string literals, and char literals with spaces while keeping newlines."""
+    """Replace Lean comments, string literals, and char literals with spaces while keeping newlines.
+
+    Code expressions inside interpolated strings (e.g. `s!"{...}"`) remain visible.
+    """
     out: list[str] = []
     i = 0
     n = len(source)
     block_depth = 0
     in_line_comment = False
     in_string = False
+    in_interp_string = False
+    interp_brace_stack: list[int] = []
 
     while i < n:
         ch = source[i]
@@ -77,10 +83,17 @@ def _strip_lean_comments_and_strings(source: str) -> str:
 
         if in_string:
             if ch == "\\" and i + 1 < n:
-                out.append(" " if nxt != "\n" else " \n")
+                out.append("  " if nxt != "\n" else " \n")
                 i += 2
+            elif in_interp_string and ch == "{":
+                in_string = False
+                in_interp_string = False
+                interp_brace_stack.append(1)
+                out.append(" ")
+                i += 1
             elif ch == '"':
                 in_string = False
+                in_interp_string = False
                 out.append(" ")
                 i += 1
             elif ch == "\n":
@@ -103,11 +116,37 @@ def _strip_lean_comments_and_strings(source: str) -> str:
             i += 2
             continue
 
+        if ch == "!" and nxt == '"':
+            in_string = True
+            in_interp_string = True
+            out.append("  ")
+            i += 2
+            continue
+
         if ch == '"':
             in_string = True
+            in_interp_string = False
             out.append(" ")
             i += 1
             continue
+
+        if interp_brace_stack:
+            if ch == "{":
+                interp_brace_stack[-1] += 1
+                out.append(ch)
+                i += 1
+                continue
+            if ch == "}":
+                interp_brace_stack[-1] -= 1
+                if interp_brace_stack[-1] == 0:
+                    interp_brace_stack.pop()
+                    in_string = True
+                    in_interp_string = True
+                    out.append(" ")
+                else:
+                    out.append(ch)
+                i += 1
+                continue
 
         if ch == "'":
             prev = source[i - 1] if i > 0 else ""
@@ -231,6 +270,8 @@ class TestLeanTrustworthinessInvariants(unittest.TestCase):
         @[extern "baz"] @[implemented_by qux]
         -/
         def docStr : String := "sorry axiom admit native_decide @[extern] @[implemented_by]"
+        def escapedInterp : String := s!"literal \\{admit} and sorry"
+        def nestedStrInterp : String := s!"val={let s := "sorry"; s}"
         def primeId' : Nat := 1
         def quoteChar : Char := '\\''
         """
@@ -240,6 +281,8 @@ class TestLeanTrustworthinessInvariants(unittest.TestCase):
             ("sorry", "theorem t : True := by sorry"),
             ("axiom", "axiom fake : False"),
             ("admit", "theorem t : True := by admit"),
+            ("admit", 'def msg : String := s!"{(show Nat from by admit)}"'),
+            ("admit", 'def msg2 : String := s!"prefix {(let _ := { a := "sorry" }; by admit)} suffix"'),
             ("native_decide", "theorem t : 1 = 1 := by native_decide"),
             ("@[implemented_by]", "@[implemented_by fastImpl] def f : Nat := 0"),
             ("@[extern]", '@[extern "c_fn"] opaque g : Nat -> Nat'),
@@ -295,6 +338,17 @@ theorem ok_chunked : True := by
                 _is_valid_achados_proof(bad_proof),
                 f"{bad_proof!r} must be rejected",
             )
+
+        protected_shard = """
+namespace BrLaw.Achados.Mcr
+theorem conforming : 1 = 1 := by decide +kernel
+protected theorem unchecked : True := by trivial
+end BrLaw.Achados.Mcr
+"""
+        protected_extracted = _extract_theorems(protected_shard)
+        self.assertEqual([name for _, name, _ in protected_extracted], ["conforming", "unchecked"])
+        self.assertTrue(_is_valid_achados_proof(protected_extracted[0][2]))
+        self.assertFalse(_is_valid_achados_proof(protected_extracted[1][2]))
 
 
 class TestLeanStdlibAndUmbrellaInvariants(unittest.TestCase):
