@@ -516,6 +516,8 @@
                 <option value="">Ordem padrão</option>
                 <option value="achados:desc">Achados: mais primeiro</option>
                 <option value="achados:asc">Achados: menos primeiro</option>
+                <option value="ia:desc">Sinais de IA: maior primeiro</option>
+                <option value="ia:asc">Sinais de IA: menor primeiro</option>
                 <option value="data:desc">Data: mais recentes</option>
                 <option value="data:asc">Data: mais antigas</option>
                 <option value="norma:asc">Norma: A–Z / crescente</option>
@@ -537,11 +539,12 @@
           <div class="table-scroll" id="catalog-results" aria-busy="false">
             <table>
               <colgroup>
-                <col style="width: 130px" />
-                <col style="width: 108px" />
+                <col style="width: 124px" />
+                <col style="width: 104px" />
                 <col />
-                <col style="width: 105px" />
-                <col style="width: 132px" />
+                <col style="width: 102px" />
+                <col style="width: 158px" />
+                <col style="width: 136px" />
                 <col style="width: 112px" />
               </colgroup>
               <thead>
@@ -571,6 +574,17 @@
                   <th scope="col">Ementa</th>
                   <th scope="col">Situação</th>
                   <th scope="col">Qualidade do texto</th>
+                  <th scope="col" id="cat-th-ia" aria-sort="none">
+                    <button
+                      class="sort-btn"
+                      id="cat-sort-ia"
+                      type="button"
+                      data-sort-key="ia"
+                    >
+                      <span>Sinais de IA</span>
+                      <span class="sort-ind" aria-hidden="true"></span>
+                    </button>
+                  </th>
                   <th
                     scope="col"
                     class="r"
@@ -696,6 +710,7 @@
           hidden
         >
           <section class="modal-quality" id="modal-quality" hidden></section>
+          <section class="modal-ai" id="modal-ai" hidden></section>
           <section class="modal-findings" id="modal-findings" hidden>
             <div class="modal-findings-head">
               <h3 class="modal-findings-title" id="modal-findings-title"></h3>

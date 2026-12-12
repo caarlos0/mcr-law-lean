@@ -7147,13 +7147,14 @@ function runApp(opts = {{}}) {{
             )
             self.assertIsNotNone(colgroup_match)
             cols = re.findall(r"<col(?:\s+style=\"width:\s*(\d+)px\")?\s*/>", colgroup_match.group(1))
-            self.assertEqual(len(cols), 6)
-            norma_w, data_w, ementa_w, situacao_w, qualidade_w, achados_w = cols
+            self.assertEqual(len(cols), 7)
+            norma_w, data_w, ementa_w, situacao_w, qualidade_w, ia_w, achados_w = cols
             self.assertEqual(ementa_w, "")
             self.assertGreaterEqual(int(norma_w), 104)
             self.assertGreaterEqual(int(data_w), 96)
             self.assertGreaterEqual(int(situacao_w), 100)
-            self.assertGreaterEqual(int(qualidade_w), 120)
+            self.assertGreaterEqual(int(qualidade_w), 150)
+            self.assertGreaterEqual(int(ia_w), 120)
             self.assertGreaterEqual(int(achados_w), 112)
 
     def test_link_arrows_removed_and_catalog_norma_link_styling(self) -> None:
