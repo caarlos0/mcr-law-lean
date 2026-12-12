@@ -31,7 +31,7 @@ tasks:
   build:
     desc: Build Lean 4 core and verify all generated theorems
     cmds:
-      - LEAN_NUM_THREADS=${LEAN_NUM_THREADS:-2} lake --fail-fast build
+      - LEAN_NUM_THREADS=${LEAN_NUM_THREADS:-{{max 1 (div numCPU 2)}}} lake --fail-fast build
 
   fetch:
     desc: Fetch SAPL catalog, download PDFs, extract text, analyze, and generate Lean + site

@@ -3079,7 +3079,7 @@ III - terceiro.
 
     def test_bounded_lake_build_flags_and_env(self) -> None:
         from unittest import mock
-        from scripts.run_mcr import DEFAULT_LEAN_NUM_THREADS, _run_lake_build
+        from scripts.run_mcr import _run_lake_build
 
         repo_root = Path(__file__).resolve().parent.parent
         lakefile = (repo_root / "lakefile.toml").read_text(encoding="utf-8")
@@ -3089,25 +3089,23 @@ III - terceiro.
         build_block = re.search(r"(?ms)^  build:\n(.*?)(?=^  \S|\Z)", taskfile)
         self.assertIsNotNone(build_block)
         assert build_block is not None
-        self.assertIn("LEAN_NUM_THREADS=${LEAN_NUM_THREADS:-2} lake --fail-fast build", build_block.group(1))
+        self.assertIn(
+            "LEAN_NUM_THREADS=${LEAN_NUM_THREADS:-{{max 1 (div numCPU 2)}}} lake --fail-fast build",
+            build_block.group(1),
+        )
 
-        with mock.patch.dict(os.environ, {}, clear=False):
-            os.environ.pop("LEAN_NUM_THREADS", None)
-            with mock.patch("scripts.run_mcr.subprocess.run") as mock_run:
+        for cpus, env, expected in [(12, {}, "6"), (1, {}, "1"), (12, {"LEAN_NUM_THREADS": "2"}, "2")]:
+            with (
+                self.subTest(cpus=cpus, env=env),
+                mock.patch.dict(os.environ, env, clear=True),
+                mock.patch("os.cpu_count", return_value=cpus),
+                mock.patch("scripts.run_mcr.subprocess.run") as mock_run,
+            ):
                 mock_run.return_value = mock.Mock(returncode=0)
-                rc = _run_lake_build(repo_root)
-                self.assertEqual(rc, 0)
+                self.assertEqual(_run_lake_build(repo_root), 0)
                 args, kwargs = mock_run.call_args
                 self.assertEqual(args[0], ["lake", "--fail-fast", "build"])
-                self.assertEqual(kwargs["env"]["LEAN_NUM_THREADS"], DEFAULT_LEAN_NUM_THREADS)
-
-        with mock.patch.dict(os.environ, {"LEAN_NUM_THREADS": "4"}, clear=False):
-            with mock.patch("scripts.run_mcr.subprocess.run") as mock_run:
-                mock_run.return_value = mock.Mock(returncode=0)
-                rc = _run_lake_build(repo_root)
-                self.assertEqual(rc, 0)
-                _, kwargs = mock_run.call_args
-                self.assertEqual(kwargs["env"]["LEAN_NUM_THREADS"], "4")
+                self.assertEqual(kwargs["env"]["LEAN_NUM_THREADS"], expected)
 
     def test_generate_site_home_view_and_shared_footer(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
