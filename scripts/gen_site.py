@@ -2,12 +2,20 @@
 
 from __future__ import annotations
 
+import argparse
 from datetime import date
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-POSIX
+    fcntl = None  # type: ignore[assignment]
 import hashlib
 from html import escape as html_escape
 import json
+import os
 import re
+import sqlite3
 from string import Template
+import time
 import unicodedata
 from pathlib import Path
 
@@ -273,10 +281,191 @@ def _resolve_norm_link_ids(
     return resolved
 
 
+CACHE_FILENAME = ".gen_site_cache.sqlite3"
+CACHE_SCHEMA_VERSION = 1
+_RACY_CLEAN_NS = 1_000_000_000
+_CACHE_CONNECT_TIMEOUT = 5.0
+_SEARCH_MANIFEST_REL_PATH = "search/.manifest"
+_CACHE_CODE_FILES = (
+    Path(__file__).resolve(),
+    Path(__file__).resolve().parent / "text_quality.py",
+    Path(__file__).resolve().parent / "categorize.py",
+    Path(__file__).resolve().parent / "extract_text.py",
+)
+
+_CACHE_SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS laws (
+    sid INTEGER PRIMARY KEY,
+    ano INTEGER NOT NULL,
+    txt_exists INTEGER NOT NULL,
+    mtime_ns INTEGER NOT NULL,
+    size INTEGER NOT NULL,
+    ctime_ns INTEGER NOT NULL,
+    ino INTEGER NOT NULL,
+    txt_sha256 TEXT NOT NULL,
+    meta_sig TEXT NOT NULL,
+    usable INTEGER NOT NULL,
+    topic TEXT NOT NULL,
+    quality_json TEXT NOT NULL,
+    tokens_blob BLOB NOT NULL
+);
+CREATE TABLE IF NOT EXISTS outputs (
+    docs_dir TEXT NOT NULL,
+    rel_path TEXT NOT NULL,
+    input_sig TEXT NOT NULL,
+    content_hash TEXT NOT NULL,
+    file_size INTEGER NOT NULL,
+    file_mtime_ns INTEGER NOT NULL,
+    PRIMARY KEY (docs_dir, rel_path)
+);
+"""
+
+
+def _compute_cache_code_sig() -> str:
+    h = hashlib.sha256()
+    h.update(f"schema={CACHE_SCHEMA_VERSION}\0".encode("utf-8"))
+    for path in _CACHE_CODE_FILES:
+        h.update(path.name.encode("utf-8"))
+        h.update(b"\0")
+        h.update(path.read_bytes())
+        h.update(b"\0")
+    return h.hexdigest()
+
+
+def _is_sqlite_corrupt_error(exc: sqlite3.DatabaseError) -> bool:
+    code = getattr(exc, "sqlite_errorcode", None)
+    if isinstance(code, int):
+        return (code & 0xFF) in (11, 26)
+    msg = str(exc).lower()
+    return (
+        "file is not a database" in msg
+        or "database disk image is malformed" in msg
+        or "malformed" in msg
+        or "corrupt" in msg
+    )
+
+
+def _unlink_cache_files(cache_path: Path) -> None:
+    for suffix in ("", "-wal", "-shm", "-journal"):
+        p = Path(f"{cache_path}{suffix}")
+        try:
+            p.unlink()
+        except OSError:
+            pass
+
+
+def _try_unlink_corrupt_cache(cache_path: Path) -> bool:
+    if not cache_path.exists():
+        return True
+    if fcntl is None:
+        _unlink_cache_files(cache_path)
+        return True
+    try:
+        with cache_path.open("r+b") as fh:
+            fcntl.lockf(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            _unlink_cache_files(cache_path)
+            return True
+    except (BlockingIOError, OSError):
+        return False
+
+
+def _open_site_cache(cache_path: Path, code_sig: str) -> sqlite3.Connection | None:
+    for attempt in range(2):
+        conn: sqlite3.Connection | None = None
+        try:
+            conn = sqlite3.connect(cache_path, timeout=_CACHE_CONNECT_TIMEOUT)
+            conn.execute("PRAGMA synchronous = NORMAL")
+            conn.executescript(_CACHE_SCHEMA_SQL)
+            row = conn.execute("SELECT value FROM meta WHERE key = 'code_sig'").fetchone()
+            if row is None or row[0] != code_sig:
+                conn.execute("DELETE FROM laws")
+                conn.execute("DELETE FROM outputs")
+                conn.execute(
+                    "INSERT OR REPLACE INTO meta(key, value) VALUES ('code_sig', ?)",
+                    (code_sig,),
+                )
+                conn.commit()
+            return conn
+        except sqlite3.DatabaseError as exc:
+            if conn is not None:
+                try:
+                    conn.close()
+                except sqlite3.Error:
+                    pass
+            if attempt == 0 and _is_sqlite_corrupt_error(exc) and _try_unlink_corrupt_cache(cache_path):
+                continue
+            return None
+    return None
+
+
+def _is_output_valid_on_disk(path: Path, expected_size: int, expected_mtime_ns: int) -> bool:
+    try:
+        st = path.stat()
+    except OSError:
+        return False
+    return st.st_size == expected_size and st.st_mtime_ns == expected_mtime_ns
+
+
+def _scan_txt_stats(txt_dir: Path) -> dict[int, tuple[int, int, int, int, Path]]:
+    stats: dict[int, tuple[int, int, int, int, Path]] = {}
+    if not txt_dir.is_dir():
+        return stats
+    with os.scandir(txt_dir) as it:
+        for entry in it:
+            name = entry.name
+            if not name.endswith(".txt"):
+                continue
+            sid_str = name[:-4]
+            if not sid_str.isdigit():
+                continue
+            try:
+                if not entry.is_file():
+                    continue
+                st = entry.stat()
+            except OSError:
+                continue
+            stats[int(sid_str)] = (
+                st.st_mtime_ns,
+                st.st_size,
+                st.st_ctime_ns,
+                st.st_ino,
+                Path(entry.path),
+            )
+    return stats
+
+
 def _write_versioned_bytes(path: Path, data: bytes) -> str:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data)
     return hashlib.sha256(data).hexdigest()[:8]
+
+
+def _build_search_shards(postings: dict[str, list[int]]) -> list[dict[str, list[int]]]:
+    shards: list[dict[str, list[int]]] = [{} for _ in range(SEARCH_SHARDS)]
+    for tok, sids in postings.items():
+        shards[_fnv1a32(tok) & (SEARCH_SHARDS - 1)][tok] = sorted(set(sids))
+    return shards
+
+
+def _cleanup_orphan_txt_years(
+    out_txt_dir: Path,
+    active_year_names: set[str],
+) -> list[str]:
+    removed_rel_paths: list[str] = []
+    if not out_txt_dir.is_dir():
+        return removed_rel_paths
+    for existing in out_txt_dir.glob("*.json"):
+        if existing.stem not in active_year_names:
+            try:
+                existing.unlink()
+            except OSError:
+                continue
+            removed_rel_paths.append(f"txt/{existing.name}")
+    return removed_rel_paths
 
 
 def generate_catalog_assets(
@@ -290,6 +479,7 @@ def generate_catalog_assets(
     usable_text_ids_out: set[int] | None = None,
     quality_by_sid_out: dict[int, dict] | None = None,
     asset_urls_out: dict | None = None,
+    use_cache: bool = True,
 ) -> int:
     """Write docs/laws.json, docs/txt/<year>.json, and 64 inverted-index shards."""
     catalog_path = data_dir / "catalog.json"
@@ -326,108 +516,467 @@ def generate_catalog_assets(
         if sid is not None:
             findings_by_sid[sid] = findings_by_sid.get(sid, 0) + 1
 
-    txt_by_year: dict[int, dict[str, str]] = {}
-    shards: list[dict[str, list[int]]] = [{} for _ in range(SEARCH_SHARDS)]
-    laws: list[dict] = []
+    cache_path = data_dir / CACHE_FILENAME
+    conn: sqlite3.Connection | None = None
+    if use_cache:
+        conn = _open_site_cache(cache_path, _compute_cache_code_sig())
 
-    for entry in catalog:
-        sid = int(entry["source_id"])
-        ano = int(entry.get("ano") or 0)
-        sigla = entry.get("tipo_sigla") or ""
-        numero = str(entry.get("numero") or "")
-        ementa = (entry.get("ementa") or "").strip()
-        label = f"{sigla} {numero}/{ano}"
+    try:
+        cached_laws: dict[int, tuple] = {}
+        cached_outputs: dict[str, tuple[str, str, int, int]] = {}
+        docs_key = str(docs_dir.resolve())
+        if conn is not None:
+            try:
+                for row in conn.execute(
+                    "SELECT sid, ano, txt_exists, mtime_ns, size, ctime_ns, ino, "
+                    "txt_sha256, meta_sig, usable, topic, quality_json FROM laws"
+                ):
+                    cached_laws[int(row[0])] = row
+                for row in conn.execute(
+                    "SELECT rel_path, input_sig, content_hash, file_size, file_mtime_ns "
+                    "FROM outputs WHERE docs_dir = ?",
+                    (docs_key,),
+                ):
+                    cached_outputs[row[0]] = (row[1], row[2], int(row[3]), int(row[4]))
+            except sqlite3.DatabaseError as exc:
+                conn.close()
+                conn = None
+                if _is_sqlite_corrupt_error(exc) and _try_unlink_corrupt_cache(cache_path):
+                    conn = _open_site_cache(cache_path, _compute_cache_code_sig())
+                cached_laws.clear()
+                cached_outputs.clear()
 
-        txt_path = txt_dir / f"{sid}.txt"
-        raw: str | None = None
-        text = ""
-        if txt_path.exists():
-            raw = txt_path.read_text(encoding="utf-8", errors="replace")
-            trimmed = raw.strip()
-            if trimmed and not is_placeholder_text(trimmed):
-                text = trimmed
-                txt_by_year.setdefault(ano, {})[str(sid)] = raw
+        txt_stats = _scan_txt_stats(txt_dir) if conn is not None else {}
+        now_ns = time.time_ns()
+
+        laws: list[dict] = []
+        usable_sids_by_year: dict[int, list[int]] = {}
+        raw_by_sid: dict[int, str] = {}
+        txt_sha_by_sid: dict[int, str] = {}
+        meta_sig_by_sid: dict[int, str] = {}
+        recomputed_tokens: dict[int, set[str]] = {}
+        dirty_token_sids: set[int] = set()
+        dirty_years: set[int] = set()
+        current_sids: set[int] = set()
+
+        law_upserts: list[tuple] = []
+        law_stat_updates: list[tuple] = []
+        law_ano_updates: list[tuple] = []
+
+        for entry in catalog:
+            sid = int(entry["source_id"])
+            current_sids.add(sid)
+            ano = int(entry.get("ano") or 0)
+            sigla = entry.get("tipo_sigla") or ""
+            numero = str(entry.get("numero") or "")
+            ementa = (entry.get("ementa") or "").strip()
+            label = f"{sigla} {numero}/{ano}"
+
+            if conn is None:
+                txt_path = txt_dir / f"{sid}.txt"
+                raw: str | None = None
+                text = ""
+                usable = 0
+                if txt_path.exists():
+                    raw = txt_path.read_text(encoding="utf-8", errors="replace")
+                    trimmed = raw.strip()
+                    if trimmed and not is_placeholder_text(trimmed):
+                        text = trimmed
+                        usable = 1
+                        raw_by_sid[sid] = raw
+
+                quality = compact_quality(score_text_quality(raw))
+                tokens = _tokenize(f"{numero} {ementa}")
+                if text:
+                    tokens.update(_tokenize(text))
+                recomputed_tokens[sid] = tokens
+                topic = categorize_law(ementa, text)
+            else:
+                meta_sig = hashlib.sha256(f"{numero}\0{ementa}".encode("utf-8")).hexdigest()
+                meta_sig_by_sid[sid] = meta_sig
+                cached = cached_laws.get(sid)
+                stat_info = txt_stats.get(sid)
+                raw = None
+
+                if stat_info is None:
+                    txt_exists = 0
+                    mtime_ns = size = ctime_ns = ino = 0
+                    txt_sha256 = ""
+                    txt_changed = cached is None or cached[2] != 0
+                else:
+                    mtime_ns, size, ctime_ns, ino, txt_path = stat_info
+                    txt_exists = 1
+                    stat_matches = (
+                        cached is not None
+                        and cached[2] == 1
+                        and cached[3] == mtime_ns
+                        and cached[4] == size
+                        and cached[5] == ctime_ns
+                        and cached[6] == ino
+                    )
+                    racy = abs(now_ns - mtime_ns) < _RACY_CLEAN_NS
+                    if stat_matches and not racy:
+                        txt_changed = False
+                        txt_sha256 = cached[7]
+                    else:
+                        raw_bytes = txt_path.read_bytes()
+                        txt_sha256 = hashlib.sha256(raw_bytes).hexdigest()
+                        if cached is not None and cached[2] == 1 and cached[7] == txt_sha256:
+                            txt_changed = False
+                            if not stat_matches:
+                                law_stat_updates.append((mtime_ns, size, ctime_ns, ino, sid))
+                        else:
+                            txt_changed = True
+                            raw = (
+                                raw_bytes.decode("utf-8", errors="replace")
+                                .replace("\r\n", "\n")
+                                .replace("\r", "\n")
+                            )
+
+                txt_sha_by_sid[sid] = txt_sha256
+                meta_changed = cached is None or cached[8] != meta_sig
+                ano_changed = cached is not None and cached[1] != ano
+
+                if cached is None or txt_changed or meta_changed:
+                    if txt_exists == 1 and raw is None:
+                        raw = stat_info[4].read_text(encoding="utf-8", errors="replace")
+                    text = ""
+                    usable = 0
+                    if raw is not None:
+                        trimmed = raw.strip()
+                        if trimmed and not is_placeholder_text(trimmed):
+                            text = trimmed
+                            usable = 1
+                            raw_by_sid[sid] = raw
+
+                    quality = compact_quality(score_text_quality(raw))
+                    quality_json = json.dumps(quality, ensure_ascii=False, separators=(",", ":"))
+                    tokens = _tokenize(f"{numero} {ementa}")
+                    if text:
+                        tokens.update(_tokenize(text))
+                    recomputed_tokens[sid] = tokens
+                    tokens_blob = "\n".join(sorted(tokens)).encode("ascii")
+                    topic = categorize_law(ementa, text)
+
+                    dirty_token_sids.add(sid)
+                    if cached is None:
+                        if usable:
+                            dirty_years.add(ano)
+                    else:
+                        old_ano = cached[1]
+                        old_usable = cached[9]
+                        if txt_changed and (old_usable or usable):
+                            dirty_years.add(ano)
+                        if ano_changed and (old_usable or usable):
+                            dirty_years.add(old_ano)
+                            dirty_years.add(ano)
+
+                    law_upserts.append(
+                        (
+                            sid,
+                            ano,
+                            txt_exists,
+                            mtime_ns,
+                            size,
+                            ctime_ns,
+                            ino,
+                            txt_sha256,
+                            meta_sig,
+                            usable,
+                            topic,
+                            quality_json,
+                            tokens_blob,
+                        )
+                    )
+                else:
+                    usable = cached[9]
+                    topic = cached[10]
+                    quality = json.loads(cached[11])
+                    if ano_changed:
+                        if usable:
+                            dirty_years.add(cached[1])
+                            dirty_years.add(ano)
+                        law_ano_updates.append((ano, sid))
+
+            if usable:
+                usable_sids_by_year.setdefault(ano, []).append(sid)
                 if usable_text_ids_out is not None:
                     usable_text_ids_out.add(sid)
+            if quality_by_sid_out is not None:
+                quality_by_sid_out[sid] = quality
+            if topics_out is not None:
+                topics_out[label] = topic
 
-        quality = compact_quality(score_text_quality(raw))
-        if quality_by_sid_out is not None:
-            quality_by_sid_out[sid] = quality
+            laws.append(
+                {
+                    "id": sid,
+                    "t": sigla,
+                    "n": numero,
+                    "y": ano,
+                    "d": entry.get("data") or "",
+                    "e": ementa,
+                    "u": entry.get("url_norma") or "",
+                    "p": entry.get("url_pdf") or "",
+                    "r": revogadas.get(str(sid), ""),
+                    "f": findings_by_sid.get(sid, 0),
+                    "x": usable,
+                    "c": topic,
+                    "q": quality,
+                }
+            )
 
-        tokens = _tokenize(f"{numero} {ementa}")
-        if text:
-            tokens.update(_tokenize(text))
-        for tok in tokens:
-            bucket = shards[_fnv1a32(tok) & (SEARCH_SHARDS - 1)]
-            bucket.setdefault(tok, []).append(sid)
+        removed_sids: list[int] = []
+        if conn is not None:
+            for cached_sid, cached_row in cached_laws.items():
+                if cached_sid not in current_sids:
+                    removed_sids.append(cached_sid)
+                    dirty_token_sids.add(cached_sid)
+                    if cached_row[9]:
+                        dirty_years.add(cached_row[1])
 
-        topic = categorize_law(ementa, text)
-        if topics_out is not None:
-            topics_out[label] = topic
+        def _sort_key(row: dict) -> tuple:
+            num_digits = re.sub(r"\D", "", row["n"])
+            num_val = int(num_digits) if num_digits else 0
+            return (row["y"], row["d"], num_val, row["id"])
 
-        laws.append(
-            {
-                "id": sid,
-                "t": sigla,
-                "n": numero,
-                "y": ano,
-                "d": entry.get("data") or "",
-                "e": ementa,
-                "u": entry.get("url_norma") or "",
-                "p": entry.get("url_pdf") or "",
-                "r": revogadas.get(str(sid), ""),
-                "f": findings_by_sid.get(sid, 0),
-                "x": 1 if text else 0,
-                "c": topic,
-                "q": quality,
-            }
+        laws.sort(key=_sort_key, reverse=True)
+
+        docs_dir.mkdir(parents=True, exist_ok=True)
+        output_upserts: list[tuple] = []
+        output_deletes: list[str] = []
+
+        laws_bytes = json.dumps(laws, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        laws_sha = hashlib.sha256(laws_bytes).hexdigest()
+        laws_path = docs_dir / "laws.json"
+        cached_laws_out = cached_outputs.get("laws.json")
+        if (
+            conn is not None
+            and cached_laws_out is not None
+            and cached_laws_out[0] == laws_sha
+            and _is_output_valid_on_disk(laws_path, cached_laws_out[2], cached_laws_out[3])
+        ):
+            laws_hash = cached_laws_out[1]
+        else:
+            laws_hash = _write_versioned_bytes(laws_path, laws_bytes)
+            if conn is not None:
+                st = laws_path.stat()
+                output_upserts.append(
+                    (docs_key, "laws.json", laws_sha, laws_hash, st.st_size, st.st_mtime_ns)
+                )
+
+        out_txt_dir = docs_dir / "txt"
+        out_txt_dir.mkdir(parents=True, exist_ok=True)
+        active_years = sorted(usable_sids_by_year)
+        output_deletes.extend(
+            _cleanup_orphan_txt_years(out_txt_dir, {str(y) for y in active_years})
         )
+        txt_urls: dict[str, str] = {}
+        for year in active_years:
+            rel_path = f"txt/{year}.json"
+            year_path = out_txt_dir / f"{year}.json"
+            year_sids = usable_sids_by_year[year]
+            if conn is not None:
+                sig_h = hashlib.sha256()
+                for ysid in sorted(set(year_sids)):
+                    sig_h.update(f"{ysid}:{txt_sha_by_sid.get(ysid, '')}\n".encode("ascii"))
+                year_sig = sig_h.hexdigest()
+                cached_year_out = cached_outputs.get(rel_path)
+                if (
+                    year not in dirty_years
+                    and cached_year_out is not None
+                    and cached_year_out[0] == year_sig
+                    and _is_output_valid_on_disk(year_path, cached_year_out[2], cached_year_out[3])
+                ):
+                    txt_urls[str(year)] = f"./txt/{year}.json?v={cached_year_out[1]}"
+                    continue
+            else:
+                year_sig = ""
 
-    def _sort_key(row: dict) -> tuple:
-        num_digits = re.sub(r"\D", "", row["n"])
-        num_val = int(num_digits) if num_digits else 0
-        return (row["y"], row["d"], num_val, row["id"])
+            year_map: dict[str, str] = {}
+            for ysid in year_sids:
+                raw_text = raw_by_sid.get(ysid)
+                if raw_text is None:
+                    raw_text = (txt_dir / f"{ysid}.txt").read_text(encoding="utf-8", errors="replace")
+                year_map[str(ysid)] = raw_text
+            year_bytes = json.dumps(
+                year_map,
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
+            year_hash = _write_versioned_bytes(year_path, year_bytes)
+            if conn is not None:
+                st = year_path.stat()
+                output_upserts.append(
+                    (docs_key, rel_path, year_sig, year_hash, st.st_size, st.st_mtime_ns)
+                )
+            txt_urls[str(year)] = f"./txt/{year}.json?v={year_hash}"
 
-    laws.sort(key=_sort_key, reverse=True)
+        out_search_dir = docs_dir / "search"
+        out_search_dir.mkdir(parents=True, exist_ok=True)
+        search_urls: dict[str, str] = {}
 
-    docs_dir.mkdir(parents=True, exist_ok=True)
-    laws_bytes = json.dumps(laws, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    laws_hash = _write_versioned_bytes(docs_dir / "laws.json", laws_bytes)
+        search_input_sig = ""
+        if conn is not None:
+            search_sig_h = hashlib.sha256()
+            for sid_key in sorted(current_sids):
+                search_sig_h.update(
+                    f"{sid_key}:{meta_sig_by_sid.get(sid_key, '')}:{txt_sha_by_sid.get(sid_key, '')}\n".encode(
+                        "ascii"
+                    )
+                )
+            search_input_sig = search_sig_h.hexdigest()
 
-    out_txt_dir = docs_dir / "txt"
-    out_txt_dir.mkdir(parents=True, exist_ok=True)
-    txt_urls: dict[str, str] = {}
-    for year in sorted(txt_by_year):
-        year_bytes = json.dumps(
-            txt_by_year[year],
-            ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode("utf-8")
-        year_hash = _write_versioned_bytes(out_txt_dir / f"{year}.json", year_bytes)
-        txt_urls[str(year)] = f"./txt/{year}.json?v={year_hash}"
-
-    out_search_dir = docs_dir / "search"
-    out_search_dir.mkdir(parents=True, exist_ok=True)
-    search_urls: dict[str, str] = {}
-    for i, bucket in enumerate(shards):
-        hex_key = f"{i:02x}"
-        compact = {k: sorted(set(v)) for k, v in sorted(bucket.items())}
-        shard_bytes = json.dumps(compact, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-        shard_hash = _write_versioned_bytes(out_search_dir / f"{hex_key}.json", shard_bytes)
-        search_urls[hex_key] = f"./search/{hex_key}.json?v={shard_hash}"
-
-    if asset_urls_out is not None:
-        asset_urls_out.clear()
-        asset_urls_out.update(
-            {
-                "laws": f"./laws.json?v={laws_hash}",
-                "search": search_urls,
-                "txt": txt_urls,
-            }
+        cached_search_manifest = cached_outputs.get(_SEARCH_MANIFEST_REL_PATH)
+        all_shards_clean = (
+            conn is not None
+            and not dirty_token_sids
+            and cached_search_manifest is not None
+            and cached_search_manifest[0] == search_input_sig
         )
+        if all_shards_clean:
+            for i in range(SEARCH_SHARDS):
+                hex_key = f"{i:02x}"
+                rel_path = f"search/{hex_key}.json"
+                cached_shard = cached_outputs.get(rel_path)
+                if cached_shard is None or not _is_output_valid_on_disk(
+                    out_search_dir / f"{hex_key}.json", cached_shard[2], cached_shard[3]
+                ):
+                    all_shards_clean = False
+                    break
 
-    return len(laws)
+        if all_shards_clean:
+            for i in range(SEARCH_SHARDS):
+                hex_key = f"{i:02x}"
+                search_urls[hex_key] = f"./search/{hex_key}.json?v={cached_outputs[f'search/{hex_key}.json'][1]}"
+        else:
+            postings: dict[str, list[int]] = {}
+            for sid, tokens in recomputed_tokens.items():
+                for tok in tokens:
+                    postings.setdefault(tok, []).append(sid)
+            if conn is not None:
+                loaded_sids: set[int] = set(recomputed_tokens)
+                try:
+                    for row_sid, blob in conn.execute("SELECT sid, tokens_blob FROM laws"):
+                        sid_int = int(row_sid)
+                        if sid_int in loaded_sids or sid_int not in current_sids:
+                            continue
+                        loaded_sids.add(sid_int)
+                        if blob:
+                            for tok in blob.decode("ascii").split("\n"):
+                                postings.setdefault(tok, []).append(sid_int)
+                except sqlite3.DatabaseError as exc:
+                    conn.close()
+                    conn = None
+                    if _is_sqlite_corrupt_error(exc):
+                        _try_unlink_corrupt_cache(cache_path)
+                    for entry in catalog:
+                        sid_int = int(entry["source_id"])
+                        if sid_int in loaded_sids:
+                            continue
+                        loaded_sids.add(sid_int)
+                        numero = str(entry.get("numero") or "")
+                        ementa = (entry.get("ementa") or "").strip()
+                        tokens = _tokenize(f"{numero} {ementa}")
+                        raw_text = raw_by_sid.get(sid_int)
+                        if raw_text is None:
+                            txt_path = txt_dir / f"{sid_int}.txt"
+                            if txt_path.exists():
+                                raw_text = txt_path.read_text(encoding="utf-8", errors="replace")
+                        if raw_text:
+                            trimmed = raw_text.strip()
+                            if trimmed and not is_placeholder_text(trimmed):
+                                tokens.update(_tokenize(trimmed))
+                        for tok in tokens:
+                            postings.setdefault(tok, []).append(sid_int)
+            shards = _build_search_shards(postings)
+            for i, bucket in enumerate(shards):
+                hex_key = f"{i:02x}"
+                rel_path = f"search/{hex_key}.json"
+                shard_path = out_search_dir / f"{hex_key}.json"
+                compact = {k: bucket[k] for k in sorted(bucket)}
+                shard_bytes = json.dumps(compact, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+                shard_sha = hashlib.sha256(shard_bytes).hexdigest()
+                cached_shard = cached_outputs.get(rel_path)
+                if (
+                    conn is not None
+                    and cached_shard is not None
+                    and cached_shard[0] == shard_sha
+                    and _is_output_valid_on_disk(shard_path, cached_shard[2], cached_shard[3])
+                ):
+                    search_urls[hex_key] = f"./search/{hex_key}.json?v={cached_shard[1]}"
+                    continue
+                shard_hash = _write_versioned_bytes(shard_path, shard_bytes)
+                if conn is not None:
+                    st = shard_path.stat()
+                    output_upserts.append(
+                        (docs_key, rel_path, shard_sha, shard_hash, st.st_size, st.st_mtime_ns)
+                    )
+                search_urls[hex_key] = f"./search/{hex_key}.json?v={shard_hash}"
+            if conn is not None:
+                output_upserts.append(
+                    (docs_key, _SEARCH_MANIFEST_REL_PATH, search_input_sig, "", 0, 0)
+                )
+
+        if conn is not None and (
+            law_upserts
+            or law_stat_updates
+            or law_ano_updates
+            or removed_sids
+            or output_upserts
+            or output_deletes
+        ):
+            try:
+                if law_upserts:
+                    conn.executemany(
+                        "INSERT OR REPLACE INTO laws ("
+                        "sid, ano, txt_exists, mtime_ns, size, ctime_ns, ino, "
+                        "txt_sha256, meta_sig, usable, topic, quality_json, tokens_blob"
+                        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        law_upserts,
+                    )
+                if law_stat_updates:
+                    conn.executemany(
+                        "UPDATE laws SET mtime_ns = ?, size = ?, ctime_ns = ?, ino = ? WHERE sid = ?",
+                        law_stat_updates,
+                    )
+                if law_ano_updates:
+                    conn.executemany("UPDATE laws SET ano = ? WHERE sid = ?", law_ano_updates)
+                if removed_sids:
+                    conn.executemany("DELETE FROM laws WHERE sid = ?", [(s,) for s in removed_sids])
+                if output_upserts:
+                    conn.executemany(
+                        "INSERT OR REPLACE INTO outputs ("
+                        "docs_dir, rel_path, input_sig, content_hash, file_size, file_mtime_ns"
+                        ") VALUES (?, ?, ?, ?, ?, ?)",
+                        output_upserts,
+                    )
+                if output_deletes:
+                    conn.executemany(
+                        "DELETE FROM outputs WHERE docs_dir = ? AND rel_path = ?",
+                        [(docs_key, rp) for rp in output_deletes],
+                    )
+                conn.commit()
+            except sqlite3.DatabaseError as exc:
+                conn.close()
+                conn = None
+                if _is_sqlite_corrupt_error(exc):
+                    _try_unlink_corrupt_cache(cache_path)
+
+        if asset_urls_out is not None:
+            asset_urls_out.clear()
+            asset_urls_out.update(
+                {
+                    "laws": f"./laws.json?v={laws_hash}",
+                    "search": search_urls,
+                    "txt": txt_urls,
+                }
+            )
+
+        return len(laws)
+    finally:
+        if conn is not None:
+            conn.close()
 
 
 REPO_URL = "https://github.com/caarlos0/mcr-law-lean"
@@ -758,6 +1307,7 @@ def generate_site(
     resultados_dir: Path,
     out_path: Path,
     data_dir: Path | None = None,
+    use_cache: bool = True,
 ) -> int:
     """Write the HTML dashboard shell, versioned static assets, and catalog/search data. Returns finding count."""
     achados = json.loads((resultados_dir / "achados.json").read_text(encoding="utf-8"))
@@ -784,6 +1334,7 @@ def generate_site(
         usable_text_ids_out=usable_text_ids,
         quality_by_sid_out=quality_by_sid,
         asset_urls_out=asset_urls,
+        use_cache=use_cache,
     )
     origin_link_ids = _resolve_norm_link_ids(
         achados,
@@ -921,9 +1472,20 @@ def generate_site(
     return len(rows)
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Generate the static dashboard bundle.")
+    parser.add_argument(
+        "--no-cache",
+        action="store_true",
+        help="Disable the incremental SQLite cache and rebuild all catalog assets.",
+    )
+    args = parser.parse_args(argv)
     repo_root = Path(__file__).resolve().parent.parent
-    n = generate_site(repo_root / "resultados", repo_root / "docs" / "index.html")
+    n = generate_site(
+        repo_root / "resultados",
+        repo_root / "docs" / "index.html",
+        use_cache=not args.no_cache,
+    )
     print(f"Generated docs/index.html with {n} findings.")
 
 

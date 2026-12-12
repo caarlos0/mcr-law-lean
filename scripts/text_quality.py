@@ -33,21 +33,28 @@ QUALITY_REASON_META: dict[str, str] = {
 
 _RE_WORD = re.compile(r"[A-Za-zÀ-ÿ0-9]+")
 _RE_ALPHA_WORD = re.compile(r"[A-Za-zÀ-ÿ]+")
-_RE_SUBWORD_SPLIT = re.compile(r"[^A-Za-zÀ-ÿ]+")
 _RE_SURNAME_PREFIX = re.compile(r"^(?:Mc|Mac)[A-ZÀ-Ý][a-zà-ÿ]+$")
 
-_RE_BROKEN_GLYPHS = re.compile(
-    r"\ufffd"
-    r"|¢"
-    r"|(?<=[A-Za-zÀ-ÿ])\?(?=[A-Za-zÀ-ÿ])"
-    r"|(?<=[A-Za-zÀ-ÿ])\||\|(?=[A-Za-zÀ-ÿ])"
-    r"|(?<=[A-Za-zÀ-ÿº°])\s+=\s+(?=[A-Za-zÀ-ÿ])"
-    r"|(?<=[A-Za-zÀ-ÿ])=(?=[A-Za-zÀ-ÿ])"
-    r"|(?<=[A-Za-zÀ-ÿ])[¤¬¦]"
-    r"|[¤¬¦](?=[A-Za-zÀ-ÿ])"
+_RE_BROKEN_GLYPH_TRIGGER = re.compile(r"[\ufffd¢?|=¤¬¦]")
+_ALPHA_LATIN1_SET = frozenset(
+    chr(i) for i in range(256) if (65 <= i <= 90) or (97 <= i <= 122) or (192 <= i <= 255)
+)
+_EQ_PREV_SET = _ALPHA_LATIN1_SET | frozenset("º°")
+_LATIN1_STRIP_ACCENTS_LOWER = str.maketrans(
+    {
+        i: "".join(
+            ch
+            for ch in unicodedata.normalize("NFKD", chr(i).lower())
+            if not unicodedata.combining(ch)
+        )
+        for i in range(256)
+    }
 )
 
-_RE_CONFUSABLE_YEAR = re.compile(r"(?<![A-Za-zÀ-ÿ0-9\-/])([0-9IlLoOStTBgG]{4})(?![A-Za-zÀ-ÿ0-9])")
+_RE_DIGIT_CONFUSABLE_ADJ = re.compile(r"[0-9][IlLoOStTBgG]|[IlLoOStTBgG][0-9]")
+_YEAR_CHAR_SET = frozenset("0123456789IlLoOStTBgG")
+_YEAR_POST_BLOCK = _ALPHA_LATIN1_SET | frozenset("0123456789")
+_YEAR_PRE_BLOCK = _YEAR_POST_BLOCK | frozenset("-/")
 _RE_CONFUSABLE_DATE_DAY = re.compile(
     r"\b(?:[IlLoO]\d|\d[IlLoO])\s+de\s+"
     r"(?:janeiro|fevereiro|mar[çc]o|abril|maio|junho|julho|ag[ôo]sto|setembro|outubro|novembro|dezembro)\b",
@@ -56,10 +63,13 @@ _RE_CONFUSABLE_DATE_DAY = re.compile(
 _RE_CURRENCY_VALUE = re.compile(
     r"(?:R\$|Cr\$|Cz\$|NCz\$)\s*([0-9IlLoOStTB]+(?:[.,:;][0-9IlLoOStTB]+)*)(?![A-Za-zÀ-ÿ])"
 )
+_RE_COLON_DIGIT = re.compile(r"\d[:;]\d")
+_RE_CURRENCY_CONFUSABLE_ALPHA = re.compile(r"[IlLoOStTB]")
 _RE_CONFUSABLE_ART = re.compile(
     r"(?m)^\s*Art(?:igo)?\.?\s+"
     r"(?:[IlLoO]\s*[º°]|(?=[0-9IlLoO]{2,})[0-9]*[IlLoO][0-9IlLoO]*\s*[º°.,\-\s])"
 )
+_RE_INTERNAL_DIGIT_TRIGGER = re.compile(r"[A-Za-zÀ-ÿ][013568][A-Za-zÀ-ÿ]")
 _RE_INTERNAL_DIGIT_WORD = re.compile(r"\b[A-Za-zÀ-ÿ]+[013568][A-Za-zÀ-ÿ]{2,}\b")
 _RE_MISSPELLED_ART = re.compile(r"(?m)^\s*(?:4rt|Ar1|Arl|Ant)[\.,]?\s*\d")
 _RE_TABLE_TOKEN = re.compile(
@@ -187,6 +197,8 @@ _PT_ANCHORS = frozenset(
 
 
 def _strip_accents_lower(word: str) -> str:
+    if not word or max(word) <= "\xff":
+        return word.translate(_LATIN1_STRIP_ACCENTS_LOWER)
     decomposed = unicodedata.normalize("NFKD", word.lower())
     return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
 
@@ -205,37 +217,84 @@ def _is_mixed_case_ocr_word(word: str) -> bool:
     return True
 
 
-def _count_mixed_case_words(text: str) -> int:
+def _count_broken_glyphs(text: str) -> int:
     count = 0
-    for token in _RE_SUBWORD_SPLIT.split(text):
-        if _is_mixed_case_ocr_word(token):
+    n = len(text)
+    alpha = _ALPHA_LATIN1_SET
+    eq_prev = _EQ_PREV_SET
+    for m in _RE_BROKEN_GLYPH_TRIGGER.finditer(text):
+        ch = m.group(0)
+        if ch == "\ufffd" or ch == "¢":
             count += 1
+            continue
+        pos = m.start()
+        if ch == "?":
+            if 0 < pos < n - 1 and text[pos - 1] in alpha and text[pos + 1] in alpha:
+                count += 1
+        elif ch == "=":
+            if 0 < pos < n - 1:
+                prev_ch = text[pos - 1]
+                next_ch = text[pos + 1]
+                if prev_ch in alpha and next_ch in alpha:
+                    count += 1
+                elif prev_ch.isspace() and next_ch.isspace():
+                    i = pos - 2
+                    while i >= 0 and text[i].isspace():
+                        i -= 1
+                    if i >= 0 and text[i] in eq_prev:
+                        j = pos + 2
+                        while j < n and text[j].isspace():
+                            j += 1
+                        if j < n and text[j] in alpha:
+                            count += 1
+        else:
+            if (pos > 0 and text[pos - 1] in alpha) or (pos + 1 < n and text[pos + 1] in alpha):
+                count += 1
     return count
 
 
 def _count_digit_confusables(text: str) -> int:
     hits = 0
-    for m in _RE_CONFUSABLE_YEAR.finditer(text):
-        tok = m.group(1)
-        has_digit = any(c.isdigit() for c in tok)
-        has_alpha = any(c.isalpha() for c in tok)
-        if not (has_digit and has_alpha):
+    n = len(text)
+    has_adj = False
+    last_hi = -1
+    year_chars = _YEAR_CHAR_SET
+    pre_block = _YEAR_PRE_BLOCK
+    post_block = _YEAR_POST_BLOCK
+    for m in _RE_DIGIT_CONFUSABLE_ADJ.finditer(text):
+        has_adj = True
+        pos = m.start()
+        if pos < last_hi:
             continue
-        mapped = tok.translate(_YEAR_TRANS)
-        if mapped.isdigit() and 1900 <= int(mapped) <= 2099:
-            hits += 1
+        lo = pos
+        while lo > 0 and text[lo - 1] in year_chars:
+            lo -= 1
+        hi = pos + 2
+        while hi < n and text[hi] in year_chars:
+            hi += 1
+        last_hi = hi
+        if hi - lo == 4:
+            if (lo == 0 or text[lo - 1] not in pre_block) and (hi == n or text[hi] not in post_block):
+                mapped = text[lo:hi].translate(_YEAR_TRANS)
+                if mapped.isdigit() and 1900 <= int(mapped) <= 2099:
+                    hits += 1
 
-    hits += len(_RE_CONFUSABLE_DATE_DAY.findall(text))
+    if has_adj:
+        hits += len(_RE_CONFUSABLE_DATE_DAY.findall(text))
 
-    for m in _RE_CURRENCY_VALUE.finditer(text):
-        val = m.group(1)
-        if re.search(r"\d[:;]\d", val):
-            hits += 1
-        elif any(c.isdigit() for c in val) and re.search(r"[IlLoOStTB]", val):
-            hits += 1
+    if "$" in text:
+        for m in _RE_CURRENCY_VALUE.finditer(text):
+            val = m.group(1)
+            if _RE_COLON_DIGIT.search(val):
+                hits += 1
+            elif any(c.isdigit() for c in val) and _RE_CURRENCY_CONFUSABLE_ALPHA.search(val):
+                hits += 1
 
-    hits += len(_RE_CONFUSABLE_ART.findall(text))
-    hits += len(_RE_INTERNAL_DIGIT_WORD.findall(text))
+    if "Art" in text:
+        hits += len(_RE_CONFUSABLE_ART.findall(text))
+
+    if _RE_INTERNAL_DIGIT_TRIGGER.search(text):
+        hits += len(_RE_INTERNAL_DIGIT_WORD.findall(text))
     return hits
 
 
@@ -250,15 +309,15 @@ def _is_tabular_numeric_line(line: str) -> bool:
 def _count_noisy_lines(lines: list[str]) -> int:
     count = 0
     for line in lines:
-        if _is_tabular_numeric_line(line):
-            continue
-        if _is_noisy_ocr_line(line):
+        if _is_noisy_ocr_line(line) and not _is_tabular_numeric_line(line):
             count += 1
     return count
 
 
 def _count_malformed_article_labels(text: str) -> tuple[int, int]:
     malformed = len(RE_BAD_ART_HEAD.findall(text)) + len(_RE_MISSPELLED_ART.findall(text))
+    if malformed == 0:
+        return 0, 0
     valid = len(RE_BASE_ART.findall(text))
     return malformed, valid + malformed
 
@@ -295,13 +354,13 @@ def score_text_quality(text: str | None) -> dict:
     penalties: list[tuple[float, str]] = []
     total_penalty = 0.0
 
-    mixed_case = _count_mixed_case_words(nfc)
+    mixed_case = sum(1 for w in alpha_words if _is_mixed_case_ocr_word(w))
     mixed_penalty = min(25.0, 300.0 * mixed_case / max(word_count, 40))
     total_penalty += mixed_penalty
     if mixed_case >= 2 or mixed_penalty >= 3.0:
         penalties.append((mixed_penalty, "mixed_case"))
 
-    broken_glyphs = len(_RE_BROKEN_GLYPHS.findall(nfc))
+    broken_glyphs = _count_broken_glyphs(nfc)
     glyph_penalty = min(25.0, 500.0 * broken_glyphs / max(word_count, 40))
     total_penalty += glyph_penalty
     if broken_glyphs >= 2 or (broken_glyphs >= 1 and glyph_penalty >= 2.0):
@@ -324,7 +383,9 @@ def score_text_quality(text: str | None) -> dict:
         penalties.append((art_penalty, "malformed_article_label"))
 
     if alpha_count >= 80:
-        anchor_hits = sum(1 for w in alpha_words if _strip_accents_lower(w) in _PT_ANCHORS)
+        anchor_hits = sum(
+            1 for w in alpha_words if w.translate(_LATIN1_STRIP_ACCENTS_LOWER) in _PT_ANCHORS
+        )
         anchor_share = anchor_hits / alpha_count
         anchor_penalty = min(8.0, 80.0 * max(0.0, 0.15 - anchor_share))
         total_penalty += anchor_penalty
