@@ -6,11 +6,11 @@ Adapts the approach of [`dg996/dvns-law`](https://github.com/dg996/dvns-law) and
 
 ## From PDFs to auditable findings
 
-![Six stages from SAPL PDFs and metadata to public findings, with a dashed path for direct metadata rules and Lean 4 kernel checks across all categories on verified runs.](docs/pipeline-infographic.png)
+![Seven stages from SAPL through PDF, text, parsing, rules, and the Lean 4 kernel to the public dashboard. SAPL metadata takes a dashed path directly to the rules. Lean 4 kernel checks span all categories on verified runs.](docs/pipeline-infographic.png)
 
 [Editable SVG](docs/pipeline-infographic.svg)
 
-The dashed line marks one direct path: catalog metadata checks that do not require PDF text extraction. On verified runs (`task analyze` or `python3 -m scripts.run_mcr --verify-lean`), the Lean 4 kernel (`decide +kernel`) checks propositions across all categories (decoding the quoted excerpt when applicable, and checking the rule over analyzer-extracted values in the remaining cases) and promotes rows to `kernel_verified` after `lake build` succeeds on the exact generated modules.
+The dashed path takes SAPL catalog metadata directly to the rules without PDF text extraction. On verified runs (`task analyze` or `python3 -m scripts.run_mcr --verify-lean`), the Lean 4 kernel (`decide +kernel`) checks propositions across all categories (decoding the quoted excerpt when applicable, and checking the rule over analyzer-extracted values in the remaining cases) and promotes rows to `kernel_verified` after `lake build` succeeds on the exact generated modules.
 
 Real example from the cached text snapshot of LO 2157/1989 ([SAPL record 12952](https://sapl.marechalcandidorondon.pr.leg.br/norma/12952), line 145): the extracted quote `31 de novembro de 1989` feeds a `DataExtraidaConfere` proposition where Lean checks both that the cached quote decodes to `(31, 11, 1989)` (`decodificarDataExtenso`) and that November has no day 31 (`dataValida 31 11 1989 = false`). Neither check authenticates the official PDF, OCR output, or SAPL metadata; confirming those still requires inspecting the source. See [Source evidence and proof scope](#source-evidence-and-proof-scope).
 

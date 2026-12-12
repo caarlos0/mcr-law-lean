@@ -1,40 +1,108 @@
 <svg xmlns="http://www.w3.org/2000/svg"
-     viewBox="0 0 960 302"
+     viewBox="0 0 960 356"
      width="960"
-     height="302"
+     height="356"
      role="img"
      aria-labelledby="pipeline-desktop-title pipeline-desktop-desc"
      data-figure="pipeline-infographic">
-  <title id="pipeline-desktop-title">Pipeline em seis etapas do SAPL ao painel público</title>
-  <desc id="pipeline-desktop-desc">Fluxo em seis etapas: 01 SAPL (PDFs e metadados da Câmara Municipal), 02 Extração de texto (texto do PDF ou OCR quando necessário), 03 Parser estrutural (artigos, referências e datas), 04 Regras e evidências (checagens objetivas com trechos e hashes), 05 Kernel do Lean 4 (provas em todas as categorias) e 06 Painel público (achados, fontes e status da prova). Uma linha tracejada leva metadados do SAPL direto às regras. Nas execuções verificadas, o kernel do Lean 4 (decide +kernel) checa proposições em todas as categorias, decodificando o trecho citado quando aplicável e checando a regra sobre valores extraídos pelo analisador nos demais casos, sem certificar a fidelidade do PDF, do OCR ou dos metadados do SAPL.</desc>
+  <title id="pipeline-desktop-title">Pipeline em sete etapas do SAPL ao painel público</title>
+  <desc id="pipeline-desktop-desc">Fluxo em sete etapas: SAPL, PDF, Texto, Parser, Regras, Lean 4 e Painel. Os metadados do SAPL seguem por um caminho tracejado até Regras, sem passar pelo PDF. Nas execuções verificadas, o kernel do Lean 4 (decide +kernel) checa proposições em todas as categorias, decodificando o trecho citado quando aplicável e checando a regra sobre valores extraídos pelo analisador nos demais casos, sem certificar a fidelidade do PDF, do OCR ou dos metadados do SAPL.</desc>
   <style>
     .pl-bg {
       fill: #FCF9F3;
     }
+    .pl-frame {
+      fill: none;
+      stroke: #D8CABA;
+      stroke-width: 1;
+    }
+    .pl-divider {
+      fill: none;
+      stroke: #D8CABA;
+      stroke-width: 1;
+    }
+    .pl-kicker {
+      fill: #60554A;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.1em;
+    }
+    .pl-headline {
+      fill: #24211C;
+      font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+      font-size: 16px;
+      font-weight: 650;
+    }
+    .pl-legend-text {
+      fill: #51483D;
+      font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+      font-size: 12px;
+      font-weight: 500;
+    }
     .pl-card {
       fill: #FFFCF6;
       stroke: #816E5E;
-      stroke-width: 1.5;
+      stroke-width: 1.25;
+    }
+    .pl-card-kernel {
+      fill: #F1D9CE;
+      stroke: #853F2E;
+      stroke-width: 1.75;
+    }
+    .pl-card-meta {
+      fill: #F1E8DA;
+      stroke-dasharray: 5 3;
     }
     .pl-chip {
       fill: #F1D9CE;
     }
     .pl-chip-num {
       fill: #853F2E;
-      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
-      font-size: 14px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      font-size: 13px;
       font-weight: 600;
+    }
+    .pl-tag {
+      fill: #60554A;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      font-size: 10.5px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+    }
+    .pl-tag-kernel {
+      fill: #853F2E;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .pl-kernel-rule {
+      fill: none;
+      stroke: #853F2E;
+      stroke-width: 1;
     }
     .pl-title {
       fill: #24211C;
-      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
-      font-size: 18px;
-      font-weight: 600;
+      font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+      font-size: 20px;
+      font-weight: 650;
     }
     .pl-detail {
       fill: #51483D;
-      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
-      font-size: 16px;
+      font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+      font-size: 13.5px;
+      font-weight: 400;
+    }
+    .pl-meta-title {
+      fill: #24211C;
+      font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+      font-size: 18px;
+      font-weight: 650;
+    }
+    .pl-meta-detail {
+      fill: #51483D;
+      font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+      font-size: 13px;
       font-weight: 400;
     }
     .pl-edge {
@@ -50,95 +118,117 @@
     .pl-arrow {
       fill: #853F2E;
     }
-    .pl-bypass-label {
-      fill: #853F2E;
-      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
-      font-size: 13px;
-      font-weight: 600;
-    }
   </style>
   <defs>
-    <marker id="pl-desktop-arrow" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+    <marker id="pl-desktop-arrow" viewBox="0 0 8 8" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse">
       <path class="pl-arrow" d="M0 0 L8 4 L0 8 Z" />
     </marker>
   </defs>
 
   <g data-layer="background">
-    <rect class="pl-bg" x="0" y="0" width="960" height="302" />
+    <rect class="pl-bg" x="0" y="0" width="960" height="356" />
+    <rect class="pl-frame" x="8" y="8" width="944" height="340" rx="12" />
+    <line class="pl-divider" x1="24" y1="68" x2="936" y2="68" />
+    <line class="pl-edge" x1="704" y1="42" x2="726" y2="42" />
+    <line class="pl-edge pl-edge-bypass" x1="806" y1="42" x2="828" y2="42" />
   </g>
 
   <g data-layer="connectors">
-    <path class="pl-edge" d="M304 72 H339" marker-end="url(#pl-desktop-arrow)" />
-    <path class="pl-edge" d="M616 72 H651" marker-end="url(#pl-desktop-arrow)" />
-    <path class="pl-edge" d="M792 112 V185" marker-end="url(#pl-desktop-arrow)" />
-    <path class="pl-edge" d="M656 230 H621" marker-end="url(#pl-desktop-arrow)" />
-    <path class="pl-edge" d="M344 230 H309" marker-end="url(#pl-desktop-arrow)" />
-    <path class="pl-edge pl-edge-bypass" d="M168 112 V146 H782 V185" marker-end="url(#pl-desktop-arrow)" />
+    <path class="pl-edge" data-from="sapl" data-to="pdf" d="M232 132 H258" marker-end="url(#pl-desktop-arrow)" />
+    <path class="pl-edge" data-from="pdf" data-to="texto" d="M466 132 H492" marker-end="url(#pl-desktop-arrow)" />
+    <path class="pl-edge" data-from="texto" data-to="parser" d="M700 132 H726" marker-end="url(#pl-desktop-arrow)" />
+    <path class="pl-edge" data-from="parser" data-to="regras" d="M832 178 V214" marker-end="url(#pl-desktop-arrow)" />
+    <path class="pl-edge" data-from="regras" data-to="lean" d="M730 264 H704" marker-end="url(#pl-desktop-arrow)" />
+    <path class="pl-edge" data-from="lean" data-to="painel" d="M496 264 H470" marker-end="url(#pl-desktop-arrow)" />
+    <path class="pl-edge pl-edge-bypass" data-from="sapl" data-to="metadados" d="M130 178 V214" marker-end="url(#pl-desktop-arrow)" />
+    <path class="pl-edge pl-edge-bypass" data-from="metadados" data-to="regras" d="M130 310 V332 H832 V314" marker-end="url(#pl-desktop-arrow)" />
   </g>
 
   <g data-layer="nodes">
-    <rect class="pl-card" x="32" y="32" width="272" height="80" rx="12" />
-    <rect class="pl-chip" x="48" y="42" width="28" height="22" rx="6" />
+    <rect class="pl-card" data-stage="sapl" x="28" y="86" width="204" height="92" rx="10" />
+    <rect class="pl-chip" x="42" y="98" width="28" height="20" rx="5" />
 
-    <rect class="pl-card" x="344" y="32" width="272" height="80" rx="12" />
-    <rect class="pl-chip" x="360" y="42" width="28" height="22" rx="6" />
+    <rect class="pl-card" data-stage="pdf" x="262" y="86" width="204" height="92" rx="10" />
+    <rect class="pl-chip" x="276" y="98" width="28" height="20" rx="5" />
 
-    <rect class="pl-card" x="656" y="32" width="272" height="80" rx="12" />
-    <rect class="pl-chip" x="672" y="42" width="28" height="22" rx="6" />
+    <rect class="pl-card" data-stage="texto" x="496" y="86" width="204" height="92" rx="10" />
+    <rect class="pl-chip" x="510" y="98" width="28" height="20" rx="5" />
 
-    <rect class="pl-card" x="656" y="190" width="272" height="80" rx="12" />
-    <rect class="pl-chip" x="672" y="200" width="28" height="22" rx="6" />
+    <rect class="pl-card" data-stage="parser" x="730" y="86" width="204" height="92" rx="10" />
+    <rect class="pl-chip" x="744" y="98" width="28" height="20" rx="5" />
 
-    <rect class="pl-card" x="344" y="190" width="272" height="80" rx="12" />
-    <rect class="pl-chip" x="360" y="200" width="28" height="22" rx="6" />
+    <rect class="pl-card" data-stage="regras" x="730" y="218" width="204" height="92" rx="10" />
+    <rect class="pl-chip" x="744" y="230" width="28" height="20" rx="5" />
 
-    <rect class="pl-card" x="32" y="190" width="272" height="80" rx="12" />
-    <rect class="pl-chip" x="48" y="200" width="28" height="22" rx="6" />
+    <rect class="pl-card pl-card-kernel" data-stage="lean" x="496" y="218" width="204" height="92" rx="10" />
+    <rect class="pl-chip" x="510" y="230" width="28" height="20" rx="5" />
+    <line class="pl-kernel-rule" x1="546" y1="240" x2="584" y2="240" />
+
+    <rect class="pl-card" data-stage="painel" x="262" y="218" width="204" height="92" rx="10" />
+    <rect class="pl-chip" x="276" y="230" width="28" height="20" rx="5" />
+
+    <rect class="pl-card pl-card-meta" data-node="metadados" x="28" y="218" width="204" height="92" rx="10" />
   </g>
 
   <g data-layer="labels">
-    <text class="pl-chip-num" x="62" y="58" text-anchor="middle">01</text>
-    <text class="pl-title" x="84" y="58">SAPL</text>
-    <text class="pl-detail" x="48" y="81">
-      <tspan x="48" y="81">PDFs e metadados</tspan>
-      <tspan x="48" y="100">da Câmara Municipal</tspan>
-    </text>
+    <text class="pl-kicker" x="28" y="30">FLUXO DE AUDITORIA</text>
+    <text class="pl-headline" x="28" y="52">Do catálogo municipal à checagem formal em Lean 4</text>
+    <text class="pl-legend-text" x="734" y="46">Via PDF</text>
+    <text class="pl-legend-text" x="836" y="46">Via metadados</text>
 
-    <text class="pl-chip-num" x="374" y="58" text-anchor="middle">02</text>
-    <text class="pl-title" x="396" y="58">Extração de texto</text>
-    <text class="pl-detail" x="360" y="81">
-      <tspan x="360" y="81">Texto do PDF ou OCR</tspan>
-      <tspan x="360" y="100">quando necessário</tspan>
-    </text>
+    <g data-stage="sapl">
+      <text class="pl-chip-num" x="56" y="112" text-anchor="middle">01</text>
+      <text class="pl-tag" x="218" y="112" text-anchor="end">FONTE</text>
+      <text class="pl-title" x="42" y="142">SAPL</text>
+      <text class="pl-detail" x="42" y="164">API / catálogo</text>
+    </g>
 
-    <text class="pl-chip-num" x="686" y="58" text-anchor="middle">03</text>
-    <text class="pl-title" x="708" y="58">Parser estrutural</text>
-    <text class="pl-detail" x="672" y="81">
-      <tspan x="672" y="81">Artigos, referências</tspan>
-      <tspan x="672" y="100">e datas</tspan>
-    </text>
+    <g data-stage="pdf">
+      <text class="pl-chip-num" x="290" y="112" text-anchor="middle">02</text>
+      <text class="pl-tag" x="452" y="112" text-anchor="end">DOCUMENTO</text>
+      <text class="pl-title" x="276" y="142">PDF</text>
+      <text class="pl-detail" x="276" y="164">Arquivo oficial</text>
+    </g>
 
-    <text class="pl-chip-num" x="686" y="216" text-anchor="middle">04</text>
-    <text class="pl-title" x="708" y="216">Regras e evidências</text>
-    <text class="pl-detail" x="672" y="239">
-      <tspan x="672" y="239">Checagens objetivas</tspan>
-      <tspan x="672" y="258">com trechos e hashes</tspan>
-    </text>
+    <g data-stage="texto">
+      <text class="pl-chip-num" x="524" y="112" text-anchor="middle">03</text>
+      <text class="pl-tag" x="686" y="112" text-anchor="end">EXTRAÇÃO</text>
+      <text class="pl-title" x="510" y="142">Texto</text>
+      <text class="pl-detail" x="510" y="164">UTF-8 / OCR</text>
+    </g>
 
-    <text class="pl-chip-num" x="374" y="216" text-anchor="middle">05</text>
-    <text class="pl-title" x="396" y="216">Kernel do Lean 4</text>
-    <text class="pl-detail" x="360" y="239">
-      <tspan x="360" y="239">Provas em todas</tspan>
-      <tspan x="360" y="258">as categorias</tspan>
-    </text>
+    <g data-stage="parser">
+      <text class="pl-chip-num" x="758" y="112" text-anchor="middle">04</text>
+      <text class="pl-tag" x="920" y="112" text-anchor="end">ESTRUTURA</text>
+      <text class="pl-title" x="744" y="142">Parser</text>
+      <text class="pl-detail" x="744" y="164">Artigos / refs.</text>
+    </g>
 
-    <text class="pl-chip-num" x="62" y="216" text-anchor="middle">06</text>
-    <text class="pl-title" x="84" y="216">Painel público</text>
-    <text class="pl-detail" x="48" y="239">
-      <tspan x="48" y="239">Achados, fontes</tspan>
-      <tspan x="48" y="258">e status da prova</tspan>
-    </text>
+    <g data-stage="regras">
+      <text class="pl-chip-num" x="758" y="244" text-anchor="middle">05</text>
+      <text class="pl-tag" x="920" y="244" text-anchor="end">AUDITORIA</text>
+      <text class="pl-title" x="744" y="274">Regras</text>
+      <text class="pl-detail" x="744" y="296">Trechos + hash</text>
+    </g>
 
-    <text class="pl-bypass-label" x="182" y="138">Metadados direto às regras</text>
+    <g data-stage="lean">
+      <text class="pl-chip-num" x="524" y="244" text-anchor="middle">06</text>
+      <text class="pl-tag-kernel" x="686" y="244" text-anchor="end">decide +kernel</text>
+      <text class="pl-title" x="510" y="274">Lean 4</text>
+      <text class="pl-detail" x="510" y="296">Kernel</text>
+    </g>
+
+    <g data-stage="painel">
+      <text class="pl-chip-num" x="290" y="244" text-anchor="middle">07</text>
+      <text class="pl-tag" x="452" y="244" text-anchor="end">PUBLICAÇÃO</text>
+      <text class="pl-title" x="276" y="274">Painel</text>
+      <text class="pl-detail" x="276" y="296">Site estático</text>
+    </g>
+
+    <g data-node="metadados">
+      <text class="pl-tag" x="42" y="244">VIA DIRETA</text>
+      <text class="pl-meta-title" x="42" y="274">Metadados</text>
+      <text class="pl-meta-detail" x="42" y="296">JSON / catálogo</text>
+    </g>
   </g>
 </svg>

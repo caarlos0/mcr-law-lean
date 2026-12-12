@@ -480,13 +480,14 @@ def _extract_theme_bg_colors(styles_css: str) -> tuple[str, str]:
     return light_bg.group(1), dark_bg.group(1)
 
 
-PIPELINE_STAGES: tuple[tuple[str, str, str, str], ...] = (
-    ("01", "SAPL", "PDFs e metadados", "da Câmara Municipal"),
-    ("02", "Extração de texto", "Texto do PDF ou OCR", "quando necessário"),
-    ("03", "Parser estrutural", "Artigos, referências", "e datas"),
-    ("04", "Regras e evidências", "Checagens objetivas", "com trechos e hashes"),
-    ("05", "Kernel do Lean 4", "Provas em todas", "as categorias"),
-    ("06", "Painel público", "Achados, fontes", "e status da prova"),
+PIPELINE_STAGES: tuple[tuple[str, str, str, str, str], ...] = (
+    ("01", "sapl", "SAPL", "API / catálogo", "FONTE"),
+    ("02", "pdf", "PDF", "Arquivo oficial", "DOCUMENTO"),
+    ("03", "texto", "Texto", "UTF-8 / OCR", "EXTRAÇÃO"),
+    ("04", "parser", "Parser", "Artigos / refs.", "ESTRUTURA"),
+    ("05", "regras", "Regras", "Trechos + hash", "AUDITORIA"),
+    ("06", "lean", "Lean 4", "Kernel", "decide +kernel"),
+    ("07", "painel", "Painel", "Site estático", "PUBLICAÇÃO"),
 )
 
 
@@ -504,51 +505,75 @@ def _load_pipeline_desktop_svg() -> str:
 
 
 def _render_pipeline_mobile_svg() -> str:
-    ys = (16, 144, 272, 400, 528, 656)
-    x = 34
+    x = 144
     nodes: list[str] = []
-    labels: list[str] = []
-    for (num, title, line1, line2), y in zip(PIPELINE_STAGES, ys):
-        nodes.append(
-            f'    <rect class="pl-card" x="{x}" y="{y}" width="292" height="80" rx="12" />\n'
-            f'    <rect class="pl-chip" x="{x + 16}" y="{y + 10}" width="28" height="22" rx="6" />'
-        )
+    labels: list[str] = [
+        '    <text class="pl-kicker" x="16" y="28">FLUXO DE AUDITORIA</text>',
+        '    <text class="pl-headline" x="16" y="48">Do SAPL ao painel em Lean 4</text>',
+    ]
+    for i, (num, key, title, artifact, tag) in enumerate(PIPELINE_STAGES):
+        y = 74 + 94 * i
+        card_class = "pl-card pl-card-kernel" if key == "lean" else "pl-card"
+        tag_class = "pl-tag-kernel" if key == "lean" else "pl-tag"
+        node_lines = [
+            f'    <rect class="{card_class}" data-stage="{html_escape(key)}" x="{x}" y="{y}" width="200" height="72" rx="10" />',
+            f'    <rect class="pl-chip" x="{x + 12}" y="{y + 7}" width="28" height="19" rx="5" />',
+        ]
+        if key == "lean":
+            node_lines.append(
+                f'    <line class="pl-kernel-rule" x1="190" y1="{y + 16}" x2="226" y2="{y + 16}" />'
+            )
+        nodes.append("\n".join(node_lines))
         labels.append(
-            f'    <text class="pl-chip-num" x="{x + 30}" y="{y + 26}" text-anchor="middle">{html_escape(num)}</text>\n'
-            f'    <text class="pl-title" x="{x + 52}" y="{y + 26}">{html_escape(title)}</text>\n'
-            f'    <text class="pl-detail" x="{x + 16}" y="{y + 49}">\n'
-            f'      <tspan x="{x + 16}" y="{y + 49}">{html_escape(line1)}</tspan>\n'
-            f'      <tspan x="{x + 16}" y="{y + 68}">{html_escape(line2)}</tspan>\n'
-            f"    </text>"
+            f'    <g data-stage="{html_escape(key)}">\n'
+            f'      <text class="pl-chip-num" x="{x + 26}" y="{y + 21}" text-anchor="middle">{html_escape(num)}</text>\n'
+            f'      <text class="{tag_class}" x="{x + 188}" y="{y + 21}" text-anchor="end">{html_escape(tag)}</text>\n'
+            f'      <text class="pl-title" x="{x + 12}" y="{y + 44}">{html_escape(title)}</text>\n'
+            f'      <text class="pl-detail" x="{x + 12}" y="{y + 63}">{html_escape(artifact)}</text>\n'
+            "    </g>"
         )
+    nodes.append(
+        '    <rect class="pl-card pl-card-meta" data-node="metadados" x="12" y="286" width="116" height="68" rx="10" />'
+    )
+    labels.append(
+        '    <g data-node="metadados">\n'
+        '      <text class="pl-tag" x="22" y="305">VIA DIRETA</text>\n'
+        '      <text class="pl-meta-title" x="22" y="325">Metadados</text>\n'
+        '      <text class="pl-meta-detail" x="22" y="343">JSON / catálogo</text>\n'
+        "    </g>"
+    )
     nodes_svg = "\n".join(nodes)
     labels_svg = "\n".join(labels)
     return (
         '<svg xmlns="http://www.w3.org/2000/svg"\n'
         '     class="home-pipeline-svg home-pipeline-svg-mobile"\n'
-        '     viewBox="0 0 360 764"\n'
+        '     viewBox="0 0 360 742"\n'
         '     width="360"\n'
-        '     height="764"\n'
+        '     height="742"\n'
         '     role="img"\n'
         '     aria-labelledby="pipeline-mobile-title pipeline-mobile-desc"\n'
         '     data-figure="pipeline-infographic-mobile">\n'
-        '  <title id="pipeline-mobile-title">Pipeline em seis etapas do SAPL ao painel público</title>\n'
-        '  <desc id="pipeline-mobile-desc">Fluxo vertical em seis etapas: 01 SAPL (PDFs e metadados da Câmara Municipal), 02 Extração de texto (texto do PDF ou OCR quando necessário), 03 Parser estrutural (artigos, referências e datas), 04 Regras e evidências (checagens objetivas com trechos e hashes), 05 Kernel do Lean 4 (provas em todas as categorias) e 06 Painel público (achados, fontes e status da prova). Uma linha tracejada à esquerda leva metadados do SAPL direto às regras. Nas execuções verificadas, o kernel do Lean 4 (decide +kernel) checa proposições em todas as categorias, decodificando o trecho citado quando aplicável e checando a regra sobre valores extraídos pelo analisador nos demais casos, sem certificar a fidelidade do PDF, do OCR ou dos metadados do SAPL.</desc>\n'
+        '  <title id="pipeline-mobile-title">Pipeline em sete etapas do SAPL ao painel público</title>\n'
+        '  <desc id="pipeline-mobile-desc">Fluxo em sete etapas: SAPL, PDF, Texto, Parser, Regras, Lean 4 e Painel. Os metadados do SAPL seguem por um caminho tracejado até Regras, sem passar pelo PDF. Nas execuções verificadas, o kernel do Lean 4 (decide +kernel) checa proposições em todas as categorias, decodificando o trecho citado quando aplicável e checando a regra sobre valores extraídos pelo analisador nos demais casos, sem certificar a fidelidade do PDF, do OCR ou dos metadados do SAPL.</desc>\n'
         "  <defs>\n"
-        '    <marker id="pl-mobile-arrow" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse">\n'
+        '    <marker id="pl-mobile-arrow" viewBox="0 0 8 8" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse">\n'
         '      <path class="pl-arrow" d="M0 0 L8 4 L0 8 Z" />\n'
         "    </marker>\n"
         "  </defs>\n"
         '  <g data-layer="background">\n'
-        '    <rect class="pl-bg" x="0" y="0" width="360" height="764" />\n'
+        '    <rect class="pl-bg" x="0" y="0" width="360" height="742" />\n'
+        '    <rect class="pl-frame" x="6" y="8" width="348" height="726" rx="12" />\n'
+        '    <line class="pl-divider" x1="16" y1="60" x2="344" y2="60" />\n'
         "  </g>\n"
         '  <g data-layer="connectors">\n'
-        '    <path class="pl-edge" d="M180 96 V139" marker-end="url(#pl-mobile-arrow)" />\n'
-        '    <path class="pl-edge" d="M180 224 V267" marker-end="url(#pl-mobile-arrow)" />\n'
-        '    <path class="pl-edge" d="M180 352 V395" marker-end="url(#pl-mobile-arrow)" />\n'
-        '    <path class="pl-edge" d="M180 480 V523" marker-end="url(#pl-mobile-arrow)" />\n'
-        '    <path class="pl-edge" d="M180 608 V651" marker-end="url(#pl-mobile-arrow)" />\n'
-        '    <path class="pl-edge pl-edge-bypass" d="M34 56 H14 V440 H29" marker-end="url(#pl-mobile-arrow)" />\n'
+        '    <path class="pl-edge" data-from="sapl" data-to="pdf" d="M244 146 V164" marker-end="url(#pl-mobile-arrow)" />\n'
+        '    <path class="pl-edge" data-from="pdf" data-to="texto" d="M244 240 V258" marker-end="url(#pl-mobile-arrow)" />\n'
+        '    <path class="pl-edge" data-from="texto" data-to="parser" d="M244 334 V352" marker-end="url(#pl-mobile-arrow)" />\n'
+        '    <path class="pl-edge" data-from="parser" data-to="regras" d="M244 428 V446" marker-end="url(#pl-mobile-arrow)" />\n'
+        '    <path class="pl-edge" data-from="regras" data-to="lean" d="M244 522 V540" marker-end="url(#pl-mobile-arrow)" />\n'
+        '    <path class="pl-edge" data-from="lean" data-to="painel" d="M244 616 V634" marker-end="url(#pl-mobile-arrow)" />\n'
+        '    <path class="pl-edge pl-edge-bypass" data-from="sapl" data-to="metadados" d="M144 110 H70 V282" marker-end="url(#pl-mobile-arrow)" />\n'
+        '    <path class="pl-edge pl-edge-bypass" data-from="metadados" data-to="regras" d="M70 354 V486 H140" marker-end="url(#pl-mobile-arrow)" />\n'
         "  </g>\n"
         '  <g data-layer="nodes">\n'
         f"{nodes_svg}\n"
