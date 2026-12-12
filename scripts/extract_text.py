@@ -296,26 +296,71 @@ def count_broken_glyphs(text: str) -> int:
     return sum(1 for _ in RE_BROKEN_GLYPH.finditer(text))
 
 
+_NOISY_SYMBOLS = "|=[]{}<>~^`\\/*+@#$%&"
+_DELETE_NOISY_SYMBOLS = str.maketrans("", "", _NOISY_SYMBOLS)
+_RE_ALPHA_4 = re.compile(r"[A-Za-zÀ-ÿ]{4,}")
+_RE_NON_ALNUM_LOCAL = re.compile(r"[^A-Za-zÀ-ÿ0-9]")
+_LATIN1_DELETE_ALNUM = str.maketrans("", "", "".join(chr(i) for i in range(256) if chr(i).isalnum()))
+_LATIN1_DELETE_DIGIT = str.maketrans("", "", "".join(chr(i) for i in range(256) if chr(i).isdigit()))
+_LATIN1_STRIP_NON_ALNUM_LOCAL = str.maketrans(
+    "", "", "".join(chr(i) for i in range(256) if _RE_NON_ALNUM_LOCAL.match(chr(i)))
+)
+
+
 def _is_noisy_ocr_line(line: str) -> bool:
     s = line.strip()
     if not s or RE_KEEP_PREFIX.match(s):
         return False
+    n_s = len(s)
+    is_latin1 = max(s) <= "\xff"
+    if n_s <= 12 and not _RE_ALPHA_4.search(s):
+        digits = (
+            n_s - len(s.translate(_LATIN1_DELETE_DIGIT))
+            if is_latin1
+            else sum(c.isdigit() for c in s)
+        )
+        if digits < 2:
+            return True
+    symbols = n_s - len(s.translate(_DELETE_NOISY_SYMBOLS))
+    if symbols >= 2 and (symbols / n_s >= 0.08 or n_s < 35):
+        return True
+    if n_s >= 6:
+        alnum = (
+            n_s - len(s.translate(_LATIN1_DELETE_ALNUM))
+            if is_latin1
+            else sum(c.isalnum() for c in s)
+        )
+        if alnum / n_s < 0.5:
+            return True
     tokens = s.split()
-    alnum = sum(c.isalnum() for c in s)
-    digits = sum(c.isdigit() for c in s)
-    if len(s) <= 12 and not re.search(r"[A-Za-zÀ-ÿ]{4,}", s) and digits < 2:
+    n_tokens = len(tokens)
+    if n_tokens < 3:
+        return False
+    short = 0
+    long_words = 0
+    if is_latin1:
+        for t in tokens:
+            wt = t.translate(_LATIN1_STRIP_NON_ALNUM_LOCAL)
+            n = len(wt)
+            if n <= 2:
+                short += 1
+            elif n >= 4 and wt.isalpha():
+                long_words += 1
+                if long_words >= 2:
+                    return False
+    else:
+        for t in tokens:
+            wt = _RE_NON_ALNUM_LOCAL.sub("", t)
+            n = len(wt)
+            if n <= 2:
+                short += 1
+            elif n >= 4 and wt.isalpha():
+                long_words += 1
+                if long_words >= 2:
+                    return False
+    if short / n_tokens >= 0.65 and long_words == 0:
         return True
-    symbols = sum(1 for c in s if c in "|=[]{}<>~^`\\/*+@#$%&")
-    if symbols >= 2 and (symbols / max(len(s), 1) >= 0.08 or len(s) < 35):
-        return True
-    if len(s) >= 6 and alnum / len(s) < 0.5:
-        return True
-    word_tokens = [re.sub(r"[^A-Za-zÀ-ÿ0-9]", "", t) for t in tokens]
-    short = sum(1 for t in word_tokens if len(t) <= 2)
-    long_words = sum(1 for t in word_tokens if len(t) >= 4 and t.isalpha())
-    if len(tokens) >= 3 and short / len(tokens) >= 0.65 and long_words == 0:
-        return True
-    if len(tokens) >= 4 and short / len(tokens) >= 0.72 and long_words <= 1:
+    if n_tokens >= 4 and short / n_tokens >= 0.72 and long_words <= 1:
         return True
     return False
 

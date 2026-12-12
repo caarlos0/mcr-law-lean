@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unicodedata
 import unittest
 import warnings
@@ -16145,6 +16146,328 @@ for (const badValue of [undefined, null, "broken", {{ rows: "not-an-array" }}]) 
             )
             res = subprocess.run([node, str(probe)], capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, res.stderr or res.stdout)
+
+
+class TestSiteGenerationCache(unittest.TestCase):
+    def _write_fixture(
+        self,
+        root: Path,
+        *,
+        catalog: list[dict] | None = None,
+        texts: dict[int, str] | None = None,
+        achados: list[dict] | None = None,
+    ) -> tuple[Path, Path]:
+        res_dir = root / "resultados"
+        res_dir.mkdir(parents=True, exist_ok=True)
+        achados_list = achados if achados is not None else []
+        (res_dir / "achados.json").write_text(
+            json.dumps(achados_list, ensure_ascii=False), encoding="utf-8"
+        )
+        (res_dir / "resumo.json").write_text(
+            json.dumps(
+                {
+                    "normas_no_catalogo": len(catalog or []),
+                    "normas_com_texto": len(texts or {}),
+                    "total_achados": len(achados_list),
+                    "por_categoria": {},
+                    "por_grau": {},
+                    "revogadas": {},
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        data_dir = root / "data" / "mcr"
+        txt_dir = data_dir / "txt"
+        txt_dir.mkdir(parents=True, exist_ok=True)
+        if catalog is None:
+            catalog = [
+                {
+                    "source_id": 101,
+                    "tipo_sigla": "LO",
+                    "numero": "10",
+                    "ano": 2022,
+                    "data": "2022-03-10",
+                    "ementa": "Dispõe sobre orçamento municipal de saúde.",
+                    "urn": "urn:lex:br;pr;mcr:municipal:lei:2022-03-10;10",
+                    "url_norma": "https://example.test/norma/101",
+                    "url_pdf": "https://example.test/pdf/101.pdf",
+                },
+                {
+                    "source_id": 102,
+                    "tipo_sigla": "LO",
+                    "numero": "20",
+                    "ano": 2023,
+                    "data": "2023-05-15",
+                    "ementa": "Institui programa de educação ambiental.",
+                    "urn": "urn:lex:br;pr;mcr:municipal:lei:2023-05-15;20",
+                    "url_norma": "https://example.test/norma/102",
+                    "url_pdf": "https://example.test/pdf/102.pdf",
+                },
+            ]
+        if texts is None:
+            texts = {
+                101: "Art. 1º Fica aberto crédito suplementar para saúde municipal.\n",
+                102: "Art. 1º Fica instituído o programa de reciclagem escolar.\n",
+            }
+        (data_dir / "catalog.json").write_text(
+            json.dumps(catalog, ensure_ascii=False), encoding="utf-8"
+        )
+        for sid, content in texts.items():
+            (txt_dir / f"{sid}.txt").write_text(content, encoding="utf-8")
+        return res_dir, data_dir
+
+    def _snapshot_tree(self, docs_dir: Path) -> dict[str, bytes]:
+        return {
+            p.relative_to(docs_dir).as_posix(): p.read_bytes()
+            for p in sorted(docs_dir.rglob("*"))
+            if p.is_file()
+        }
+
+    def test_cold_vs_warm_byte_exact_and_cache_location(self) -> None:
+        import scripts.gen_site as gen_site_mod
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            res_dir, data_dir = self._write_fixture(root)
+            docs_nocache = root / "docs_nocache"
+            docs_cached = root / "docs_cached"
+
+            generate_site(res_dir, docs_nocache / "index.html", data_dir=data_dir, use_cache=False)
+            self.assertFalse((data_dir / gen_site_mod.CACHE_FILENAME).exists())
+
+            generate_site(res_dir, docs_cached / "index.html", data_dir=data_dir, use_cache=True)
+            cache_file = data_dir / gen_site_mod.CACHE_FILENAME
+            self.assertTrue(cache_file.exists())
+            self.assertFalse((docs_cached / gen_site_mod.CACHE_FILENAME).exists())
+
+            cold_snap = self._snapshot_tree(docs_cached)
+            self.assertEqual(cold_snap, self._snapshot_tree(docs_nocache))
+
+            # Push txt mtimes back >2s so warm run exercises stat-only fast path (no re-scoring).
+            old_ts = time.time() - 10
+            for txt_file in (data_dir / "txt").glob("*.txt"):
+                os.utime(txt_file, (old_ts, old_ts))
+            generate_site(res_dir, docs_cached / "index.html", data_dir=data_dir, use_cache=True)
+
+            with mock.patch.object(
+                gen_site_mod,
+                "score_text_quality",
+                side_effect=AssertionError("warm run should not re-score unchanged texts"),
+            ):
+                generate_site(res_dir, docs_cached / "index.html", data_dir=data_dir, use_cache=True)
+
+            self.assertEqual(cold_snap, self._snapshot_tree(docs_cached))
+
+            # Missing catalog must never create cache DB.
+            missing_data = root / "no_catalog"
+            generate_site(res_dir, root / "docs_missing" / "index.html", data_dir=missing_data)
+            self.assertFalse((missing_data / gen_site_mod.CACHE_FILENAME).exists())
+
+    def test_racy_same_second_same_length_txt_edit_invalidates(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            res_dir, data_dir = self._write_fixture(root)
+            docs_dir = root / "docs"
+            txt_path = data_dir / "txt" / "101.txt"
+            original = "Art. 1º Palavra alfa1234 para teste de cache.\n"
+            edited = "Art. 1º Palavra beta5678 para teste de cache.\n"
+            self.assertEqual(len(original.encode("utf-8")), len(edited.encode("utf-8")))
+            txt_path.write_text(original, encoding="utf-8")
+
+            generate_site(res_dir, docs_dir / "index.html", data_dir=data_dir)
+            st_before = txt_path.stat()
+            txt_path.write_text(edited, encoding="utf-8")
+            # Force identical mtime_ns within the current second to exercise the racy-clean guard.
+            os.utime(txt_path, ns=(st_before.st_atime_ns, st_before.st_mtime_ns))
+
+            generate_site(res_dir, docs_dir / "index.html", data_dir=data_dir)
+            year_txt = json.loads((docs_dir / "txt" / "2022.json").read_text(encoding="utf-8"))
+            self.assertEqual(year_txt["101"], edited)
+
+            # Search shards must contain beta5678 and no longer contain alfa1234.
+            all_tokens: dict[str, list[int]] = {}
+            for shard in (docs_dir / "search").glob("*.json"):
+                all_tokens.update(json.loads(shard.read_text(encoding="utf-8")))
+            self.assertIn("beta5678", all_tokens)
+            self.assertNotIn("alfa1234", all_tokens)
+
+    def test_deleting_txt_removes_orphan_year_json(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            res_dir, data_dir = self._write_fixture(root)
+            docs_dir = root / "docs"
+            generate_site(res_dir, docs_dir / "index.html", data_dir=data_dir)
+            self.assertTrue((docs_dir / "txt" / "2022.json").exists())
+            self.assertTrue((docs_dir / "txt" / "2023.json").exists())
+
+            (data_dir / "txt" / "101.txt").unlink()
+            generate_site(res_dir, docs_dir / "index.html", data_dir=data_dir)
+            self.assertFalse((docs_dir / "txt" / "2022.json").exists())
+            self.assertTrue((docs_dir / "txt" / "2023.json").exists())
+
+            laws = {row["id"]: row for row in json.loads((docs_dir / "laws.json").read_text(encoding="utf-8"))}
+            self.assertEqual(laws[101]["x"], 0)
+            self.assertEqual(laws[102]["x"], 1)
+
+    def test_catalog_metadata_and_year_move_invalidation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            res_dir, data_dir = self._write_fixture(root)
+            docs_dir = root / "docs"
+            generate_site(res_dir, docs_dir / "index.html", data_dir=data_dir)
+            self.assertTrue((docs_dir / "txt" / "2022.json").exists())
+
+            catalog = json.loads((data_dir / "catalog.json").read_text(encoding="utf-8"))
+            catalog[0]["ano"] = 2024
+            catalog[0]["numero"] = "999"
+            catalog[0]["ementa"] = "Altera tributação e imposto predial exclusivo999."
+            (data_dir / "catalog.json").write_text(
+                json.dumps(catalog, ensure_ascii=False), encoding="utf-8"
+            )
+
+            generate_site(res_dir, docs_dir / "index.html", data_dir=data_dir)
+            self.assertFalse((docs_dir / "txt" / "2022.json").exists())
+            self.assertTrue((docs_dir / "txt" / "2024.json").exists())
+            txt_2024 = json.loads((docs_dir / "txt" / "2024.json").read_text(encoding="utf-8"))
+            self.assertIn("101", txt_2024)
+
+            all_tokens: dict[str, list[int]] = {}
+            for shard in (docs_dir / "search").glob("*.json"):
+                all_tokens.update(json.loads(shard.read_text(encoding="utf-8")))
+            self.assertIn("exclusivo999", all_tokens)
+            self.assertIn("999", all_tokens)
+
+    def test_resultados_change_updates_laws_and_data_js_without_rescoring(self) -> None:
+        import scripts.gen_site as gen_site_mod
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            res_dir, data_dir = self._write_fixture(root)
+            docs_dir = root / "docs"
+            old_ts = time.time() - 10
+            for txt_file in (data_dir / "txt").glob("*.txt"):
+                os.utime(txt_file, (old_ts, old_ts))
+
+            generate_site(res_dir, docs_dir / "index.html", data_dir=data_dir)
+
+            achados = [
+                {
+                    "id": "MCR-1",
+                    "categoria": "data_impossivel",
+                    "grau": "certo",
+                    "norma_origem": "LO 10/2022",
+                    "urn_origem": "urn:lex:br;pr;mcr:municipal:lei:2022-03-10;10",
+                    "url_origem": "https://example.test/norma/101",
+                    "detalhe": "Data inválida.",
+                    "trecho": "31 de novembro",
+                    "teorema": "thm_1",
+                }
+            ]
+            (res_dir / "achados.json").write_text(
+                json.dumps(achados, ensure_ascii=False), encoding="utf-8"
+            )
+
+            with mock.patch.object(
+                gen_site_mod,
+                "score_text_quality",
+                side_effect=AssertionError("resultados change should not re-score texts"),
+            ):
+                count = generate_site(res_dir, docs_dir / "index.html", data_dir=data_dir)
+            self.assertEqual(count, 1)
+
+            laws = {row["id"]: row for row in json.loads((docs_dir / "laws.json").read_text(encoding="utf-8"))}
+            self.assertEqual(laws[101]["f"], 1)
+            self.assertEqual(laws[102]["f"], 0)
+            site = _load_generated_site(docs_dir / "index.html")
+            self.assertEqual(len(site["payload"]["rows"]), 1)
+
+    def test_code_sig_change_and_corrupt_sqlite_fallback(self) -> None:
+        import scripts.gen_site as gen_site_mod
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            res_dir, data_dir = self._write_fixture(root)
+            docs_dir = root / "docs"
+            old_ts = time.time() - 10
+            for txt_file in (data_dir / "txt").glob("*.txt"):
+                os.utime(txt_file, (old_ts, old_ts))
+
+            generate_site(res_dir, docs_dir / "index.html", data_dir=data_dir)
+            expected = self._snapshot_tree(docs_dir)
+
+            # Schema version bump forces full recompute.
+            calls = 0
+            orig_score = gen_site_mod.score_text_quality
+
+            def counting_score(text: str | None) -> dict:
+                nonlocal calls
+                calls += 1
+                return orig_score(text)
+
+            with (
+                mock.patch.object(gen_site_mod, "CACHE_SCHEMA_VERSION", gen_site_mod.CACHE_SCHEMA_VERSION + 1),
+                mock.patch.object(gen_site_mod, "score_text_quality", side_effect=counting_score),
+            ):
+                generate_site(res_dir, docs_dir / "index.html", data_dir=data_dir)
+            self.assertEqual(calls, 2)
+            self.assertEqual(self._snapshot_tree(docs_dir), expected)
+
+            # Corrupt SQLite file recovers cleanly without raising.
+            cache_file = data_dir / gen_site_mod.CACHE_FILENAME
+            cache_file.write_bytes(b"not a valid sqlite database header")
+            generate_site(res_dir, docs_dir / "index.html", data_dir=data_dir)
+            self.assertEqual(self._snapshot_tree(docs_dir), expected)
+
+    def test_manual_output_delete_or_edit_auto_heals(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            res_dir, data_dir = self._write_fixture(root)
+            docs_dir = root / "docs"
+            generate_site(res_dir, docs_dir / "index.html", data_dir=data_dir)
+            expected = self._snapshot_tree(docs_dir)
+
+            (docs_dir / "txt" / "2022.json").unlink()
+            (docs_dir / "search" / "00.json").write_text('{"corrupt":true}', encoding="utf-8")
+
+            generate_site(res_dir, docs_dir / "index.html", data_dir=data_dir)
+            self.assertEqual(self._snapshot_tree(docs_dir), expected)
+
+    def test_two_output_dirs_share_one_data_dir_cache(self) -> None:
+        import scripts.gen_site as gen_site_mod
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            res_dir, data_dir = self._write_fixture(root)
+            old_ts = time.time() - 10
+            for txt_file in (data_dir / "txt").glob("*.txt"):
+                os.utime(txt_file, (old_ts, old_ts))
+
+            docs_a = root / "docs_a"
+            docs_b = root / "docs_b"
+            generate_site(res_dir, docs_a / "index.html", data_dir=data_dir)
+
+            with mock.patch.object(
+                gen_site_mod,
+                "score_text_quality",
+                side_effect=AssertionError("second out_dir should reuse cached scores"),
+            ):
+                generate_site(res_dir, docs_b / "index.html", data_dir=data_dir)
+
+            self.assertEqual(self._snapshot_tree(docs_a), self._snapshot_tree(docs_b))
+
+    def test_cli_no_cache_flag_passes_use_cache_false(self) -> None:
+        import scripts.gen_site as gen_site_mod
+
+        with mock.patch.object(gen_site_mod, "generate_site", return_value=0) as mocked:
+            gen_site_mod.main(["--no-cache"])
+            self.assertEqual(mocked.call_count, 1)
+            self.assertIs(mocked.call_args.kwargs["use_cache"], False)
+
+        with mock.patch.object(gen_site_mod, "generate_site", return_value=0) as mocked:
+            gen_site_mod.main([])
+            self.assertEqual(mocked.call_count, 1)
+            self.assertIs(mocked.call_args.kwargs["use_cache"], True)
 
 
 if __name__ == "__main__":

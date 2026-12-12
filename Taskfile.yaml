@@ -50,7 +50,7 @@ tasks:
   site:
     desc: Generate the static dashboard bundle (docs/index.html + docs/assets/)
     cmds:
-      - uv run python -m scripts.gen_site
+      - uv run python -m scripts.gen_site {{.CLI_ARGS}}
 
   serve:
     desc: Generate the dashboard and serve docs/ locally for testing
