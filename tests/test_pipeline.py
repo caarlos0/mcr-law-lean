@@ -13165,7 +13165,7 @@ for (const [cat, slot] of Object.entries(EXPECTED)) {{
 const fallback = vm.runInContext('categoryColor("categoria_desconhecida")', ctx);
 assert.match(fallback, /^hsl\\(\\d+ 52% var\\(--cat-fallback-l\\)\\)$/);
 """
-            res = subprocess.run([node, "-e", harness], capture_output=True, text=True)
+            res = subprocess.run([node], input=harness, capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, f"node categoryColor check failed:\n{res.stdout}\n{res.stderr}")
 
     def test_stopwords_emitted_in_site_data_without_app_js_duplication(self) -> None:
@@ -13349,7 +13349,7 @@ function boot(payloadObj) {{
   process.exit(1);
 }});
 """
-            res = subprocess.run([node, "-e", harness], capture_output=True, text=True)
+            res = subprocess.run([node], input=harness, capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, f"node stopwords runtime check failed:\n{res.stdout}\n{res.stderr}")
 
 
