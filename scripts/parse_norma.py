@@ -420,6 +420,12 @@ _SM_PROHIBITION_TARGET_TERMS = frozenset({
     "vinculacao", "indexacao", "utilizacao", "adocao",
     "fixacao", "calculo", "base", "referencia", "equivalencia",
 })
+_SM_SEM_DETERMINERS = frozenset({
+    "qualquer", "quaisquer", "nenhuma", "nenhum",
+    "alguma", "algum", "a", "o", "uma", "um",
+    "tipo", "especie", "forma", "de", "que",
+    "haja", "ter", "tenha", "possuir", "manter",
+})
 _SM_CARDINAL_BPS = {
     "meio": 5000, "meia": 5000, "½": 5000, "1/2": 5000,
     "⅓": 3333, "1/3": 3333,
@@ -489,6 +495,15 @@ def _contains_sm_pair(tokens: list[str]) -> bool:
     return any(_is_sm_pair(tokens[i], tokens[i + 1]) for i in range(len(tokens) - 1))
 
 
+def _sem_governs_indexation(rest: list[str]) -> bool:
+    for t in rest:
+        if t in _SM_PROHIBITION_TARGET_TERMS:
+            return True
+        if t not in _SM_SEM_DETERMINERS:
+            return False
+    return False
+
+
 def _has_sm_exclusion(tokens: list[str]) -> bool:
     sem_par = [t for t in tokens if t not in ("(", ")")]
     has_vinculacao_ou_indexacao = any(t in ("vinculacao", "indexacao") for t in sem_par)
@@ -496,6 +511,8 @@ def _has_sm_exclusion(tokens: list[str]) -> bool:
     for i, t1 in enumerate(sem_par):
         rest = sem_par[i + 1 :]
         if t1 in _SM_EXCLUSION_SINGLE:
+            return True
+        if t1 == "sem" and _sem_governs_indexation(rest):
             return True
         if t1 in ("vedada", "vedado", "proibida", "proibido") and (
             _contains_sm_pair(rest)
@@ -523,7 +540,6 @@ def _has_sm_exclusion(tokens: list[str]) -> bool:
                         )
                     )
                 )
-                or (t1 == "sem" and t2 in ("vinculacao", "indexacao"))
                 or (t1 == "piso" and t2 == "salarial")
                 or (t1 in ("nenhum", "nenhuma") and t2 in ("servidor", "servidora"))
                 or (t1 == "debitos" and t2 == "judiciais")

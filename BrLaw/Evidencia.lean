@@ -1499,6 +1499,19 @@ private def ehTermoProibicaoVinculacaoSM (t : String) : Bool :=
   t == "vinculacao" || t == "indexacao" || t == "utilizacao" || t == "adocao" ||
   t == "fixacao" || t == "calculo" || t == "base" || t == "referencia" || t == "equivalencia"
 
+private def ehDeterminanteSemSM (t : String) : Bool :=
+  t == "qualquer" || t == "quaisquer" || t == "nenhuma" || t == "nenhum" ||
+  t == "alguma" || t == "algum" || t == "a" || t == "o" || t == "uma" || t == "um" ||
+  t == "tipo" || t == "especie" || t == "forma" || t == "de" || t == "que" ||
+  t == "haja" || t == "ter" || t == "tenha" || t == "possuir" || t == "manter"
+
+private def semGovernaVinculacaoSM : List String → Bool
+  | [] => false
+  | t :: rest =>
+    if ehTermoProibicaoVinculacaoSM t then true
+    else if ehDeterminanteSemSM t then semGovernaVinculacaoSM rest
+    else false
+
 private def temExclusaoSM (toks : List String) : Bool :=
   let semPar := toks.filter (fun t => t != "(" && t != ")")
   let temVinculacaoOuIndexacao := semPar.any (fun t => t == "vinculacao" || t == "indexacao")
@@ -1511,6 +1524,7 @@ private def temExclusaoSM (toks : List String) : Bool :=
         t1 == "bpc" || t1 == "loas" ||
         t1 == "multa" || t1 == "multas" ||
         t1 == "desvinculado" || t1 == "desvinculada" || t1 == "desvinculacao" ||
+        (t1 == "sem" && semGovernaVinculacaoSM rest) ||
         ((t1 == "vedada" || t1 == "vedado" || t1 == "proibida" || t1 == "proibido") &&
           (contemParSalarioMinimo rest || rest.any ehTermoProibicaoVinculacaoSM || temVinculacaoOuIndexacao))
       if ex1 then true
@@ -1529,7 +1543,6 @@ private def temExclusaoSM (toks : List String) : Bool :=
               (t2 == "inferior" ||
                 (!ehModificadorNaoAfirmativoSM t2 &&
                   (contemParSalarioMinimo rest || rest.any ehTermoVinculacaoAfirmativaSM)))) ||
-            (t1 == "sem" && (t2 == "vinculacao" || t2 == "indexacao")) ||
             (t1 == "piso" && t2 == "salarial") ||
             ((t1 == "nenhum" || t1 == "nenhuma") && (t2 == "servidor" || t2 == "servidora")) ||
             (t1 == "debitos" && t2 == "judiciais") ||

@@ -8562,6 +8562,12 @@ def _build_negative_control_cases() -> list[dict]:
                         "Art. 1º O adicional de insalubridade não tem como base de cálculo o salário mínimo.\n",
                     )
                 ],
+                [
+                    (
+                        _make_meta(953, "LO", "953", "2023-03-16", data_publicacao="2023-03-17"),
+                        "Art. 1º O auxílio será pago em valor fixo, sem qualquer vinculação ao salário mínimo.\n",
+                    )
+                ],
                 # Valid non-SM municipal index (UFM)
                 [
                     (
@@ -16289,6 +16295,8 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
             "O adicional de insalubridade não tem como base de cálculo o salário mínimo",
             "É vedada a vinculação da bolsa de estágio ao salário mínimo",
             "A vinculação da bolsa de estágio ao salário mínimo é vedada",
+            "O auxílio será pago em valor fixo, sem qualquer vinculação ao salário mínimo",
+            "O auxílio será pago em valor fixo, sem vinculação ao salário mínimo",
             "O servidor mencionou o salário mínimo em sua declaração de auxílio",
             "isenção de taxa para renda familiar de até 3 salários mínimos",
             "benefício assistencial para renda per capita inferior a ½ salário mínimo",
@@ -16490,6 +16498,7 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
                 ("administrative_fine", [("subvenção financeira de até 5 (cinco) salários mínimos", "multa administrativa de até 5 (cinco) salários mínimos")]),
                 ("negated_indexation", [("subvenção financeira de até 5 (cinco) salários mínimos", "adicional de insalubridade não será calculado com base no salário mínimo"), ("50000⟩ :=", "10000⟩ :=")]),
                 ("negated_nao_tem_base", [("subvenção financeira de até 5 (cinco) salários mínimos", "adicional de insalubridade não tem como base de cálculo o salário mínimo"), ("50000⟩ :=", "10000⟩ :=")]),
+                ("sem_qualquer_vinculacao", [("subvenção financeira de até 5 (cinco) salários mínimos", "auxílio será pago em valor fixo, sem qualquer vinculação ao salário mínimo"), ("50000⟩ :=", "10000⟩ :=")]),
                 ("income_criterion", [("subvenção financeira de até 5 (cinco) salários mínimos", "renda familiar de até 5 (cinco) salários mínimos")]),
                 ("tampered_bps", [("50000⟩ :=", "60000⟩ :=")]),
                 ("pre_cf88_date", [('\\"data\\":\\"2023-03-16\\"', '\\"data\\":\\"1988-10-04\\"'), ("⟨20230316,", "⟨19881004,")]),

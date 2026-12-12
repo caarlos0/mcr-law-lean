@@ -1285,4 +1285,11 @@ theorem exemplo_vinculacao_salario_minimo_vedacao_vinculacao_rejeitada :
       evVincSMData
       ⟨20230316, .indexadorAuxilioBolsaTaxa, 10000⟩ := by decide +kernel
 
+theorem exemplo_vinculacao_salario_minimo_sem_qualquer_vinculacao_rejeitada :
+    ¬ Evidencia.VinculacaoSalarioMinimoConfere
+      { evVincSMClausula with
+        trechoExato := "O auxílio será pago em valor fixo, sem qualquer vinculação ao salário mínimo." }
+      evVincSMData
+      ⟨20230316, .indexadorAuxilioBolsaTaxa, 10000⟩ := by decide +kernel
+
 end BrLaw.Exemplos
