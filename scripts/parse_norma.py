@@ -5,7 +5,6 @@ from __future__ import annotations
 from bisect import bisect_right
 import hashlib
 import re
-import unicodedata
 from dataclasses import dataclass, field
 from datetime import date
 
@@ -18,6 +17,8 @@ from scripts.desig import (
 )
 from scripts.extract_text import RE_BAD_ART_HEAD, has_ocr_noise
 from scripts.number_words import parse_currency_words, parse_percent_words
+from scripts.text_utils import has_token_seq as _has_token_seq
+from scripts.text_utils import normalize_ascii as _strip_accents
 
 MONTHS_PT = {
     "janeiro": 1,
@@ -961,10 +962,6 @@ REPEAT_CANDIDATES = {
     "que", "com", "por", "dos", "das", "nos", "nas", "aos",
     "uma", "uns", "sem", "sob", "mas", "nem", "não", "nao", "seu", "sua",
 }
-
-
-def _strip_accents(s: str) -> str:
-    return unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode("ascii").lower()
 
 
 def _norm_tipo(label: str) -> str:
@@ -3950,14 +3947,6 @@ def _tokenize_delegacao(s: str) -> list[str]:
     if cur:
         tokens.append("".join(cur))
     return tokens
-
-
-def _has_token_seq(toks: list[str], seq: tuple[str, ...]) -> bool:
-    n = len(seq)
-    for i in range(len(toks) - n + 1):
-        if tuple(toks[i : i + n]) == seq:
-            return True
-    return False
 
 
 def _has_delegation_decreto(toks: list[str]) -> bool:

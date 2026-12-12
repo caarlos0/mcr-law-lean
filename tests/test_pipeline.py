@@ -84,7 +84,6 @@ from scripts.gen_site import (
     _extract_theme_bg_colors,
     _fnv1a32,
     _index_lean_theorems,
-    _resolve_origin_law_ids,
     generate_catalog_assets,
     generate_site,
 )
@@ -2500,6 +2499,11 @@ III - terceiro.
         self.assertFalse(
             verify_salto_recorte_strict(
                 "Art. 2º Passa a vigorar com a seguinte redação:\nArt. 4º Quatro.", "artigo", 200, 400
+            )
+        )
+        self.assertTrue(
+            verify_salto_recorte_strict(
+                "Art. 2º Passa a vigorar com a seguinte redac\u0327a\u0303o:\nArt. 4º Quatro.", "artigo", 200, 400
             )
         )
         self.assertFalse(verify_salto_recorte_strict("Art. 2º Nos termos do\nArt. 4º desta lei.", "artigo", 200, 400))
@@ -10641,10 +10645,10 @@ class TestLegislatureRankings(unittest.TestCase):
             },
         ]
 
-        # Shared resolver matches gen_site wrapper on dict inputs
+        # Shared resolver handles both NormaMeta and dict catalog inputs
         catalog_dicts = [asdict(m) for m in catalog]
         self.assertEqual(resolve_origin_law_ids(achados, catalog), [2002, 2002, 2006, None])
-        self.assertEqual(_resolve_origin_law_ids(achados, catalog_dicts), [2002, 2002, 2006, None])
+        self.assertEqual(resolve_origin_law_ids(achados, catalog_dicts), [2002, 2002, 2006, None])
 
         # Only source_id 2002 and 2005 have usable analysis text (not 2001 despite same URN)
         agg = compute_legislature_aggregates(

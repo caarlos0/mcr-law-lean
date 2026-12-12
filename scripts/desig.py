@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 
 _ROMAN_VALUES = {"I": 1, "V": 5, "X": 10, "L": 50, "C": 100, "D": 500, "M": 1000}
+ROMAN_CHARS = frozenset(_ROMAN_VALUES)
 _RE_CANONICAL_ROMAN = re.compile(
     r"^M{0,3}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})$"
 )
@@ -76,8 +77,8 @@ def is_canonical_roman(roman: str) -> bool:
     return bool(s) and bool(_RE_CANONICAL_ROMAN.fullmatch(s))
 
 
-def roman_to_int(roman: str) -> int | None:
-    s = roman.strip().upper()
+def roman_to_int(roman: str, *, strict: bool = False) -> int | None:
+    s = roman if strict else roman.strip().upper()
     if not s or not _RE_CANONICAL_ROMAN.fullmatch(s):
         return None
     total = 0
