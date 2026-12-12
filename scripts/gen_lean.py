@@ -1218,6 +1218,31 @@ def _render_module(
             elif cat == "credito_adicional_soma_incorreta":
                 ps = ", ".join(str(x) for x in payload["parcelas"])
                 rule_prop = f"BrLaw.Regras.somaConfere {payload['declarado']} [{ps}] = false"
+            elif cat == "credito_adicional_sem_fonte_ou_ilimitado":
+                eh_loa = "true" if payload.get("eh_loa") else "false"
+                eh_ext = "true" if payload.get("eh_extraordinario") else "false"
+                teto = payload.get("teto_centavos")
+                teto_lean = "none" if teto is None else f"(some {int(teto)})"
+                fonte = payload.get("fonte")
+                if fonte == "ausente":
+                    fonte_lean = ".ausente"
+                elif fonte == "delegadaDecreto":
+                    fonte_lean = ".delegadaDecreto"
+                elif fonte == "dotacaoGenerica":
+                    fonte_lean = ".dotacaoGenerica"
+                elif fonte == "art43Especificada":
+                    cob_raw = payload.get("cobertura_centavos")
+                    cob = 0 if cob_raw is None else int(cob_raw)
+                    fonte_lean = f"(.art43Especificada {cob})"
+                else:
+                    raise ValueError(
+                        f"FonteCredito desconhecida: {fonte!r} (achado {item.get('id', '?')})"
+                    )
+                rule_prop = (
+                    f"BrLaw.Regras.creditoIlegal "
+                    f"{{ ehLoa := {eh_loa}, ehExtraordinario := {eh_ext}, "
+                    f"tetoCentavos := {teto_lean}, fonte := {fonte_lean} }}"
+                )
             elif cat == "publicacao_anterior_sancao":
                 rule_prop = (
                     f"BrLaw.Regras.publicacaoAnteriorSancao "
