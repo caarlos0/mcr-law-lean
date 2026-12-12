@@ -53,6 +53,11 @@ tasks:
     cmds:
       - uv run python -m scripts.gen_site {{.CLI_ARGS}}
 
+  screen-ai:
+    desc: Opt-in heuristic AI-drafting triage on SAPL justifications (isolated from Lean)
+    cmds:
+      - uv run python -m scripts.screen_ai_drafting {{.CLI_ARGS}}
+
   serve:
     desc: Generate the dashboard and serve docs/ locally for testing
     deps:
