@@ -17058,6 +17058,28 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
         self.assertEqual(hits_iptu_full[0].payload["especie"], "iptuAliquota")
         self.assertEqual(hits_iptu_full[0].payload["violacoes"], ["noventena"])
 
+        # Positive control: official IPTU name without the IPTU acronym in text or ementa
+        meta_iptu_official = _make_meta(
+            9313,
+            "LO",
+            "9313",
+            "2024-12-19",
+            data_publicacao="2024-12-20",
+            ementa="Altera a alíquota do Imposto sobre a Propriedade Predial e Territorial Urbana.",
+        )
+        text_iptu_official = (
+            "Art. 1º A alíquota do Imposto sobre a Propriedade Predial e Territorial Urbana fica majorada para 2%.\n"
+            "Art. 2º Esta Lei entra em vigor em 1º de janeiro de 2025.\n"
+        )
+        ach_iptu_official, _ = _run_fixture([(meta_iptu_official, text_iptu_official)])
+        hits_iptu_official = [
+            a for a in ach_iptu_official if a.categoria == "anterioridade_e_irretroatividade_tributaria"
+        ]
+        self.assertEqual(len(hits_iptu_official), 1)
+        self.assertEqual(hits_iptu_official[0].payload["especie"], "iptuAliquota")
+        self.assertEqual(hits_iptu_official[0].payload["violacoes"], ["noventena"])
+        self.assertEqual(hits_iptu_official[0].extracao, "verificada_no_kernel")
+
         # 5. Python validation rejects forged tax clause, vigência, pub date, and source_id
         content, count = _render_module("AntTribVerified", [asdict(hits_retro[0])])
         self.assertEqual(count, 1)

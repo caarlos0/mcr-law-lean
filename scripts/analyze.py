@@ -1764,6 +1764,17 @@ def _clause_indicates_rate_burden_tokens(toks: list[str]) -> bool:
     return False
 
 
+def _mentions_iptu_tokens(toks: list[str]) -> bool:
+    return (
+        "iptu" in toks
+        or _has_token_seq(toks, ["imposto", "predial"])
+        or _has_token_seq(
+            toks,
+            ["imposto", "sobre", "a", "propriedade", "predial", "e", "territorial", "urbana"],
+        )
+    )
+
+
 def tax_clause_matches_species_strict(quote: str, especie: str) -> bool:
     """Match BrLaw.Evidencia.clausulaTributariaConfereEspecie."""
     toks = _tokenize_ascii_words(quote)
@@ -1773,16 +1784,10 @@ def tax_clause_matches_species_strict(quote: str, especie: str) -> bool:
             or _has_token_seq(toks, ["planta", "genenca", "de", "valores"])
             or _has_token_seq(toks, ["planta", "de", "valores"])
             or _has_token_seq(toks, ["valor", "venal"])
-            or (
-                ("iptu" in toks or _has_token_seq(toks, ["imposto", "predial"]))
-                and _has_token_seq(toks, ["base", "de", "calculo"])
-            )
+            or (_mentions_iptu_tokens(toks) and _has_token_seq(toks, ["base", "de", "calculo"]))
         )
     if especie == "iptuAliquota":
-        return (
-            ("iptu" in toks or _has_token_seq(toks, ["imposto", "predial"]))
-            and _clause_indicates_rate_burden_tokens(toks)
-        )
+        return _mentions_iptu_tokens(toks) and _clause_indicates_rate_burden_tokens(toks)
     if especie == "issqn":
         return (
             "issqn" in toks
@@ -1939,7 +1944,12 @@ def _detect_anterioridade_tributaria(meta: NormaMeta, parsed: ParsedNorma) -> di
     has_pgv = bool(
         re.search(r"\b(planta\s+gen[eê]r?i?ca|planta\s+genenca|planta\s+de\s+valores)\b", combined_norm)
     )
-    has_iptu = bool(re.search(r"\b(iptu|imposto\s+predial)\b", combined_norm))
+    has_iptu = bool(
+        re.search(
+            r"\b(iptu|imposto\s+predial|imposto\s+sobre\s+a\s+propriedade\s+predial\s+e\s+territorial\s+urbana)\b",
+            combined_norm,
+        )
+    )
     has_iptu_base = has_pgv or bool(
         re.search(r"\bvalor\s+venal\b", combined_norm)
         or (has_iptu and re.search(r"\bbase\s+de\s+calculo\b", combined_norm))

@@ -237,6 +237,11 @@ def clausulaIndicaOneracaoAliquota (toks : List String) : Bool :=
     (toks[i]? == some "aliquota" || toks[i]? == some "aliquotas") &&
     faixaOneracaoAliquota toks i
 
+private def mencionaIptu (toks : List String) : Bool :=
+  toks.contains "iptu" ||
+  contemSequenciaTokens toks ["imposto", "predial"] ||
+  contemSequenciaTokens toks ["imposto", "sobre", "a", "propriedade", "predial", "e", "territorial", "urbana"]
+
 /-- Verifica se o trecho da cláusula tributária corresponde à espécie tributária declarada. -/
 def clausulaTributariaConfereEspecie (trecho : String) (especie : BrLaw.Regras.EspecieTributo) : Bool :=
   let toks := tokenizarPalavrasAscii trecho
@@ -246,11 +251,9 @@ def clausulaTributariaConfereEspecie (trecho : String) (especie : BrLaw.Regras.E
     contemSequenciaTokens toks ["planta", "genenca", "de", "valores"] ||
     contemSequenciaTokens toks ["planta", "de", "valores"] ||
     contemSequenciaTokens toks ["valor", "venal"] ||
-    ((toks.contains "iptu" || contemSequenciaTokens toks ["imposto", "predial"]) &&
-     contemSequenciaTokens toks ["base", "de", "calculo"])
+    (mencionaIptu toks && contemSequenciaTokens toks ["base", "de", "calculo"])
   | .iptuAliquota =>
-    (toks.contains "iptu" || contemSequenciaTokens toks ["imposto", "predial"]) &&
-    clausulaIndicaOneracaoAliquota toks
+    mencionaIptu toks && clausulaIndicaOneracaoAliquota toks
   | .issqn =>
     toks.contains "issqn" ||
     toks.contains "iss" ||

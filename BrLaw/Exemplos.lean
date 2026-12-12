@@ -1357,6 +1357,18 @@ theorem exemplo_anterioridade_iptu_nome_extenso_aliquota_confere :
       ⟨Regras.Data.mk 2024 12 20, Regras.Data.mk 2025 1 1, .iptuAliquota, true⟩ := by
   decide +kernel
 
+-- Controle positivo: nome oficial do IPTU sem sigla ('Imposto sobre a Propriedade Predial e Territorial Urbana')
+theorem exemplo_anterioridade_iptu_nome_oficial_sem_sigla_aliquota_confere :
+    Evidencia.AnterioridadeTributariaConfere
+      (mkTxt "clausula_tributaria" "urn:lo:9313" "sha_txt_9313"
+        "A alíquota do Imposto sobre a Propriedade Predial e Territorial Urbana fica majorada para 2%." 9313 10 101)
+      (mkTxt "clausula_vigencia" "urn:lo:9313" "sha_txt_9313"
+        "Esta Lei entra em vigor em 1º de janeiro de 2025." 9313 106 155)
+      (mkCatField "data_publicacao" "urn:lo:9313" "sha_cat_9313"
+        "data_publicacao" "\"data_publicacao\":\"2024-12-20\"" 9313)
+      ⟨Regras.Data.mk 2024 12 20, Regras.Data.mk 2025 1 1, .iptuAliquota, true⟩ := by
+  decide +kernel
+
 -- 10b) credito_adicional_sem_fonte_ou_ilimitado (CF/88 art. 167, V e VII; Lei 4.320/64 art. 43)
 theorem exemplo_credito_ilimitado_sem_fonte :
     Regras.creditoIlegal
