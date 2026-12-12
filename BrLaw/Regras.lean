@@ -181,6 +181,39 @@ def autocontradicaoMesmoAto (a b : AcaoDispositivo) : Bool :=
 def colisaoNormativaSimultanea (a b : AcaoDispositivo) : Bool :=
   colisaoMesmaData a b || autocontradicaoMesmoAto a b
 
+/-- Caminho estrutural de um dispositivo (artigo obrigatório; parágrafo, inciso e alínea opcionais).
+    `paragrafo = 0` indica ausência ou `caput` quando há inciso; `paragrafo = 1` indica `parágrafo único`. -/
+structure CaminhoDispositivo where
+  artigo : Desig
+  paragrafo : Desig
+  inciso : Desig
+  alinea : Desig
+deriving Repr, DecidableEq
+
+private def sufixoValido (d : Desig) : Bool :=
+  d % 100 ≤ 26
+
+/-- Forma válida de `CaminhoDispositivo`: artigo obrigatório (≥ 100), parágrafo 0/1/≥100,
+    inciso 0/≥100, alínea 0 ou 100..2626 exigindo inciso presente, e sufixos em 0..26. -/
+def CaminhoDispositivo.valido (c : CaminhoDispositivo) : Bool :=
+  c.artigo ≥ 100 && sufixoValido c.artigo &&
+  (c.paragrafo == 0 || c.paragrafo == 1 || (c.paragrafo ≥ 100 && sufixoValido c.paragrafo)) &&
+  (c.inciso == 0 || (c.inciso ≥ 100 && sufixoValido c.inciso)) &&
+  (c.alinea == 0 || (c.inciso != 0 && c.alinea ≥ 100 && c.alinea / 100 ≤ 26 && sufixoValido c.alinea))
+
+/-- Testemunha estrutural de duas ocorrências distintas e ordenadas de um dispositivo alvo. -/
+structure TestemunhaDuplicidadeAlvo where
+  caminho : CaminhoDispositivo
+  pos1 : Nat
+  pos2 : Nat
+deriving Repr, DecidableEq
+
+/-- Validação estrutural de remissão a dispositivo duplicado: caminhos iguais e válidos,
+    com duas posições distintas e ordenadas (`pos1 < pos2`). -/
+def remissaoDispositivoDuplicadoValida
+    (caminhoCitado : CaminhoDispositivo) (alvo : TestemunhaDuplicidadeAlvo) : Bool :=
+  caminhoCitado.valido && caminhoCitado == alvo.caminho && alvo.pos1 < alvo.pos2
+
 example : podeAlterar .leiOrdinaria .leiComplementar = false := by decide
 example : podeAlterar .leiComplementar .leiOrdinaria = true := by decide
 example : conflitoParagrafoUnico [1, 100, 200] = true := by decide
@@ -240,5 +273,15 @@ example : autocontradicaoMesmoAto
 example : colisaoNormativaSimultanea
     ⟨10352, 20210629, 42, "art.10", .altera, false⟩
     ⟨10353, 20210629, 42, "art.10", .revoga, false⟩ = true := by decide
+example : ({ artigo := 100, paragrafo := 0, inciso := 0, alinea := 0 } : CaminhoDispositivo).valido = true := by decide
+example : ({ artigo := 100, paragrafo := 1, inciso := 200, alinea := 100 } : CaminhoDispositivo).valido = true := by decide
+example : ({ artigo := 100, paragrafo := 0, inciso := 0, alinea := 100 } : CaminhoDispositivo).valido = false := by decide
+example : ({ artigo := 0, paragrafo := 100, inciso := 0, alinea := 0 } : CaminhoDispositivo).valido = false := by decide
+example : remissaoDispositivoDuplicadoValida
+    { artigo := 100, paragrafo := 0, inciso := 200, alinea := 0 }
+    { caminho := { artigo := 100, paragrafo := 0, inciso := 200, alinea := 0 }, pos1 := 1, pos2 := 4 } = true := by decide
+example : remissaoDispositivoDuplicadoValida
+    { artigo := 100, paragrafo := 0, inciso := 200, alinea := 0 }
+    { caminho := { artigo := 100, paragrafo := 0, inciso := 200, alinea := 0 }, pos1 := 4, pos2 := 4 } = false := by decide
 
 end BrLaw.Regras

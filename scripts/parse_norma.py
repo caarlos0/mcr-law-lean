@@ -307,6 +307,47 @@ RE_REMISSAO = re.compile(
     re.IGNORECASE,
 )
 
+# Fully qualified singular device citation (up to 4 levels: alínea -> inciso -> caput/§ -> art.)
+# targeting either explicit self ("desta/da presente/da mesma Lei") or a named municipal law.
+RE_REMISSAO_DISPOSITIVO = re.compile(
+    r"(?:"
+    # Leaf-to-root optional alínea + inciso + (caput | § | parágrafo único)
+    r"(?:al[íi]nea\s+[\"'“‘]?([a-z])(?:\s*-\s*([A-Z]))?[\"'”’]?\)?\s*,?\s*d[oa]\s+)?"
+    r"(?:inciso\s+([IVXLCDM]+)(?:\s*-\s*([A-Z]))?\s*,?\s*d[oa]\s+)?"
+    r"(?:(caput)\s*,?\s*d[oa]\s+|(?:§\s*(\d{1,3})(?:\s*[º°o])?(?:\s*-\s*([A-Z]))?|(par[áa]grafo\s+[úu]nico))\s*,?\s*d[oa]\s+)?"
+    r"art(?:igo)?\.?\s*(\d{1,4})(?:\s*[º°o])?(?:\s*-\s*([A-Z]))?\s*,?\s*"
+    r"(?:(?:§\s*(\d{1,3})(?:\s*[º°o])?(?:\s*-\s*([A-Z]))?|(par[áa]grafo\s+[úu]nico))\s*,?\s*)?"
+    r")"
+    r"(?:"
+    r"((?:desta|da\s+presente)\s+Lei(?:\s+(?:Complementar|Municipal|Ordin[áa]ria))?)"
+    r"|"
+    r"d[oa]\s+(Lei\s+Complementar|Lei\s+Municipal|Lei\s+Ordin[áa]ria|Lei)\s+"
+    r"(?:n[º°o\.]*\s*)?(\d{1,5}(?:\.\d{3})?)"
+    r"(?:\s*/\s*(\d{2,4})|\s*,?\s*de\s+\d{1,2}\s*[º°o]?\s+de\s+[a-zçáéíóúâêôãõ]+\s+de\s+(\d{4}))"
+    r")",
+    re.IGNORECASE,
+)
+
+_RE_REM_DISP_PREFIX_SELECTOR = re.compile(
+    r"(?:"
+    r"(?:\bal[íi]neas?\b|\bincisos?\b|\bpar[áa]grafos?\b|§|\bcaput\b|\bitens?\b|\bitem\b"
+    r"|\bsubitens?\b|\bsubitem\b|\banexos?\b|\btabelas?\b|\bquadros?\b|\bartigos?\b"
+    r"|\barts?\.?|\bletras?\b)"
+    r"(?:\s+[0-9IVXLCDMivxlcdmº°o\-a-z\"'“”]{1,12})?\s*(?:,?\s*d[oa]s?|\be|\bou|\ba)"
+    r"|\b(?:primeir[oa]|segund[oa]|terceir[oa]|quart[oa]|quint[oa]|[úu]ltim[oa]|pen[úu]ltim[oa]|anterior|seguinte)\b"
+    r")\s*$",
+    re.IGNORECASE,
+)
+
+_RE_REM_DISP_CLAUSE_EXCL = re.compile(
+    r"\b(?:[rfk]evo[gcçq][a-zçãõ\-]{1,}|disposi[çc][õo]es\s+em\s+contr[áa]rio"
+    r"|altera(?:m|d[oa]s?)?|acrescenta(?:m|d[oa]s?)?|acrescid[oa]s?"
+    r"|inclu[íi]d[oa]s?|inclui(?:m)?|suprimid[oa]s?|suprime(?:m)?|vetad[oa]s?"
+    r"|passa(?:m)?\s+a\s+(?:vigorar|ter)|d[áa]\s+nova\s+reda[çc][ãa]o"
+    r"|seguinte\s+(?:reda[çc][ãa]o|altera[çc][ãa]o)|modifica(?:m|d[oa]s?)?|renumerad[oa]s?)\b",
+    re.IGNORECASE,
+)
+
 # Explicit active amendment clause targeting a Lei Complementar (for hierarchy checking)
 RE_ALTERA_NORMA = re.compile(
     r"\b(?:altera(?:m)?|d[áa]\s+nova\s+reda[çc][ãa]o|acrescenta(?:m)?|modifica(?:m)?)\b"
@@ -970,6 +1011,22 @@ class ParsedRemissao:
 
 
 @dataclass
+class ParsedRemissaoDispositivo:
+    modo: str  # "interna_explicita" | "nomeada"
+    artigo: int
+    paragrafo: int = 0  # 0 = none/caput, 1 = parágrafo único
+    inciso: int = 0
+    alinea: int = 0
+    target_tipo: str = ""
+    target_numero: str = ""
+    target_ano: int = 0
+    snippet: str = ""
+    span: TextSpan | None = None
+    clause_start: int = 0
+    clause_end: int = 0
+
+
+@dataclass
 class ParsedRevogacao:
     target_tipo: str
     target_numero: str
@@ -1103,6 +1160,7 @@ class ParsedNorma:
     artigo_ocorrencias: list[ParsedArtigoOccurrence] = field(default_factory=list)
     artigos_ordem_spans: list[tuple[int, TextSpan]] = field(default_factory=list)
     remissoes: list[ParsedRemissao] = field(default_factory=list)
+    remissoes_dispositivo: list[ParsedRemissaoDispositivo] = field(default_factory=list)
     revogacoes: list[ParsedRevogacao] = field(default_factory=list)
     alteracoes: list[ParsedAlteracao] = field(default_factory=list)
     artigos_alterados: list[ParsedArtigoAlterado] = field(default_factory=list)
@@ -2044,6 +2102,191 @@ def _extract_acoes_dispositivo(
     return results
 
 
+_RE_QUOTED_BLOCK = re.compile(r'"[^"\n]{4,}"|“[^”\n]{4,}”|^\s*["“][^\n]*', re.MULTILINE)
+_RE_ALINEA_QUOTE = re.compile(r'al[íi]nea\s+["\'“‘][a-z](?:\s*-\s*[A-Z])?["\'”’]', re.IGNORECASE)
+_RE_REM_DISP_EDITORIAL = re.compile(
+    r"\(\s*(?:reda[çc][ãa]o\s+dada|acrescid[oa]|inclu[íi]d[oa]|alterad[oa]|revogad[oa]|suprimid[oa]|vetad[oa]|vide)\b",
+    re.IGNORECASE,
+)
+_RE_REM_DISP_EXT_JURIS = re.compile(r"\b(?:federal|estadual|nacional|constitui[çc][ãa]o|org[âa]nica)\b", re.IGNORECASE)
+_RE_REM_DISP_POST_BAD = re.compile(
+    r"^\s*(?:federal|estadual|nacional|org[âa]nica|e\s+(?:art|§|inciso|al[íi]nea|\d)|a\s+\d"
+    r"|,\s*(?:§|par[áa]grafo|inciso|al[íi]nea|item|caput)\b)",
+    re.IGNORECASE,
+)
+
+
+def _clause_bounds(articles_text: str, seg_start: int, seg_end: int, abs_start: int, abs_end: int) -> tuple[int, int]:
+    c_start = seg_start
+    for pos in range(abs_start - 1, seg_start - 1, -1):
+        ch = articles_text[pos]
+        if ch in ";:\n":
+            c_start = pos + 1
+            break
+        if ch == "." and pos + 1 < abs_start and articles_text[pos + 1].isspace():
+            before = articles_text[max(seg_start, pos - 6) : pos].lower()
+            if not (before.endswith("art") or before.endswith("n") or before.endswith("no") or before[-1:].isdigit()):
+                c_start = pos + 1
+                break
+    c_end = seg_end
+    for pos in range(abs_end, seg_end):
+        ch = articles_text[pos]
+        if ch in ";\n":
+            c_end = pos + 1
+            break
+        if ch == "." and (pos + 1 == seg_end or articles_text[pos + 1].isspace()):
+            before = articles_text[max(abs_end, pos - 6) : pos].lower()
+            if not (before.endswith("art") or before.endswith("n") or before.endswith("no") or before[-1:].isdigit()):
+                c_end = pos + 1
+                break
+    return c_start, c_end
+
+
+def _harvest_remissoes_dispositivo(
+    *,
+    parsed: ParsedNorma,
+    text: str,
+    articles_text: str,
+    line_starts: list[int],
+    enacting_spans: list[tuple[int, int]],
+    repeal_spans: list[tuple[int, int]],
+) -> None:
+    for seg_start, seg_end in enacting_spans:
+        seg = articles_text[seg_start:seg_end]
+        if not seg:
+            continue
+        quoted_ranges = [(seg_start + qm.start(), seg_start + qm.end()) for qm in _RE_QUOTED_BLOCK.finditer(seg)]
+        for m in RE_REMISSAO_DISPOSITIVO.finditer(seg):
+            abs_start = seg_start + m.start()
+            abs_end = seg_start + m.end()
+
+            # Token boundary checks
+            if abs_start > 0 and (articles_text[abs_start - 1].isalnum() or articles_text[abs_start - 1] == "§"):
+                continue
+            if abs_end < len(articles_text) and (
+                articles_text[abs_end].isalnum() or articles_text[abs_end] in "/-"
+            ):
+                continue
+
+            # Exclude source headings (match at start of line)
+            line_start = articles_text.rfind("\n", 0, abs_start) + 1
+            line_before = articles_text[line_start:abs_start]
+            if not line_before.strip():
+                continue
+
+            # Exclude quoted / operative replacement blocks
+            if any(qs <= abs_start < qe or qs < abs_end <= qe for qs, qe in quoted_ranges):
+                continue
+            cleaned_before = _RE_ALINEA_QUOTE.sub("", line_before)
+            if cleaned_before.count('"') % 2 == 1 or cleaned_before.count("“") > cleaned_before.count("”"):
+                continue
+
+            # Reject malformed/unsupported/plural selector prefixes instead of accepting their suffix
+            pre_win_start = max(seg_start, line_start, abs_start - 80)
+            pre_ctx = articles_text[pre_win_start:abs_start]
+            if _RE_REM_DISP_PREFIX_SELECTOR.search(pre_ctx):
+                continue
+            if re.search(r"(?:\bal[íi]nea|\binciso|\bpar[áa]grafo|§)\s*$", pre_ctx, re.IGNORECASE):
+                continue
+            if _RE_REM_DISP_EXT_JURIS.search(pre_ctx[-40:]):
+                continue
+            if _RE_REM_DISP_EDITORIAL.search(pre_ctx[-40:]):
+                continue
+
+            post_ctx = articles_text[abs_end : min(seg_end, abs_end + 40)]
+            if _RE_REM_DISP_POST_BAD.search(post_ctx):
+                continue
+
+            # Decode path strictly
+            ali_letter, ali_suf = m.group(1), m.group(2)
+            inc_rom, inc_suf = m.group(3), m.group(4)
+            has_caput = bool(m.group(5))
+            par_pre_num, par_pre_suf, par_pre_unico = m.group(6), m.group(7), m.group(8)
+            art_num, art_suf = m.group(9), m.group(10)
+            par_post_num, par_post_suf, par_post_unico = m.group(11), m.group(12), m.group(13)
+            self_ref = m.group(14)
+            law_tipo, law_num, law_y1, law_y2 = m.group(15), m.group(16), m.group(17), m.group(18)
+
+            # Alínea requires inciso; reject double paragraph or caput + trailing paragraph
+            if ali_letter and not inc_rom:
+                continue
+            has_par_pre = bool(par_pre_num or par_pre_unico)
+            has_par_post = bool(par_post_num or par_post_unico)
+            if has_par_post and (ali_letter or inc_rom or has_caput or has_par_pre):
+                continue
+
+            art_desig = encode_artigo(int(art_num), art_suf)
+            if art_desig < 100:
+                continue
+
+            par_desig = 0
+            if par_pre_unico or par_post_unico:
+                par_desig = encode_paragrafo(unico=True)
+            elif par_pre_num:
+                par_desig = encode_paragrafo(int(par_pre_num), par_pre_suf)
+            elif par_post_num:
+                par_desig = encode_paragrafo(int(par_post_num), par_post_suf)
+
+            inc_desig = 0
+            if inc_rom:
+                inc_val = encode_inciso(inc_rom, inc_suf)
+                if inc_val is None:
+                    continue
+                inc_desig = inc_val
+
+            ali_desig = 0
+            if ali_letter:
+                ali_val = encode_alinea(ali_letter, ali_suf)
+                if ali_val is None:
+                    continue
+                ali_desig = ali_val
+
+            # Exclude repeal, amendment, addition, and suppression clauses
+            c_start, c_end = _clause_bounds(articles_text, seg_start, seg_end, abs_start, abs_end)
+            clause_ctx = articles_text[c_start:c_end]
+            if any(s <= abs_start < e or s < abs_end <= e for s, e in repeal_spans):
+                continue
+            if _RE_REM_DISP_CLAUSE_EXCL.search(clause_ctx):
+                continue
+            if _RE_REM_DISP_EDITORIAL.search(clause_ctx):
+                continue
+
+            if self_ref:
+                parsed.remissoes_dispositivo.append(
+                    ParsedRemissaoDispositivo(
+                        modo="interna_explicita",
+                        artigo=art_desig,
+                        paragrafo=par_desig,
+                        inciso=inc_desig,
+                        alinea=ali_desig,
+                        snippet=_snippet(articles_text, abs_start, abs_end),
+                        span=_make_span(text, line_starts, abs_start, abs_end),
+                        clause_start=c_start,
+                        clause_end=c_end,
+                    )
+                )
+            else:
+                ano = _norm_year(law_y1, law_y2)
+                if ano is None:
+                    continue
+                parsed.remissoes_dispositivo.append(
+                    ParsedRemissaoDispositivo(
+                        modo="nomeada",
+                        artigo=art_desig,
+                        paragrafo=par_desig,
+                        inciso=inc_desig,
+                        alinea=ali_desig,
+                        target_tipo=_norm_tipo(law_tipo),
+                        target_numero=_norm_num(law_num),
+                        target_ano=ano,
+                        snippet=_snippet(articles_text, abs_start, abs_end),
+                        span=_make_span(text, line_starts, abs_start, abs_end),
+                        clause_start=c_start,
+                        clause_end=c_end,
+                    )
+                )
+
+
 def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma:
     """Parse a law's extracted text into structured articles, references, repeals, and text facts."""
     parsed = ParsedNorma(
@@ -2119,6 +2362,7 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
     )
     matches = list(RE_ARTIGO_HEAD.finditer(articles_text))
     seen_artigos: dict[int, ParsedArtigo] = {}
+    enacting_spans: list[tuple[int, int]] = []
     in_plural_amend = False
     for idx, m in enumerate(matches):
         # Advance past leading whitespace/blank lines matched by ^\s*
@@ -2167,6 +2411,8 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
         # Truncate before "seguinte redação:" so children of quoted amended articles are not attributed here
         red_m = RE_SEGUINTE_REDACAO.search(body)
         own_body = body[: red_m.start()] if red_m else body
+        if len(own_body) > (m.end() - m.start()):
+            enacting_spans.append((m.end(), m.start() + len(own_body)))
 
         # Scan child headings in document order while resetting child scopes on parent transitions
         head_len = m.end() - m.start()
@@ -2469,6 +2715,16 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
                 span=_make_span(text, line_starts, m.start(), m.end()),
             )
         )
+
+    # 3b. Fully qualified singular device citations (internal explicit self + named municipal laws)
+    _harvest_remissoes_dispositivo(
+        parsed=parsed,
+        text=text,
+        articles_text=articles_text,
+        line_starts=line_starts,
+        enacting_spans=enacting_spans,
+        repeal_spans=repeal_spans,
+    )
 
     # 4. Written Portuguese dates (in body text)
     for m in RE_DATA_PT.finditer(body_text):

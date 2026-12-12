@@ -147,6 +147,11 @@ CATEGORY_META = {
         "med",
         "Lei em vigor cita outra lei que já perdeu validade, gerando dúvida sobre qual regra vale.",
     ),
+    "remissao_dispositivo_duplicado": (
+        "Remissão a dispositivo duplicado",
+        "med",
+        "A norma cita um dispositivo cuja designação aparece mais de uma vez na mesma lei ou dentro do mesmo dispositivo pai, sem indicar a ocorrência pretendida.",
+    ),
     "prazo_vencido_na_publicacao": (
         "Prazo vencido",
         "med",
