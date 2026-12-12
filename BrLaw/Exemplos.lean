@@ -1409,4 +1409,94 @@ theorem ex_anexo_parcial_anexo2_ausente :
       ["ANEXO I", "ANEXO II"] ["ANEXO I"] "ANEXO II" := by
   decide +kernel
 
+-- 12) comando_alterador_divergente (positivos + controles negativos de guardrails)
+private def cmdDivLC162 : Regras.ComandoAlterador :=
+  { artComando := 25700
+    artTranscrito := 29700
+    textoComando :=
+      "Art. 17. Acrescenta o parágrafo único ao art. 257 da Lei Complementar nº\n" ++
+      "026, de 23 de dezembro de 2002, que passa a vigorar com a seguinte redação:"
+    textoTranscrito := "“Art. 297. [...]" }
+
+private def evCmdDivLC162 : Evidencia.FonteTrecho :=
+  mkTxt "comando_alterador_divergente" "urn:lc:162" "sha_txt_11504"
+    (cmdDivLC162.textoComando ++ "\n" ++ cmdDivLC162.textoTranscrito)
+    11504 0 165
+
+theorem exemplo_comando_alterador_divergente_citado_confere :
+    Evidencia.ComandoAlteradorDivergenteConfere evCmdDivLC162 cmdDivLC162 := by
+  decide +kernel
+
+private def cmdDivLC168 : Regras.ComandoAlterador :=
+  { artComando := 12200
+    artTranscrito := 8800
+    textoComando :=
+      "Art. 1º O Art. 122, da Lei Complementar nº 154/2024 de 04 de abril de 2024\n" ++
+      "passa a vigorar com a seguinte alteração:"
+    textoTranscrito := "Art. 88. Ao ocupante de um único cargo efetivo de professor" }
+
+private def evCmdDivLC168 : Evidencia.FonteTrecho :=
+  mkTxt "comando_alterador_divergente" "urn:lc:168" "sha_txt_11602"
+    (cmdDivLC168.textoComando ++ "\n\nSeção IV\n\n8. Da gratificação.\n\n" ++ cmdDivLC168.textoTranscrito)
+    11602 0 210
+
+theorem exemplo_comando_alterador_divergente_sem_aspas_confere :
+    Evidencia.ComandoAlteradorDivergenteConfere evCmdDivLC168 cmdDivLC168 := by
+  decide +kernel
+
+theorem exemplo_comando_alterador_artigos_iguais_rejeitado :
+    ¬ Evidencia.ComandoAlteradorDivergenteConfere
+      (mkTxt "comando_alterador_divergente" "urn:lc:162" "sha"
+        "Art. 17. O art. 257 da Lei nº 26/2002 passa a vigorar com a seguinte redação:\n“Art. 257. [...]"
+        1 0 96)
+      ⟨25700, 25700,
+        "Art. 17. O art. 257 da Lei nº 26/2002 passa a vigorar com a seguinte redação:",
+        "“Art. 257. [...]"⟩ := by decide +kernel
+
+theorem exemplo_comando_alterador_plural_rejeitado :
+    ¬ Evidencia.ComandoAlteradorDivergenteConfere
+      (mkTxt "comando_alterador_divergente" "urn:lo:5580" "sha"
+        "Art. 1º Os arts. 10, 11 e 12 da Lei nº 100/2020 passam a vigorar com a seguinte redação:\n“Art. 11. Texto."
+        1 0 105)
+      ⟨1000, 1100,
+        "Art. 1º Os arts. 10, 11 e 12 da Lei nº 100/2020 passam a vigorar com a seguinte redação:",
+        "“Art. 11. Texto."⟩ := by decide +kernel
+
+theorem exemplo_comando_alterador_artigo_intermediario_rejeitado :
+    ¬ Evidencia.ComandoAlteradorDivergenteConfere
+      (mkTxt "comando_alterador_divergente" "urn:lc:162" "sha"
+        ("Art. 19. Acrescenta o § 3º ao art. 275 da Lei nº 26/2002, com a seguinte redação:\n" ++
+         "CA 27S.\n" ++
+         "Art. 20. Acrescenta o § 4º ao art. 281:\n" ++
+         "“Art. 281. [...]")
+        1 0 150)
+      ⟨27500, 28100,
+        "Art. 19. Acrescenta o § 3º ao art. 275 da Lei nº 26/2002, com a seguinte redação:",
+        "“Art. 281. [...]"⟩ := by decide +kernel
+
+theorem exemplo_comando_alterador_sem_prefixo_art_rejeitado :
+    ¬ Evidencia.ComandoAlteradorDivergenteConfere
+      (mkTxt "comando_alterador_divergente" "urn:lc:168" "sha"
+        "Art. 1º O Art. 122 da Lei nº 154/2024 passa a vigorar com a seguinte alteração:\n8. Da gratificação."
+        1 0 99)
+      ⟨12200, 800,
+        "Art. 1º O Art. 122 da Lei nº 154/2024 passa a vigorar com a seguinte alteração:",
+        "8. Da gratificação."⟩ := by decide +kernel
+
+theorem exemplo_comando_alterador_proximo_artigo_lei_rejeitado :
+    ¬ Evidencia.ComandoAlteradorDivergenteConfere
+      (mkTxt "comando_alterador_divergente" "urn:lo:4551" "sha"
+        "Art. 2º O art. 4º da Lei nº 4.299/2011 passa a vigorar com a seguinte redação:\nArt. 3º Altera outro."
+        1 0 100)
+      ⟨400, 300,
+        "Art. 2º O art. 4º da Lei nº 4.299/2011 passa a vigorar com a seguinte redação:",
+        "Art. 3º Altera outro."⟩ := by decide +kernel
+
+theorem exemplo_comando_alterador_ordem_invertida_rejeitado :
+    ¬ Evidencia.ComandoAlteradorDivergenteConfere
+      (mkTxt "comando_alterador_divergente" "urn:lc:162" "sha"
+        (cmdDivLC162.textoTranscrito ++ "\n" ++ cmdDivLC162.textoComando)
+        11504 0 165)
+      cmdDivLC162 := by decide +kernel
+
 end BrLaw.Exemplos
