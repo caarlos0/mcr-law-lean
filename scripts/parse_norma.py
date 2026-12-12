@@ -337,9 +337,6 @@ RE_RETROATIVIDADE = re.compile(
     r"\s+(?:a\s+contar\s+de|a\s+partir\s+de|no\s+dia|desde|em))\b",
     re.IGNORECASE,
 )
-RE_VIGENCIA_CLOSING_START = re.compile(
-    r"(?im)^\s*['\".,;:|\-`]*\s*(?:Gabinete\s+do\s+(?:Prefeito|Presidente)|Pa[çc]o\s+Municipal|Sala\s+das\s+Sess[õo]es)\b"
-)
 RE_ASSINATURA_INTERNA = re.compile(
     r"\b(?:Gabinete\s+do\s+(?:Prefeito|Presidente)|Pa[çc]o\s+Municipal|Sala\s+das\s+Sess[õo]es|"
     r"Prefeitura\s+Municipal|C[aâ]mara\s+Municipal)[^\n]{0,160}?(?:\n[^\n]{0,80}?)?"
@@ -1863,7 +1860,13 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
         )
 
     # 7b. Fixed-date vigência clause paired with closing signature date
-    host_sig_match = sig_match or RE_VIGENCIA_CLOSING_START.search(articles_text)
+    enact_start = matches[0].start() if matches else 0
+    closing_candidates = [
+        m
+        for m in (sig_match, RE_ASSINATURA_INTERNA.search(articles_text, enact_start))
+        if m is not None
+    ]
+    host_sig_match = min(closing_candidates, key=lambda m: m.start()) if closing_candidates else None
     vig_scope = body_text[: host_sig_match.start()] if host_sig_match else articles_text
     vig_base = max(0, len(vig_scope) - 2500)
     vig_matches = list(RE_VIGENCIA_FIXA.finditer(vig_scope[vig_base:]))

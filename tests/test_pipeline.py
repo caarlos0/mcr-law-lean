@@ -15978,18 +15978,24 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
         self.assertEqual([a for a in achados_eff if a.categoria == "vigencia_anterior_sancao"], [])
 
         # Negative 5: host law closes normally, followed by attached protocol without ANEXO heading
-        meta_attached = _make_meta(9217, "LO", "9217", "2016-02-18", data_publicacao=None)
-        text_attached = (
-            "LEI Nº 9217, DE 18 DE FEVEREIRO DE 2016.\n"
-            "Art. 1º Fica ratificado o protocolo anexo.\n"
-            "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n"
-            "Gabinete do Prefeito, em 18 de fevereiro de 2016.\n"
-            "PROTOCOLO DE INTENÇÕES\n"
-            "Cláusula 10ª Esta Lei entra em vigor em 1º de fevereiro de 2016.\n"
-            "Gabinete do Presidente, 20 de fevereiro de 2016.\n"
-        )
-        achados_att, _ = _run_fixture([(meta_attached, text_attached)])
-        self.assertEqual([a for a in achados_att if a.categoria == "vigencia_anterior_sancao"], [])
+        for idx, (host_closing, proto_closing) in enumerate((
+            ("Gabinete do Prefeito, em 18 de fevereiro de 2016.", "Gabinete do Presidente, 20 de fevereiro de 2016."),
+            ("Câmara Municipal de Marechal Cândido Rondon, em 18 de fevereiro de 2016.", "Prefeitura Municipal, em 20 de fevereiro de 2016."),
+            ("Prefeitura Municipal de Marechal Cândido Rondon, em 18 de fevereiro de 2016.", "Câmara Municipal, em 20 de fevereiro de 2016."),
+        )):
+            sid = 9217 + idx
+            meta_attached = _make_meta(sid, "LO", str(sid), "2016-02-18", data_publicacao=None)
+            text_attached = (
+                f"LEI Nº {sid}, DE 18 DE FEVEREIRO DE 2016.\n"
+                "Art. 1º Fica ratificado o protocolo anexo.\n"
+                "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n"
+                f"{host_closing}\n"
+                "PROTOCOLO DE INTENÇÕES\n"
+                "Cláusula 10ª Esta Lei entra em vigor em 1º de fevereiro de 2016.\n"
+                f"{proto_closing}\n"
+            )
+            achados_att, _ = _run_fixture([(meta_attached, text_attached)])
+            self.assertEqual([a for a in achados_att if a.categoria == "vigencia_anterior_sancao"], [])
 
         # Validation rejects tampered evidence
         base_dict = asdict(vig_hits[0])
