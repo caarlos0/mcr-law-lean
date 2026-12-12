@@ -522,7 +522,10 @@ def _cleanup_orphan_txt_years(
 def _finite_float(val: object) -> float | None:
     if isinstance(val, bool) or not isinstance(val, (int, float)):
         return None
-    f = float(val)
+    try:
+        f = float(val)
+    except OverflowError:
+        return None
     return f if math.isfinite(f) else None
 
 

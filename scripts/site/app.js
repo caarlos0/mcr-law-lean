@@ -188,6 +188,14 @@ function aiBand(law) {
   if (score >= 50) return "moderado";
   return "baixo";
 }
+function aiSectionLabel(law) {
+  const k =
+    law && law.ai && typeof law.ai.k === "string" ? law.ai.k.trim() : "";
+  if (k === "justificativa") return "da justificativa";
+  if (k === "exposicao_de_motivos") return "da exposição de motivos";
+  if (k === "mensagem") return "da mensagem";
+  return "do texto completo da matéria (justificativa não isolada)";
+}
 function aiBadgeHtml(law) {
   const score = aiScoreValue(law);
   if (score === null) {
@@ -195,7 +203,7 @@ function aiBadgeHtml(law) {
   }
   const band = aiBand(law);
   const meta = AI_BAND_META[band] || AI_BAND_META.baixo;
-  const title = `Triagem heurística da justificativa no SAPL (${AI_MODEL_NAME}): ${meta.label} (${score}%). Não constitui prova formal em Lean 4.`;
+  const title = `Triagem heurística ${aiSectionLabel(law)} no SAPL (${AI_MODEL_NAME}): ${meta.label} (${score}%). Não constitui prova formal em Lean 4.`;
   return `<span class="badge ${meta.cls}" data-ai-band="${esc(band)}" title="${esc(title)}">${esc(`${meta.label} (${score}%)`)}</span>`;
 }
 function qualityReasonText(code) {
@@ -303,7 +311,7 @@ function renderModalAi(law) {
   const ai = law.ai;
   const band = aiBand(law);
   const meta = AI_BAND_META[band] || AI_BAND_META.baixo;
-  const desc = `Triagem heurística da justificativa no SAPL via TypeSafe ${AI_MODEL_NAME} (datas e números redigidos). Não constitui prova formal em Lean 4 nem confirma autoria por IA.`;
+  const desc = `Triagem heurística ${aiSectionLabel(law)} no SAPL via TypeSafe ${AI_MODEL_NAME} (datas e números redigidos). Não constitui prova formal em Lean 4 nem confirma autoria por IA.`;
   const signals = [];
   if (typeof ai.p === "number" && Number.isFinite(ai.p)) {
     signals.push(`Estilo de prosa LLM: ${Math.round(ai.p)}%`);
@@ -327,7 +335,7 @@ function renderModalAi(law) {
       ? ai.u.trim()
       : "";
   const linksHtml = pdfUrl
-    ? `<div class="modal-ai-links"><a href="${esc(pdfUrl)}" target="_blank" rel="noopener noreferrer">Abrir justificativa no SAPL (PDF)</a></div>`
+    ? `<div class="modal-ai-links"><a href="${esc(pdfUrl)}" target="_blank" rel="noopener noreferrer">Abrir PDF da matéria no SAPL</a></div>`
     : "";
   el.className =
     band === "alto"

@@ -521,6 +521,7 @@ class TestSiteAiDraftingScores(unittest.TestCase):
                         "status": "ok",
                         "norma_source_id": 1003,
                         "section_kind": "full_text",
+                        "source_pdf_url": "https://sapl.example.org/justif/1003.pdf",
                         "scores": {
                             "ai_drafted": 0.35,
                             "ai_likelihood": 0.8,
@@ -563,6 +564,38 @@ class TestSiteAiDraftingScores(unittest.TestCase):
             self.assertEqual(laws[1002]["ai"]["s"], 58)
             self.assertEqual(laws[1003]["ai"]["s"], 35)
             self.assertNotIn("ai", laws[1004])
+
+    def test_generate_site_ai_drafting_handles_overflow_integers(self) -> None:
+        from scripts.gen_site import _load_ai_drafting, generate_site
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_dir, res_dir, docs_dir = self._write_minimal_site_inputs(root, with_ai=False)
+            huge_int = "1" + "0" * 309
+            raw_json = (
+                '{"evidencia":"heuristic_unverified","model":"jev-1.14.0",'
+                f'"threshold":{huge_int},'
+                '"items":['
+                f'{{"status":"ok","norma_source_id":1001,"scores":{{"ai_drafted":{huge_int}}}}},'
+                '{"status":"ok","norma_source_id":1002,"section_kind":"full_text","scores":{"ai_drafted":0.64,"llm_prose_style":'
+                + huge_int
+                + '}}'
+                "]}"
+            )
+            (res_dir / "ai_drafting.json").write_text(raw_json, encoding="utf-8")
+
+            by_sid, meta = _load_ai_drafting(res_dir)
+            self.assertIsNotNone(meta)
+            assert meta is not None
+            self.assertEqual(meta["threshold"], 0.5)
+            self.assertNotIn(1001, by_sid)
+            self.assertEqual(by_sid[1002]["s"], 64)
+            self.assertNotIn("p", by_sid[1002])
+
+            generate_site(res_dir, docs_dir / "index.html", data_dir=data_dir, use_cache=False)
+            laws = {row["id"]: row for row in json.loads((docs_dir / "laws.json").read_text(encoding="utf-8"))}
+            self.assertNotIn("ai", laws[1001])
+            self.assertEqual(laws[1002]["ai"]["s"], 64)
 
     def test_site_ui_renders_catalog_ai_column_sorting_and_modal_section(self) -> None:
         import shutil
@@ -706,9 +739,9 @@ vm.runInContext(scriptSrc, context);
 context.__lawsData = lawsData;
 vm.runInContext("catState.laws = __lawsData.slice(); renderCatalog();", context);
 const tbodyHtml = getEl("law-tbody").innerHTML;
-assert.match(tbodyHtml, /data-ai-band="alto"[^>]*>Alto \\(76%\\)</);
-assert.match(tbodyHtml, /data-ai-band="moderado"[^>]*>Moderado \\(58%\\)</);
-assert.match(tbodyHtml, /data-ai-band="baixo"[^>]*>Baixo \\(35%\\)</);
+assert.match(tbodyHtml, /data-ai-band="alto"[^>]*title="[^"]*Triagem heurística da justificativa no SAPL[^"]*"[^>]*>Alto \\(76%\\)</);
+assert.match(tbodyHtml, /data-ai-band="moderado"[^>]*title="[^"]*Triagem heurística da mensagem no SAPL[^"]*"[^>]*>Moderado \\(58%\\)</);
+assert.match(tbodyHtml, /data-ai-band="baixo"[^>]*title="[^"]*Triagem heurística do texto completo da matéria \\(justificativa não isolada\\) no SAPL[^"]*"[^>]*>Baixo \\(35%\\)</);
 assert.match(tbodyHtml, /class="ai-unscored"[^>]*>—</);
 
 // Sort descending: 76 -> 58 -> 35 -> unscored (1004)
@@ -741,8 +774,23 @@ assert.match(aiEl.innerHTML, /Lean 4/);
 assert.match(aiEl.innerHTML, /Estilo de prosa LLM: 81%/);
 assert.match(aiEl.innerHTML, /Modelo federal ou padrão institucional: 22%/);
 assert.match(aiEl.innerHTML, /Artefatos de OCR\\/extração: 5%/);
+assert.match(aiEl.innerHTML, /Triagem heurística da justificativa no SAPL via TypeSafe jev-1\\.14\\.0/);
 assert.match(aiEl.innerHTML, /https:\\/\\/sapl\\.example\\.org\\/justif\\/1001\\.pdf/);
+assert.match(aiEl.innerHTML, /Abrir PDF da matéria no SAPL/);
 assert.doesNotMatch(aiEl.innerHTML, /[↗→]/);
+
+// Modal for full_text fallback identifies full document and labels link as SAPL PDF
+vm.runInContext(`
+  const fullTextLaw = __lawsData.find((l) => l.id === 1003);
+  renderModalQuality(fullTextLaw);
+  renderModalAi(fullTextLaw);
+`, context);
+assert.equal(aiEl.hidden, false);
+assert.equal(aiEl.className, "modal-ai");
+assert.match(aiEl.innerHTML, /Triagem heurística do texto completo da matéria \\(justificativa não isolada\\) no SAPL via TypeSafe jev-1\\.14\\.0/);
+assert.doesNotMatch(aiEl.innerHTML, /Triagem heurística da justificativa/);
+assert.match(aiEl.innerHTML, /https:\\/\\/sapl\\.example\\.org\\/justif\\/1003\\.pdf/);
+assert.match(aiEl.innerHTML, /Abrir PDF da matéria no SAPL/);
 
 // Modal for unscored law hides #modal-ai
 vm.runInContext(`
