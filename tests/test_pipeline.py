@@ -16966,6 +16966,23 @@ class TestColisaoNormativaSimultanea(unittest.TestCase):
         hits = [a for a in achados if a.categoria == "colisao_normativa_simultanea"]
         self.assertEqual(hits, [])
 
+    def test_semicolon_exception_in_commencement_clause_is_rejected(self) -> None:
+        base = _make_meta(10, "LC", "10", "2010-01-01", data_publicacao="2010-01-02")
+        m_a = _make_meta(210, "LC", "210", "2021-06-29", data_publicacao="2021-06-29")
+        m_b = _make_meta(211, "LC", "211", "2021-06-29", data_publicacao="2021-06-29")
+        txt_a = (
+            "Art. 1º Fica alterado o art. 10 da Lei Complementar nº 10/2010.\n"
+            "Art. 2º Esta Lei entra em vigor na data de sua publicação; "
+            "exceto o art. 1º, que entra em vigor em 1º de julho de 2021.\n"
+        )
+        txt_b = (
+            "Art. 1º Fica alterado o art. 10 da Lei Complementar nº 10/2010.\n"
+            "Art. 2º Esta Lei Complementar entra em vigor na data de sua publicação.\n"
+        )
+        achados, _ = _run_fixture([(base, "Art. 10. Base.\n"), (m_a, txt_a), (m_b, txt_b)])
+        hits = [a for a in achados if a.categoria == "colisao_normativa_simultanea"]
+        self.assertEqual(hits, [])
+
     def test_disjoint_plural_child_lists_do_not_collapse_to_parent(self) -> None:
         base = _make_meta(10, "LC", "10", "2010-01-01", data_publicacao="2010-01-02")
         m_a = _make_meta(300, "LC", "300", "2021-06-29", data_publicacao="2021-06-29")

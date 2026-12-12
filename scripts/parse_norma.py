@@ -1489,8 +1489,8 @@ _VIGENCIA_HEAD_RE = re.compile(
     re.IGNORECASE,
 )
 _VIGENCIA_QUALIFIER_RE = re.compile(
-    r"\b(?:produzindo\s+efeitos|com\s+efeitos|retroagindo|ressalvad[oa]s?|exceto|"
-    r"quanto\s+ao|para\s+os|exerc[íi]cio\s+seguinte)\b",
+    r"\b(?:produzindo\s+efeitos|com\s+efeitos|retroagindo|ressalvad[oa]s?|exceto|salvo|"
+    r"quanto\s+a(?:o|s)?|para\s+os|exerc[íi]cio\s+seguinte)\b",
     re.IGNORECASE,
 )
 _VIGENCIA_DATA_EXTENSO_RE = re.compile(
@@ -1530,15 +1530,30 @@ def _extract_vigencia_clause(
         return "", None, None, None
 
     m = matches[0]
-    tail_end = min(len(body_text), m.start() + 240)
-    clause = body_text[m.start() : tail_end]
-    for sep in (".", ";", "\n\n"):
-        idx = clause.find(sep)
-        if idx != -1:
-            clause = clause[:idx]
-            tail_end = m.start() + idx
+    art_end = min(len(body_text), m.start() + 400)
+    art_window = body_text[m.start() : art_end]
+    next_art = RE_ARTIGO_HEAD.search(art_window, pos=1)
+    if next_art:
+        art_window = art_window[: next_art.start()]
+    blank_idx = art_window.find("\n\n")
+    if blank_idx != -1:
+        art_window = art_window[:blank_idx]
+
+    # Do not truncate at ';': keep the full commencement clause so semicolon-introduced
+    # exceptions (e.g. "; exceto o art. 1º, que entra em vigor em ...") are inspected.
+    clause = art_window
+    sent_end = re.search(r"(?<!\bart)(?<!\bnº)\.(?:\s|$)", clause, re.IGNORECASE)
+    if sent_end:
+        clause = clause[: sent_end.start()]
+    tail_end = m.start() + len(clause)
+
     clause_norm = re.sub(r"\s+", " ", clause).strip()
-    if _VIGENCIA_QUALIFIER_RE.search(clause_norm):
+    art_norm = re.sub(r"\s+", " ", art_window).strip()
+    if ";" in clause_norm:
+        return "", None, None, None
+    if _VIGENCIA_QUALIFIER_RE.search(clause_norm) or _VIGENCIA_QUALIFIER_RE.search(art_norm):
+        return "", None, None, None
+    if len(re.findall(r"\bentra(?:r[áa])?\s+em\s+vigor\b", art_norm, re.IGNORECASE)) > 1:
         return "", None, None, None
 
     span = _make_span(full_text, line_starts, m.start(), tail_end)
