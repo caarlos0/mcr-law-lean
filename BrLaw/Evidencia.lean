@@ -2961,7 +2961,6 @@ private def pularQualificadorLeiPropria : List Tok → List Tok
 private def consumirRefPropria : List Tok → Option (List Tok)
   | .word "desta" :: .word "lei" :: rest => some (pularQualificadorLeiPropria rest)
   | .word "da" :: .word "presente" :: .word "lei" :: rest => some (pularQualificadorLeiPropria rest)
-  | .word "da" :: .word "mesma" :: .word "lei" :: rest => some (pularQualificadorLeiPropria rest)
   | _ => none
 
 private def consumirAlvoLei (ts : List Tok) : Option (ModoCitacaoDispositivo × List Tok) :=
@@ -2976,7 +2975,7 @@ private def consumirAlvoLei (ts : List Tok) : Option (ModoCitacaoDispositivo × 
       | none => none
 
 /-- Decodifica estritamente uma citação singular completa a dispositivo (até 4 níveis) com
-    alvo próprio explícito (`desta`/`da presente`/`da mesma` Lei) ou lei nomeada. -/
+    alvo próprio explícito (`desta`/`da presente` Lei) ou lei nomeada. -/
 def decodificarCitacaoDispositivo (s : String) : Option CitacaoDispositivo :=
   let ts0 := tokenizarTexto s
   let stepAlinea : Option (Desig × List Tok) :=
@@ -3262,6 +3261,7 @@ example : decodificarCitacaoDispositivo "alínea \"a\" do inciso II do § 1º do
     some { modo := .internaExplicita, caminho := { artigo := 400, paragrafo := 100, inciso := 200, alinea := 100 } } := by decide
 example : decodificarCitacaoDispositivo "alínea a do art. 4º desta Lei" = none := by decide
 example : decodificarCitacaoDispositivo "inciso IIV do art. 4º desta Lei" = none := by decide
+example : decodificarCitacaoDispositivo "art. 2º da mesma Lei" = none := by decide
 
 example : decodificarDataExtenso "31 de abril de 2024" = some (31, 4, 2024) := by decide
 example : decodificarDataExtenso "31 de Março de 2024" = some (31, 3, 2024) := by decide

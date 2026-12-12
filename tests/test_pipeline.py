@@ -30,6 +30,7 @@ from scripts.analyze import (
     analyze_corpus,
     canonical_catalog_record,
     catalog_record_evidence,
+    decode_device_citation_strict,
     decode_fixed_vigencia_clause_strict,
     decode_repeated_word_pair_strict,
     decode_signature_date_strict,
@@ -17754,6 +17755,42 @@ class TestRemissaoDispositivoDuplicado(unittest.TestCase):
         found = [a for a in achados if a.categoria == "remissao_dispositivo_duplicado"]
         self.assertEqual(found, [])
 
+    def test_analyzer_rejects_non_lean_whitespace_and_da_mesma_lei(self) -> None:
+        # 1) Page-break form feed (\f) and narrow no-break space (\u202f) fail strict decoding just like Lean.
+        self.assertIsNone(decode_device_citation_strict("art. 2º\f\n desta Lei"))
+        self.assertIsNone(decode_device_citation_strict("art. 2º\u202fdesta Lei"))
+        self.assertIsNone(decode_device_citation_strict("art. 2º da mesma Lei"))
+
+        m_ff = _make_meta(8210, "LO", "110", "2024-06-15", data_publicacao="2024-06-16")
+        t_ff = (
+            "Art. 1º Aplica-se o art. 2º\f\n desta Lei e o art. 2º\u202fdesta Lei.\n"
+            "Art. 2º Primeira regra.\n"
+            "Art. 2º Segunda regra.\n"
+        )
+        ach_ff, _ = _run_fixture([(m_ff, t_ff)])
+        self.assertEqual([a for a in ach_ff if a.categoria == "remissao_dispositivo_duplicado"], [])
+
+        # Control: the identical fixture with an ordinary space emits a verified finding.
+        t_sp = (
+            "Art. 1º Aplica-se o art. 2º desta Lei.\n"
+            "Art. 2º Primeira regra.\n"
+            "Art. 2º Segunda regra.\n"
+        )
+        ach_sp, _ = _run_fixture([(m_ff, t_sp)])
+        self.assertEqual(len([a for a in ach_sp if a.categoria == "remissao_dispositivo_duplicado"]), 1)
+
+        # 2) Two-law negative control: `da mesma Lei` refers back to LO 10/2010 (unique Art. 2º), not LO 11/2024.
+        m_10 = _make_meta(8211, "LO", "10", "2010-05-10", data_publicacao="2010-05-11")
+        t_10 = "Art. 1º Regra 1.\nArt. 2º Regra única na LO 10.\n"
+        m_11 = _make_meta(8212, "LO", "11", "2024-06-15", data_publicacao="2024-06-16")
+        t_11 = (
+            "Art. 1º Aplica-se o art. 1º da Lei nº 10/2010 e o art. 2º da mesma Lei.\n"
+            "Art. 2º Primeira regra na LO 11.\n"
+            "Art. 2º Segunda regra na LO 11.\n"
+        )
+        ach_mesma, _ = _run_fixture([(m_10, t_10), (m_11, t_11)])
+        self.assertEqual([a for a in ach_mesma if a.categoria == "remissao_dispositivo_duplicado"], [])
+
     def test_gen_lean_rejects_unverified_fallback_and_tampered_evidence(self) -> None:
         m = _make_meta(8301, "LO", "301", "2024-06-15", data_publicacao="2024-06-16")
         t = (
@@ -17903,6 +17940,26 @@ theorem neg_wrong_source_id :
 theorem neg_cross_parent :
     ¬ BrLaw.Evidencia.RemissaoDispositivoDuplicadoConfere
         citPar alvoCrossParent .internaExplicita { artigo := 200, paragrafo := 100, inciso := 0, alinea := 0 } 1 3 := by
+  decide +kernel
+
+-- 5) Form-feed page break inside citation fails Lean whitespace decoding
+private def citFormFeed : BrLaw.Evidencia.FonteTrecho := {
+  citOk with trechoExato := "art. 2º\\x0c\\n desta Lei"
+}
+
+theorem neg_form_feed :
+    ¬ BrLaw.Evidencia.RemissaoDispositivoDuplicadoConfere
+        citFormFeed alvoOk .internaExplicita { artigo := 200, paragrafo := 0, inciso := 0, alinea := 0 } 0 1 := by
+  decide +kernel
+
+-- 6) Ambiguous anaphoric `da mesma Lei` is not accepted as explicit self-reference
+private def citMesmaLei : BrLaw.Evidencia.FonteTrecho := {
+  citOk with trechoExato := "art. 2º da mesma Lei"
+}
+
+theorem neg_da_mesma_lei :
+    ¬ BrLaw.Evidencia.RemissaoDispositivoDuplicadoConfere
+        citMesmaLei alvoOk .internaExplicita { artigo := 200, paragrafo := 0, inciso := 0, alinea := 0 } 0 1 := by
   decide +kernel
 
 end BrLaw.TestNegRemissaoDup

@@ -319,7 +319,7 @@ RE_REMISSAO_DISPOSITIVO = re.compile(
     r"(?:(?:§\s*(\d{1,3})(?:\s*[º°o])?(?:\s*-\s*([A-Z]))?|(par[áa]grafo\s+[úu]nico))\s*,?\s*)?"
     r")"
     r"(?:"
-    r"((?:desta|da\s+presente|da\s+mesma)\s+Lei(?:\s+(?:Complementar|Municipal|Ordin[áa]ria))?)"
+    r"((?:desta|da\s+presente)\s+Lei(?:\s+(?:Complementar|Municipal|Ordin[áa]ria))?)"
     r"|"
     r"d[oa]\s+(Lei\s+Complementar|Lei\s+Municipal|Lei\s+Ordin[áa]ria|Lei)\s+"
     r"(?:n[º°o\.]*\s*)?(\d{1,5}(?:\.\d{3})?)"

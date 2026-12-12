@@ -259,7 +259,7 @@ def decode_citation_strict(quote: str) -> dict | None:
     }
 
 
-_STRICT_CITACAO_DISPOSITIVO_RE = re.compile(
+_STRICT_CITACAO_DISPOSITIVO_RE = _compile_lean_strict_re(
     r"^\s*"
     r"(?:al[íi]nea\s+[\"'“‘]?(?P<ali>[a-zA-Z])(?:\s*-\s*(?P<ali_suf>[a-zA-Z]))?[\"'”’]?\)?\s*,?\s*d[oa]\s+)?"
     r"(?:inciso\s+(?P<inc>[IVXLCDMivxlcdm]+)(?:\s*-\s*(?P<inc_suf>[a-zA-Z]))?\s*,?\s*d[oa]\s+)?"
@@ -267,14 +267,13 @@ _STRICT_CITACAO_DISPOSITIVO_RE = re.compile(
     r"art(?:igo)?\.?\s*(?P<art>\d{1,4})(?:\s*[º°o])?(?:\s*-\s*(?P<art_suf>[a-zA-Z]))?\s*,?\s*"
     r"(?:(?:§\s*(?P<par2>\d{1,3})(?:\s*[º°o])?(?:\s*-\s*(?P<par2_suf>[a-zA-Z]))?|(?P<par2_u>par[áa]grafo\s+[úu]nico))\s*,?\s*)?"
     r"(?:"
-    r"(?P<self_ref>(?:desta|da\s+presente|da\s+mesma)\s+lei(?:\s+(?:complementar|municipal|ordin[áa]ria))?)"
+    r"(?P<self_ref>(?:desta|da\s+presente)\s+lei(?:\s+(?:complementar|municipal|ordin[áa]ria))?)"
     r"|"
     r"d[oa]\s+(?P<tipo>lei\s+complementar|lei\s+municipal|lei\s+ordin[áa]ria|lei)\s+"
     r"(?:(?:n\.?\s*[º°o]?\.?|no\.?)\s*)?(?P<num>\d{1,5}(?:\.\d{3})?)"
     r"(?:\s*/\s*(?P<y_slash>\d{2}|\d{4})|\s*,?\s*de\s+(?P<w_dia>\d{1,2})\s*[º°o]?\s+de\s+(?P<w_mes>[a-zçáéíóúâêôãõ]+)\s+de\s+(?P<w_ano>\d{4}))"
     r")"
-    r"\s*$",
-    re.IGNORECASE,
+    r"\s*$"
 )
 
 
