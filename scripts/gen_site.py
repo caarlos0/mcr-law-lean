@@ -70,7 +70,7 @@ CATEGORY_META = {
     "colisao_normativa_simultanea": (
         "Colisão normativa simultânea",
         "high",
-        "Duas normas sancionadas na mesma data alteram o mesmo dispositivo sem revogação expressa entre si (LINDB art. 2º, § 1º), ou o mesmo ato simultaneamente altera e revoga o mesmo dispositivo (LC 95/1998 arts. 9º e 12).",
+        "Duas normas que entram em vigor na mesma data alteram o mesmo dispositivo sem revogação expressa entre si (LINDB art. 2º, § 1º), ou o mesmo ato simultaneamente altera e revoga o mesmo dispositivo (LC 95/1998 arts. 9º e 12).",
     ),
     "quorum_insuficiente": (
         "Quórum insuficiente",

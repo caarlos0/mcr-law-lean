@@ -96,6 +96,12 @@ theorem exemplo_colisao_mesma_data_com_revogacao_ok :
       ⟨10353, 20210629, 42, "art.10", .altera, true⟩ = false := by
   decide +kernel
 
+theorem exemplo_colisao_datas_vigencia_distintas_ok :
+    Regras.colisaoMesmaData
+      ⟨10352, 20210629, 42, "art.10", .altera, false⟩
+      ⟨10353, 20210630, 42, "art.10", .altera, false⟩ = false := by
+  decide +kernel
+
 theorem exemplo_autocontradicao_mesmo_ato :
     Regras.autocontradicaoMesmoAto
       ⟨500, 20210629, 42, "art.10", .altera, false⟩

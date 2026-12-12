@@ -1219,11 +1219,11 @@ def _render_module(
                 a_disp = _escape_lean_str(str(a["dispositivo"]))
                 b_disp = _escape_lean_str(str(b["dispositivo"]))
                 a_lit = (
-                    f'⟨{int(a["norma_id"])}, {int(a["data_sancao"])}, {int(a["alvo_id"])}, '
+                    f'⟨{int(a["norma_id"])}, {int(a["data_vigencia"])}, {int(a["alvo_id"])}, '
                     f'"{a_disp}", .{a["op"]}, {a_rev}⟩'
                 )
                 b_lit = (
-                    f'⟨{int(b["norma_id"])}, {int(b["data_sancao"])}, {int(b["alvo_id"])}, '
+                    f'⟨{int(b["norma_id"])}, {int(b["data_vigencia"])}, {int(b["alvo_id"])}, '
                     f'"{b_disp}", .{b["op"]}, {b_rev}⟩'
                 )
                 pred = (

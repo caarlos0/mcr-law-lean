@@ -92,25 +92,26 @@ inductive OpNormativa where
   | revoga
 deriving Repr, DecidableEq
 
-/-- Ação normativa sobre um dispositivo específico (`dispositivo` normalizado no mesmo nível estrutural). -/
+/-- Ação normativa sobre um dispositivo específico (`dispositivo` normalizado no mesmo nível estrutural),
+    com sua data efetiva de entrada em vigor (`dataVigencia`). -/
 structure AcaoDispositivo where
   normaId : Nat
-  dataSancao : Dia
+  dataVigencia : Dia
   alvoId : Nat
   dispositivo : String
   op : OpNormativa
   revogaOutra : Bool
 deriving Repr, DecidableEq
 
-/-- LINDB art. 2º, § 1º; LC 95/1998 arts. 9º e 12: duas normas distintas sancionadas na mesma data
-    atuam sobre o mesmo dispositivo da mesma norma-alvo (com ao menos uma alteração) sem que uma
+/-- LINDB art. 2º, § 1º; LC 95/1998 arts. 9º e 12: duas normas distintas que entram em vigor na mesma
+    data atuam sobre o mesmo dispositivo da mesma norma-alvo (com ao menos uma alteração) sem que uma
     revogue expressamente a outra. -/
 def colisaoMesmaData (a b : AcaoDispositivo) : Bool :=
   a.normaId != 0 &&
   b.normaId != 0 &&
   a.normaId != b.normaId &&
-  a.dataSancao != 0 &&
-  a.dataSancao == b.dataSancao &&
+  a.dataVigencia != 0 &&
+  a.dataVigencia == b.dataVigencia &&
   a.alvoId != 0 &&
   a.alvoId == b.alvoId &&
   !a.dispositivo.isEmpty &&

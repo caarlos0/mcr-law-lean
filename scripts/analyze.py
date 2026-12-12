@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection
 import csv
-from datetime import date
+from datetime import date, timedelta
 import hashlib
 import json
 import re
@@ -2040,9 +2040,41 @@ def analyze_corpus(
             "",
         )
 
+    def _resolve_effective_date(
+        meta_eff: NormaMeta, parsed_eff: ParsedNorma
+    ) -> tuple[int, str, str] | None:
+        """Resolve operative commencement date as (YYYYMMDD, iso, source_kind) or None."""
+        modo = parsed_eff.vigencia_modo
+        if modo == "data_explicita" and parsed_eff.vigencia_data:
+            d_int = _valid_iso_date_int(parsed_eff.vigencia_data)
+            if d_int > 0:
+                return d_int, parsed_eff.vigencia_data, "texto"
+            return None
+        if modo == "na_publicacao" and meta_eff.data_publicacao:
+            d_int = _valid_iso_date_int(meta_eff.data_publicacao)
+            if d_int > 0:
+                return d_int, meta_eff.data_publicacao, "data_publicacao"
+            return None
+        if (
+            modo == "dias_pos_publicacao"
+            and parsed_eff.vigencia_dias is not None
+            and meta_eff.data_publicacao
+        ):
+            pub_int = _valid_iso_date_int(meta_eff.data_publicacao)
+            if pub_int > 0:
+                try:
+                    eff_dt = date.fromisoformat(meta_eff.data_publicacao[:10]) + timedelta(
+                        days=parsed_eff.vigencia_dias
+                    )
+                    eff_iso = eff_dt.isoformat()
+                    return _valid_iso_date_int(eff_iso), eff_iso, "data_publicacao"
+                except ValueError:
+                    return None
+        return None
+
     same_day_buckets: dict[
         tuple[int, str, str],
-        list[tuple[NormaMeta, ParsedNorma, object, int, str, str, str]],
+        list[tuple[NormaMeta, ParsedNorma, object, int, str, str, str, str, str]],
     ] = {}
     for m_act in catalog:
         p_act = parsed_by_urn.get(m_act.urn)
@@ -2050,7 +2082,11 @@ def analyze_corpus(
             continue
         if m_act.source_id <= 0:
             continue
-        d_sanc = _iso_to_int(m_act.data)
+        eff_res = _resolve_effective_date(m_act, p_act)
+        d_vig = eff_res[0] if eff_res is not None else 0
+        vig_iso = eff_res[1] if eff_res is not None else ""
+        vig_src = eff_res[2] if eff_res is not None else ""
+        d_fallback = d_vig if d_vig > 0 else _iso_to_int(m_act.data)
         self_key = _norm_key(m_act.tipo_sigla, m_act.numero, m_act.ano)
         intra_by_dev: dict[tuple[str, str], dict[str, tuple[object, int, str, str, str]]] = {}
         for acao in p_act.acoes_dispositivo:
@@ -2061,9 +2097,9 @@ def analyze_corpus(
             )
             if alvo_id <= 0 or alvo_urn == m_act.urn:
                 continue
-            if d_sanc > 0:
-                same_day_buckets.setdefault((d_sanc, target_key_str, acao.dispositivo), []).append(
-                    (m_act, p_act, acao, alvo_id, alvo_urn, alvo_label, alvo_url)
+            if d_vig > 0:
+                same_day_buckets.setdefault((d_vig, target_key_str, acao.dispositivo), []).append(
+                    (m_act, p_act, acao, alvo_id, alvo_urn, alvo_label, alvo_url, vig_iso, vig_src)
                 )
             intra_by_dev.setdefault((target_key_str, acao.dispositivo), {}).setdefault(
                 acao.op, (acao, alvo_id, alvo_urn, alvo_label, alvo_url)
@@ -2103,7 +2139,7 @@ def analyze_corpus(
                             "modo": "mesmo_ato",
                             "a": {
                                 "norma_id": m_act.source_id,
-                                "data_sancao": d_sanc,
+                                "data_vigencia": d_fallback,
                                 "alvo_id": alvo_id,
                                 "dispositivo": disp,
                                 "op": "altera",
@@ -2111,7 +2147,7 @@ def analyze_corpus(
                             },
                             "b": {
                                 "norma_id": m_act.source_id,
-                                "data_sancao": d_sanc,
+                                "data_vigencia": d_fallback,
                                 "alvo_id": alvo_id,
                                 "dispositivo": disp,
                                 "op": "revoga",
@@ -2123,16 +2159,34 @@ def analyze_corpus(
                     )
                 )
 
-    # Mode 1: same-day collision across distinct norms on the same concrete target device
+    # Mode 1: same-effective-date collision across distinct norms on the same concrete target device
     pair_collisions: dict[
         tuple[str, str, str],
-        list[tuple[str, int, NormaMeta, ParsedNorma, object, NormaMeta, ParsedNorma, object, int, str, str, str]],
+        list[
+            tuple[
+                str,
+                int,
+                str,
+                NormaMeta,
+                ParsedNorma,
+                object,
+                str,
+                NormaMeta,
+                ParsedNorma,
+                object,
+                str,
+                int,
+                str,
+                str,
+                str,
+            ]
+        ],
     ] = {}
-    for (d_sanc, target_key_str, disp), entries in sorted(same_day_buckets.items()):
-        # Keep one action per norm per (date, target, device), preferring "altera"
-        by_norm: dict[str, tuple[NormaMeta, ParsedNorma, object, int, str, str, str]] = {}
+    for (d_vig, target_key_str, disp), entries in sorted(same_day_buckets.items()):
+        # Keep one action per norm per (effective date, target, device), preferring "altera"
+        by_norm: dict[str, tuple[NormaMeta, ParsedNorma, object, int, str, str, str, str, str]] = {}
         for entry in entries:
-            m_e, _, a_e, _, _, _, _ = entry
+            m_e, _, a_e, _, _, _, _, _, _ = entry
             prev = by_norm.get(m_e.urn)
             if prev is None or (prev[2].op != "altera" and a_e.op == "altera"):
                 by_norm[m_e.urn] = entry
@@ -2140,9 +2194,9 @@ def analyze_corpus(
         if len(ordered_entries) < 2:
             continue
         for i in range(len(ordered_entries)):
-            m_a, p_a, a_a, alvo_id, alvo_urn, alvo_label, alvo_url = ordered_entries[i]
+            m_a, p_a, a_a, alvo_id, alvo_urn, alvo_label, alvo_url, vig_iso_a, vig_src_a = ordered_entries[i]
             for j in range(i + 1, len(ordered_entries)):
-                m_b, p_b, a_b, _, _, _, _ = ordered_entries[j]
+                m_b, p_b, a_b, _, _, _, _, _, vig_src_b = ordered_entries[j]
                 if m_a.source_id == m_b.source_id:
                     continue
                 if a_a.op != "altera" and a_b.op != "altera":
@@ -2152,12 +2206,44 @@ def analyze_corpus(
                 if m_a.urn in whole_repeals_by_norm.get(m_b.urn, ()):
                     continue
                 pair_collisions.setdefault((m_a.urn, m_b.urn, target_key_str), []).append(
-                    (disp, d_sanc, m_a, p_a, a_a, m_b, p_b, a_b, alvo_id, alvo_urn, alvo_label, alvo_url)
+                    (
+                        disp,
+                        d_vig,
+                        vig_iso_a,
+                        m_a,
+                        p_a,
+                        a_a,
+                        vig_src_a,
+                        m_b,
+                        p_b,
+                        a_b,
+                        vig_src_b,
+                        alvo_id,
+                        alvo_urn,
+                        alvo_label,
+                        alvo_url,
+                    )
                 )
 
     for _, items_pair in sorted(pair_collisions.items()):
         primary = min(items_pair, key=lambda it: _dispositivo_scope_rank(it[0]))
-        disp, d_sanc, m_a, p_a, a_a, m_b, p_b, a_b, alvo_id, alvo_urn, alvo_label, alvo_url = primary
+        (
+            disp,
+            d_vig,
+            vig_iso,
+            m_a,
+            p_a,
+            a_a,
+            vig_src_a,
+            m_b,
+            p_b,
+            a_b,
+            vig_src_b,
+            alvo_id,
+            alvo_urn,
+            alvo_label,
+            alvo_url,
+        ) = primary
         all_disps = sorted({it[0] for it in items_pair}, key=_dispositivo_scope_rank)
         disps_fmt = ", ".join(all_disps)
         aid, thm = next_id("col_sim")
@@ -2166,9 +2252,15 @@ def analyze_corpus(
         evidencias = [
             text_span_evidence(m_a, p_a, a_a.span, "acao_norma_a"),
             text_span_evidence(m_b, p_b, a_b.span, "acao_norma_b"),
-            catalog_field_evidence(m_a, "data", "data_sancao_a"),
-            catalog_field_evidence(m_b, "data", "data_sancao_b"),
         ]
+        if p_a.vigencia_span is not None:
+            evidencias.append(text_span_evidence(m_a, p_a, p_a.vigencia_span, "clausula_vigencia_a"))
+        if vig_src_a == "data_publicacao":
+            evidencias.append(catalog_field_evidence(m_a, "data_publicacao", "data_publicacao_a"))
+        if p_b.vigencia_span is not None:
+            evidencias.append(text_span_evidence(m_b, p_b, p_b.vigencia_span, "clausula_vigencia_b"))
+        if vig_src_b == "data_publicacao":
+            evidencias.append(catalog_field_evidence(m_b, "data_publicacao", "data_publicacao_b"))
         achados.append(
             Achado(
                 id=aid,
@@ -2183,7 +2275,7 @@ def analyze_corpus(
                 artigo=a_a.artigo,
                 paragrafo=a_a.paragrafo,
                 detalhe=(
-                    f"{label_a} e {label_b}, sancionadas na mesma data ({m_a.data}), "
+                    f"{label_a} e {label_b} entram em vigor na mesma data ({vig_iso}) e "
                     f"atuam simultaneamente sobre {disps_fmt} de {alvo_label} sem revogação expressa entre si "
                     f"(LINDB art. 2º, § 1º; LC 95/1998 arts. 9º e 12)"
                 ),
@@ -2193,7 +2285,7 @@ def analyze_corpus(
                     "modo": "mesma_data",
                     "a": {
                         "norma_id": m_a.source_id,
-                        "data_sancao": d_sanc,
+                        "data_vigencia": d_vig,
                         "alvo_id": alvo_id,
                         "dispositivo": disp,
                         "op": a_a.op,
@@ -2201,7 +2293,7 @@ def analyze_corpus(
                     },
                     "b": {
                         "norma_id": m_b.source_id,
-                        "data_sancao": d_sanc,
+                        "data_vigencia": d_vig,
                         "alvo_id": alvo_id,
                         "dispositivo": disp,
                         "op": a_b.op,
