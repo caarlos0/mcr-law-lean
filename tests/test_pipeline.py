@@ -2802,6 +2802,11 @@ III - terceiro.
                 "Art. 2º Passa a vigorar com a seguinte redação:\nArt. 4º Quatro.", "artigo", 200, 400
             )
         )
+        self.assertTrue(
+            verify_salto_recorte_strict(
+                "Art. 2º Passa a vigorar com a seguinte redac\u0327a\u0303o:\nArt. 4º Quatro.", "artigo", 200, 400
+            )
+        )
         self.assertFalse(verify_salto_recorte_strict("Art. 2º Nos termos do\nArt. 4º desta lei.", "artigo", 200, 400))
         self.assertFalse(
             verify_coexistencia_paragrafo_unico_strict(

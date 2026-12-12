@@ -44,6 +44,7 @@ from scripts.quorum import (
 from scripts.sources.sapl import NormaMeta
 from scripts.text_utils import (
     fold_accents_lower,
+    fold_latin1_lower,
     has_token_seq as _has_token_seq,
     is_valid_ymd,
     normalize_ascii,
@@ -503,7 +504,7 @@ def _leading_word_no_accent(s: str, i: int) -> str:
     out: list[str] = []
     n = len(s)
     while i < n and _is_latin_letter(s[i]):
-        out.append(fold_accents_lower(s[i]))
+        out.append(fold_latin1_lower(s[i]))
         i += 1
     return "".join(out)
 
@@ -627,7 +628,7 @@ def _decode_paragraph_heading_strict(line: str) -> int | None:
         if not _is_post_heading_delim(trimmed, i):
             return None
         return num * 100 + suf
-    folded = fold_accents_lower(trimmed)
+    folded = fold_latin1_lower(trimmed)
     if folded.startswith("paragrafo"):
         i = 9
         if i >= len(trimmed) or not _is_hspace(trimmed[i]):
@@ -692,7 +693,7 @@ def _decode_alinea_heading_strict(line: str) -> int | None:
 
 
 def _has_isolated_word_no_accent(line: str, target: str) -> bool:
-    folded = fold_accents_lower(line)
+    folded = fold_latin1_lower(line)
     tlen = len(target)
     n = len(folded)
     prev_letter = False
@@ -712,7 +713,7 @@ def _has_truncation_or_amendment_strict(line: str) -> bool:
         return True
     if _has_isolated_word_no_accent(line, "omissis") or _has_isolated_word_no_accent(line, "ilegivel"):
         return True
-    return "seguinte redacao:" in fold_accents_lower(line)
+    return "seguinte redacao:" in fold_latin1_lower(line)
 
 
 def _has_revoked_marker_strict(line: str) -> bool:
@@ -738,7 +739,7 @@ def _is_norm_end_line_strict(line: str) -> bool:
     i = 0
     while i < len(trimmed) and (_is_hspace(trimmed[i]) or trimmed[i] in "'\".,;:|-`"):
         i += 1
-    sig = fold_accents_lower(trimmed[i:])
+    sig = fold_latin1_lower(trimmed[i:])
     for phrase in ("gabinete do prefeito", "paco municipal", "sala das sessoes"):
         if sig.startswith(phrase):
             end = i + len(phrase)
@@ -756,7 +757,7 @@ def _prev_line_indicates_wrapped_ref_strict(prev: str, is_art_or_par: bool) -> b
     i = len(trimmed) - 1
     chars: list[str] = []
     while i >= 0 and _is_latin_letter(trimmed[i]):
-        chars.append(fold_accents_lower(trimmed[i]))
+        chars.append(fold_latin1_lower(trimmed[i]))
         i -= 1
     w = "".join(reversed(chars))
     if w in ("do", "da", "no", "na", "ao", "pelo", "pela"):

@@ -12,6 +12,7 @@ from scripts.desig import int_to_roman, roman_to_int
 from scripts.sources import sapl
 from scripts.text_utils import (
     fold_accents_lower,
+    fold_latin1_lower,
     has_token_seq,
     is_valid_ymd,
     normalize_ascii,
@@ -42,6 +43,10 @@ class TestTextAndDateUtils(unittest.TestCase):
         self.assertEqual(len(folded), len("Parágrafo Único — Art. 1º § 2°"))
         # Non-Latin-1 combining accents fallback
         self.assertEqual(fold_accents_lower("e\u0301 A\u0303 \u0100"), "e a a")
+        # One-to-one Latin-1 fold keeps decomposed combining marks intact (Lean parity)
+        decomposed = "redac\u0327a\u0303o"
+        self.assertEqual(fold_latin1_lower(decomposed), decomposed)
+        self.assertEqual(fold_latin1_lower("Redação"), "redacao")
 
     def test_has_token_seq(self) -> None:
         toks = ["esta", "lei", "entra", "em", "vigor"]
@@ -171,6 +176,36 @@ class TestSaplDownloadPdfSafeguards(unittest.TestCase):
                         urlopen=fake_pdf,
                     )
                 )
+            self.assertFalse(dest.exists())
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+
+    def test_rejects_premature_eof_with_valid_pdf_prefix(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "truncated.pdf"
+
+            def fake_truncated(_req: object, timeout: int = 30) -> _FakeHTTPResponse:
+                return _FakeHTTPResponse(b"%PDF-1.4\n", headers={"Content-Length": "100"})
+
+            ok, err = sapl.download_pdf_capped(
+                "https://example.invalid/truncated.pdf",
+                dest,
+                max_bytes=1024,
+                urlopen=fake_truncated,
+            )
+            self.assertFalse(ok)
+            self.assertEqual(err, "incomplete_download:9/100")
+            self.assertFalse(dest.exists())
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+
+            self.assertFalse(
+                sapl.download_pdf(
+                    "https://example.invalid/truncated.pdf",
+                    dest,
+                    delay_seconds=0,
+                    max_bytes=1024,
+                    urlopen=fake_truncated,
+                )
+            )
             self.assertFalse(dest.exists())
             self.assertEqual(list(Path(tmp).iterdir()), [])
 

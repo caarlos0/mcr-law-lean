@@ -5,6 +5,7 @@ Works for Marechal Candido Rondon and any Brazilian camara municipal running Int
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import tempfile
@@ -208,8 +209,11 @@ def download_pdf_capped(
                 if total > max_bytes:
                     return False, f"pdf_too_large:>{max_bytes}"
                 chunks.append(chunk)
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+    except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as exc:
         return False, f"download_error:{exc}"
+
+    if content_length is not None and total != content_length:
+        return False, f"incomplete_download:{total}/{content_length}"
 
     data = b"".join(chunks)
     if not data.startswith(b"%PDF-"):

@@ -28,6 +28,11 @@ def normalize_ascii(text: str) -> str:
     )
 
 
+def fold_latin1_lower(text: str) -> str:
+    """One-to-one Latin-1 lowercase/accent fold matching Lean's ``minusculaSemAcento``."""
+    return text.translate(_LATIN1_FOLD_LOWER)
+
+
 def fold_accents_lower(text: str) -> str:
     """Lowercase text and strip combining accent marks without dropping symbols."""
     if not text or max(text) <= "\xff":
