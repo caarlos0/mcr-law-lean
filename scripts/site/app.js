@@ -1990,49 +1990,14 @@ function renderDonutChart(el, config) {
   });
 }
 
-const CAT_DONUT_COLOR_BY_ID = {
-  formatacao_artigo_lc95: "var(--cat-1)",
-  clausula_revogacao_generica: "var(--cat-2)",
-  salto_numeracao_inciso: "var(--cat-3)",
-  inciso_duplicado: "var(--cat-4)",
-  remissao_norma_revogada: "var(--cat-5)",
-  salto_numeracao_artigo: "var(--cat-6)",
-  paragrafo_unico_numerado: "var(--cat-7)",
-  numeral_extenso_divergente: "var(--cat-8)",
-  paragrafo_unico_com_numerado: "var(--cat-9)",
-  alinea_duplicada: "var(--cat-10)",
-  salto_numeracao_alinea: "var(--cat-11)",
-  numeracao_duplicada: "var(--cat-12)",
-  publicacao_anterior_sancao: "var(--cat-13)",
-  salto_numeracao_paragrafo: "var(--cat-14)",
-  paragrafo_duplicado: "var(--cat-15)",
-  remissao_futura: "var(--cat-16)",
-  data_impossivel: "var(--cat-17)",
-  revogacao_duplicada: "var(--cat-18)",
-  hierarquia_normativa: "var(--cat-19)",
-  quorum_insuficiente: "var(--cat-20)",
-  credito_adicional_soma_incorreta: "var(--cat-21)",
-  remissao_artigo_inexistente: "var(--cat-22)",
-  remissao_artigo_revogado: "var(--cat-23)",
-  multa_faixa_invertida: "var(--cat-24)",
-  multa_faixas_incompativeis: "var(--cat-25)",
-  prazo_vencido_na_publicacao: "var(--cat-26)",
-  palavra_repetida: "var(--cat-27)",
-  vigencia_anterior_sancao: "var(--cat-28)",
-  colisao_normativa_simultanea: "var(--cat-29)",
-  vinculacao_salario_minimo: "var(--cat-30)",
-  credito_adicional_sem_fonte_ou_ilimitado: "var(--cat-31)",
-  delegacao_decreto_reserva_legal: "var(--cat-32)",
-  anexo_normativo_ausente: "var(--cat-33)",
-  comando_alterador_divergente: "var(--cat-34)",
-  despesa_pessoal_periodo_eleitoral_lrf: "var(--cat-35)",
-  anterioridade_e_irretroatividade_tributaria: "var(--cat-36)",
-};
-
 function categoryColor(cat) {
   const key = String(cat || "");
-  if (Object.prototype.hasOwnProperty.call(CAT_DONUT_COLOR_BY_ID, key)) {
-    return CAT_DONUT_COLOR_BY_ID[key];
+  const meta = Object.prototype.hasOwnProperty.call(categories, key)
+    ? categories[key]
+    : null;
+  const slot = Array.isArray(meta) ? Number(meta[3]) : NaN;
+  if (Number.isInteger(slot) && slot >= 1) {
+    return `var(--cat-${slot})`;
   }
   let h = 2166136261;
   for (let i = 0; i < key.length; i += 1) {
@@ -3343,50 +3308,10 @@ document.getElementById("next-btn").addEventListener("click", () => {
 });
 
 // --- Catálogo de leis + busca full-text em shards ---
-const STOPWORDS = new Set([
-  "que",
-  "para",
-  "com",
-  "dos",
-  "das",
-  "nos",
-  "nas",
-  "por",
-  "uma",
-  "uns",
-  "umas",
-  "pelo",
-  "pela",
-  "pelos",
-  "pelas",
-  "como",
-  "mais",
-  "mas",
-  "nao",
-  "seu",
-  "sua",
-  "seus",
-  "suas",
-  "esta",
-  "este",
-  "isto",
-  "isso",
-  "aquele",
-  "aquela",
-  "entre",
-  "sobre",
-  "ate",
-  "sem",
-  "sob",
-  "aos",
-  "foi",
-  "sao",
-  "ser",
-  "tem",
-  "ter",
-  "num",
-  "numa",
-]);
+const HAS_STOPWORDS =
+  Array.isArray(DATA.stopwords) &&
+  DATA.stopwords.every((t) => typeof t === "string");
+const STOPWORDS = new Set(HAS_STOPWORDS ? DATA.stopwords : []);
 const catState = {
   laws: null,
   loading: false,
@@ -3552,6 +3477,14 @@ async function runFullTextSearch(rawQ, expectedSeq) {
     catState.ftIds = null;
     catState.ftBusy = false;
     catState.ftError = false;
+    renderCatalog();
+    return;
+  }
+  if (!HAS_STOPWORDS) {
+    if (seq !== ftReqSeq) return;
+    catState.ftIds = null;
+    catState.ftBusy = false;
+    catState.ftError = true;
     renderCatalog();
     return;
   }
@@ -3748,6 +3681,12 @@ if (catalogSearchInput) {
     catState.ftTokens = tokens;
     if (!tokens.length) {
       catState.ftBusy = false;
+      renderCatalog();
+      return;
+    }
+    if (!HAS_STOPWORDS) {
+      catState.ftBusy = false;
+      catState.ftError = true;
       renderCatalog();
       return;
     }
