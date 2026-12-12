@@ -4606,7 +4606,7 @@ for (const badHash of [
             self.assertIsNotNone(grid_match)
             grid_html = grid_match.group(1)
 
-            # Band order in #view-audit: full-width year chart -> 2-col donuts -> full-width legislature chart
+            # Band order in #view-audit: full-width year chart -> stacked full-width donuts -> full-width legislature chart
             year_pos = audit_html.find('id="year-chart"')
             grid_pos = audit_html.find('<section class="charts-grid">')
             cat_pos = grid_html.find('id="cat-chart"')
@@ -4631,6 +4631,7 @@ for (const badHash of [
 
             grid_css = re.search(r"\.charts-grid\s*\{([^}]*)\}", styles_css)
             self.assertIsNotNone(grid_css)
+            self.assertIn("grid-template-columns: minmax(0, 1fr);", grid_css.group(1))
             self.assertIn("align-items: start;", grid_css.group(1))
             self.assertNotIn("align-items: stretch;", grid_css.group(1))
 
@@ -4674,11 +4675,17 @@ for (const badHash of [
             self.assertIsNotNone(stats_css)
             self.assertIn("align-items: stretch;", stats_css.group(1))
 
-            media_960 = _extract_css_block(styles_css, r"@media\s*\(max-width:\s*960px\)")
-            self.assertIsNotNone(media_960)
+            media_760 = _extract_css_block(styles_css, r"@media\s*\(max-width:\s*760px\)")
+            self.assertIsNotNone(media_760)
             self.assertRegex(
-                media_960,
-                r"\.charts-grid[^{]*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\);",
+                media_760,
+                r"\.donut-layout[^{]*\{[^}]*flex-direction:\s*column;",
+            )
+            media_560 = _extract_css_block(styles_css, r"@media\s*\(max-width:\s*560px\)")
+            self.assertIsNotNone(media_560)
+            self.assertRegex(
+                media_560,
+                r"\.donut-legend--multi[^{]*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\);",
             )
 
             donut_tooltip_label_css = re.search(r"\.donut-tooltip-label\s*\{([^}]*)\}", styles_css)
@@ -4689,7 +4696,16 @@ for (const badHash of [
 
             donut_layout_css = re.search(r"\.donut-layout\s*\{([^}]*)\}", styles_css)
             self.assertIsNotNone(donut_layout_css)
-            self.assertIn("justify-content: center;", donut_layout_css.group(1))
+            self.assertIn("flex-direction: row;", donut_layout_css.group(1))
+            self.assertIn("align-items: center;", donut_layout_css.group(1))
+
+            donut_legend_css = re.search(r"\.donut-legend\s*\{([^}]*)\}", styles_css)
+            self.assertIsNotNone(donut_legend_css)
+            self.assertIn("display: grid;", donut_legend_css.group(1))
+
+            donut_legend_multi_css = re.search(r"\.donut-legend--multi\s*\{([^}]*)\}", styles_css)
+            self.assertIsNotNone(donut_legend_multi_css)
+            self.assertIn("grid-template-columns: repeat(2, minmax(0, 1fr));", donut_legend_multi_css.group(1))
 
             donut_focus_css = re.search(r"\.donut-slice-target:focus-visible\s*\{([^}]*)\}", styles_css)
             self.assertIsNotNone(donut_focus_css)
@@ -4707,7 +4723,6 @@ for (const badHash of [
             self.assertNotIn(".donut-small-slices", styles_css)
             self.assertNotIn(".donut-small-slice-link", styles_css)
             self.assertNotIn(".donut-note", styles_css)
-            self.assertNotIn(".donut-legend", styles_css)
             self.assertNotIn(".donut-detail", styles_css)
             self.assertNotIn(".donut-figure--stacked", styles_css)
 
@@ -12033,6 +12048,7 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
     let _donutFigure = null;
     let _donutSegments = [];
     let _donutTargets = [];
+    let _donutLegendTargets = [];
     let _donutSmallLinks = [];
     let _rect = id === "year-tooltip" || id === "donut-tooltip"
       ? {{ width: 220, height: 100, left: 0, top: 0 }}
@@ -12076,6 +12092,19 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
             t.setRect({{ left: 200 + idx * 10, top: 240, width: 40, height: 40 }});
             return t;
           }});
+          _donutLegendTargets = [..._html.matchAll(/<(a|button)[^>]*class="[^"]*donut-legend-target[^"]*"[^>]*data-donut-key="([^"]+)"([^>]*)>/g)].map((m, idx) => {{
+            const lt = makeEl(`${{id}}-legend-${{m[2]}}`);
+            lt.setAttribute("data-donut-key", m[2]);
+            lt.tagName = m[1].toUpperCase();
+            const hrefM = m[3].match(/href="([^"]+)"/);
+            if (hrefM) lt.setAttribute("href", hrefM[1]);
+            const ariaLabelM = m[3].match(/aria-label="([^"]+)"/);
+            if (ariaLabelM) lt.setAttribute("aria-label", ariaLabelM[1]);
+            const ariaDescM = m[3].match(/aria-description="([^"]+)"/);
+            if (ariaDescM) lt.setAttribute("aria-description", ariaDescM[1]);
+            lt.setRect({{ left: 480, top: 180 + idx * 28, width: 220, height: 24 }});
+            return lt;
+          }});
           _donutSmallLinks = [..._html.matchAll(/<a[^>]*class="[^"]*donut-small-slice-link[^"]*"[^>]*data-donut-key="([^"]+)"([^>]*)>/g)].map((m, idx) => {{
             const a = makeEl(`${{id}}-small-${{m[1]}}`);
             a.setAttribute("data-donut-key", m[1]);
@@ -12091,6 +12120,7 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
           _donutFigure = null;
           _donutSegments = [];
           _donutTargets = [];
+          _donutLegendTargets = [];
           _donutSmallLinks = [];
         }}
       }},
@@ -12137,12 +12167,13 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
         if (sel === "button[data-clear]") return _clearBtns;
         if (sel === ".donut-segment") return _donutSegments;
         if (sel === ".donut-slice-target") return _donutTargets;
+        if (sel === ".donut-legend-target") return _donutLegendTargets;
         if (sel === ".donut-small-slice-link") return _donutSmallLinks;
         return [];
       }},
       contains(node) {{
         if (!node) return false;
-        return node === el || node === _donutFigure || _donutTargets.includes(node) || _donutSegments.includes(node) || _donutSmallLinks.includes(node);
+        return node === el || node === _donutFigure || _donutTargets.includes(node) || _donutLegendTargets.includes(node) || _donutSegments.includes(node) || _donutSmallLinks.includes(node);
       }},
       setRect(r) {{ _rect = Object.assign({{ left: 0, top: 0, width: 0, height: 0 }}, r); }},
       getBoundingClientRect() {{ return _rect; }},
@@ -12260,7 +12291,9 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
   assert.doesNotMatch(catHtml, /Outras categorias/);
   assert.doesNotMatch(catHtml, /<details/);
   assert.doesNotMatch(catHtml, /stroke-dasharray=/);
-  assert.doesNotMatch(catHtml, /donut-legend/);
+  assert.match(catHtml, /<ul class="donut-legend"/);
+  assert.doesNotMatch(catHtml, /donut-legend--multi/);
+  assert.equal([...catHtml.matchAll(/<a class="donut-legend-target donut-legend-link"/g)].length, 6);
   assert.doesNotMatch(catHtml, /data-donut-detail/);
   assert.doesNotMatch(catHtml, /Passe o cursor ou navegue com Tab/);
   assert.doesNotMatch(catHtml, /\stitle="/);
@@ -12406,7 +12439,9 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
   assert.match(extHtml, /<svg class="donut-svg"[^>]*role="group"/);
   assert.doesNotMatch(extHtml, /<svg class="donut-svg"[^>]*aria-hidden=/);
   assert.doesNotMatch(extHtml, /<a\b/);
-  assert.doesNotMatch(extHtml, /donut-legend/);
+  assert.match(extHtml, /<ul class="donut-legend"/);
+  assert.doesNotMatch(extHtml, /donut-legend--multi/);
+  assert.equal([...extHtml.matchAll(/<button type="button" class="donut-legend-target"/g)].length, 5);
   assert.doesNotMatch(extHtml, /data-donut-detail/);
   assert.match(extHtml, /Texto extraído: 70 \(70,0%\)/);
   assert.match(extHtml, /PDF sem texto \/ ilegível: 12 \(12,0%\)/);
@@ -12607,6 +12642,19 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
 
   const segMatches18 = [...catHtml18.matchAll(/<path class="donut-segment" data-donut-key="([^"]+)"[^>]*stroke="([^"]+)"/g)];
   assert.equal(segMatches18.length, 18);
+  assert.match(catHtml18, /<ul class="donut-legend donut-legend--multi"/);
+  const legendTargets18 = app18.getEl("cat-chart").querySelectorAll(".donut-legend-target");
+  assert.equal(legendTargets18.length, 18);
+  const revDupLegend = legendTargets18.find(t => t.getAttribute("data-donut-key") === "revogacao_duplicada");
+  assert.ok(revDupLegend);
+  const segByKey18 = new Map(app18.getEl("cat-chart").querySelectorAll(".donut-segment").map(s => [s.getAttribute("data-donut-key"), s]));
+  revDupLegend.dispatchEvent("mouseenter", {{ clientX: 500, clientY: 220 }});
+  assert.equal(segByKey18.get("revogacao_duplicada").classList.contains("is-active"), true);
+  assert.equal(revDupLegend.classList.contains("is-active"), true);
+  assert.equal(app18.getEl("donut-tooltip").hidden, false);
+  revDupLegend.dispatchEvent("mouseleave", {{ clientX: 50, clientY: 50 }});
+  app18.flushTimers();
+  assert.equal(app18.getEl("donut-tooltip").hidden, true);
   const colorByCat18 = new Map(segMatches18.map(m => [m[1], m[2]]));
   // All 18 categories must have distinct colors (no palette recycling)
   assert.equal(new Set(colorByCat18.values()).size, 18);

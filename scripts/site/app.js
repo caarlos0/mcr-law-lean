@@ -1344,6 +1344,24 @@ function renderDonutChart(el, config) {
     }
   }
 
+  const legendClass =
+    sliceEntries.length > 6
+      ? "donut-legend donut-legend--multi"
+      : "donut-legend";
+  const legendItemsHtml = sliceEntries
+    .map((s) => {
+      const ariaLabel = `${s.label}: ${s.valText} (${s.pctText})`;
+      const ariaDescAttr = s.description
+        ? ` aria-description="${esc(s.description)}"`
+        : "";
+      const inner = `<span class="donut-swatch" style="background:${s.color}" aria-hidden="true"></span><span class="donut-legend-label">${esc(s.label)}</span><span class="donut-legend-meta"><span class="donut-legend-val">${esc(s.valText)}</span><span class="donut-legend-pct">${esc(s.pctText)}</span></span>`;
+      if (s.href) {
+        return `<li class="donut-legend-item"><a class="donut-legend-target donut-legend-link" data-donut-key="${esc(s.key)}" href="${esc(s.href)}" aria-label="${esc(ariaLabel)}"${ariaDescAttr}>${inner}</a></li>`;
+      }
+      return `<li class="donut-legend-item"><button type="button" class="donut-legend-target" data-donut-key="${esc(s.key)}" aria-label="${esc(ariaLabel)}"${ariaDescAttr}>${inner}</button></li>`;
+    })
+    .join("");
+
   el.innerHTML = `
         <figure class="donut-figure" aria-label="${esc(config.ariaLabel || "")}">
           ${warningHtml}
@@ -1358,6 +1376,9 @@ function renderDonutChart(el, config) {
                 <span class="donut-total-label">${esc(config.totalLabel || "")}</span>
               </div>
             </div>
+            <ul class="${legendClass}" aria-label="Legenda: ${esc(config.ariaLabel || "")}">
+              ${legendItemsHtml}
+            </ul>
           </div>
         </figure>
       `;
@@ -1374,6 +1395,10 @@ function renderDonutChart(el, config) {
     typeof el.querySelectorAll === "function"
       ? [...el.querySelectorAll(".donut-slice-target")]
       : [];
+  const legendTargets =
+    typeof el.querySelectorAll === "function"
+      ? [...el.querySelectorAll(".donut-legend-target")]
+      : [];
   if (!figure) return;
 
   const segByKey = new Map();
@@ -1386,6 +1411,11 @@ function renderDonutChart(el, config) {
     const k = t.getAttribute("data-donut-key");
     if (k !== null) targetByKey.set(k, t);
   }
+  const legendByKey = new Map();
+  for (const lt of legendTargets) {
+    const k = lt.getAttribute("data-donut-key");
+    if (k !== null) legendByKey.set(k, lt);
+  }
 
   let hoveredKey = null;
   let hoveredAnchorEl = null;
@@ -1394,16 +1424,20 @@ function renderDonutChart(el, config) {
   let focusedAnchorEl = null;
   let dismissedByEscape = false;
   let activeKey = null;
+  let activeDescribedEl = null;
 
   function clearActiveClasses() {
+    if (activeDescribedEl) {
+      activeDescribedEl.removeAttribute("aria-describedby");
+      activeDescribedEl = null;
+    }
     if (activeKey === null) return;
     const prevSeg = segByKey.get(activeKey);
     const prevTarget = targetByKey.get(activeKey);
+    const prevLegend = legendByKey.get(activeKey);
     if (prevSeg) prevSeg.classList.remove("is-active");
-    if (prevTarget) {
-      prevTarget.classList.remove("is-active");
-      prevTarget.removeAttribute("aria-describedby");
-    }
+    if (prevTarget) prevTarget.classList.remove("is-active");
+    if (prevLegend) prevLegend.classList.remove("is-active");
   }
 
   function setActive(nextKey, anchorEl, clientX, clientY) {
@@ -1422,12 +1456,19 @@ function renderDonutChart(el, config) {
       figure.classList.add("has-active");
       const nextSeg = segByKey.get(activeKey);
       const nextTarget = targetByKey.get(activeKey);
+      const nextLegend = legendByKey.get(activeKey);
       if (nextSeg) nextSeg.classList.add("is-active");
       if (nextTarget) nextTarget.classList.add("is-active");
+      if (nextLegend) nextLegend.classList.add("is-active");
     }
     const activeTarget = anchorEl || targetByKey.get(activeKey);
-    if (activeTarget)
+    if (activeDescribedEl && activeDescribedEl !== activeTarget) {
+      activeDescribedEl.removeAttribute("aria-describedby");
+    }
+    if (activeTarget) {
       activeTarget.setAttribute("aria-describedby", "donut-tooltip");
+      activeDescribedEl = activeTarget;
+    }
     showDonutTooltip(
       el,
       sliceByKey.get(activeKey),
@@ -1547,6 +1588,9 @@ function renderDonutChart(el, config) {
 
   for (const targetEl of targets) {
     bindInteractiveTarget(targetEl);
+  }
+  for (const legendEl of legendTargets) {
+    bindInteractiveTarget(legendEl);
   }
 
   figure.addEventListener("mouseleave", (e) => {
