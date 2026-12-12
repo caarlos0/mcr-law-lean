@@ -323,6 +323,26 @@ RE_REVOGACAO_GENERICA = re.compile(
     re.IGNORECASE,
 )
 
+# Fixed-date vigência clause ("Esta Lei entra(rá) em vigor em|a partir de|no dia <data>")
+RE_VIGENCIA_FIXA = re.compile(
+    r"\b(?:esta|a\s+presente)\s+l[ei][il](?:\s+(?:complementar|municipal|org[aâ]nica))?\s+"
+    r"entra(?:r[aá])?\s+em\s+vigor\s+(?:em|a\s+partir\s+de|no\s+dia)\s+"
+    r"(\d{1,2})\s*[º°]?\s+de\s+([A-Za-zÀ-ÖØ-öø-ÿ]+)\s+de\s+(\d{4})",
+    re.IGNORECASE,
+)
+RE_RETROATIVIDADE = re.compile(
+    r"\b(?:retroag\w*|retroativ\w*|"
+    r"efeitos?(?:\s+(?:financeiros?|jur[íi]dicos?|lega(?:l|is)|fisca(?:l|is)|"
+    r"funciona(?:l|is)|or[çc]ament[áa]rios?|pecuni[áa]rios?|tribut[áa]rios?))?"
+    r"\s+(?:a\s+contar\s+de|a\s+partir\s+de|no\s+dia|desde|em))\b",
+    re.IGNORECASE,
+)
+RE_ASSINATURA_INTERNA = re.compile(
+    r"(?im)^[ \t]*((?:Gabinete\s+do\s+(?:Prefeito|Presidente)|Pa[çc]o\s+Municipal|Sala\s+das\s+Sess[õo]es|"
+    r"Prefeitura\s+Municipal|C[aâ]mara\s+Municipal)[^\n]{0,160}?(?:\n[^\n]{0,80}?)?"
+    r"(?:,\s*(?:em\s+)?|\s+em\s+)(\d{1,2})\s*[º°]?\s+de\s+([A-Za-zÀ-ÖØ-öø-ÿ]+)\s+de\s+(\d{4})\.?)",
+)
+
 # Budget credit opening (Lei 4.320/1964, art. 43)
 RE_CREDITO_HEAD = re.compile(
     r"cr[ée]dito\s+adicional\s+(?:suplementar|especial)[^.;\n]{0,120}?"
@@ -729,6 +749,17 @@ class ParsedFineRange:
 
 
 @dataclass
+class ParsedVigenciaFixa:
+    data_vigencia: int
+    declara_retroatividade: bool
+    clausula_snippet: str
+    clausula_span: TextSpan | None = None
+    data_assinatura_texto: int | None = None
+    assinatura_snippet: str | None = None
+    assinatura_span: TextSpan | None = None
+
+
+@dataclass
 class ParsedNorma:
     artigos: list[ParsedArtigo] = field(default_factory=list)
     artigos_ordem: list[int] = field(default_factory=list)
@@ -743,6 +774,7 @@ class ParsedNorma:
     faixas_multa: list[ParsedFineRange] = field(default_factory=list)
     clausula_revogacao_generica: str | None = None
     clausula_revogacao_generica_span: TextSpan | None = None
+    vigencia_fixa: ParsedVigenciaFixa | None = None
     datas: list[ParsedData] = field(default_factory=list)
     repeticoes: list[ParsedRepeticao] = field(default_factory=list)
     anexos_opacos: bool = False
@@ -1825,6 +1857,83 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
         parsed.clausula_revogacao_generica_span = _make_span(
             text, line_starts, base_off + gm.start(), base_off + gm.end()
         )
+
+    # 7b. Fixed-date vigência clause paired with closing signature date
+    enact_start = matches[0].start() if matches else 0
+    closing_candidates = [
+        m
+        for m in (sig_match, RE_ASSINATURA_INTERNA.search(articles_text, enact_start))
+        if m is not None
+    ]
+    host_sig_match = min(closing_candidates, key=lambda m: m.start()) if closing_candidates else None
+    vig_scope = body_text[: host_sig_match.start()] if host_sig_match else articles_text
+    vig_base = max(0, len(vig_scope) - 2500)
+    vig_matches = list(RE_VIGENCIA_FIXA.finditer(vig_scope[vig_base:]))
+    if vig_matches:
+        vm = vig_matches[-1]
+        v_dia = int(vm.group(1))
+        v_mes = MONTHS_PT.get(_strip_accents(vm.group(2).lower()))
+        v_ano = int(vm.group(3))
+        if v_mes is not None:
+            try:
+                date(v_ano, v_mes, v_dia)
+                vig_int = v_ano * 10000 + v_mes * 100 + v_dia
+            except ValueError:
+                vig_int = None
+        else:
+            vig_int = None
+        if vig_int is not None:
+            c_start = vig_base + vm.start()
+            c_end_min = vig_base + vm.end()
+            tail_window = vig_scope[c_end_min : min(len(vig_scope), c_end_min + 160)]
+            sig_in_tail = RE_ASSINATURA_INTERNA.search(tail_window)
+            if sig_in_tail:
+                tail_window = tail_window[: sig_in_tail.start()]
+            stop_m = re.search(r"[.;]", tail_window)
+            if stop_m:
+                c_end = c_end_min + stop_m.end()
+            else:
+                c_end = c_end_min
+            clausula_raw = text[c_start:c_end].rstrip(" \t\r\n")
+            c_end = c_start + len(clausula_raw)
+            declara_retro = bool(RE_RETROATIVIDADE.search(clausula_raw))
+            sig_int: int | None = None
+            sig_span: TextSpan | None = None
+            sig_snip: str | None = None
+            if host_sig_match is not None:
+                sig_window_start = host_sig_match.start()
+                sig_window = (
+                    body_text[sig_window_start : min(len(body_text), sig_window_start + 400)]
+                    if sig_window_start - c_end <= 800
+                    else ""
+                )
+            else:
+                sig_window_start = c_end
+                sig_window = body_text[sig_window_start : min(len(body_text), sig_window_start + 800)]
+            sm = RE_ASSINATURA_INTERNA.search(sig_window) if sig_window else None
+            if sm:
+                s_dia = int(sm.group(2))
+                s_mes = MONTHS_PT.get(_strip_accents(sm.group(3).lower()))
+                s_ano = int(sm.group(4))
+                if s_mes is not None:
+                    try:
+                        date(s_ano, s_mes, s_dia)
+                        sig_int = s_ano * 10000 + s_mes * 100 + s_dia
+                        s_start = sig_window_start + sm.start(1)
+                        s_end = sig_window_start + sm.end(1)
+                        sig_span = _make_span(text, line_starts, s_start, s_end)
+                        sig_snip = _snippet(text, s_start, s_end)
+                    except ValueError:
+                        sig_int = None
+            parsed.vigencia_fixa = ParsedVigenciaFixa(
+                data_vigencia=vig_int,
+                declara_retroatividade=declara_retro,
+                clausula_snippet=_snippet(text, c_start, c_end),
+                clausula_span=_make_span(text, line_starts, c_start, c_end),
+                data_assinatura_texto=sig_int,
+                assinatura_snippet=sig_snip,
+                assinatura_span=sig_span,
+            )
 
     # 8. Budget credit arithmetic (Lei 4.320/1964, art. 43): leaf dotações vs declared total
     for cm in RE_CREDITO_HEAD.finditer(body_text):
