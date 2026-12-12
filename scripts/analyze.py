@@ -11,9 +11,9 @@ import re
 from dataclasses import InitVar, asdict, dataclass, field, fields as dataclass_fields
 from pathlib import Path
 from typing import Literal
-import unicodedata
 
 from scripts.desig import (
+    ROMAN_CHARS,
     decode_alinea,
     decode_artigo,
     decode_inciso,
@@ -22,6 +22,7 @@ from scripts.desig import (
     encode_artigo,
     encode_inciso,
     encode_paragrafo,
+    roman_to_int,
 )
 from scripts.legislaturas import compute_legislature_aggregates
 from scripts.parse_norma import (
@@ -41,6 +42,13 @@ from scripts.quorum import (
     write_quorum_report,
 )
 from scripts.sources.sapl import NormaMeta
+from scripts.text_utils import (
+    fold_accents_lower,
+    has_token_seq as _has_token_seq,
+    is_valid_ymd,
+    normalize_ascii,
+    valid_iso_date_int as _valid_iso_date_int,
+)
 
 LC95_EFFECTIVE_DATE = 19980528
 LRF_EFFECTIVE_DATE = 20000505
@@ -170,22 +178,6 @@ _STRICT_REVOGA_NORMA_RE = _compile_lean_strict_re(
 )
 
 
-def _strip_ascii_lower(text: str) -> str:
-    return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii").lower()
-
-
-def _valid_iso_date_int(iso: str | None) -> int | None:
-    if not iso or len(iso) != 10 or iso[4] != "-" or iso[7] != "-":
-        return None
-    y_s, m_s, d_s = iso[0:4], iso[5:7], iso[8:10]
-    if not (y_s.isdigit() and m_s.isdigit() and d_s.isdigit()):
-        return None
-    y, m, d = int(y_s), int(m_s), int(d_s)
-    if not _date_valid(d, m, y):
-        return None
-    return y * 10000 + m * 100 + d
-
-
 def _parse_positive_norm_num(raw: str) -> int | None:
     cleaned = raw.strip().replace(".", "")
     if not cleaned or not cleaned.isdigit():
@@ -209,11 +201,11 @@ def _decode_norm_year_and_date(
             return val, None
         return None
     if w_dia and w_mes and w_ano:
-        mes = STRICT_MONTHS_PT.get(_strip_ascii_lower(w_mes))
+        mes = STRICT_MONTHS_PT.get(normalize_ascii(w_mes))
         if mes is None:
             return None
         dia, ano = int(w_dia), int(w_ano)
-        if not (1800 <= ano <= 2999 and _date_valid(dia, mes, ano)):
+        if not (1800 <= ano <= 2999 and is_valid_ymd(ano, mes, dia)):
             return None
         return ano, ano * 10000 + mes * 100 + dia
     return None
@@ -233,7 +225,7 @@ def decode_citation_strict(quote: str) -> dict | None:
     if yd is None:
         return None
     ano, data_escrita = yd
-    tipo = "LC" if "complementar" in _strip_ascii_lower(m.group("tipo")) else "LO"
+    tipo = "LC" if "complementar" in normalize_ascii(m.group("tipo")) else "LO"
     art = 0
     if m.group("art"):
         art_n = int(m.group("art"))
@@ -376,7 +368,7 @@ def decode_device_citation_strict(quote: str) -> dict | None:
     if yd is None:
         return None
     ano, data_escrita = yd
-    tipo = "LC" if "complementar" in _strip_ascii_lower(m.group("tipo")) else "LO"
+    tipo = "LC" if "complementar" in normalize_ascii(m.group("tipo")) else "LO"
     return {
         "modo": "nomeada",
         "tipo": tipo,
@@ -400,7 +392,7 @@ def decode_repeal_clause_strict(quote: str) -> dict | None:
         if num is None or yd is None or art_n <= 0:
             return None
         ano, data_escrita = yd
-        tipo = "LC" if "complementar" in _strip_ascii_lower(m.group("tipo")) else "LO"
+        tipo = "LC" if "complementar" in normalize_ascii(m.group("tipo")) else "LO"
         art = encode_artigo(art_n, m.group("art_suf").upper() if m.group("art_suf") else None)
         return {"tipo": tipo, "numero": num, "ano": ano, "artigo": art, "data_escrita": data_escrita}
     m = _STRICT_REVOGA_NORMA_RE.match(quote)
@@ -410,7 +402,7 @@ def decode_repeal_clause_strict(quote: str) -> dict | None:
         if num is None or yd is None:
             return None
         ano, data_escrita = yd
-        tipo = "LC" if "complementar" in _strip_ascii_lower(m.group("tipo")) else "LO"
+        tipo = "LC" if "complementar" in normalize_ascii(m.group("tipo")) else "LO"
         return {"tipo": tipo, "numero": num, "ano": ano, "artigo": 0, "data_escrita": data_escrita}
     return None
 
@@ -456,52 +448,6 @@ _TIPO_NIVEL = {
     "inciso": 2,
     "alinea": 3,
 }
-
-_ROMAN_VAL = {
-    "I": 1,
-    "V": 5,
-    "X": 10,
-    "L": 50,
-    "C": 100,
-    "D": 500,
-    "M": 1000,
-}
-
-_ROMAN_TABLE = (
-    (1000, "M"),
-    (900, "CM"),
-    (500, "D"),
-    (400, "CD"),
-    (100, "C"),
-    (90, "XC"),
-    (50, "L"),
-    (40, "XL"),
-    (10, "X"),
-    (9, "IX"),
-    (5, "V"),
-    (4, "IV"),
-    (1, "I"),
-)
-
-_FOLD_NO_ACCENT = str.maketrans(
-    {
-        **{chr(c): chr(c + 32) for c in range(ord("A"), ord("Z") + 1)},
-        "Á": "a", "À": "a", "Â": "a", "Ã": "a", "Ä": "a", "Å": "a",
-        "á": "a", "à": "a", "â": "a", "ã": "a", "ä": "a", "å": "a",
-        "É": "e", "È": "e", "Ê": "e", "Ë": "e",
-        "é": "e", "è": "e", "ê": "e", "ë": "e",
-        "Í": "i", "Ì": "i", "Î": "i", "Ï": "i",
-        "í": "i", "ì": "i", "î": "i", "ï": "i",
-        "Ó": "o", "Ò": "o", "Ô": "o", "Õ": "o", "Ö": "o",
-        "ó": "o", "ò": "o", "ô": "o", "õ": "o", "ö": "o",
-        "Ú": "u", "Ù": "u", "Û": "u", "Ü": "u",
-        "ú": "u", "ù": "u", "û": "u", "ü": "u",
-        "Ç": "c", "ç": "c",
-        "Ñ": "n", "ñ": "n",
-        "Ý": "y", "ý": "y", "ÿ": "y",
-        "Æ": "æ", "Ð": "ð", "Ø": "ø", "Þ": "þ",
-    }
-)
 
 
 def _is_latin_letter(c: str) -> bool:
@@ -553,15 +499,11 @@ def _is_alnum_latin(c: str) -> bool:
     return ("0" <= c <= "9") or _is_latin_letter(c)
 
 
-def _fold_no_accent(s: str) -> str:
-    return s.translate(_FOLD_NO_ACCENT)
-
-
 def _leading_word_no_accent(s: str, i: int) -> str:
     out: list[str] = []
     n = len(s)
     while i < n and _is_latin_letter(s[i]):
-        out.append(_fold_no_accent(s[i]))
+        out.append(fold_accents_lower(s[i]))
         i += 1
     return "".join(out)
 
@@ -685,7 +627,7 @@ def _decode_paragraph_heading_strict(line: str) -> int | None:
         if not _is_post_heading_delim(trimmed, i):
             return None
         return num * 100 + suf
-    folded = _fold_no_accent(trimmed)
+    folded = fold_accents_lower(trimmed)
     if folded.startswith("paragrafo"):
         i = 9
         if i >= len(trimmed) or not _is_hspace(trimmed[i]):
@@ -704,43 +646,10 @@ def _decode_paragraph_heading_strict(line: str) -> int | None:
     return None
 
 
-def _nat_to_roman(n: int) -> str:
-    out: list[str] = []
-    for val, sym in _ROMAN_TABLE:
-        while n >= val:
-            out.append(sym)
-            n -= val
-    return "".join(out)
-
-
-def _decode_roman_canonical_strict(s: str) -> int | None:
-    if not (1 <= len(s) <= 15):
-        return None
-    vals: list[int] = []
-    for c in s:
-        v = _ROMAN_VAL.get(c)
-        if v is None:
-            return None
-        vals.append(v)
-    prev = 0
-    total = 0
-    for v in reversed(vals):
-        if v < prev:
-            if total < v:
-                return None
-            total -= v
-        else:
-            total += v
-        prev = v
-    if 1 <= total <= 3999 and _nat_to_roman(total) == s:
-        return total
-    return None
-
-
 def _decode_inciso_heading_strict(line: str) -> int | None:
     trimmed = line[_skip_hspace(line, 0) :]
     i = 0
-    while i < len(trimmed) and trimmed[i] in _ROMAN_VAL:
+    while i < len(trimmed) and trimmed[i] in ROMAN_CHARS:
         i += 1
     if i == 0 or i > 15 or i >= len(trimmed):
         return None
@@ -761,7 +670,7 @@ def _decode_inciso_heading_strict(line: str) -> int | None:
         return None
     if delim == ")" and len(rom) == 1 and suf == 0:
         return None
-    val = _decode_roman_canonical_strict(rom)
+    val = roman_to_int(rom, strict=True)
     if val is None:
         return None
     return val * 100 + suf
@@ -783,7 +692,7 @@ def _decode_alinea_heading_strict(line: str) -> int | None:
 
 
 def _has_isolated_word_no_accent(line: str, target: str) -> bool:
-    folded = _fold_no_accent(line)
+    folded = fold_accents_lower(line)
     tlen = len(target)
     n = len(folded)
     prev_letter = False
@@ -803,7 +712,7 @@ def _has_truncation_or_amendment_strict(line: str) -> bool:
         return True
     if _has_isolated_word_no_accent(line, "omissis") or _has_isolated_word_no_accent(line, "ilegivel"):
         return True
-    return "seguinte redacao:" in _fold_no_accent(line)
+    return "seguinte redacao:" in fold_accents_lower(line)
 
 
 def _has_revoked_marker_strict(line: str) -> bool:
@@ -824,12 +733,12 @@ def _is_norm_end_line_strict(line: str) -> bool:
             return True
         if _is_hspace(rest[0]):
             j = _skip_hspace(rest, 1)
-            if j == len(rest) or rest[j] in (":", "-", "\u2013", "\u2014") or ("0" <= rest[j] <= "9") or (rest[j] in _ROMAN_VAL):
+            if j == len(rest) or rest[j] in (":", "-", "\u2013", "\u2014") or ("0" <= rest[j] <= "9") or (rest[j] in ROMAN_CHARS):
                 return True
     i = 0
     while i < len(trimmed) and (_is_hspace(trimmed[i]) or trimmed[i] in "'\".,;:|-`"):
         i += 1
-    sig = _fold_no_accent(trimmed[i:])
+    sig = fold_accents_lower(trimmed[i:])
     for phrase in ("gabinete do prefeito", "paco municipal", "sala das sessoes"):
         if sig.startswith(phrase):
             end = i + len(phrase)
@@ -847,7 +756,7 @@ def _prev_line_indicates_wrapped_ref_strict(prev: str, is_art_or_par: bool) -> b
     i = len(trimmed) - 1
     chars: list[str] = []
     while i >= 0 and _is_latin_letter(trimmed[i]):
-        chars.append(_fold_no_accent(trimmed[i]))
+        chars.append(fold_accents_lower(trimmed[i]))
         i -= 1
     w = "".join(reversed(chars))
     if w in ("do", "da", "no", "na", "ao", "pelo", "pela"):
@@ -890,7 +799,7 @@ def _is_suspicious_heading_strict(line: str) -> bool:
             if j < len(trimmed) and trimmed[j] in ("-", "\u2013", "\u2014", ".", ")"):
                 delim = trimmed[j]
                 if j + 1 == len(trimmed) or _is_hspace(trimmed[j + 1]) or trimmed[j + 1] == "\r":
-                    all_upper = all(c in _ROMAN_VAL for c in rom)
+                    all_upper = all(c in ROMAN_CHARS for c in rom)
                     if all_upper or (len(rom) >= 2 and delim != ")"):
                         return True
     return False
@@ -1440,11 +1349,6 @@ VALID_TAX_SPECIES = frozenset(
     {"iptuBaseCalculo", "iptuAliquota", "issqn", "itbi", "taxa", "contribuicao"}
 )
 
-_ASCII_FOLD_TABLE = str.maketrans(
-    "ÁÀÂÃÄáàâãäÇçÉÈÊËéèêëÍÌÎÏíìîïÓÒÔÕÖóòôõöÚÙÛÜúùûü",
-    "aaaaaaaaaacceeeeeeeeiiiiiiiioooooooooouuuuuuuu",
-)
-
 _MES_PT_NUM = {
     "janeiro": 1,
     "fevereiro": 2,
@@ -1462,12 +1366,7 @@ _MES_PT_NUM = {
 
 
 def _tokenize_ascii_words(s: str) -> list[str]:
-    folded = s.translate(_ASCII_FOLD_TABLE).lower()
-    return re.findall(r"[a-z0-9]+", folded)
-
-
-def _has_token_seq(toks: list[str], pat: list[str]) -> bool:
-    return _contains_token_seq(pat, toks)
+    return re.findall(r"[a-z0-9]+", fold_accents_lower(s))
 
 
 _SANCTION_FORMULA_TOKENS: frozenset[tuple[str, ...]] = frozenset(
@@ -1484,7 +1383,7 @@ _SANCTION_FORMULA_TOKENS: frozenset[tuple[str, ...]] = frozenset(
 
 def is_sanction_formula_strict(quote: str) -> bool:
     """Recognize exact sanction/promulgation formula matching BrLaw.Evidencia.ehFormulaSancao."""
-    tokens = tuple(_strip_ascii_lower(tok) for tok in quote.split())
+    tokens = tuple(normalize_ascii(tok) for tok in quote.split())
     return tokens in _SANCTION_FORMULA_TOKENS
 
 
@@ -1534,7 +1433,7 @@ def decode_written_date_dia_strict(quote: str) -> int | None:
     if parsed_date is None:
         return None
     dia, mes, ano = parsed_date
-    if ano <= 0 or not _date_valid(dia, mes, ano):
+    if not is_valid_ymd(ano, mes, dia):
         return None
     return ano * 10000 + mes * 100 + dia
 
@@ -1554,7 +1453,7 @@ def is_last_180_days_mandate(d: int) -> bool:
     ano = d // 10000
     mes = (d // 100) % 100
     dia = d % 100
-    if not _date_valid(dia, mes, ano):
+    if not is_valid_ymd(ano, mes, dia):
         return False
     return is_municipal_election_year(ano) and (ano * 10000 + 705) <= d <= (ano * 10000 + 1231)
 
@@ -1569,7 +1468,7 @@ def violates_lrf_art21(
     if data_sancao < 10000101:
         return False, False
     s_ano, s_mes, s_dia = data_sancao // 10000, (data_sancao // 100) % 100, data_sancao % 100
-    if not _date_valid(s_dia, s_mes, s_ano):
+    if not is_valid_ymd(s_ano, s_mes, s_dia):
         return False, False
     aumento = valor_novo > valor_anterior
     viola_ii = (
@@ -1580,7 +1479,7 @@ def violates_lrf_art21(
     viola_iii_iv = False
     if data_eficacia >= 10000101:
         e_ano, e_mes, e_dia = data_eficacia // 10000, (data_eficacia // 100) % 100, data_eficacia % 100
-        if _date_valid(e_dia, e_mes, e_ano):
+        if is_valid_ymd(e_ano, e_mes, e_dia):
             viola_iii_iv = (
                 data_sancao >= LC173_EFFECTIVE_DATE
                 and data_eficacia > municipal_mandate_end(s_ano)
@@ -1630,27 +1529,6 @@ def _tokens_alfanum_ascii(s: str) -> list[str]:
     return tokens
 
 
-def _contains_token_seq(target: tuple[str, ...] | list[str], tokens: list[str]) -> bool:
-    n = len(target)
-    if n == 0 or n > len(tokens):
-        return False
-    target_list = list(target)
-    for idx in range(len(tokens) - n + 1):
-        if tokens[idx : idx + n] == target_list:
-            return True
-    return False
-
-
-def _is_valid_ymd(ano: int, mes: int, dia: int) -> bool:
-    if ano <= 0 or not (1 <= mes <= 12):
-        return False
-    try:
-        date(ano, mes, dia)
-        return True
-    except ValueError:
-        return False
-
-
 def has_anterioridade_safeguard_strict(clause: str) -> bool:
     """Match BrLaw.Evidencia.contemRessalvaAnterioridade."""
     toks = _tokenize_ascii_words(clause)
@@ -1683,7 +1561,7 @@ def _extract_date_after_trigger(toks: list[str]) -> tuple[int, int, int] | None:
             ano_tok = toks[i + 4]
             if dia is not None and mes is not None and len(ano_tok) == 4 and ano_tok.isdigit():
                 ano = int(ano_tok)
-                if _is_valid_ymd(ano, mes, dia):
+                if is_valid_ymd(ano, mes, dia):
                     return (ano, mes, dia)
     return None
 
@@ -1692,7 +1570,7 @@ def decode_vigencia_tributaria_strict(
     clause: str, pub_date: tuple[int, int, int]
 ) -> tuple[int, int, int] | None:
     """Match BrLaw.Evidencia.decodificarVigenciaTributaria."""
-    if not _is_valid_ymd(*pub_date) or has_anterioridade_safeguard_strict(clause):
+    if not is_valid_ymd(*pub_date) or has_anterioridade_safeguard_strict(clause):
         return None
     toks = _tokenize_ascii_words(clause)
     if not (_has_token_seq(toks, ["em", "vigor"]) or "efeitos" in toks):
@@ -1941,7 +1819,7 @@ def tax_violation_kinds(
     onera: bool,
 ) -> list[str]:
     """Return list of violated CF/88 art. 150, III principles matching BrLaw.Regras."""
-    if not onera or not _is_valid_ymd(*pub_date) or not _is_valid_ymd(*eff_date):
+    if not onera or not is_valid_ymd(*pub_date) or not is_valid_ymd(*eff_date):
         return []
     if pub_date < (1988, 10, 5):
         return []
@@ -2015,10 +1893,6 @@ _RE_VIGENCIA_CLAUSE = re.compile(
 )
 
 
-def _norm_ascii(s: str) -> str:
-    return s.translate(_ASCII_FOLD_TABLE).lower()
-
-
 def _detect_anterioridade_tributaria(meta: NormaMeta, parsed: ParsedNorma) -> dict | None:
     """Detect high-precision CF/88 art. 150, III (a/b/c) tax anteriority/irretroactivity violations."""
     pub_field = "data_publicacao" if meta.data_publicacao else "data"
@@ -2027,10 +1901,8 @@ def _detect_anterioridade_tributaria(meta: NormaMeta, parsed: ParsedNorma) -> di
     if pub_int is None or pub_int < 19881005:
         return None
     pub_date = (pub_int // 10000, (pub_int // 100) % 100, pub_int % 100)
-    if not _is_valid_ymd(*pub_date):
-        return None
 
-    ementa_norm = _norm_ascii(meta.ementa or "")
+    ementa_norm = fold_accents_lower(meta.ementa or "")
     if _RE_TAX_EMENTA_EXCLUDE.search(ementa_norm):
         return None
 
@@ -2041,7 +1913,7 @@ def _detect_anterioridade_tributaria(meta: NormaMeta, parsed: ParsedNorma) -> di
     cutoff_m = _RE_BODY_CUTOFF.search(raw_text)
     body_end = cutoff_m.start() if cutoff_m else len(raw_text)
     body_text = raw_text[:body_end]
-    body_norm = _norm_ascii(body_text)
+    body_norm = fold_accents_lower(body_text)
 
     vig_matches = list(_RE_VIGENCIA_CLAUSE.finditer(body_text))
     if not vig_matches:
@@ -2136,8 +2008,8 @@ def _detect_anterioridade_tributaria(meta: NormaMeta, parsed: ParsedNorma) -> di
                 continue
             if not tax_clause_indicates_burden_strict(txt):
                 continue
-            txt_norm = _norm_ascii(txt)
-            ctx_norm = _norm_ascii(raw_text[max(0, s0 - 40) : min(body_end, e0 + 120)])
+            txt_norm = fold_accents_lower(txt)
+            ctx_norm = fold_accents_lower(raw_text[max(0, s0 - 40) : min(body_end, e0 + 120)])
             if _RE_TAX_DESONERATIVE_CLAUSE.search(ctx_norm):
                 continue
             if especie == "taxa" and _RE_TAX_NON_FISCAL_TAXA.search(ctx_norm):
@@ -2182,7 +2054,7 @@ def is_self_annex_reference_strict(quote: str, anexo_id: str) -> bool:
     toks = _tokens_alfanum_ascii(quote)
     id_variants = (tuple(id_toks), (id_toks[0], "n", id_toks[1]))
     return any(
-        _contains_token_seq(id_seq + suf, toks)
+        _has_token_seq(toks, id_seq + suf)
         for id_seq in id_variants
         for suf in _SELF_ANNEX_REF_SEQS
     )
@@ -2192,23 +2064,23 @@ def is_complete_closing_strict(quote: str) -> bool:
     """Mirror BrLaw.Evidencia.ehFechoNormaCompleto."""
     toks = _tokens_alfanum_ascii(quote)
     has_vigencia = (
-        _contains_token_seq(("entra", "em", "vigor"), toks)
-        or _contains_token_seq(("entrara", "em", "vigor"), toks)
-        or _contains_token_seq(("vigora", "a", "partir"), toks)
+        _has_token_seq(toks, ("entra", "em", "vigor"))
+        or _has_token_seq(toks, ("entrara", "em", "vigor"))
+        or _has_token_seq(toks, ("vigora", "a", "partir"))
     )
     has_assinatura = (
-        _contains_token_seq(("gabinete", "do", "prefeito"), toks)
-        or _contains_token_seq(("paco", "municipal"), toks)
-        or _contains_token_seq(("sala", "das", "sessoes"), toks)
+        _has_token_seq(toks, ("gabinete", "do", "prefeito"))
+        or _has_token_seq(toks, ("paco", "municipal"))
+        or _has_token_seq(toks, ("sala", "das", "sessoes"))
         or "prefeito" in toks
         or "prefeita" in toks
         or "presidente" in toks
     )
     sem_truncamento = (
-        not _contains_token_seq(("segue", "fls"), toks)
-        and not _contains_token_seq(("segue", "fis"), toks)
-        and not _contains_token_seq(("segue", "fl"), toks)
-        and not _contains_token_seq(("download", "anexo"), toks)
+        not _has_token_seq(toks, ("segue", "fls"))
+        and not _has_token_seq(toks, ("segue", "fis"))
+        and not _has_token_seq(toks, ("segue", "fl"))
+        and not _has_token_seq(toks, ("download", "anexo"))
     )
     return has_vigencia and has_assinatura and sem_truncamento
 
@@ -2248,12 +2120,6 @@ _RE_CMD_DIV_META_STRICT = re.compile(
     r"(?:esta\s+lei|revogam-se|entra\s+em\s+vigor|fica\s+revogad)",
     re.IGNORECASE,
 )
-
-
-def _strip_accents_lower(s: str) -> str:
-    return "".join(
-        ch for ch in unicodedata.normalize("NFD", s.lower()) if unicodedata.category(ch) != "Mn"
-    )
 
 
 def verify_comando_alterador_divergente_strict(
@@ -2301,7 +2167,7 @@ def verify_comando_alterador_divergente_strict(
     resto = texto_comando[hm.end() :]
     if not _RE_CMD_DIV_END_STRICT.search(resto):
         return False
-    words = re.findall(r"[a-z]+", _strip_accents_lower(resto))
+    words = re.findall(r"[a-z]+", fold_accents_lower(resto))
     if any(w in _CMD_DIV_GUARD_WORDS for w in words):
         return False
     refs: list[int] = []
@@ -2335,7 +2201,7 @@ def verify_comando_alterador_divergente_strict(
     if not tm.group("q"):
         if t_num == art_lei_num + 1 and not t_suf:
             return False
-        if _RE_CMD_DIV_META_STRICT.search(_strip_accents_lower(texto_transcrito)):
+        if _RE_CMD_DIV_META_STRICT.search(fold_accents_lower(texto_transcrito)):
             return False
     return True
 
@@ -2356,7 +2222,7 @@ def decode_catalog_date_field_strict(field_name: str, quote: str) -> int | None:
     ):
         return None
     ano, mes, dia = int(y_s), int(m_s), int(d_s)
-    if ano <= 0 or not _date_valid(dia, mes, ano):
+    if not is_valid_ymd(ano, mes, dia):
         return None
     return ano * 10000 + mes * 100 + dia
 
@@ -2412,7 +2278,7 @@ def decode_deadline_strict(quote: str) -> int | None:
     if decoded is None:
         return None
     dia, mes, ano = decoded
-    if ano <= 0 or not _date_valid(dia, mes, ano):
+    if not is_valid_ymd(ano, mes, dia):
         return None
     return ano * 10000 + mes * 100 + dia
 
@@ -2463,7 +2329,7 @@ def _consume_written_date_prefix_strict(tokens: list[str]) -> tuple[int, list[st
     decoded = decode_written_date_strict(" ".join(cand5))
     if decoded is not None:
         dia, mes, ano = decoded
-        if ano > 0 and _date_valid(dia, mes, ano):
+        if is_valid_ymd(ano, mes, dia):
             return (ano * 10000 + mes * 100 + dia, tokens[5:])
         return None
     if len(tokens) < 6:
@@ -2480,7 +2346,7 @@ def _consume_written_date_prefix_strict(tokens: list[str]) -> tuple[int, list[st
     if decoded6 is None:
         return None
     dia, mes, ano = decoded6
-    if ano <= 0 or not _date_valid(dia, mes, ano):
+    if not is_valid_ymd(ano, mes, dia):
         return None
     return (ano * 10000 + mes * 100 + dia, tokens[6:])
 
@@ -3035,22 +2901,6 @@ class Achado:
         self.teorema = f"{prefixo}_{self.id}"
 
 
-def _is_leap(year: int) -> bool:
-    return (year % 4 == 0 and year % 100 != 0) or year % 400 == 0
-
-
-def _days_in_month(month: int, year: int) -> int:
-    if month == 2:
-        return 29 if _is_leap(year) else 28
-    if month in (4, 6, 9, 11):
-        return 30
-    return 31
-
-
-def _date_valid(day: int, month: int, year: int) -> bool:
-    return 1 <= month <= 12 and 1 <= day <= _days_in_month(month, year)
-
-
 def _iso_to_int(iso: str | None) -> int | None:
     if not iso or len(iso) < 10:
         return None
@@ -3105,7 +2955,7 @@ def _resolve_as_of_date(catalog: list[NormaMeta], as_of_date: int | str | None) 
     if isinstance(as_of_date, int) and not isinstance(as_of_date, bool):
         y, rem = divmod(as_of_date, 10000)
         m, d = divmod(rem, 100)
-        if not (1800 <= y <= 9999 and _date_valid(d, m, y)):
+        if not (1800 <= y <= 9999 and is_valid_ymd(y, m, d)):
             raise ValueError(f"Invalid as_of_date integer: {as_of_date}")
         return as_of_date
     if isinstance(as_of_date, str):
@@ -3227,13 +3077,13 @@ def _signature_date_matches_catalog(text: str, data_sancao: int) -> bool:
         return True
     m = matches[-1]
     dia = int(m.group(1))
-    mes = STRICT_MONTHS_PT.get(_strip_ascii_lower(m.group(2)))
+    mes = STRICT_MONTHS_PT.get(normalize_ascii(m.group(2)))
     raw_year = m.group(3)
     if mes is None:
         return True
     if raw_year.isascii() and raw_year.isdigit():
         ano = int(raw_year)
-        if _date_valid(dia, mes, ano):
+        if is_valid_ymd(ano, mes, dia):
             return (ano * 10000 + mes * 100 + dia) == data_sancao
         return True
     # OCR-glitched 4-character year (e.g. `Q020` for `2020`): require exact day/month and >=3/4 year chars.
@@ -5192,7 +5042,7 @@ def analyze_corpus(
         # 3. Impossible calendar dates & expired deadlines at publication
         pub_int = _iso_to_int(meta.data_publicacao or meta.data)
         for d in parsed.datas:
-            if not _date_valid(d.dia, d.mes, d.ano):
+            if not is_valid_ymd(d.ano, d.mes, d.dia):
                 ev_data = text_span_evidence(meta, parsed, d.span, "data_citada")
                 decoded = decode_written_date_strict(ev_data.trecho_exato)
                 extracao_mode = (

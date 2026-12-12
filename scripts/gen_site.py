@@ -16,7 +16,6 @@ import re
 import sqlite3
 from string import Template
 import time
-import unicodedata
 from pathlib import Path
 
 from scripts.categorize import TOPIC_LABELS, categorize_law
@@ -34,6 +33,7 @@ from scripts.text_quality import (
     compact_quality,
     score_text_quality,
 )
+from scripts.text_utils import normalize_ascii
 
 EVIDENCE_META = {
     "source_extracted": (
@@ -263,16 +263,8 @@ STOPWORDS = frozenset(
 )
 
 
-def _normalize_ascii(text: str) -> str:
-    return (
-        unicodedata.normalize("NFKD", text.lower())
-        .encode("ascii", "ignore")
-        .decode("ascii")
-    )
-
-
 def _tokenize(text: str) -> set[str]:
-    norm = _normalize_ascii(text)
+    norm = normalize_ascii(text)
     return {t for t in RE_TOKEN.findall(norm) if t not in STOPWORDS and len(t) <= 32}
 
 
@@ -284,21 +276,13 @@ def _fnv1a32(token: str) -> int:
     return h
 
 
-def _resolve_origin_law_ids(
-    achados: list[dict],
-    catalog: list[dict],
-) -> list[int | None]:
-    """Resolve each finding's origin to a catalog source_id via URN (and exact URL tiebreak)."""
-    return resolve_origin_law_ids(achados, catalog)
-
-
 def _resolve_norm_link_ids(
     records: list[dict],
     catalog: list[dict],
     base_ids: list[int | None] | None = None,
 ) -> list[int | None]:
     """Resolve norm link IDs via URN lookup with exact unique url_norma fallback when URN is not ambiguous."""
-    resolved = list(base_ids) if base_ids is not None else _resolve_origin_law_ids(records, catalog)
+    resolved = list(base_ids) if base_ids is not None else resolve_origin_law_ids(records, catalog)
     if not catalog:
         return resolved
 
@@ -557,7 +541,7 @@ def generate_catalog_assets(
     txt_dir = data_dir / "txt"
     revogadas = resumo.get("revogadas") or {}
 
-    resolved_origin_ids = _resolve_origin_law_ids(achados, catalog)
+    resolved_origin_ids = resolve_origin_law_ids(achados, catalog)
     if origin_ids_out is not None:
         origin_ids_out[:] = resolved_origin_ids
 

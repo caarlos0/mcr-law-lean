@@ -9,7 +9,8 @@ Format follows LexML Brasil:
 from __future__ import annotations
 
 import re
-import unicodedata
+
+from scripts.text_utils import normalize_ascii
 
 TIPO_TO_LEXML = {
     "LO": "lei",
@@ -24,9 +25,7 @@ TIPO_TO_LEXML = {
 
 
 def slugify(text: str) -> str:
-    norm = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
-    norm = re.sub(r"[^a-zA-Z0-9]+", ".", norm.lower()).strip(".")
-    return norm
+    return re.sub(r"[^a-z0-9]+", ".", normalize_ascii(text)).strip(".")
 
 
 def build_urn(

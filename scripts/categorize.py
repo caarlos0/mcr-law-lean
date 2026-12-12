@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import re
-import unicodedata
+
+from scripts.text_utils import normalize_ascii
 
 # Ordered by specificity so more specific topics win over broad administrative phrasing.
 TOPIC_RULES: list[tuple[str, str, re.Pattern[str]]] = [
@@ -156,27 +157,19 @@ TOPIC_LABELS: dict[str, str] = {key: label for key, label, _ in TOPIC_RULES}
 TOPIC_LABELS["outros"] = "Outros"
 
 
-def _normalize(text: str) -> str:
-    return (
-        unicodedata.normalize("NFKD", (text or "").lower())
-        .encode("ascii", "ignore")
-        .decode("ascii")
-    )
-
-
 def categorize_law(ementa: str, text: str = "") -> str:
     """Return a single primary topic key for a municipal law.
 
     Matches against the ementa first; if the ementa is generic (e.g.
     "Altera dispositivos da Lei X"), falls back to the first 1,500 chars of text.
     """
-    norm_ementa = _normalize(ementa)
+    norm_ementa = normalize_ascii(ementa or "")
     for key, _, rx in TOPIC_RULES:
         if rx.search(norm_ementa):
             return key
 
     if text:
-        norm_head = _normalize(text[:1500])
+        norm_head = normalize_ascii(text[:1500])
         best_key = "outros"
         best_hits = 0
         for key, _, rx in TOPIC_RULES:

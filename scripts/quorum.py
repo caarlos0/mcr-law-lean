@@ -8,13 +8,13 @@ from __future__ import annotations
 
 import json
 import re
-import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from scripts.sources.sapl import NormaMeta
+from scripts.text_utils import normalize_ascii as _normalize_ascii
 
 RULE_LABELS = {
     "maioriaAbsoluta": "maioria absoluta",
@@ -99,14 +99,6 @@ def _parse_pos_int(val: Any) -> tuple[int | None, bool]:
     if parsed == 0:
         return None, False
     return parsed, True
-
-
-def _normalize_ascii(text: str) -> str:
-    return (
-        unicodedata.normalize("NFKD", text.lower())
-        .encode("ascii", "ignore")
-        .decode("ascii")
-    )
 
 
 def _extract_sapl_outcome(record: dict[str, Any]) -> tuple[str, bool | None]:

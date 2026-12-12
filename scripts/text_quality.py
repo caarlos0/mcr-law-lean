@@ -14,6 +14,7 @@ from scripts.extract_text import (
     _is_noisy_ocr_line,
     is_placeholder_text,
 )
+from scripts.text_utils import fold_accents_lower
 
 SCORE_VERSION = 1
 BAND_HIGH_MIN = 90
@@ -40,16 +41,6 @@ _ALPHA_LATIN1_SET = frozenset(
     chr(i) for i in range(256) if (65 <= i <= 90) or (97 <= i <= 122) or (192 <= i <= 255)
 )
 _EQ_PREV_SET = _ALPHA_LATIN1_SET | frozenset("º°")
-_LATIN1_STRIP_ACCENTS_LOWER = str.maketrans(
-    {
-        i: "".join(
-            ch
-            for ch in unicodedata.normalize("NFKD", chr(i).lower())
-            if not unicodedata.combining(ch)
-        )
-        for i in range(256)
-    }
-)
 
 _RE_DIGIT_CONFUSABLE_ADJ = re.compile(r"[0-9][IlLoOStTBgG]|[IlLoOStTBgG][0-9]")
 _YEAR_CHAR_SET = frozenset("0123456789IlLoOStTBgG")
@@ -194,13 +185,6 @@ _PT_ANCHORS = frozenset(
         "aprova",
     }
 )
-
-
-def _strip_accents_lower(word: str) -> str:
-    if not word or max(word) <= "\xff":
-        return word.translate(_LATIN1_STRIP_ACCENTS_LOWER)
-    decomposed = unicodedata.normalize("NFKD", word.lower())
-    return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
 
 
 def _is_mixed_case_ocr_word(word: str) -> bool:
@@ -384,7 +368,7 @@ def score_text_quality(text: str | None) -> dict:
 
     if alpha_count >= 80:
         anchor_hits = sum(
-            1 for w in alpha_words if w.translate(_LATIN1_STRIP_ACCENTS_LOWER) in _PT_ANCHORS
+            1 for w in alpha_words if fold_accents_lower(w) in _PT_ANCHORS
         )
         anchor_share = anchor_hits / alpha_count
         anchor_penalty = min(8.0, 80.0 * max(0.0, 0.15 - anchor_share))

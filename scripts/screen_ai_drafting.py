@@ -33,7 +33,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
-from scripts.sources.sapl import MCR_CONFIG, USER_AGENT, NormaMeta, load_catalog
+from scripts.sources.sapl import (
+    MCR_CONFIG,
+    USER_AGENT,
+    NormaMeta,
+    download_pdf_capped,
+    http_get_json as _http_get_json,
+    load_catalog,
+    normalize_https as _normalize_https,
+)
 
 TYPESAFE_API_URL = "https://api.typesafe.ai/v1/systemone"
 DEFAULT_MODEL = "jev-1.14.0"
@@ -462,88 +470,6 @@ def call_typesafe_api(
                 continue
             raise last_err from None
     raise RuntimeError(str(last_err or "TypeSafe API request failed"))
-
-
-def _normalize_https(url: str | None, base_url: str) -> str | None:
-    if not url:
-        return None
-    if url.startswith("http://") and base_url.startswith("https://"):
-        return "https://" + url[len("http://") :]
-    if url.startswith("/"):
-        return base_url.rstrip("/") + url
-    return url
-
-
-def _http_get_json(
-    url: str,
-    *,
-    timeout: int = 30,
-    urlopen: Callable[..., Any] = urllib.request.urlopen,
-) -> dict[str, Any]:
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
-    with urlopen(req, timeout=timeout) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
-    if not isinstance(data, dict):
-        raise ValueError(f"Expected JSON object from {url}")
-    return data
-
-
-def download_pdf_capped(
-    url: str,
-    dest: Path,
-    *,
-    max_bytes: int = DEFAULT_MAX_PDF_BYTES,
-    timeout: int = 30,
-    urlopen: Callable[..., Any] = urllib.request.urlopen,
-) -> tuple[bool, str | None]:
-    """Download a PDF enforcing a strict byte cap and ``%PDF-`` magic check."""
-    if dest.exists() and 0 < dest.stat().st_size <= max_bytes:
-        head = dest.read_bytes()[:5]
-        if head == b"%PDF-":
-            return True, None
-
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    try:
-        with urlopen(req, timeout=timeout) as resp:
-            content_length = None
-            headers = getattr(resp, "headers", None)
-            if headers is not None:
-                raw_cl = headers.get("Content-Length")
-                if raw_cl and str(raw_cl).strip().isdigit():
-                    content_length = int(str(raw_cl).strip())
-            if content_length is not None and content_length > max_bytes:
-                return False, f"pdf_too_large:{content_length}"
-
-            chunks: list[bytes] = []
-            total = 0
-            while True:
-                chunk = resp.read(65536)
-                if not chunk:
-                    break
-                total += len(chunk)
-                if total > max_bytes:
-                    return False, f"pdf_too_large:>{max_bytes}"
-                chunks.append(chunk)
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        return False, f"download_error:{exc}"
-
-    data = b"".join(chunks)
-    if not data.startswith(b"%PDF-"):
-        return False, "invalid_pdf_header"
-
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(prefix=f".{dest.name}.", suffix=".tmp", dir=str(dest.parent))
-    try:
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(data)
-        os.replace(tmp_name, dest)
-    except Exception:
-        try:
-            os.unlink(tmp_name)
-        except OSError:
-            pass
-        raise
-    return True, None
 
 
 def extract_pdf_text_pdftotext(pdf_path: Path, timeout: int = 30) -> tuple[str | None, str | None]:
