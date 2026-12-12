@@ -571,6 +571,64 @@
     function catDesc(c) { return (categories[c] && categories[c][2]) || ""; }
     const TOPICS = DATA.topics || {};
     function topicLabel(k) { return TOPICS[k] || k || "Outros"; }
+    const CATALOG_FIELD_LABELS = new Map([
+      ["tipo_sigla", "Tipo"],
+      ["numero", "Número"],
+      ["ano", "Ano"],
+      ["data", "Data"],
+      ["data_publicacao", "Data de publicação"],
+      ["source_id", "ID no SAPL"],
+      ["urn", "URN"],
+      ["materia_id", "ID da matéria"],
+      ["tipo_id", "ID do tipo"],
+      ["tipo_descricao", "Descrição do tipo"],
+      ["ementa", "Ementa"],
+      ["url_norma", "URL da norma"],
+      ["url_pdf", "URL do PDF"],
+    ]);
+
+    function humanizeCatalogKey(key) {
+      const words = String(key || "").replace(/[_-]+/g, " ").trim();
+      if (!words) return String(key || "");
+      return words.charAt(0).toUpperCase() + words.slice(1);
+    }
+
+    function formatEvidenceExcerpt(ev) {
+      const raw = String((ev && ev.trecho_exato) || "");
+      const sourceType = ev && ev.tipo_fonte;
+      if (sourceType === "catalogo_sapl") {
+        try {
+          const parsed = JSON.parse(`{${raw}}`);
+          if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
+            const keys = Object.keys(parsed);
+            if (keys.length === 1) {
+              const key = keys[0];
+              const label = CATALOG_FIELD_LABELS.get(key) || humanizeCatalogKey(key);
+              const val = parsed[key];
+              let formattedVal;
+              if (val === null) {
+                formattedVal = "—";
+              } else if (typeof val === "string") {
+                formattedVal = val;
+              } else if (typeof val === "number" || typeof val === "boolean") {
+                formattedVal = String(val);
+              } else {
+                formattedVal = JSON.stringify(val);
+              }
+              return `${label}: ${formattedVal}`;
+            }
+          }
+        } catch {
+          // Malformed or truncated JSON fragment falls back to raw excerpt.
+        }
+        return raw;
+      }
+      if (sourceType && sourceType !== "texto_extraido") {
+        return raw;
+      }
+      return `“${raw}”`;
+    }
+
     function formatEvidenceLoc(ev) {
       const parts = [];
       if (ev.papel) parts.push(ev.papel);
@@ -3355,7 +3413,7 @@
               btn.setAttribute("data-evidence-key", evKey);
               const quoteSpan = document.createElement("span");
               quoteSpan.className = "modal-excerpt-quote";
-              quoteSpan.textContent = `“${ev.trecho_exato || ""}”`;
+              quoteSpan.textContent = formatEvidenceExcerpt(ev);
               const metaSpan = document.createElement("span");
               metaSpan.className = "modal-excerpt-meta";
               if (shaTitle) metaSpan.setAttribute("title", shaTitle);
@@ -3370,7 +3428,7 @@
               staticBox.className = "modal-excerpt-static";
               const quoteDiv = document.createElement("div");
               quoteDiv.className = "modal-excerpt-quote";
-              quoteDiv.textContent = `“${ev.trecho_exato || ""}”`;
+              quoteDiv.textContent = formatEvidenceExcerpt(ev);
               const metaDiv = document.createElement("div");
               metaDiv.className = "modal-excerpt-meta";
               if (shaTitle) metaDiv.setAttribute("title", shaTitle);
