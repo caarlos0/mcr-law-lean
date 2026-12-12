@@ -61,11 +61,6 @@
     const SITE_ASSETS = readSiteAssets();
 
     const { resumo, rows, categories } = DATA;
-    const EVIDENCE = DATA.evidence || {};
-    const EVIDENCE_FALLBACK = DATA.evidence_unknown || [
-      "Evidência não registrada",
-      "Este artefato não registra um estado de evidência reconhecido. Não presuma verificação pelo kernel nem fidelidade à fonte.",
-    ];
     const PAGE_SIZE = 10;
     function paginateList(list, pageState, pagerIds) {
       const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
@@ -185,7 +180,7 @@
       }
       return null;
     }
-    function getLowQualityForFinding(r) {
+    function getLowQualityForFinding(r, excludeSourceId = 0) {
       const candidates = [];
       const evs = Array.isArray(r.evidencias) ? r.evidencias : [];
       if (evs.length > 0) {
@@ -205,33 +200,23 @@
         if (Number.isSafeInteger(rawOrigId) && rawOrigId > 0) candidates.push(rawOrigId);
       }
       for (const sid of candidates) {
+        if (excludeSourceId > 0 && sid === excludeSourceId) continue;
         const info = getLowQualityForSourceId(sid);
         if (info) return info;
       }
       return null;
     }
-    function renderFindingQualityWarning(r) {
-      const info = getLowQualityForFinding(r);
-      if (!info) return "";
-      const scoreText = typeof info.s === "number" ? `${info.s}/100` : "baixa";
-      const reasonLabels = info.r.slice(0, 2).map(qualityReasonText);
-      const reasonSuffix = reasonLabels.length ? ` ${reasonLabels.join(" ")}` : "";
-      const links = [];
-      if (info.p) {
-        links.push(`<a href="${esc(info.p)}" target="_blank" rel="noopener noreferrer">PDF oficial</a>`);
-      }
-      const saplUrl = info.u || String(r.url_origem || "").trim();
-      if (saplUrl) {
-        links.push(`<a href="${esc(saplUrl)}" target="_blank" rel="noopener noreferrer">SAPL</a>`);
-      }
-      const linksHtml = links.length ? `<span class="finding-quality-links">${links.join(" · ")}</span>` : "";
-      return `
-        <div class="finding-quality-warning" role="note" data-quality-band="baixa" data-source-id="${info.sid}">
-          <span class="badge rev">Baixa qualidade do texto (${esc(scoreText)})</span>
-          <span class="finding-quality-text">Este achado vem de texto extraído com sinais de ruído de OCR.${esc(reasonSuffix)} Confira no documento original.</span>
-          ${linksHtml}
-        </div>
-      `;
+    function syncModalSidebarVisibility() {
+      const sidebar = document.getElementById("modal-sidebar");
+      const layout = document.getElementById("modal-layout");
+      const qualityEl = document.getElementById("modal-quality");
+      const findingsEl = document.getElementById("modal-findings");
+      const show = Boolean(
+        (qualityEl && !qualityEl.hidden) ||
+        (findingsEl && !findingsEl.hidden)
+      );
+      if (sidebar) sidebar.hidden = !show;
+      if (layout && layout.classList) layout.classList.toggle("has-sidebar", show);
     }
     function renderModalQuality(law) {
       const el = document.getElementById("modal-quality");
@@ -240,6 +225,7 @@
         el.hidden = true;
         el.className = "modal-quality";
         el.innerHTML = "";
+        syncModalSidebarVisibility();
         return;
       }
       const band = qualityBand(law);
@@ -259,27 +245,33 @@
       const reasonsHtml = reasons.length
         ? `<ul class="modal-quality-reasons">${reasons.map(code => `<li>${esc(qualityReasonText(code))}</li>`).join("")}</ul>`
         : "";
-      const links = [];
-      if (law.p) {
-        links.push(`<a href="${esc(law.p)}" target="_blank" rel="noopener noreferrer">Conferir no PDF oficial</a>`);
-      }
-      if (law.u) {
-        links.push(`<a href="${esc(law.u)}" target="_blank" rel="noopener noreferrer">Abrir registro no SAPL</a>`);
-      }
-      const linksHtml = links.length ? `<div class="modal-quality-links">${links.join(" · ")}</div>` : "";
       el.className = band === "baixa"
         ? "modal-quality is-low"
         : (band === "media" ? "modal-quality is-med" : "modal-quality");
       el.innerHTML = `
         <div class="modal-quality-head">
-          <span class="modal-quality-label">Qualidade do texto:</span>
+          <span class="modal-quality-label">Qualidade do texto</span>
           <span class="badge ${meta.cls}" data-quality-band="${esc(band)}">${esc(scoreText)}</span>
-          <span class="modal-quality-desc">${esc(desc)}</span>
         </div>
+        <p class="modal-quality-desc">${esc(desc)}</p>
         ${reasonsHtml}
-        ${linksHtml}
       `;
       el.hidden = false;
+      syncModalSidebarVisibility();
+    }
+    const findingsByLawId = new Map();
+    const rowsById = new Map();
+    function registerFindingForLaw(lawId, row) {
+      if (!Number.isSafeInteger(lawId) || lawId <= 0) return;
+      let bucket = findingsByLawId.get(lawId);
+      if (!bucket) {
+        bucket = { seenIds: new Set(), rows: [] };
+        findingsByLawId.set(lawId, bucket);
+      }
+      const fid = String((row && row.id) || "");
+      if (fid && bucket.seenIds.has(fid)) return;
+      if (fid) bucket.seenIds.add(fid);
+      bucket.rows.push(row);
     }
     function registerLinkedNorm(lawId, label, url, findingId) {
       if (!Number.isSafeInteger(lawId) || lawId <= 0) return;
@@ -297,6 +289,7 @@
       }
     }
     for (const r of rows) {
+      if (r.id && !rowsById.has(r.id)) rowsById.set(r.id, r);
       if (r.categoria) validAuditCats.add(r.categoria);
       if (r.tipo) validAuditTipos.add(r.tipo);
       if (Number.isInteger(Number(r.ano)) && Number(r.ano) > 0) validAuditYears.add(Number(r.ano));
@@ -306,6 +299,8 @@
       const rawOrigLinkId = r.origin_link_id != null ? r.origin_link_id : r.origin_law_id;
       registerLinkedNorm(rawOrigLinkId, r.norma_origem, r.url_origem, r.id);
       registerLinkedNorm(r.target_link_id, r.norma_alvo, r.url_alvo, r.id);
+      registerFindingForLaw(rawOrigLinkId, r);
+      registerFindingForLaw(r.target_link_id, r);
       const evs = Array.isArray(r.evidencias) ? r.evidencias : [];
       for (let evIdx = 0; evIdx < evs.length; evIdx++) {
         const ev = evs[evIdx];
@@ -320,6 +315,7 @@
           !Number.isSafeInteger(inicio) || !Number.isSafeInteger(fim) ||
           inicio < 0 || fim <= inicio
         ) continue;
+        registerFindingForLaw(sid, r);
         const key = `${r.id}:${evIdx}`;
         const entry = {
           key,
@@ -573,42 +569,8 @@
     function catSev(c) { return (categories[c] && categories[c][1]) || "low"; }
     function sevLabel(s) { return SEVERITIES[s] || s; }
     function catDesc(c) { return (categories[c] && categories[c][2]) || ""; }
-    function evMeta(ev) {
-      if (typeof ev === "string" && Object.prototype.hasOwnProperty.call(EVIDENCE, ev)) {
-        return EVIDENCE[ev];
-      }
-      return EVIDENCE_FALLBACK;
-    }
-    function evLabel(ev) { return evMeta(ev)[0]; }
-    function evDesc(ev) { return evMeta(ev)[1]; }
-    function evClass(ev) {
-      if (ev === "kernel_verified") return "ok";
-      return "muted";
-    }
     const TOPICS = DATA.topics || {};
     function topicLabel(k) { return TOPICS[k] || k || "Outros"; }
-    function extracaoClass(e, ev) {
-      return (ev === "kernel_verified" && e === "verificada_no_kernel") ? "ok" : "muted";
-    }
-    function extracaoLabel(e, ev) {
-      if (e !== "verificada_no_kernel") return "";
-      return ev === "kernel_verified"
-        ? "Extração verificada no kernel"
-        : "Decodificação no kernel pendente";
-    }
-    function extracaoDesc(e, ev) {
-      if (e !== "verificada_no_kernel") return "";
-      if (ev === "kernel_verified") {
-        return "O kernel do Lean 4 decodifica o trecho exato da fonte e prova a regra sobre os valores decodificados.";
-      }
-      return "Proposição gerada para decodificação do trecho no kernel do Lean 4; ainda não verificada pelo kernel.";
-    }
-    function renderScopeBadge(r) {
-      const label = extracaoLabel(r.extracao, r.evidencia);
-      if (!label) return "";
-      const cls = extracaoClass(r.extracao, r.evidencia);
-      return `<div style="margin-top:4px"><span class="badge ${cls}" title="${esc(extracaoDesc(r.extracao, r.evidencia))}">${esc(label)}</span></div>`;
-    }
     function formatEvidenceLoc(ev) {
       const parts = [];
       if (ev.papel) parts.push(ev.papel);
@@ -2181,18 +2143,13 @@
       return !uOrig || !uTarg || uOrig === uTarg;
     }
 
-    function renderNormLink(label, lawId, externalUrl, findingId) {
-      const text = esc(label);
-      const url = String(externalUrl || "").trim();
-      if (DATA.catalog_count > 0 && Number.isSafeInteger(lawId) && lawId > 0) {
-        const href = auditNormHref(lawId, findingId);
-        const saplAttr = url ? ` data-sapl-url="${esc(url)}"` : "";
-        return `<a href="${esc(href)}" data-open-id="${lawId}" data-finding-id="${esc(findingId)}"${saplAttr}>${text}</a>`;
-      }
-      if (url) {
-        return `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${text}</a>`;
-      }
-      return text;
+    function getRowOriginId(r) {
+      const rawOrigId = r.origin_link_id != null ? r.origin_link_id : r.origin_law_id;
+      return Number.isSafeInteger(rawOrigId) && rawOrigId > 0 ? rawOrigId : 0;
+    }
+
+    function getRowTargetId(r) {
+      return Number.isSafeInteger(r.target_link_id) && r.target_link_id > 0 ? r.target_link_id : 0;
     }
 
     function compareNaturalId(a, b) {
@@ -2281,69 +2238,32 @@
       } else if (!slice.length) {
         tbody.innerHTML = `<div class="empty">Nenhum achado encontrado com esses filtros.</div>`;
       } else {
-        tbody.innerHTML = slice.map(r => {
-          const rawOrigId = r.origin_link_id != null ? r.origin_link_id : r.origin_law_id;
-          const origId = Number.isSafeInteger(rawOrigId) && rawOrigId > 0 ? rawOrigId : 0;
-          const targId = Number.isSafeInteger(r.target_link_id) && r.target_link_id > 0 ? r.target_link_id : 0;
-          const origemHtml = renderNormLink(r.norma_origem, origId, r.url_origem, r.id);
-          const alvoHtml = r.norma_alvo && !isSameNormTarget(r, origId, targId)
-            ? ` para ${renderNormLink(r.norma_alvo, targId, r.url_alvo, r.id)}`
-            : "";
-          const scopeHtml = renderScopeBadge(r);
-          const evs = Array.isArray(r.evidencias) ? r.evidencias : [];
-          const evidenceHtml = evs.length
-            ? `<div class="evidence-list">${evs.map((ev, evIdx) => {
-                const evKey = `${r.id}:${evIdx}`;
-                const canOpenPassage = DATA.catalog_count > 0 && evidenceByKey.has(evKey);
-                const actionHtml = canOpenPassage
-                  ? `<div class="evidence-actions"><a class="evidence-link" href="${esc(auditPassageHref(r.id, evIdx))}" data-open-id="${ev.source_id}" data-evidence-key="${esc(evKey)}">Ver trecho na norma</a></div>`
-                  : "";
-                return `
-                <div class="evidence-item">
-                  <div class="evidence-quote">“${esc(ev.trecho_exato)}”</div>
-                  <div class="evidence-meta" title="${esc(ev.sha256 ? `SHA-256: ${ev.sha256}` : "")}">${esc(formatEvidenceLoc(ev))}</div>
-                  ${actionHtml}
-                </div>
-              `;
-              }).join("")}</div>`
-            : (r.trecho ? `<div class="snippet">${esc(r.trecho)}</div>` : "");
+        tbody.innerHTML = `<ul class="findings-rows">${slice.map(r => {
+          const origId = getRowOriginId(r);
           const sev = catSev(r.categoria);
-          const label = evLabel(r.evidencia);
-          const evBadgeHtml = label
-            ? `<span class="badge ev-badge ${evClass(r.evidencia)}">${esc(label)}</span>`
-            : "";
-          const evDescHtml = label
-            ? `<span class="ev-desc">${esc(evDesc(r.evidencia))}</span>`
-            : "";
-          const footHtml = (evBadgeHtml || scopeHtml)
-            ? `<footer class="finding-foot">
-              ${evBadgeHtml}
-              ${scopeHtml}
-              ${evDescHtml}
-            </footer>`
-            : "";
-          const qualityWarningHtml = renderFindingQualityWarning(r);
-          return `
-          <article class="finding-card">
-            <header class="finding-head">
-              <span class="finding-id num">${esc(r.id)}</span>
-              <span class="tag" title="${esc(catDesc(r.categoria))}">
-                <span class="sev-dot sev-${sev}" aria-hidden="true"></span>
-                <span class="sev-label sev-text-${sev}">${esc(sevLabel(sev))}</span>
-                <span class="tag-sep" aria-hidden="true">·</span>
-                ${esc(catLabel(r.categoria))}
-              </span>
-              <span class="finding-laws">${origemHtml}${alvoHtml}</span>
-              <span class="badge muted">${esc(topicLabel(r.tema))}</span>
-              <span class="finding-year num">${r.ano || "—"}</span>
-            </header>
-            <p class="finding-detail">${esc(r.detalhe)}</p>
-            ${evidenceHtml}
-            ${qualityWarningHtml}
-            ${footHtml}
-          </article>
-        `;
-        }).join("");
+          const normLabel = r.norma_origem || "—";
+          const detailText = r.detalhe || "";
+          const rowInner = `
+            <span class="finding-id num">${esc(r.id)}</span>
+            <span class="finding-norm" title="${esc(normLabel)}">${esc(normLabel)}</span>
+            <span class="tag finding-cat" title="${esc(catDesc(r.categoria))}">
+              <span class="sev-dot sev-${sev}" aria-hidden="true"></span>
+              <span class="sev-label sev-text-${sev}">${esc(sevLabel(sev))}</span>
+              <span class="tag-sep" aria-hidden="true">·</span>
+              <span class="finding-cat-name">${esc(catLabel(r.categoria))}</span>
+            </span>
+            <span class="finding-summary" title="${esc(detailText)}">${esc(detailText)}</span>
+          `;
+          if (DATA.catalog_count > 0 && origId > 0) {
+            const href = auditNormHref(origId, r.id);
+            const url = String(r.url_origem || "").trim();
+            const saplAttr = url ? ` data-sapl-url="${esc(url)}"` : "";
+            return `<li class="finding-row"><a class="finding-row-link" href="${esc(href)}" data-open-id="${origId}" data-finding-id="${esc(r.id)}"${saplAttr}>${rowInner}</a></li>`;
+          }
+          const rowIdx = rowInputOrder.get(r);
+          const rowIdxAttr = rowIdx != null ? ` data-row-index="${rowIdx}"` : "";
+          return `<li class="finding-row"><button type="button" class="finding-row-link" data-finding-only="${esc(r.id)}"${rowIdxAttr}>${rowInner}</button></li>`;
+        }).join("")}</ul>`;
       }
     }
 
@@ -2784,14 +2704,36 @@
       });
     }
 
+    function findRowForButton(btn) {
+      const idxRaw = (btn.dataset && btn.dataset.rowIndex) || (typeof btn.getAttribute === "function" ? btn.getAttribute("data-row-index") : "");
+      if (idxRaw !== "" && idxRaw != null && /^\d+$/.test(String(idxRaw))) {
+        const idx = Number(idxRaw);
+        if (idx >= 0 && idx < rows.length) return rows[idx];
+      }
+      const fid = (btn.dataset && btn.dataset.findingOnly) || (typeof btn.getAttribute === "function" ? btn.getAttribute("data-finding-only") : "");
+      return fid ? (rowsById.get(fid) || null) : null;
+    }
+
     function onLawLinkClick(e) {
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       const fromCatalog = e.currentTarget.id === "law-tbody";
-      const link = e.target.closest("a[data-open-id]");
+      const findingOnlyBtn = e.target && typeof e.target.closest === "function"
+        ? e.target.closest("button[data-finding-only]")
+        : null;
+      if (findingOnlyBtn && e.currentTarget.contains(findingOnlyBtn)) {
+        e.preventDefault();
+        const row = findRowForButton(findingOnlyBtn);
+        if (row) openFindingOnlyModal(row, { opener: findingOnlyBtn });
+        return;
+      }
+      const link = e.target && typeof e.target.closest === "function"
+        ? e.target.closest("a[data-open-id]")
+        : null;
       if (link && e.currentTarget.contains(link)) {
         const rawHref = link.getAttribute("href") || "";
-        const evidenceKey = link.dataset.evidenceKey || "";
-        if (!fromCatalog && !evidenceKey && (rawHref.startsWith("#achados?") || rawHref.startsWith("#auditoria?"))) {
+        const evidenceKey = (link.dataset && link.dataset.evidenceKey) || (typeof link.getAttribute === "function" ? link.getAttribute("data-evidence-key") : "") || "";
+        if (!fromCatalog && e.currentTarget.id !== "modal-sidebar") pendingModalOpener = link;
+        if (!fromCatalog && (rawHref.startsWith("#achados?") || rawHref.startsWith("#auditoria?"))) {
           if (location.hash === rawHref) {
             e.preventDefault();
             applyHashRoute(rawHref);
@@ -2799,9 +2741,9 @@
           return;
         }
         e.preventDefault();
-        const id = Number(link.dataset.openId);
-        const findingId = link.dataset.findingId || "";
-        const saplUrl = link.dataset.saplUrl || "";
+        const id = Number((link.dataset && link.dataset.openId) || (typeof link.getAttribute === "function" ? link.getAttribute("data-open-id") : 0));
+        const findingId = (link.dataset && link.dataset.findingId) || (typeof link.getAttribute === "function" ? link.getAttribute("data-finding-id") : "") || "";
+        const saplUrl = (link.dataset && link.dataset.saplUrl) || (typeof link.getAttribute === "function" ? link.getAttribute("data-sapl-url") : "") || "";
         openLawModal(id, {
           fromCatalog,
           findingId,
@@ -2824,8 +2766,40 @@
         fallbackUrl: rawHref && !rawHref.startsWith("#") ? rawHref : "",
       });
     }
-    document.getElementById("tbody").addEventListener("click", onLawLinkClick);
+    const findingsListEl = document.getElementById("tbody");
+    findingsListEl.addEventListener("click", onLawLinkClick);
+    findingsListEl.addEventListener("keydown", e => {
+      if (e.defaultPrevented) return;
+      if (e.key !== " " && e.key !== "Spacebar") return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      const link = e.target && typeof e.target.closest === "function"
+        ? e.target.closest("a.finding-row-link[data-open-id]")
+        : null;
+      if (!link || !e.currentTarget.contains(link)) return;
+      e.preventDefault();
+      pendingModalOpener = link;
+      const rawHref = link.getAttribute("href") || "";
+      if (rawHref.startsWith("#achados?") || rawHref.startsWith("#auditoria?")) {
+        if (location.hash === rawHref) {
+          applyHashRoute(rawHref);
+        } else {
+          location.hash = rawHref;
+        }
+        return;
+      }
+      const id = Number((link.dataset && link.dataset.openId) || (typeof link.getAttribute === "function" ? link.getAttribute("data-open-id") : 0));
+      const findingId = (link.dataset && link.dataset.findingId) || (typeof link.getAttribute === "function" ? link.getAttribute("data-finding-id") : "") || "";
+      const saplUrl = (link.dataset && link.dataset.saplUrl) || (typeof link.getAttribute === "function" ? link.getAttribute("data-sapl-url") : "") || "";
+      openLawModal(id, {
+        fromCatalog: false,
+        findingId,
+        fallbackTitle: link.textContent.trim(),
+        fallbackUrl: saplUrl,
+      });
+    });
     document.getElementById("law-tbody").addEventListener("click", onLawLinkClick);
+    const modalSidebarEl = document.getElementById("modal-sidebar");
+    if (modalSidebarEl) modalSidebarEl.addEventListener("click", onLawLinkClick);
 
     function formatLineLabel(entry) {
       return entry.linha_inicio === entry.linha_fim
@@ -3007,6 +2981,7 @@
 
     let modalReqSeq = 0;
     let modalOpener = null;
+    let pendingModalOpener = null;
     let pendingRouteCloses = 0;
     let modalFirstMarkByKey = new Map();
     let modalMarksByKey = new Map();
@@ -3014,6 +2989,23 @@
     let modalEntriesByKey = new Map();
     let modalSelectedKey = "";
     let modalFocusedMark = null;
+
+    function captureModalOpener(explicitOpener = null) {
+      if (explicitOpener) {
+        modalOpener = explicitOpener;
+        pendingModalOpener = null;
+        return;
+      }
+      const activeEl = document.activeElement;
+      if (activeEl && activeEl !== document.body && activeEl !== document.documentElement) {
+        modalOpener = activeEl;
+      } else if (pendingModalOpener) {
+        modalOpener = pendingModalOpener;
+      } else if (activeEl) {
+        modalOpener = activeEl;
+      }
+      pendingModalOpener = null;
+    }
 
     function setAuditRouteStatus(message) {
       const el = document.getElementById("audit-route-status");
@@ -3045,6 +3037,7 @@
         list.hidden = true;
       }
       if (box) box.hidden = true;
+      syncModalSidebarVisibility();
     }
 
     function setModalStatus(message) {
@@ -3052,6 +3045,7 @@
       const status = document.getElementById("modal-status");
       if (status) status.textContent = message || "";
       if (box && message) box.hidden = false;
+      syncModalSidebarVisibility();
     }
 
     function selectEvidencePassage(evKey, opts = {}) {
@@ -3107,7 +3101,98 @@
       return true;
     }
 
-    function renderModalFindings(verifiedEntries, statusMessage) {
+    function buildSidebarNormNode(label, lawId, externalUrl, findingId, currentLawId) {
+      const text = String(label || "").trim() || (lawId > 0 ? `Norma #${lawId}` : "—");
+      const url = String(externalUrl || "").trim();
+      if (currentLawId > 0 && lawId === currentLawId) {
+        const span = document.createElement("span");
+        span.className = "modal-norm-current";
+        span.textContent = text;
+        return span;
+      }
+      if (DATA.catalog_count > 0 && Number.isSafeInteger(lawId) && lawId > 0) {
+        const a = document.createElement("a");
+        const href = auditNormHref(lawId, findingId);
+        a.setAttribute("href", href);
+        a.setAttribute("data-open-id", String(lawId));
+        if (findingId) a.setAttribute("data-finding-id", String(findingId));
+        if (url) a.setAttribute("data-sapl-url", url);
+        if (a.dataset) {
+          a.dataset.openId = String(lawId);
+          if (findingId) a.dataset.findingId = String(findingId);
+          if (url) a.dataset.saplUrl = url;
+        }
+        a.textContent = text;
+        return a;
+      }
+      if (url) {
+        const a = document.createElement("a");
+        a.setAttribute("href", url);
+        a.setAttribute("target", "_blank");
+        a.setAttribute("rel", "noopener noreferrer");
+        a.textContent = text;
+        return a;
+      }
+      const span = document.createElement("span");
+      span.textContent = text;
+      return span;
+    }
+
+    function buildFindingQualityWarningNode(r, excludeSourceId) {
+      const info = getLowQualityForFinding(r, excludeSourceId);
+      if (!info) return null;
+      const box = document.createElement("div");
+      box.className = "finding-quality-warning";
+      box.setAttribute("role", "note");
+      box.setAttribute("data-quality-band", "baixa");
+      box.setAttribute("data-source-id", String(info.sid));
+      const scoreText = typeof info.s === "number" ? `${info.s}/100` : "baixa";
+      const badge = document.createElement("span");
+      badge.className = "badge rev";
+      badge.textContent = `Baixa qualidade do texto (${scoreText})`;
+      box.appendChild(badge);
+      const reasonLabels = info.r.slice(0, 2).map(qualityReasonText);
+      const reasonSuffix = reasonLabels.length ? ` ${reasonLabels.join(" ")}` : "";
+      const txt = document.createElement("span");
+      txt.className = "finding-quality-text";
+      txt.textContent = `Este achado vem de texto extraído com sinais de ruído de OCR.${reasonSuffix} Confira no documento original.`;
+      box.appendChild(txt);
+      const links = [];
+      if (info.p) links.push(["PDF oficial", info.p]);
+      const saplUrl = info.u || String(r.url_origem || "").trim();
+      if (saplUrl) links.push(["SAPL", saplUrl]);
+      if (links.length) {
+        const linksWrap = document.createElement("span");
+        linksWrap.className = "finding-quality-links";
+        links.forEach(([label, href], idx) => {
+          if (idx > 0) {
+            const sep = document.createElement("span");
+            sep.textContent = " · ";
+            linksWrap.appendChild(sep);
+          }
+          const a = document.createElement("a");
+          a.setAttribute("href", href);
+          a.setAttribute("target", "_blank");
+          a.setAttribute("rel", "noopener noreferrer");
+          a.textContent = label;
+          linksWrap.appendChild(a);
+        });
+        box.appendChild(linksWrap);
+      }
+      return box;
+    }
+
+    function getRowsForLaw(lawId, extraFindingId = "") {
+      const bucket = findingsByLawId.get(lawId);
+      const result = bucket ? bucket.rows.slice() : [];
+      if (extraFindingId && !result.some(r => r.id === extraFindingId)) {
+        const extra = rowsById.get(extraFindingId);
+        if (extra) result.push(extra);
+      }
+      return result;
+    }
+
+    function renderModalFindings(lawRows, verifiedEntries, opts = {}) {
       const box = document.getElementById("modal-findings");
       const title = document.getElementById("modal-findings-title");
       const status = document.getElementById("modal-status");
@@ -3116,48 +3201,274 @@
       modalEntriesByKey = new Map();
       if (!box || !list) return;
 
-      if (!verifiedEntries.length) {
+      const currentLawId = Number(opts.currentLawId) || 0;
+      const statusMessage = opts.statusMessage || "";
+      const activeFindingId = opts.activeFindingId || "";
+      const verifiedByKey = new Map();
+      for (const entry of verifiedEntries || []) {
+        verifiedByKey.set(entry.key, entry);
+      }
+
+      const sourceRows = Array.isArray(lawRows) ? lawRows.slice() : [];
+      if (!sourceRows.length) {
         if (title) title.textContent = "";
         list.textContent = "";
         list.hidden = true;
-        if (status) status.textContent = statusMessage || "";
+        if (status) status.textContent = statusMessage;
         box.hidden = !statusMessage;
+        syncModalSidebarVisibility();
         return;
       }
 
-      if (title) {
-        title.textContent = verifiedEntries.length === 1
-          ? "1 trecho destacado nesta norma"
-          : `${fmt(verifiedEntries.length)} trechos destacados nesta norma`;
+      if (activeFindingId) {
+        const activeIdx = sourceRows.findIndex(r => r.id === activeFindingId);
+        if (activeIdx > 0) {
+          const [chosen] = sourceRows.splice(activeIdx, 1);
+          sourceRows.unshift(chosen);
+        }
       }
-      if (status) status.textContent = statusMessage || "";
+
+      if (title) {
+        if (currentLawId === 0) {
+          title.textContent = "Detalhes do achado";
+        } else {
+          title.textContent = sourceRows.length === 1
+            ? "1 achado nesta norma"
+            : `${fmt(sourceRows.length)} achados nesta norma`;
+        }
+      }
+      if (status) status.textContent = statusMessage;
       list.textContent = "";
       list.hidden = false;
 
-      for (const entry of verifiedEntries) {
-        modalEntriesByKey.set(entry.key, entry);
-        const item = document.createElement("li");
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "jump-item";
-        btn.setAttribute("data-evidence-key", entry.key);
+      for (const r of sourceRows) {
+        const group = document.createElement("li");
+        group.className = activeFindingId && r.id === activeFindingId
+          ? "modal-finding-group is-active-finding"
+          : "modal-finding-group";
+        group.setAttribute("data-finding-id", String(r.id || ""));
+
+        const head = document.createElement("div");
+        head.className = "modal-finding-head";
         const idSpan = document.createElement("span");
-        idSpan.className = "jump-id";
-        idSpan.textContent = entry.rowId;
-        const metaParts = [catLabel(entry.categoria)];
-        if (entry.papel) metaParts.push(entry.papel);
-        metaParts.push(formatLineLabel(entry));
-        const metaSpan = document.createElement("span");
-        metaSpan.className = "jump-meta";
-        metaSpan.textContent = metaParts.join(" · ");
-        btn.appendChild(idSpan);
-        btn.appendChild(metaSpan);
-        btn.addEventListener("click", () => selectEvidencePassage(entry.key, { focusMark: true }));
-        modalJumpButtonsByKey.set(entry.key, btn);
-        item.appendChild(btn);
-        list.appendChild(item);
+        idSpan.className = "finding-id num";
+        idSpan.textContent = r.id || "";
+        head.appendChild(idSpan);
+
+        const sev = catSev(r.categoria);
+        const tag = document.createElement("span");
+        tag.className = "tag";
+        tag.setAttribute("title", catDesc(r.categoria));
+        const dot = document.createElement("span");
+        dot.className = `sev-dot sev-${sev}`;
+        dot.setAttribute("aria-hidden", "true");
+        const sevSpan = document.createElement("span");
+        sevSpan.className = `sev-label sev-text-${sev}`;
+        sevSpan.textContent = sevLabel(sev);
+        const sep = document.createElement("span");
+        sep.className = "tag-sep";
+        sep.setAttribute("aria-hidden", "true");
+        sep.textContent = "·";
+        const catSpan = document.createElement("span");
+        catSpan.textContent = catLabel(r.categoria);
+        tag.appendChild(dot);
+        tag.appendChild(sevSpan);
+        tag.appendChild(sep);
+        tag.appendChild(catSpan);
+        head.appendChild(tag);
+
+        const topicBadge = document.createElement("span");
+        topicBadge.className = "badge muted";
+        topicBadge.textContent = topicLabel(r.tema);
+        head.appendChild(topicBadge);
+
+        if (r.ano) {
+          const yearSpan = document.createElement("span");
+          yearSpan.className = "modal-finding-year num";
+          yearSpan.textContent = String(r.ano);
+          head.appendChild(yearSpan);
+        }
+        group.appendChild(head);
+
+        const origId = getRowOriginId(r);
+        const targId = getRowTargetId(r);
+        if (r.norma_origem || r.norma_alvo) {
+          const norms = document.createElement("div");
+          norms.className = "modal-finding-norms";
+          norms.appendChild(buildSidebarNormNode(r.norma_origem, origId, r.url_origem, r.id, currentLawId));
+          if (r.norma_alvo && !isSameNormTarget(r, origId, targId)) {
+            const paraSpan = document.createElement("span");
+            paraSpan.textContent = " para ";
+            norms.appendChild(paraSpan);
+            norms.appendChild(buildSidebarNormNode(r.norma_alvo, targId, r.url_alvo, r.id, currentLawId));
+          }
+          group.appendChild(norms);
+        }
+
+        if (r.detalhe) {
+          const detailP = document.createElement("p");
+          detailP.className = "modal-finding-detail";
+          detailP.textContent = r.detalhe;
+          group.appendChild(detailP);
+        }
+
+        if (r.teorema) {
+          const proofDiv = document.createElement("div");
+          proofDiv.className = "modal-finding-proof";
+          const proofLabel = document.createElement("span");
+          proofLabel.textContent = "Prova Lean: ";
+          proofDiv.appendChild(proofLabel);
+          const codeEl = document.createElement("code");
+          codeEl.textContent = r.teorema;
+          if (r.url_prova) {
+            const proofLink = document.createElement("a");
+            proofLink.setAttribute("href", r.url_prova);
+            proofLink.setAttribute("target", "_blank");
+            proofLink.setAttribute("rel", "noopener noreferrer");
+            proofLink.appendChild(codeEl);
+            proofDiv.appendChild(proofLink);
+          } else {
+            proofDiv.appendChild(codeEl);
+          }
+          group.appendChild(proofDiv);
+        }
+
+        const warnNode = buildFindingQualityWarningNode(r, currentLawId);
+        if (warnNode) group.appendChild(warnNode);
+
+        const evs = Array.isArray(r.evidencias) ? r.evidencias : [];
+        if (evs.length) {
+          const exList = document.createElement("div");
+          exList.className = "modal-excerpt-list";
+          for (let evIdx = 0; evIdx < evs.length; evIdx++) {
+            const ev = evs[evIdx];
+            if (!ev) continue;
+            const evKey = `${r.id}:${evIdx}`;
+            const verifiedEntry = verifiedByKey.get(evKey);
+            const locText = formatEvidenceLoc(ev);
+            const shaTitle = ev.sha256 ? `SHA-256: ${ev.sha256}` : "";
+            if (verifiedEntry) {
+              modalEntriesByKey.set(evKey, verifiedEntry);
+              const btn = document.createElement("button");
+              btn.type = "button";
+              btn.className = "jump-item";
+              btn.setAttribute("data-evidence-key", evKey);
+              const quoteSpan = document.createElement("span");
+              quoteSpan.className = "modal-excerpt-quote";
+              quoteSpan.textContent = `“${ev.trecho_exato || ""}”`;
+              const metaSpan = document.createElement("span");
+              metaSpan.className = "modal-excerpt-meta";
+              if (shaTitle) metaSpan.setAttribute("title", shaTitle);
+              metaSpan.textContent = locText;
+              btn.appendChild(quoteSpan);
+              btn.appendChild(metaSpan);
+              btn.addEventListener("click", () => selectEvidencePassage(evKey, { focusMark: true }));
+              modalJumpButtonsByKey.set(evKey, btn);
+              exList.appendChild(btn);
+            } else {
+              const staticBox = document.createElement("div");
+              staticBox.className = "modal-excerpt-static";
+              const quoteDiv = document.createElement("div");
+              quoteDiv.className = "modal-excerpt-quote";
+              quoteDiv.textContent = `“${ev.trecho_exato || ""}”`;
+              const metaDiv = document.createElement("div");
+              metaDiv.className = "modal-excerpt-meta";
+              if (shaTitle) metaDiv.setAttribute("title", shaTitle);
+              metaDiv.textContent = locText;
+              staticBox.appendChild(quoteDiv);
+              staticBox.appendChild(metaDiv);
+              if (
+                ev.tipo_fonte === "texto_extraido" &&
+                Number.isSafeInteger(ev.source_id) &&
+                ev.source_id > 0 &&
+                ev.source_id !== currentLawId &&
+                DATA.catalog_count > 0 &&
+                evidenceByKey.has(evKey)
+              ) {
+                const actDiv = document.createElement("div");
+                actDiv.className = "modal-excerpt-actions";
+                const link = document.createElement("a");
+                link.className = "evidence-link";
+                link.setAttribute("href", auditPassageHref(r.id, evIdx));
+                link.setAttribute("data-open-id", String(ev.source_id));
+                link.setAttribute("data-evidence-key", evKey);
+                if (link.dataset) {
+                  link.dataset.openId = String(ev.source_id);
+                  link.dataset.evidenceKey = evKey;
+                }
+                link.textContent = "Ver trecho na outra norma";
+                actDiv.appendChild(link);
+                staticBox.appendChild(actDiv);
+              }
+              exList.appendChild(staticBox);
+            }
+          }
+          group.appendChild(exList);
+        } else if (r.trecho) {
+          const exList = document.createElement("div");
+          exList.className = "modal-excerpt-list";
+          const staticBox = document.createElement("div");
+          staticBox.className = "modal-excerpt-static";
+          const quoteDiv = document.createElement("div");
+          quoteDiv.className = "modal-excerpt-quote";
+          quoteDiv.textContent = r.trecho;
+          staticBox.appendChild(quoteDiv);
+          exList.appendChild(staticBox);
+          group.appendChild(exList);
+        }
+
+        list.appendChild(group);
       }
       box.hidden = false;
+      syncModalSidebarVisibility();
+    }
+
+    function openFindingOnlyModal(row, opts = {}) {
+      if (!row) return;
+      ++modalReqSeq;
+      const modal = document.getElementById("law-modal");
+      const titleEl = document.getElementById("modal-title");
+      const subEl = document.getElementById("modal-sub");
+      const achadosLink = document.getElementById("modal-achados");
+      const saplLink = document.getElementById("modal-sapl");
+      const pdfLink = document.getElementById("modal-pdf");
+      const body = document.getElementById("modal-body");
+
+      if (!modal.open) captureModalOpener(opts.opener || null);
+      resetModalFindings();
+      renderModalQuality(null);
+
+      titleEl.textContent = row.norma_origem ? `${row.id} · ${row.norma_origem}` : String(row.id || "");
+      subEl.textContent = [catLabel(row.categoria), row.ano ? String(row.ano) : ""].filter(Boolean).join(" · ");
+
+      achadosLink.removeAttribute("href");
+      achadosLink.textContent = "";
+      achadosLink.style.display = "none";
+      const lowInfo = getLowQualityForFinding(row, 0);
+      const pdfUrl = lowInfo && lowInfo.p ? lowInfo.p : "";
+      if (pdfUrl) {
+        pdfLink.href = pdfUrl;
+        pdfLink.style.display = "";
+      } else {
+        pdfLink.removeAttribute("href");
+        pdfLink.style.display = "none";
+      }
+      const saplUrl = String(row.url_origem || (lowInfo && lowInfo.u) || "").trim();
+      if (saplUrl) {
+        saplLink.href = saplUrl;
+        saplLink.style.display = "";
+      } else {
+        saplLink.removeAttribute("href");
+        saplLink.style.display = "none";
+      }
+
+      renderModalFindings([row], [], {
+        currentLawId: 0,
+        activeFindingId: row.id || "",
+      });
+      body.setAttribute("aria-busy", "false");
+      body.textContent = "Texto integral indisponível no catálogo para esta norma. Consulte o registro oficial ou os trechos registrados ao lado.";
+      if (!modal.open) modal.showModal();
     }
 
     async function openLawModal(id, opts = {}) {
@@ -3165,6 +3476,9 @@
       const fromCatalog = !!opts.fromCatalog;
       const requestedEvidenceKey = opts.evidenceKey || "";
       const requestedFindingId = opts.findingId || "";
+      const activeFindingId = requestedFindingId || (requestedEvidenceKey && evidenceByKey.has(requestedEvidenceKey)
+        ? evidenceByKey.get(requestedEvidenceKey).rowId
+        : "");
       const fallbackTitle = opts.fallbackTitle || "";
       const fallbackUrl = opts.fallbackUrl && opts.fallbackUrl !== "#" ? opts.fallbackUrl : "";
       const modal = document.getElementById("law-modal");
@@ -3175,8 +3489,8 @@
       const pdfLink = document.getElementById("modal-pdf");
       const body = document.getElementById("modal-body");
 
-      if (!modal.open && document.activeElement) {
-        modalOpener = document.activeElement;
+      if (!modal.open) {
+        captureModalOpener(opts.opener || null);
       }
       resetModalFindings();
       renderModalQuality(null);
@@ -3212,9 +3526,14 @@
           body.textContent = fallbackUrl
             ? "Não foi possível carregar laws.json. Use o link SAPL acima para abrir o documento oficial."
             : "Não foi possível carregar laws.json.";
-          if (requestedEvidenceKey) {
-            setModalStatus("Não foi possível carregar os metadados para localizar o trecho solicitado.");
-          }
+          const fallbackRows = getRowsForLaw(id, activeFindingId);
+          renderModalFindings(fallbackRows, [], {
+            currentLawId: id,
+            activeFindingId,
+            statusMessage: requestedEvidenceKey
+              ? "Não foi possível carregar os metadados para localizar o trecho solicitado."
+              : "",
+          });
           return;
         }
         if (seq !== modalReqSeq || !modal.open) return;
@@ -3229,13 +3548,19 @@
         body.textContent = fallbackUrl
           ? "Esta norma não foi encontrada em laws.json. Use o link SAPL acima para abrir o documento oficial."
           : "Esta norma não foi encontrada em laws.json.";
-        if (requestedEvidenceKey) {
-          setModalStatus("Não foi possível localizar o trecho solicitado porque esta norma não consta no catálogo.");
-        }
+        const fallbackRows = getRowsForLaw(id, activeFindingId);
+        renderModalFindings(fallbackRows, [], {
+          currentLawId: id,
+          activeFindingId,
+          statusMessage: requestedEvidenceKey
+            ? "Não foi possível localizar o trecho solicitado porque esta norma não consta no catálogo."
+            : "",
+        });
         if (!modal.open) modal.showModal();
         return;
       }
 
+      const lawRows = getRowsForLaw(law.id, activeFindingId);
       const label = `${law.t} ${law.n}/${law.y}`;
       titleEl.textContent = label + (law.d ? ` · ${law.d}` : "");
       subEl.textContent = law.e || "";
@@ -3256,9 +3581,13 @@
       if (!law.x) {
         body.setAttribute("aria-busy", "false");
         body.textContent = "Texto não extraído para esta norma. Consulte no SAPL ou no PDF oficial.";
-        if (requestedEvidenceKey) {
-          setModalStatus("Não foi possível localizar o trecho solicitado porque o texto desta norma não foi extraído.");
-        }
+        renderModalFindings(lawRows, [], {
+          currentLawId: law.id,
+          activeFindingId,
+          statusMessage: requestedEvidenceKey
+            ? "Não foi possível localizar o trecho solicitado porque o texto desta norma não foi extraído."
+            : "",
+        });
         return;
       }
       body.setAttribute("aria-busy", "true");
@@ -3269,9 +3598,13 @@
         if (!txtUrl) {
           body.setAttribute("aria-busy", "false");
           body.textContent = "Não foi possível carregar o texto desta norma.";
-          if (requestedEvidenceKey) {
-            setModalStatus("Não foi possível carregar o texto para localizar o trecho solicitado.");
-          }
+          renderModalFindings(lawRows, [], {
+            currentLawId: law.id,
+            activeFindingId,
+            statusMessage: requestedEvidenceKey
+              ? "Não foi possível carregar o texto para localizar o trecho solicitado."
+              : "",
+          });
           return;
         }
         yearMapPromise = fetch(txtUrl)
@@ -3292,9 +3625,13 @@
         if (seq !== modalReqSeq || !modal.open) return;
         body.setAttribute("aria-busy", "false");
         body.textContent = "Não foi possível carregar o texto desta norma.";
-        if (requestedEvidenceKey) {
-          setModalStatus("Não foi possível carregar o texto para localizar o trecho solicitado.");
-        }
+        renderModalFindings(lawRows, [], {
+          currentLawId: law.id,
+          activeFindingId,
+          statusMessage: requestedEvidenceKey
+            ? "Não foi possível carregar o texto para localizar o trecho solicitado."
+            : "",
+        });
         return;
       }
       if (seq !== modalReqSeq || !modal.open) return;
@@ -3302,9 +3639,13 @@
       if (typeof rawText !== "string") {
         body.setAttribute("aria-busy", "false");
         body.textContent = "Texto não disponível.";
-        if (requestedEvidenceKey) {
-          setModalStatus("Texto indisponível para localizar o trecho solicitado.");
-        }
+        renderModalFindings(lawRows, [], {
+          currentLawId: law.id,
+          activeFindingId,
+          statusMessage: requestedEvidenceKey
+            ? "Texto indisponível para localizar o trecho solicitado."
+            : "",
+        });
         return;
       }
 
@@ -3350,7 +3691,11 @@
       if (candidates.length && !digestHex && (requestedEvidenceKey || requestedFindingId)) {
         statusMessage = "Verificação criptográfica indisponível neste navegador; exibindo o texto sem destaques de achados.";
       }
-      renderModalFindings(verifiedEntries, statusMessage);
+      renderModalFindings(lawRows, verifiedEntries, {
+        currentLawId: law.id,
+        statusMessage,
+        activeFindingId,
+      });
 
       if (requestedEvidenceKey) {
         if (!selectEvidencePassage(requestedEvidenceKey, { focusMark: true })) {

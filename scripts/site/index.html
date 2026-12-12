@@ -167,7 +167,7 @@
               As proposições codificadas em Lean 4 usam <code>decide +kernel</code> sem etapas
               puladas (<code>0 sorry</code>): parte decodifica o trecho exato no kernel e as demais
               checam a regra sobre os valores extraídos do SAPL. Quando disponíveis no artefato, o
-              painel exibe o trecho estruturado e o hash SHA-256 da fonte na aba Achados.
+              painel exibe o trecho estruturado e o hash SHA-256 da fonte ao abrir o achado.
               <a href="${repo_url}" target="_blank" rel="noopener noreferrer">Ver provas em Lean 4.36</a>
             </p>
           </div>
@@ -231,7 +231,7 @@
           <span class="panel-meta" id="match-count" aria-live="polite"></span>
         </div>
         <div class="evidence-note">
-          Por padrão, a regra se aplica a valores extraídos pelo parser Python, com trecho e hash da fonte exibidos quando registrados para auditoria; a verificação pelo kernel do Lean só é confirmada nas execuções que passam pela etapa de verificação e exibem esse selo. Achados com decodificação do trecho no kernel trazem selo próprio (pendente ou verificada). Nenhum selo garante a fidelidade do <abbr title="Portable Document Format">PDF</abbr>, <abbr title="Reconhecimento Óptico de Caracteres">OCR</abbr> ou dos metadados do <abbr title="Sistema de Apoio ao Processo Legislativo">SAPL</abbr>.
+          Por padrão, a regra se aplica a valores extraídos pelo parser Python; a verificação no kernel do Lean confirma a proposição codificada, mas não garante a fidelidade do <abbr title="Portable Document Format">PDF</abbr>, <abbr title="Reconhecimento Óptico de Caracteres">OCR</abbr> ou dos metadados do <abbr title="Sistema de Apoio ao Processo Legislativo">SAPL</abbr>. Clique em qualquer achado para ver detalhes, trechos e hash da fonte.
         </div>
         <div class="cat-controls" id="audit-controls">
           <div class="control-field">
@@ -448,15 +448,19 @@
         <button class="btn-ghost" id="modal-close" type="button">Fechar</button>
       </div>
     </div>
-    <div class="modal-quality" id="modal-quality" hidden></div>
-    <div class="modal-findings" id="modal-findings" hidden>
-      <div class="modal-findings-head">
-        <span class="modal-findings-title" id="modal-findings-title"></span>
-        <span class="modal-status" id="modal-status" role="status" aria-live="polite"></span>
-      </div>
-      <ul class="modal-jump-list" id="modal-jump-list" aria-label="Trechos de achados nesta norma"></ul>
+    <div class="modal-layout" id="modal-layout">
+      <aside class="modal-sidebar" id="modal-sidebar" aria-label="Qualidade do texto e achados desta norma" hidden>
+        <section class="modal-quality" id="modal-quality" hidden></section>
+        <section class="modal-findings" id="modal-findings" hidden>
+          <div class="modal-findings-head">
+            <h3 class="modal-findings-title" id="modal-findings-title"></h3>
+            <span class="modal-status" id="modal-status" role="status" aria-live="polite"></span>
+          </div>
+          <ul class="modal-findings-list" id="modal-jump-list" aria-label="Achados e trechos nesta norma"></ul>
+        </section>
+      </aside>
+      <div class="modal-body" id="modal-body" aria-busy="false">Carregando...</div>
     </div>
-    <div class="modal-body" id="modal-body" aria-busy="false">Carregando...</div>
   </dialog>
 
   <script id="site-assets" type="application/json">${asset_urls_json}</script>
