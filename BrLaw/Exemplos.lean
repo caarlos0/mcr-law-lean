@@ -1168,68 +1168,82 @@ private def evVincSMData : Evidencia.FonteTrecho :=
 
 theorem exemplo_vinculacao_salario_minimo_auxilio_percentual_confere :
     Evidencia.VinculacaoSalarioMinimoConfere evVincSMClausula evVincSMData
-      ⟨20230316, .indexadorAuxilioBolsaMultaTaxa, 1000⟩ := by decide +kernel
+      ⟨20230316, .indexadorAuxilioBolsaTaxa, 1000⟩ := by decide +kernel
 
 theorem exemplo_vinculacao_salario_minimo_bolsa_decimal_confere :
     Evidencia.VinculacaoSalarioMinimoConfere
       { evVincSMClausula with
         trechoExato := "bolsa de estágio estipulada em valor equivalente a 1,25 (um vírgula vinte e cinco) salário mínimo nacional vigente" }
       evVincSMData
-      ⟨20230316, .indexadorAuxilioBolsaMultaTaxa, 12500⟩ := by decide +kernel
+      ⟨20230316, .indexadorAuxilioBolsaTaxa, 12500⟩ := by decide +kernel
 
-theorem exemplo_vinculacao_salario_minimo_multa_cardinal_confere :
+theorem exemplo_vinculacao_salario_minimo_subvencao_cardinal_confere :
     Evidencia.VinculacaoSalarioMinimoConfere
       { evVincSMClausula with
-        trechoExato := "A infração sujeita o infrator a multa de 5 (cinco) salários mínimos vigentes" }
+        trechoExato := "subvenção financeira de até 5 (cinco) salários mínimos vigentes" }
       evVincSMData
-      ⟨20230316, .indexadorAuxilioBolsaMultaTaxa, 50000⟩ := by decide +kernel
+      ⟨20230316, .indexadorAuxilioBolsaTaxa, 50000⟩ := by decide +kernel
 
 theorem exemplo_vinculacao_salario_minimo_insalubridade_confere :
     Evidencia.VinculacaoSalarioMinimoConfere
       { evVincSMClausula with
         trechoExato := "O adicional de insalubridade incide à razão de 20% sobre o salário mínimo" }
       evVincSMData
-      ⟨20230316, .indexadorAuxilioBolsaMultaTaxa, 2000⟩ := by decide +kernel
+      ⟨20230316, .indexadorAuxilioBolsaTaxa, 2000⟩ := by decide +kernel
+
+theorem exemplo_vinculacao_salario_minimo_insalubridade_negada_rejeitada :
+    ¬ Evidencia.VinculacaoSalarioMinimoConfere
+      { evVincSMClausula with
+        trechoExato := "O adicional de insalubridade não será calculado com base no salário mínimo" }
+      evVincSMData
+      ⟨20230316, .indexadorAuxilioBolsaTaxa, 10000⟩ := by decide +kernel
+
+theorem exemplo_vinculacao_salario_minimo_multa_administrativa_rejeitada :
+    ¬ Evidencia.VinculacaoSalarioMinimoConfere
+      { evVincSMClausula with
+        trechoExato := "A infração sujeita o infrator a multa de 5 (cinco) salários mínimos vigentes" }
+      evVincSMData
+      ⟨20230316, .indexadorAuxilioBolsaTaxa, 50000⟩ := by decide +kernel
 
 theorem exemplo_vinculacao_salario_minimo_meio_subsidio_confere :
     Evidencia.VinculacaoSalarioMinimoConfere
       { evVincSMClausula with
         trechoExato := "O subsídio financeiro será acrescido de ½ salário mínimo" }
       evVincSMData
-      ⟨20230316, .indexadorAuxilioBolsaMultaTaxa, 5000⟩ := by decide +kernel
+      ⟨20230316, .indexadorAuxilioBolsaTaxa, 5000⟩ := by decide +kernel
 
 theorem exemplo_vinculacao_salario_minimo_renda_familiar_rejeitada :
     ¬ Evidencia.VinculacaoSalarioMinimoConfere
       { evVincSMClausula with
         trechoExato := "Concede isenção de taxa a família com renda familiar não superior a 3 (três) salários mínimos" }
       evVincSMData
-      ⟨20230316, .indexadorAuxilioBolsaMultaTaxa, 30000⟩ := by decide +kernel
+      ⟨20230316, .indexadorAuxilioBolsaTaxa, 30000⟩ := by decide +kernel
 
 theorem exemplo_vinculacao_salario_minimo_piso_remuneratorio_rejeitada :
     ¬ Evidencia.VinculacaoSalarioMinimoConfere
       { evVincSMClausula with
         trechoExato := "Nenhum servidor perceberá vencimento inferior ao salário mínimo nacional" }
       evVincSMData
-      ⟨20230316, .indexadorAuxilioBolsaMultaTaxa, 10000⟩ := by decide +kernel
+      ⟨20230316, .indexadorAuxilioBolsaTaxa, 10000⟩ := by decide +kernel
 
 theorem exemplo_vinculacao_salario_minimo_rpv_rejeitada :
     ¬ Evidencia.VinculacaoSalarioMinimoConfere
       { evVincSMClausula with
         trechoExato := "Débitos judiciais de até 10 (dez) salários mínimos serão pagos mediante Requisição de Pequeno Valor (RPV)" }
       evVincSMData
-      ⟨20230316, .indexadorAuxilioBolsaMultaTaxa, 100000⟩ := by decide +kernel
+      ⟨20230316, .indexadorAuxilioBolsaTaxa, 100000⟩ := by decide +kernel
 
 theorem exemplo_vinculacao_salario_minimo_pre_cf88_rejeitada :
     ¬ Evidencia.VinculacaoSalarioMinimoConfere
       evVincSMClausula
       { evVincSMData with trechoExato := "\"data\":\"1988-10-04\"" }
-      ⟨19881004, .indexadorAuxilioBolsaMultaTaxa, 1000⟩ := by decide +kernel
+      ⟨19881004, .indexadorAuxilioBolsaTaxa, 1000⟩ := by decide +kernel
 
 theorem exemplo_vinculacao_salario_minimo_multiplicador_adulterado_rejeitada :
     ¬ Evidencia.VinculacaoSalarioMinimoConfere
       evVincSMClausula
       evVincSMData
-      ⟨20230316, .indexadorAuxilioBolsaMultaTaxa, 2000⟩ := by decide +kernel
+      ⟨20230316, .indexadorAuxilioBolsaTaxa, 2000⟩ := by decide +kernel
 
 theorem exemplo_vinculacao_salario_minimo_uso_licito_rejeitada :
     ¬ Evidencia.VinculacaoSalarioMinimoConfere
@@ -1241,6 +1255,6 @@ theorem exemplo_vinculacao_salario_minimo_fonte_divergente_rejeitada :
     ¬ Evidencia.VinculacaoSalarioMinimoConfere
       evVincSMClausula
       { evVincSMData with sourceId := 9999 }
-      ⟨20230316, .indexadorAuxilioBolsaMultaTaxa, 1000⟩ := by decide +kernel
+      ⟨20230316, .indexadorAuxilioBolsaTaxa, 1000⟩ := by decide +kernel
 
 end BrLaw.Exemplos

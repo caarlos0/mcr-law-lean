@@ -716,7 +716,7 @@ def _validate_item_evidence(item: dict) -> tuple[str, list[dict]]:
             raise ValueError(
                 f"Verified claim {item_id} multiplier bps {bps} does not match payload {expected_bps!r}"
             )
-        if payload.get("uso") != "indexadorAuxilioBolsaMultaTaxa":
+        if payload.get("uso") != "indexadorAuxilioBolsaTaxa":
             raise ValueError(f"Verified claim {item_id} invalid uso {payload.get('uso')!r}")
         d_norma = decode_sanction_date_strict(str(ev_data["trecho_exato"]))
         expected_data = payload.get("data_norma")

@@ -375,7 +375,7 @@ _SM_CHAR_MAP = {
 _SM_INDEXED_TERMS = frozenset({
     "bolsa", "bolsas", "estagio", "estagiario", "estagiarios",
     "auxilio", "auxilios", "subsidio", "subsidios",
-    "subvencao", "subvencoes", "multa", "multas",
+    "subvencao", "subvencoes",
     "taxa", "taxas", "tarifa", "tarifas",
     "adicional", "adicionais", "insalubridade", "periculosidade",
     "jeton", "jetons", "jetom", "gratificacao", "gratificacoes",
@@ -383,13 +383,38 @@ _SM_INDEXED_TERMS = frozenset({
     "indenizacao", "remuneracao", "vencimento", "vencimentos",
     "labore",
 })
+_SM_AFFIRMATIVE_TERMS = frozenset({
+    "valor", "valores", "quantia", "importancia",
+    "equivalente", "equivale", "equivalencia",
+    "correspondente", "corresponde",
+    "calculado", "calculada", "calculados", "calculadas", "calculo",
+    "incide", "incidira", "incidente",
+    "fixado", "fixada", "fixados", "fixadas",
+    "estipulado", "estipulada", "estabelecido", "estabelecida",
+    "acrescido", "acrescida", "razao", "percentual",
+    "base", "ate", "maximo", "limite", "limitado", "limitada",
+    "proporcional", "reajustado", "reajustada",
+    "indexado", "indexada", "vinculado", "vinculada", "referencia",
+})
 _SM_EXCLUSION_SINGLE = frozenset({
     "percapita", "hipossuficiencia", "equiparacao",
     "rpv", "precatorio", "precatorios", "bpc", "loas",
+    "multa", "multas",
+    "vedada", "vedado", "proibida", "proibido",
+    "desvinculado", "desvinculada", "desvinculacao",
 })
 _SM_RENDA_FOLLOWERS = frozenset({
     "familiar", "per", "mensal", "bruta", "liquida",
     "nao", "igual", "inferior", "superior", "de", "entre",
+})
+_SM_NAO_NEGATION_FOLLOWERS = frozenset({
+    "inferior", "sera", "serao", "pode", "podera", "poderao",
+    "incide", "incidira", "incidirao",
+    "calculado", "calculada", "calculados", "calculadas",
+    "vinculado", "vinculada", "vinculados", "vinculadas", "vincula",
+    "indexado", "indexada", "indexados", "indexadas",
+    "utiliza", "utilizara", "corresponde", "correspondera",
+    "equivale", "equivalera", "se", "ha", "havera",
 })
 _SM_CARDINAL_BPS = {
     "meio": 5000, "meia": 5000, "½": 5000, "1/2": 5000,
@@ -469,7 +494,10 @@ def _has_sm_exclusion(tokens: list[str]) -> bool:
                 or (t1 in ("possuir", "comprovar", "com") and t2 == "renda")
                 or (t1 == "recebem" and t2 == "mensalmente")
                 or (t1 in ("minimo", "minimos") and t2 == "per")
-                or (t1 in ("nunca", "nao") and t2 == "inferior")
+                or (t1 == "nunca" and t2 in ("inferior", "sera"))
+                or (t1 == "jamais" and t2 in ("sera", "podera"))
+                or (t1 == "nao" and t2 in _SM_NAO_NEGATION_FOLLOWERS)
+                or (t1 == "sem" and t2 in ("vinculacao", "indexacao"))
                 or (t1 == "piso" and t2 == "salarial")
                 or (t1 in ("nenhum", "nenhuma") and t2 in ("servidor", "servidora"))
                 or (t1 == "debitos" and t2 == "judiciais")
@@ -527,6 +555,8 @@ def is_sm_indexation_clause_strict(quote: str) -> bool:
     if not has_sm:
         return False
     if not any(t in _SM_INDEXED_TERMS for t in tokens):
+        return False
+    if not any(t in _SM_AFFIRMATIVE_TERMS for t in tokens):
         return False
     return not _has_sm_exclusion(tokens)
 

@@ -8542,6 +8542,20 @@ def _build_negative_control_cases() -> list[dict]:
                         "Art. 1º Os débitos judiciais de até 10 (dez) salários mínimos serão pagos mediante Requisição de Pequeno Valor (RPV).\n",
                     )
                 ],
+                # Administrative fine in multiples of the minimum wage (permitted by STF Tema 1.244)
+                [
+                    (
+                        _make_meta(953, "LO", "953", "2023-03-16", data_publicacao="2023-03-17"),
+                        "Art. 1º A infração sujeita o infrator a multa de 5 (cinco) salários mínimos vigentes.\n",
+                    )
+                ],
+                # Expressly negated minimum-wage indexation
+                [
+                    (
+                        _make_meta(953, "LO", "953", "2023-03-16", data_publicacao="2023-03-17"),
+                        "Art. 1º O adicional de insalubridade não será calculado com base no salário mínimo.\n",
+                    )
+                ],
                 # Valid non-SM municipal index (UFM)
                 [
                     (
@@ -8555,7 +8569,7 @@ def _build_negative_control_cases() -> list[dict]:
                 "artigo": 100,
                 "payload": {
                     "data_norma": 20230316,
-                    "uso": "indexadorAuxilioBolsaMultaTaxa",
+                    "uso": "indexadorAuxilioBolsaTaxa",
                     "multiplicador_bps": 8500,
                 },
             },
@@ -16244,8 +16258,8 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
             ("auxílio-transporte no valor equivalente a 10% (dez por cento) do salário mínimo", 1000),
             ("bolsa de estágio equivalente a 1,25 (um vírgula vinte e cinco) salário mínimo", 12500),
             ("subsídio financeiro acrescido de ½ salário mínimo", 5000),
-            ("multa de 5 (cinco) salários mínimos", 50000),
-            ("adicional de insalubridade de 20% sobre o salário mínimo", 2000),
+            ("adicional de insalubridade incide à razão de 20% sobre o salário mínimo", 2000),
+            ("adicional de insalubridade será calculado com base no salário mínimo", 10000),
             ("auxílio financeiro em importância não superior ao salário mínimo", 10000),
             ("subvenção financeira de até três salários mínimos", 30000),
         )
@@ -16258,6 +16272,11 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
             "",
             " bolsa de 85% do salário mínimo",
             "bolsa de 85% do salário mínimo ",
+            "multa de 5 (cinco) salários mínimos",
+            "A infração sujeita o infrator a multa de 5 (cinco) salários mínimos vigentes",
+            "O adicional de insalubridade não será calculado com base no salário mínimo",
+            "É vedada a vinculação da bolsa de estágio ao salário mínimo",
+            "O servidor mencionou o salário mínimo em sua declaração de auxílio",
             "isenção de taxa para renda familiar de até 3 salários mínimos",
             "benefício assistencial para renda per capita inferior a ½ salário mínimo",
             "nenhum servidor receberá vencimento abaixo do salário mínimo",
@@ -16273,7 +16292,7 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
         # Exact CF/88 boundary: 1988-10-05 emits finding, 1988-10-04 does not.
         meta_on = _make_meta(9301, "LO", "9301", "1988-10-05", data_publicacao="1988-10-06")
         meta_pre = _make_meta(9302, "LO", "9302", "1988-10-04", data_publicacao="1988-10-05")
-        text = "Art. 1º A infração sujeita o infrator a multa de 2 (dois) salários mínimos.\n"
+        text = "Art. 1º Fica instituído auxílio-transporte no valor equivalente a 2 (dois) salários mínimos.\n"
         ach_on, _ = _run_fixture([(meta_on, text)])
         ach_pre, _ = _run_fixture([(meta_pre, text)])
         vsm_on = [a for a in ach_on if a.categoria == "vinculacao_salario_minimo"]
@@ -16285,7 +16304,7 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
             vsm_on[0].payload,
             {
                 "data_norma": 19881005,
-                "uso": "indexadorAuxilioBolsaMultaTaxa",
+                "uso": "indexadorAuxilioBolsaTaxa",
                 "multiplicador_bps": 20000,
             },
         )
@@ -16415,7 +16434,7 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
 
             # Minimum-wage indexation positive + negative tampering controls under Lean kernel.
             sm_meta = _make_meta(9303, "LO", "9303", "2023-03-16", data_publicacao="2023-03-17")
-            sm_text = "Art. 1º Fica instituída multa de 5 (cinco) salários mínimos vigentes.\n"
+            sm_text = "Art. 1º Fica instituída subvenção financeira de até 5 (cinco) salários mínimos vigentes.\n"
             sm_achados, _ = _run_fixture([(sm_meta, sm_text)])
             vsm = next(a for a in sm_achados if a.categoria == "vinculacao_salario_minimo")
             vsm.id = "SM-00001"
@@ -16427,7 +16446,9 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
             self.assertEqual(sm_ok.returncode, 0, sm_ok.stdout + "\n" + sm_ok.stderr)
 
             for mut_name, repls in (
-                ("income_criterion", [("multa de 5 (cinco) salários mínimos", "renda familiar de 5 (cinco) salários mínimos")]),
+                ("administrative_fine", [("subvenção financeira de até 5 (cinco) salários mínimos", "multa administrativa de até 5 (cinco) salários mínimos")]),
+                ("negated_indexation", [("subvenção financeira de até 5 (cinco) salários mínimos", "adicional de insalubridade não será calculado com base no salário mínimo"), ("50000⟩ :=", "10000⟩ :=")]),
+                ("income_criterion", [("subvenção financeira de até 5 (cinco) salários mínimos", "renda familiar de até 5 (cinco) salários mínimos")]),
                 ("tampered_bps", [("50000⟩ :=", "60000⟩ :=")]),
                 ("pre_cf88_date", [('\\"data\\":\\"2023-03-16\\"', '\\"data\\":\\"1988-10-04\\"'), ("⟨20230316,", "⟨19881004,")]),
                 ("mismatched_source", [("sourceId := 9303", "sourceId := 9999")]),

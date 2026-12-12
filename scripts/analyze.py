@@ -2630,7 +2630,7 @@ def analyze_corpus(
                         teorema=thm,
                         payload={
                             "data_norma": data_sancao_int,
-                            "uso": "indexadorAuxilioBolsaMultaTaxa",
+                            "uso": "indexadorAuxilioBolsaTaxa",
                             "multiplicador_bps": vinc.multiplicador_bps,
                         },
                         evidencias=evidencias,

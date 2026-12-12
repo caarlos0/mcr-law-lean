@@ -1464,13 +1464,26 @@ private def contemParSalarioMinimo : List String → Bool
 private def ehTermoIndexadoSM (t : String) : Bool :=
   t == "bolsa" || t == "bolsas" || t == "estagio" || t == "estagiario" || t == "estagiarios" ||
   t == "auxilio" || t == "auxilios" || t == "subsidio" || t == "subsidios" ||
-  t == "subvencao" || t == "subvencoes" || t == "multa" || t == "multas" ||
+  t == "subvencao" || t == "subvencoes" ||
   t == "taxa" || t == "taxas" || t == "tarifa" || t == "tarifas" ||
   t == "adicional" || t == "adicionais" || t == "insalubridade" || t == "periculosidade" ||
   t == "jeton" || t == "jetons" || t == "jetom" || t == "gratificacao" || t == "gratificacoes" ||
   t == "diaria" || t == "diarias" || t == "abono" || t == "abonos" ||
   t == "indenizacao" || t == "remuneracao" || t == "vencimento" || t == "vencimentos" ||
   t == "labore"
+
+private def ehTermoVinculacaoAfirmativaSM (t : String) : Bool :=
+  t == "valor" || t == "valores" || t == "quantia" || t == "importancia" ||
+  t == "equivalente" || t == "equivale" || t == "equivalencia" ||
+  t == "correspondente" || t == "corresponde" ||
+  t == "calculado" || t == "calculada" || t == "calculados" || t == "calculadas" || t == "calculo" ||
+  t == "incide" || t == "incidira" || t == "incidente" ||
+  t == "fixado" || t == "fixada" || t == "fixados" || t == "fixadas" ||
+  t == "estipulado" || t == "estipulada" || t == "estabelecido" || t == "estabelecida" ||
+  t == "acrescido" || t == "acrescida" || t == "razao" || t == "percentual" ||
+  t == "base" || t == "ate" || t == "maximo" || t == "limite" || t == "limitado" || t == "limitada" ||
+  t == "proporcional" || t == "reajustado" || t == "reajustada" ||
+  t == "indexado" || t == "indexada" || t == "vinculado" || t == "vinculada" || t == "referencia"
 
 private def temExclusaoSM (toks : List String) : Bool :=
   let semPar := toks.filter (fun t => t != "(" && t != ")")
@@ -1480,7 +1493,10 @@ private def temExclusaoSM (toks : List String) : Bool :=
       let ex1 :=
         t1 == "percapita" || t1 == "hipossuficiencia" || t1 == "equiparacao" ||
         t1 == "rpv" || t1 == "precatorio" || t1 == "precatorios" ||
-        t1 == "bpc" || t1 == "loas"
+        t1 == "bpc" || t1 == "loas" ||
+        t1 == "multa" || t1 == "multas" ||
+        t1 == "vedada" || t1 == "vedado" || t1 == "proibida" || t1 == "proibido" ||
+        t1 == "desvinculado" || t1 == "desvinculada" || t1 == "desvinculacao"
       if ex1 then true
       else
         match rest with
@@ -1493,8 +1509,17 @@ private def temExclusaoSM (toks : List String) : Bool :=
             ((t1 == "possuir" || t1 == "comprovar" || t1 == "com") && t2 == "renda") ||
             (t1 == "recebem" && t2 == "mensalmente") ||
             ((t1 == "minimo" || t1 == "minimos") && t2 == "per") ||
-            (t1 == "nunca" && t2 == "inferior") ||
-            (t1 == "nao" && t2 == "inferior") ||
+            (t1 == "nunca" && (t2 == "inferior" || t2 == "sera")) ||
+            (t1 == "jamais" && (t2 == "sera" || t2 == "podera")) ||
+            (t1 == "nao" && (t2 == "inferior" || t2 == "sera" || t2 == "serao" ||
+              t2 == "pode" || t2 == "podera" || t2 == "poderao" ||
+              t2 == "incide" || t2 == "incidira" || t2 == "incidirao" ||
+              t2 == "calculado" || t2 == "calculada" || t2 == "calculados" || t2 == "calculadas" ||
+              t2 == "vinculado" || t2 == "vinculada" || t2 == "vinculados" || t2 == "vinculadas" ||
+              t2 == "vincula" || t2 == "indexado" || t2 == "indexada" || t2 == "indexados" || t2 == "indexadas" ||
+              t2 == "utiliza" || t2 == "utilizara" || t2 == "corresponde" || t2 == "correspondera" ||
+              t2 == "equivale" || t2 == "equivalera" || t2 == "se" || t2 == "ha" || t2 == "havera")) ||
+            (t1 == "sem" && (t2 == "vinculacao" || t2 == "indexacao")) ||
             (t1 == "piso" && t2 == "salarial") ||
             ((t1 == "nenhum" || t1 == "nenhuma") && (t2 == "servidor" || t2 == "servidora")) ||
             (t1 == "debitos" && t2 == "judiciais") ||
@@ -1627,15 +1652,17 @@ def decodificarMultiplicadorBpsSM (s : String) : Option Nat :=
   | none => none
   | some toks => decodificarMultiplicadorToksSM toks
 
-/-- Reconhece estritamente o trecho-fonte de cláusula que indexa bolsa, auxílio, subsídio,
-    remuneração, multa ou taxa ao salário mínimo, excluindo critérios de renda/hipossuficiência,
-    garantias de piso salarial constitucional, RPV e BPC/LOAS. -/
+/-- Reconhece estritamente o trecho-fonte de cláusula que indexa afirmativamente bolsa, auxílio,
+    subsídio, remuneração ou taxa ao salário mínimo, excluindo multas administrativas (STF Tema 1.244),
+    negações expressas de vinculação, critérios de renda/hipossuficiência, garantias de piso salarial
+    constitucional, RPV e BPC/LOAS. -/
 def ehClausulaVinculacaoSalarioMinimo (s : String) : Bool :=
   match tokenizarClausulaSM s with
   | none => false
   | some toks =>
     contemParSalarioMinimo toks &&
     toks.any ehTermoIndexadoSM &&
+    toks.any ehTermoVinculacaoAfirmativaSM &&
     !temExclusaoSM toks
 
 /-- Decodifica em passagem única de tokenização: valida a cláusula e retorna o multiplicador
@@ -1644,7 +1671,10 @@ def decodificarClausulaSalarioMinimoBps (s : String) : Option Nat :=
   match tokenizarClausulaSM s with
   | none => none
   | some toks =>
-    if contemParSalarioMinimo toks && toks.any ehTermoIndexadoSM && !temExclusaoSM toks then
+    if contemParSalarioMinimo toks &&
+       toks.any ehTermoIndexadoSM &&
+       toks.any ehTermoVinculacaoAfirmativaSM &&
+       !temExclusaoSM toks then
       decodificarMultiplicadorToksSM toks
     else none
 

@@ -103,7 +103,8 @@ def inicioVedacaoSalarioMinimo : Dia := 19881005
 inductive UsoSalarioMinimo where
   | pisoRemuneratorioConstitucional
   | criterioRendaAssistencial
-  | indexadorAuxilioBolsaMultaTaxa
+  | multaAdministrativa
+  | indexadorAuxilioBolsaTaxa
 deriving Repr, DecidableEq
 
 /-- Fatos estruturados de uma norma que referencia o salário mínimo. -/
@@ -113,12 +114,13 @@ structure NormaIndexacaoSM where
   multiplicadorBps : Nat
 deriving Repr, DecidableEq
 
-/-- CF/88, art. 7º, IV (parte final) e Súmula Vinculante nº 4/STF:
+/-- CF/88, art. 7º, IV (parte final) e Súmula Vinculante nº 4/STF (excluída a multa administrativa
+    em múltiplos do salário mínimo, admitida pelo STF no Tema 1.244 / ARE 1409059):
     norma editada a partir de 05/10/1988 não pode usar o salário mínimo como indexador de
-    remuneração, bolsa, auxílio, subsídio, multa ou taxa (`multiplicadorBps > 0`). -/
+    remuneração, bolsa, auxílio, subsídio ou taxa (`multiplicadorBps > 0`). -/
 def violaVedacaoSalarioMinimo (n : NormaIndexacaoSM) : Bool :=
   n.dataNorma ≥ inicioVedacaoSalarioMinimo &&
-  n.uso == .indexadorAuxilioBolsaMultaTaxa &&
+  n.uso == .indexadorAuxilioBolsaTaxa &&
   n.multiplicadorBps > 0
 
 /-- Faixa de multa ordenada (valores em inteiros escalados com 2 casas decimais): `minVal ≤ maxVal`. -/
@@ -204,12 +206,13 @@ example : vigenciaAnteriorSancao ⟨20160218, 20160218, 20160218, false⟩ = fal
 example : vigenciaAnteriorSancao ⟨20160230, 20160318, 20160318, false⟩ = false := by decide
 example : clausulaRevogacaoGenericaProibida 20050101 = true := by decide
 example : clausulaRevogacaoGenericaProibida 19950101 = false := by decide
-example : violaVedacaoSalarioMinimo ⟨20230316, .indexadorAuxilioBolsaMultaTaxa, 1000⟩ = true := by decide
-example : violaVedacaoSalarioMinimo ⟨19881005, .indexadorAuxilioBolsaMultaTaxa, 10000⟩ = true := by decide
-example : violaVedacaoSalarioMinimo ⟨19881004, .indexadorAuxilioBolsaMultaTaxa, 10000⟩ = false := by decide
+example : violaVedacaoSalarioMinimo ⟨20230316, .indexadorAuxilioBolsaTaxa, 1000⟩ = true := by decide
+example : violaVedacaoSalarioMinimo ⟨19881005, .indexadorAuxilioBolsaTaxa, 10000⟩ = true := by decide
+example : violaVedacaoSalarioMinimo ⟨19881004, .indexadorAuxilioBolsaTaxa, 10000⟩ = false := by decide
 example : violaVedacaoSalarioMinimo ⟨20230316, .pisoRemuneratorioConstitucional, 10000⟩ = false := by decide
 example : violaVedacaoSalarioMinimo ⟨20230316, .criterioRendaAssistencial, 30000⟩ = false := by decide
-example : violaVedacaoSalarioMinimo ⟨20230316, .indexadorAuxilioBolsaMultaTaxa, 0⟩ = false := by decide
+example : violaVedacaoSalarioMinimo ⟨20230316, .multaAdministrativa, 50000⟩ = false := by decide
+example : violaVedacaoSalarioMinimo ⟨20230316, .indexadorAuxilioBolsaTaxa, 0⟩ = false := by decide
 example : faixaOrdenada 10000 50000 = true := by decide
 example : faixaOrdenada 25000 25000 = true := by decide
 example : faixaOrdenada 50000 10000 = false := by decide

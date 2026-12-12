@@ -75,7 +75,7 @@ CATEGORY_META = {
     "vinculacao_salario_minimo": (
         "Vinculação ao salário mínimo",
         "high",
-        "Vinculação de remuneração, bolsa, auxílio, multa ou taxa ao salário mínimo (vedada pela CF/88, art. 7º, IV, e Súmula Vinculante nº 4/STF).",
+        "Vinculação de remuneração, bolsa, auxílio, subsídio ou taxa ao salário mínimo (vedada pela CF/88, art. 7º, IV, e Súmula Vinculante nº 4/STF; excluídas multas administrativas, STF Tema 1.244).",
     ),
     "quorum_insuficiente": (
         "Quórum insuficiente",
