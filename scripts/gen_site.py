@@ -62,6 +62,11 @@ SEVERITY_META = {
 }
 
 CATEGORY_META = {
+    "anterioridade_e_irretroatividade_tributaria": (
+        "Violação da anterioridade tributária anual, nonagesimal ou irretroatividade",
+        "high",
+        "Lei municipal institui ou majora tributo com efeitos retroativos, vigência imediata ou vacatio inferior a 90 dias, violando CF/88 art. 150, III, 'a', 'b' e 'c' (observada a exceção do § 1º para base de cálculo do IPTU) e CTN art. 104.",
+    ),
     "hierarquia_normativa": (
         "Hierarquia normativa",
         "high",

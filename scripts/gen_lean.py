@@ -7,6 +7,7 @@ from pathlib import Path
 
 from scripts.analyze import (
     LC95_EFFECTIVE_DATE,
+    VALID_TAX_SPECIES,
     decode_article_header_strict,
     decode_catalog_date_field_strict,
     decode_citation_strict,
@@ -17,11 +18,14 @@ from scripts.analyze import (
     decode_repeated_word_pair_strict,
     decode_sanction_date_strict,
     decode_signature_date_strict,
+    decode_vigencia_tributaria_strict,
     decode_written_date_strict,
     is_generic_repeal_clause_strict,
     is_supported_credit_block_strict,
     is_supported_fine_range_strict,
     is_supported_numeral_quote_strict,
+    tax_clause_matches_species_strict,
+    tax_violation_kinds,
     trace_recorte_partes_strict,
     verify_coexistencia_paragrafo_unico_strict,
     verify_duplicado_recorte_strict,
@@ -48,6 +52,7 @@ VERIFIED_CATEGORIES = frozenset(
         "data_impossivel",
         "formatacao_artigo_lc95",
         "clausula_revogacao_generica",
+        "anterioridade_e_irretroatividade_tributaria",
         "publicacao_anterior_sancao",
         "vigencia_anterior_sancao",
         "prazo_vencido_na_publicacao",
@@ -693,6 +698,59 @@ def _validate_item_evidence(item: dict) -> tuple[str, list[dict]]:
             raise ValueError(
                 f"Verified claim {item_id} sanction date {d_norma} precedes LC 107/2001 cutoff 20010427"
             )
+    elif cat == "anterioridade_e_irretroatividade_tributaria":
+        if len(evidencias) != 3:
+            raise ValueError(f"Verified claim {item_id} expected 3 evidences, got {len(evidencias)}")
+        ev_trib = _find_unique_ev(evidencias, "clausula_tributaria", item_id)
+        ev_vig = _find_unique_ev(evidencias, "clausula_vigencia", item_id)
+        ev_pub = _find_unique_ev(evidencias, "data_publicacao", item_id)
+        _check_ev_kind(ev_trib, "texto_extraido", "", item_id)
+        _check_ev_kind(ev_vig, "texto_extraido", "", item_id)
+        pub_ptr = ev_pub.get("ponteiro_json") or ""
+        if ev_pub.get("tipo_fonte") != "catalogo_sapl" or pub_ptr not in ("/data_publicacao", "/data"):
+            raise ValueError(
+                f"Verified claim {item_id} data_publicacao evidence must be catalogo_sapl /data_publicacao or /data"
+            )
+        _check_same_source(ev_trib, ev_pub, False, item_id)
+        _check_same_source(ev_vig, ev_pub, False, item_id)
+        especie = payload.get("especie")
+        if especie not in VALID_TAX_SPECIES:
+            raise ValueError(f"Verified claim {item_id} invalid tax species {especie!r}")
+        pub_arr = payload.get("publicacao")
+        eff_arr = payload.get("efeitos")
+        if (
+            not isinstance(pub_arr, list)
+            or len(pub_arr) != 3
+            or not all(type(x) is int for x in pub_arr)
+            or not isinstance(eff_arr, list)
+            or len(eff_arr) != 3
+            or not all(type(x) is int for x in eff_arr)
+        ):
+            raise ValueError(f"Verified claim {item_id} invalid publicacao/efeitos payload")
+        pub_t = (pub_arr[0], pub_arr[1], pub_arr[2])
+        eff_t = (eff_arr[0], eff_arr[1], eff_arr[2])
+        onera = payload.get("onera_contribuinte")
+        if type(onera) is not bool or not onera:
+            raise ValueError(f"Verified claim {item_id} onera_contribuinte must be True")
+        pub_field = pub_ptr.lstrip("/")
+        d_pub_int = decode_catalog_date_field_strict(pub_field, str(ev_pub["trecho_exato"]))
+        expected_pub_int = pub_t[0] * 10000 + pub_t[1] * 100 + pub_t[2]
+        if d_pub_int != expected_pub_int or expected_pub_int < 19881005:
+            raise ValueError(
+                f"Verified claim {item_id} pub date {d_pub_int} does not match payload {expected_pub_int}"
+            )
+        if decode_vigencia_tributaria_strict(str(ev_vig["trecho_exato"]), pub_t) != eff_t:
+            raise ValueError(
+                f"Verified claim {item_id} vigencia clause does not decode to {eff_t}"
+            )
+        if not tax_clause_matches_species_strict(str(ev_trib["trecho_exato"]), especie):
+            raise ValueError(
+                f"Verified claim {item_id} tax clause does not match species {especie}"
+            )
+        if not tax_violation_kinds(pub_t, eff_t, especie, onera):
+            raise ValueError(
+                f"Verified claim {item_id} does not violate CF/88 art. 150, III"
+            )
     elif cat == "prazo_vencido_na_publicacao":
         if len(evidencias) != 2:
             raise ValueError(f"Verified claim {item_id} expected 2 evidences, got {len(evidencias)}")
@@ -1047,6 +1105,29 @@ def _render_module(
                     f"theorem {thm} : BrLaw.Evidencia.ClausulaRevogacaoGenericaConfere "
                     f"{thm}_clausula {thm}_data {int(payload['data_norma'])} := by decide +kernel"
                 )
+            elif cat == "anterioridade_e_irretroatividade_tributaria":
+                ev_trib = _find_unique_ev(evidencias, "clausula_tributaria", item["id"])
+                ev_vig = _find_unique_ev(evidencias, "clausula_vigencia", item["id"])
+                ev_pub = _find_unique_ev(evidencias, "data_publicacao", item["id"])
+                py, pm, pd = payload["publicacao"]
+                ey, em, ed = payload["efeitos"]
+                especie = payload["especie"]
+                onera = "true" if payload.get("onera_contribuinte", True) else "false"
+                lines.append(
+                    f"def {thm}_tributo : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(ev_trib)}"
+                )
+                lines.append(
+                    f"def {thm}_vigencia : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(ev_vig)}"
+                )
+                lines.append(
+                    f"def {thm}_publicacao : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(ev_pub)}"
+                )
+                lines.append(
+                    f"theorem {thm} : BrLaw.Evidencia.AnterioridadeTributariaConfere "
+                    f"{thm}_tributo {thm}_vigencia {thm}_publicacao "
+                    f"⟨BrLaw.Regras.Data.mk {py} {pm} {pd}, BrLaw.Regras.Data.mk {ey} {em} {ed}, "
+                    f".{especie}, {onera}⟩ := by decide +kernel"
+                )
             elif cat == "palavra_repetida":
                 ev_lit = _fonte_trecho_lit(evidencias[0])
                 p1 = _escape_lean_str(str(payload["palavras"][0]))
@@ -1232,6 +1313,16 @@ def _render_module(
                 )
             elif cat == "clausula_revogacao_generica":
                 rule_prop = f"BrLaw.Regras.clausulaRevogacaoGenericaProibida {payload['data_norma']} = true"
+            elif cat == "anterioridade_e_irretroatividade_tributaria":
+                py, pm, pd = payload["publicacao"]
+                ey, em, ed = payload["efeitos"]
+                especie = payload["especie"]
+                onera = "true" if payload.get("onera_contribuinte", True) else "false"
+                rule_prop = (
+                    f"BrLaw.Regras.violaAnterioridadeOuIrretroatividade "
+                    f"⟨BrLaw.Regras.Data.mk {py} {pm} {pd}, BrLaw.Regras.Data.mk {ey} {em} {ed}, "
+                    f".{especie}, {onera}⟩"
+                )
             elif cat == "formatacao_artigo_lc95":
                 pref = "true" if payload["usa_prefixo_art"] else "false"
                 ordi = "true" if payload["usa_ordinal"] else "false"

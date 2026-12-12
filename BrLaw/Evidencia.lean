@@ -2606,4 +2606,200 @@ example : decodificarCabecalhoArtigoLC95 "Art 9. Bare." = none := by decide
 example : decodificarDataSancao "\"data\":\"1998-05-28\"" = some 19980528 := by decide
 example : decodificarDataSancao "\"data\":\"2024-02-30\"" = none := by decide
 
+/-! ## Anterioridade e irretroatividade tributária (CF/88 art. 150, III, a/b/c e § 1º) -/
+
+private def ehAlnumAscii (c : Char) : Bool :=
+  ('a' ≤ c && c ≤ 'z') || ('0' ≤ c && c ≤ '9')
+
+private def tokenizarPalavrasAscii (s : String) : List String :=
+  let rec go (cs : List Char) (cur : List Char) (acc : List String) : List String :=
+    match cs with
+    | [] =>
+      let acc := if cur.isEmpty then acc else String.ofList cur.reverse :: acc
+      acc.reverse
+    | c :: rest =>
+      let lc := charAsciiMinuscula c
+      if ehAlnumAscii lc then
+        go rest (lc :: cur) acc
+      else if cur.isEmpty then
+        go rest [] acc
+      else
+        go rest [] (String.ofList cur.reverse :: acc)
+  go (BrLaw.Texto.stringToChars s) [] []
+
+private def comecaComTokens : List String → List String → Bool
+  | _, [] => true
+  | [], _ :: _ => false
+  | x :: xs, y :: ys => x == y && comecaComTokens xs ys
+
+private def contemSequenciaTokens : List String → List String → Bool
+  | _, [] => true
+  | [], _ :: _ => false
+  | x :: xs, pat => comecaComTokens (x :: xs) pat || contemSequenciaTokens xs pat
+
+/-- Decodifica `/data_publicacao` ou `/data` do catálogo SAPL em `BrLaw.Regras.Data`. -/
+def decodificarDataPublicacaoOuSancao (ev : FonteTrecho) : Option BrLaw.Regras.Data :=
+  if ev.tipoFonte != .catalogoSapl then none
+  else if ev.ponteiroJson == "/data_publicacao" then
+    match BrLaw.Texto.decodificarCampoDataCatalogo "data_publicacao" ev.trechoExato with
+    | some d => BrLaw.Regras.Data.deDia? d
+    | none => none
+  else if ev.ponteiroJson == "/data" then
+    match BrLaw.Texto.decodificarCampoDataCatalogo "data" ev.trechoExato with
+    | some d => BrLaw.Regras.Data.deDia? d
+    | none => none
+  else
+    none
+
+/-- `true` se a cláusula de vigência ressalva expressamente a anterioridade/noventena constitucional. -/
+def contemRessalvaAnterioridade (s : String) : Bool :=
+  let toks := tokenizarPalavrasAscii s
+  contemSequenciaTokens toks ["art", "150"] ||
+  contemSequenciaTokens toks ["artigo", "150"] ||
+  contemSequenciaTokens toks ["noventa", "dias"] ||
+  contemSequenciaTokens toks ["90", "dias"] ||
+  contemSequenciaTokens toks ["noventa", "90"] ||
+  contemSequenciaTokens toks ["90", "noventa"] ||
+  toks.contains "anterioridade" ||
+  toks.contains "nonagesimal" ||
+  toks.contains "noventena"
+
+private def decodificarDiaToken (tok : String) : Option Nat :=
+  if tok == "1o" || tok == "1a" then some 1
+  else decodificarNatDigitos tok 1 2
+
+private def extrairDataAposGatilho : List String → Option BrLaw.Regras.Data
+  | [] => none
+  | diaTok :: "de" :: mesTok :: "de" :: anoTok :: rest =>
+    match decodificarDiaToken diaTok, decodificarMesPt mesTok, decodificarNatDigitos anoTok 4 4 with
+    | some dia, some mes, some ano =>
+      let d : BrLaw.Regras.Data := { ano := ano, mes := mes, dia := dia }
+      if d.valida then some d else extrairDataAposGatilho rest
+    | _, _, _ => extrairDataAposGatilho ("de" :: mesTok :: "de" :: anoTok :: rest)
+  | _ :: rest => extrairDataAposGatilho rest
+
+private def extrairDataVigenciaTokens (toks : List String) : Option BrLaw.Regras.Data :=
+  let rec procurar : List String → Option BrLaw.Regras.Data
+    | [] => none
+    | "efeitos" :: rest =>
+      match extrairDataAposGatilho rest with
+      | some d => some d
+      | none => procurar rest
+    | "retroagindo" :: rest =>
+      match extrairDataAposGatilho rest with
+      | some d => some d
+      | none => procurar rest
+    | "retroativos" :: rest =>
+      match extrairDataAposGatilho rest with
+      | some d => some d
+      | none => procurar rest
+    | "a" :: "partir" :: "de" :: rest =>
+      match extrairDataAposGatilho rest with
+      | some d => some d
+      | none => procurar rest
+    | "a" :: "contar" :: "de" :: rest =>
+      match extrairDataAposGatilho rest with
+      | some d => some d
+      | none => procurar rest
+    | "em" :: "vigor" :: "em" :: rest =>
+      match extrairDataAposGatilho rest with
+      | some d => some d
+      | none => procurar rest
+    | _ :: rest => procurar rest
+  procurar toks
+
+/-- Decodifica a data de produção de efeitos a partir da cláusula de vigência e da data de publicação:
+    rejeita cláusulas com ressalva de anterioridade/noventena; extrai data expressa de efeitos quando
+    presente ou assume vigência imediata (`publicacao`) para `"na data de sua publicação"`,
+    jamais recuando para vigência imediata quando há cláusula expressa de efeitos/retroatividade não decodificada. -/
+def decodificarVigenciaTributaria (clausula : String) (publicacao : BrLaw.Regras.Data) :
+    Option BrLaw.Regras.Data :=
+  if !publicacao.valida || contemRessalvaAnterioridade clausula then none
+  else
+    let toks := tokenizarPalavrasAscii clausula
+    let temVigor := contemSequenciaTokens toks ["em", "vigor"] ||
+      contemSequenciaTokens toks ["efeitos"]
+    if !temVigor then none
+    else
+      match extrairDataVigenciaTokens toks with
+      | some d => some d
+      | none =>
+        let mencionaEfeitosOuRetro :=
+          toks.contains "efeitos" ||
+          toks.contains "eteitos" ||
+          toks.contains "retroagindo" ||
+          toks.contains "retroativos" ||
+          toks.contains "retroativo"
+        if mencionaEfeitosOuRetro then
+          none
+        else if contemSequenciaTokens toks ["na", "data", "de", "sua", "publicacao"] ||
+           contemSequenciaTokens toks ["a", "partir", "de", "sua", "publicacao"] ||
+           contemSequenciaTokens toks ["a", "partir", "da", "data", "de", "sua", "publicacao"] ||
+           contemSequenciaTokens toks ["na", "data", "da", "sua", "publicacao"] then
+          some publicacao
+        else
+          none
+
+/-- Verifica se o trecho da cláusula tributária corresponde à espécie tributária declarada. -/
+def clausulaTributariaConfereEspecie (trecho : String) (especie : BrLaw.Regras.EspecieTributo) : Bool :=
+  let toks := tokenizarPalavrasAscii trecho
+  match especie with
+  | .iptuBaseCalculo =>
+    toks.contains "iptu" ||
+    contemSequenciaTokens toks ["planta", "generica", "de", "valores"] ||
+    contemSequenciaTokens toks ["planta", "genenca", "de", "valores"] ||
+    contemSequenciaTokens toks ["planta", "de", "valores"] ||
+    contemSequenciaTokens toks ["valor", "venal"]
+  | .iptuAliquota =>
+    toks.contains "iptu" ||
+    contemSequenciaTokens toks ["imposto", "predial"]
+  | .issqn =>
+    toks.contains "issqn" ||
+    toks.contains "iss" ||
+    contemSequenciaTokens toks ["imposto", "sobre", "servicos"] ||
+    contemSequenciaTokens toks ["servicos", "de", "qualquer", "natureza"]
+  | .itbi =>
+    toks.contains "itbi" ||
+    contemSequenciaTokens toks ["transmissao", "de", "bens", "imoveis"] ||
+    contemSequenciaTokens toks ["inter", "vivos"]
+  | .taxa =>
+    toks.contains "taxa" || toks.contains "taxas"
+  | .contribuicao =>
+    toks.contains "cosip" ||
+    toks.contains "cip" ||
+    contemSequenciaTokens toks ["iluminacao", "publica"] ||
+    contemSequenciaTokens toks ["contribuicao", "de", "melhoria"]
+
+/-- Evidência verificada pelo kernel para `anterioridade_e_irretroatividade_tributaria`:
+    comprova no kernel que a cláusula tributária corresponde à espécie declarada, a data de
+    publicação (ou sanção, quando ausente a publicação) do catálogo SAPL da mesma norma é
+    posterior à CF/88, a cláusula de vigência sem ressalva de anterioridade produz efeitos
+    em `norma.efeitos`, e `norma` viola o art. 150, III, `a`, `b` ou `c` da CF/88. -/
+def AnterioridadeTributariaConfere
+    (evTributo evVigencia evPublicacao : FonteTrecho)
+    (norma : BrLaw.Regras.NormaTributaria) : Prop :=
+  evTributo.papel = "clausula_tributaria" ∧
+  evTributo.tipoFonte = .textoExtraido ∧
+  evTributo.ponteiroJson = "" ∧
+  evVigencia.papel = "clausula_vigencia" ∧
+  evVigencia.tipoFonte = .textoExtraido ∧
+  evVigencia.ponteiroJson = "" ∧
+  evPublicacao.papel = "data_publicacao" ∧
+  evPublicacao.tipoFonte = .catalogoSapl ∧
+  (evPublicacao.ponteiroJson = "/data_publicacao" ∨ evPublicacao.ponteiroJson = "/data") ∧
+  mesmaFonteTextoCatalogo evTributo evPublicacao = true ∧
+  mesmaFonteTextoCatalogo evVigencia evPublicacao = true ∧
+  decodificarDataPublicacaoOuSancao evPublicacao = some norma.publicacao ∧
+  BrLaw.Regras.inicioConstituicao1988 ≤ norma.publicacao ∧
+  decodificarVigenciaTributaria evVigencia.trechoExato norma.publicacao = some norma.efeitos ∧
+  clausulaTributariaConfereEspecie evTributo.trechoExato norma.especie = true ∧
+  BrLaw.Regras.violaAnterioridadeOuIrretroatividade norma
+
+instance
+    (evTributo evVigencia evPublicacao : FonteTrecho)
+    (norma : BrLaw.Regras.NormaTributaria) :
+    Decidable (AnterioridadeTributariaConfere evTributo evVigencia evPublicacao norma) := by
+  unfold AnterioridadeTributariaConfere
+  infer_instance
+
 end BrLaw.Evidencia

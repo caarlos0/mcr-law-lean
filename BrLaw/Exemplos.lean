@@ -1121,4 +1121,99 @@ theorem exemplo_vigencia_anterior_sancao_sha_texto_divergente_rejeitada :
       evVigAntSancao
       ⟨20160201, 20160218, 20160218, false⟩ := by decide +kernel
 
+-- 10) anterioridade_e_irretroatividade_tributaria (positivos + controles negativos)
+private def evTribIptuPgv : Evidencia.FonteTrecho :=
+  mkTxt "clausula_tributaria" "urn:lo:5174" "sha_txt_5174"
+    "Fica alterada o Anexo I da Lei 4726/2014, que dispõe sobre a planta generica de valores, para fins de lançamento do IPTU"
+    10028 10 130
+
+private def evVigIptuRetro : Evidencia.FonteTrecho :=
+  mkTxt "clausula_vigencia" "urn:lo:5174" "sha_txt_5174"
+    "Esta Lei entra em vigor na data de sua publicação, produzindo seus efeitos a partir de 1º de janeiro de 2020"
+    10028 200 308
+
+private def evPubIptuRetro : Evidencia.FonteTrecho :=
+  mkCatField "data_publicacao" "urn:lo:5174" "sha_cat_5174"
+    "data_publicacao" "\"data_publicacao\":\"2020-04-24\"" 10028
+
+theorem exemplo_anterioridade_iptu_retroativo_confere :
+    Evidencia.AnterioridadeTributariaConfere
+      evTribIptuPgv evVigIptuRetro evPubIptuRetro
+      ⟨Regras.Data.mk 2020 4 24, Regras.Data.mk 2020 1 1, .iptuBaseCalculo, true⟩ := by
+  decide +kernel
+
+private def evTribIssqn : Evidencia.FonteTrecho :=
+  mkTxt "clausula_tributaria" "urn:lc:36" "sha_txt_15502"
+    "O Imposto Sobre Serviços de Qualquer Natureza tem como fato gerador a prestação de serviços"
+    15502 10 101
+
+private def evVigIssqnNoventena : Evidencia.FonteTrecho :=
+  mkTxt "clausula_vigencia" "urn:lc:36" "sha_txt_15502"
+    "Esta Lei entrará em vigor a partir de 01 de janeiro de 2004."
+    15502 200 260
+
+private def evPubIssqnFallback : Evidencia.FonteTrecho :=
+  mkCatField "data_publicacao" "urn:lc:36" "sha_cat_15502"
+    "data" "\"data\":\"2003-12-22\"" 15502
+
+theorem exemplo_anterioridade_issqn_noventena_confere :
+    Evidencia.AnterioridadeTributariaConfere
+      evTribIssqn evVigIssqnNoventena evPubIssqnFallback
+      ⟨Regras.Data.mk 2003 12 22, Regras.Data.mk 2004 1 1, .issqn, true⟩ := by
+  decide +kernel
+
+private def evTribTaxa : Evidencia.FonteTrecho :=
+  mkTxt "clausula_tributaria" "urn:lc:91" "sha_txt_1670"
+    "A Taxa de Coleta de Lixo tem como base de cálculo o custo do serviço"
+    1670 10 78
+
+private def evVigTaxaImediata : Evidencia.FonteTrecho :=
+  mkTxt "clausula_vigencia" "urn:lc:91" "sha_txt_1670"
+    "Esta Lei Complementar entra em vigor na data de sua publicação."
+    1670 200 263
+
+private def evPubTaxa : Evidencia.FonteTrecho :=
+  mkCatField "data_publicacao" "urn:lc:91" "sha_cat_1670"
+    "data_publicacao" "\"data_publicacao\":\"2013-12-21\"" 1670
+
+theorem exemplo_anterioridade_taxa_imediata_confere :
+    Evidencia.AnterioridadeTributariaConfere
+      evTribTaxa evVigTaxaImediata evPubTaxa
+      ⟨Regras.Data.mk 2013 12 21, Regras.Data.mk 2013 12 21, .taxa, true⟩ := by
+  decide +kernel
+
+-- Controle negativo: base de cálculo do IPTU (LO 4823/2015) com efeitos em 01/01 do ano seguinte é válida (CF/88 art. 150, § 1º)
+theorem exemplo_anterioridade_iptu_base_calculo_excecao_rejeitada :
+    ¬ Evidencia.AnterioridadeTributariaConfere
+      evTribIptuPgv
+      { evVigIptuRetro with
+        trechoExato := "Esta Lei entra em vigor na data de sua publicação, produzindo seus efeitos a partir de 1º de janeiro de 2016" }
+      { evPubIptuRetro with trechoExato := "\"data_publicacao\":\"2015-12-23\"" }
+      ⟨Regras.Data.mk 2015 12 23, Regras.Data.mk 2016 1 1, .iptuBaseCalculo, true⟩ := by
+  decide +kernel
+
+-- Controle negativo: cláusula com ressalva expressa da noventena / art. 150 é rejeitada
+theorem exemplo_anterioridade_ressalva_art150_rejeitada :
+    ¬ Evidencia.AnterioridadeTributariaConfere
+      evTribTaxa
+      { evVigTaxaImediata with
+        trechoExato := "Esta Lei Complementar entra em vigor na data de sua publicação, observado o disposto no art. 150, III, b e c." }
+      evPubTaxa
+      ⟨Regras.Data.mk 2013 12 21, Regras.Data.mk 2013 12 21, .taxa, true⟩ := by
+  decide +kernel
+
+-- Controle negativo: norma desonerativa (oneraContribuinte = false) é rejeitada
+theorem exemplo_anterioridade_desonerativa_rejeitada :
+    ¬ Evidencia.AnterioridadeTributariaConfere
+      evTribTaxa evVigTaxaImediata evPubTaxa
+      ⟨Regras.Data.mk 2013 12 21, Regras.Data.mk 2013 12 21, .taxa, false⟩ := by
+  decide +kernel
+
+-- Controle negativo: espécie tributária divergente do trecho-fonte é rejeitada
+theorem exemplo_anterioridade_especie_divergente_rejeitada :
+    ¬ Evidencia.AnterioridadeTributariaConfere
+      evTribTaxa evVigTaxaImediata evPubTaxa
+      ⟨Regras.Data.mk 2013 12 21, Regras.Data.mk 2013 12 21, .issqn, true⟩ := by
+  decide +kernel
+
 end BrLaw.Exemplos
