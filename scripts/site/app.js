@@ -849,8 +849,34 @@
     }
 
     const donutControllers = new Map();
+    const DONUT_HOVER_GRACE_MS = 200;
+    const DONUT_SMALL_SLICE_ARC_PX = 10;
     let activeDonutOwner = null;
     let donutGlobalEventsBound = false;
+    let donutTooltipHovered = false;
+    let donutHideTimer = null;
+
+    function cancelDonutHideTimer() {
+      if (donutHideTimer !== null) {
+        clearTimeout(donutHideTimer);
+        donutHideTimer = null;
+      }
+    }
+
+    function scheduleDonutHoverClose(ownerEl) {
+      cancelDonutHideTimer();
+      donutHideTimer = setTimeout(() => {
+        donutHideTimer = null;
+        if (donutTooltipHovered) return;
+        const targetOwner = ownerEl || activeDonutOwner;
+        const ctrl = targetOwner ? donutControllers.get(targetOwner) : null;
+        if (ctrl && typeof ctrl.onHoverGraceEnd === "function") {
+          ctrl.onHoverGraceEnd();
+        } else if (!ownerEl) {
+          hideDonutTooltip(null);
+        }
+      }, DONUT_HOVER_GRACE_MS);
+    }
 
     function positionFloatingTooltip(tip, anchorEl, clientX, clientY) {
       if (!tip) return;
@@ -909,6 +935,8 @@
 
     function hideDonutTooltip(ownerEl = null) {
       if (ownerEl && activeDonutOwner && activeDonutOwner !== ownerEl) return;
+      cancelDonutHideTimer();
+      donutTooltipHovered = false;
       const tip = document.getElementById("donut-tooltip");
       if (tip) {
         tip.hidden = true;
@@ -922,6 +950,11 @@
     function showDonutTooltip(ownerEl, slice, anchorEl, clientX, clientY) {
       const tip = document.getElementById("donut-tooltip");
       if (!tip || !slice) return;
+      cancelDonutHideTimer();
+      if (activeDonutOwner && activeDonutOwner !== ownerEl) {
+        const prevCtrl = donutControllers.get(activeDonutOwner);
+        if (prevCtrl) prevCtrl.clear(false);
+      }
       activeDonutOwner = ownerEl || null;
       tip.innerHTML = formatDonutTooltip(slice);
       tip.setAttribute("data-active-key", slice.key);
@@ -932,9 +965,24 @@
     function bindDonutGlobalEvents() {
       if (donutGlobalEventsBound) return;
       donutGlobalEventsBound = true;
+      const tip = document.getElementById("donut-tooltip");
+      if (tip && typeof tip.addEventListener === "function") {
+        tip.addEventListener("mouseenter", () => {
+          donutTooltipHovered = true;
+          cancelDonutHideTimer();
+        });
+        tip.addEventListener("mouseleave", () => {
+          donutTooltipHovered = false;
+          scheduleDonutHoverClose(activeDonutOwner);
+        });
+      }
       window.addEventListener("scroll", () => clearAllDonutTooltips(false), { passive: true });
       document.addEventListener("pointerdown", e => {
         const target = e && e.target;
+        const tipEl = document.getElementById("donut-tooltip");
+        if (target && tipEl && typeof tipEl.contains === "function" && tipEl.contains(target)) {
+          return;
+        }
         for (const [el, ctrl] of donutControllers.entries()) {
           if (!target || (typeof el.contains === "function" && !el.contains(target))) {
             ctrl.clear(false);
@@ -1013,6 +1061,7 @@
       }
 
       const svgSegments = [];
+      const smallLinkSlices = [];
       if (sliceEntries.length === 1) {
         const s = sliceEntries[0];
         const shapeHtml = `<circle class="donut-segment" data-donut-key="${esc(s.key)}" cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${s.color}" stroke-width="22" pointer-events="stroke" aria-hidden="true" />`;
@@ -1022,12 +1071,28 @@
         for (const s of sliceEntries) {
           const frac = Math.max(0, Math.min(1, s.value / total));
           const sweep = frac * 2 * Math.PI;
+          if (s.href && r * sweep < DONUT_SMALL_SLICE_ARC_PX) {
+            smallLinkSlices.push(s);
+          }
           const d = buildDonutArcPath(cx, cy, r, angle, sweep);
           const shapeHtml = `<path class="donut-segment" data-donut-key="${esc(s.key)}" d="${d}" fill="none" stroke="${s.color}" stroke-width="22" stroke-linecap="butt" pointer-events="stroke" aria-hidden="true" />`;
           svgSegments.push(wrapDonutSlice(s, shapeHtml));
           angle += sweep;
         }
       }
+
+      const smallSlicesHtml = smallLinkSlices.length > 0
+        ? `
+          <div class="donut-small-slices">
+            <p class="donut-small-slices-label">Fatias menores (clique para filtrar):</p>
+            <ul class="donut-small-slices-list">${smallLinkSlices.map(s => {
+              const ariaLabel = `${s.label}: ${s.valText} (${s.pctText})`;
+              const ariaDescAttr = s.description ? ` aria-description="${esc(s.description)}"` : "";
+              return `<li><a class="donut-small-slice-link" data-donut-key="${esc(s.key)}" href="${esc(s.href)}" aria-label="${esc(ariaLabel)}"${ariaDescAttr}><span class="donut-swatch" style="background:${s.color}" aria-hidden="true"></span><span class="donut-small-slice-label">${esc(s.label)}</span><span class="donut-small-slice-val">${s.valText}</span></a></li>`;
+            }).join("")}</ul>
+          </div>
+        `
+        : "";
 
       el.innerHTML = `
         <figure class="donut-figure" aria-label="${esc(config.ariaLabel || "")}">
@@ -1044,6 +1109,7 @@
               </div>
             </div>
           </div>
+          ${smallSlicesHtml}
           ${noteHtml}
         </figure>
       `;
@@ -1051,6 +1117,7 @@
       const figure = typeof el.querySelector === "function" ? el.querySelector(".donut-figure") : null;
       const segments = typeof el.querySelectorAll === "function" ? [...el.querySelectorAll(".donut-segment")] : [];
       const targets = typeof el.querySelectorAll === "function" ? [...el.querySelectorAll(".donut-slice-target")] : [];
+      const smallLinks = typeof el.querySelectorAll === "function" ? [...el.querySelectorAll(".donut-small-slice-link")] : [];
       if (!figure) return;
 
       const segByKey = new Map();
@@ -1063,10 +1130,17 @@
         const k = t.getAttribute("data-donut-key");
         if (k !== null) targetByKey.set(k, t);
       }
+      const smallLinkByKey = new Map();
+      for (const link of smallLinks) {
+        const k = link.getAttribute("data-donut-key");
+        if (k !== null) smallLinkByKey.set(k, link);
+      }
 
       let hoveredKey = null;
+      let hoveredAnchorEl = null;
       let hoveredCoords = null;
       let focusedKey = null;
+      let focusedAnchorEl = null;
       let dismissedByEscape = false;
       let activeKey = null;
 
@@ -1074,10 +1148,15 @@
         if (activeKey === null) return;
         const prevSeg = segByKey.get(activeKey);
         const prevTarget = targetByKey.get(activeKey);
+        const prevSmall = smallLinkByKey.get(activeKey);
         if (prevSeg) prevSeg.classList.remove("is-active");
         if (prevTarget) {
           prevTarget.classList.remove("is-active");
           prevTarget.removeAttribute("aria-describedby");
+        }
+        if (prevSmall) {
+          prevSmall.classList.remove("is-active");
+          prevSmall.removeAttribute("aria-describedby");
         }
       }
 
@@ -1096,32 +1175,36 @@
           figure.classList.add("has-active");
           const nextSeg = segByKey.get(activeKey);
           const nextTarget = targetByKey.get(activeKey);
+          const nextSmall = smallLinkByKey.get(activeKey);
           if (nextSeg) nextSeg.classList.add("is-active");
           if (nextTarget) nextTarget.classList.add("is-active");
+          if (nextSmall) nextSmall.classList.add("is-active");
         }
         const activeTarget = anchorEl || targetByKey.get(activeKey);
         if (activeTarget) activeTarget.setAttribute("aria-describedby", "donut-tooltip");
         showDonutTooltip(el, sliceByKey.get(activeKey), activeTarget, clientX, clientY);
       }
 
-      function clearHoverFor(k) {
-        if (hoveredKey === k) {
-          hoveredKey = null;
-          hoveredCoords = null;
-          if (focusedKey !== null && !dismissedByEscape) {
-            setActive(focusedKey, targetByKey.get(focusedKey));
-          } else {
-            setActive(null);
-          }
+      function finishHoverClear() {
+        if (donutTooltipHovered) return;
+        hoveredKey = null;
+        hoveredAnchorEl = null;
+        hoveredCoords = null;
+        if (focusedKey !== null && !dismissedByEscape) {
+          setActive(focusedKey, focusedAnchorEl || targetByKey.get(focusedKey));
+        } else {
+          setActive(null);
         }
       }
 
-      for (const targetEl of targets) {
+      function bindInteractiveTarget(targetEl) {
         const k = targetEl.getAttribute("data-donut-key");
-        if (k === null) continue;
+        if (k === null) return;
         const slice = sliceByKey.get(k);
         targetEl.addEventListener("mouseenter", e => {
+          cancelDonutHideTimer();
           hoveredKey = k;
+          hoveredAnchorEl = targetEl;
           hoveredCoords = { x: e && e.clientX, y: e && e.clientY };
           dismissedByEscape = false;
           setActive(k, targetEl, hoveredCoords.x, hoveredCoords.y);
@@ -1133,22 +1216,27 @@
           }
         });
         targetEl.addEventListener("mouseleave", () => {
-          clearHoverFor(k);
+          if (hoveredKey === k) {
+            scheduleDonutHoverClose(el);
+          }
         });
         targetEl.addEventListener("focus", () => {
+          cancelDonutHideTimer();
           focusedKey = k;
+          focusedAnchorEl = targetEl;
           dismissedByEscape = false;
           setActive(k, targetEl);
         });
         targetEl.addEventListener("blur", () => {
           if (focusedKey === k) {
             focusedKey = null;
+            focusedAnchorEl = null;
             dismissedByEscape = false;
           }
           if (hoveredKey !== null) {
             setActive(
               hoveredKey,
-              targetByKey.get(hoveredKey),
+              hoveredAnchorEl || targetByKey.get(hoveredKey),
               hoveredCoords && hoveredCoords.x,
               hoveredCoords && hoveredCoords.y
             );
@@ -1157,6 +1245,7 @@
           }
         });
         targetEl.addEventListener("touchstart", () => {
+          cancelDonutHideTimer();
           dismissedByEscape = false;
           setActive(k, targetEl);
         }, { passive: true });
@@ -1185,24 +1274,32 @@
         });
       }
 
+      for (const targetEl of targets) {
+        bindInteractiveTarget(targetEl);
+      }
+      for (const linkEl of smallLinks) {
+        bindInteractiveTarget(linkEl);
+      }
+
       figure.addEventListener("mouseleave", () => {
-        hoveredKey = null;
-        hoveredCoords = null;
-        if (focusedKey !== null && !dismissedByEscape) {
-          setActive(focusedKey, targetByKey.get(focusedKey));
-        } else {
-          setActive(null);
+        if (hoveredKey !== null) {
+          scheduleDonutHoverClose(el);
         }
       });
 
       donutControllers.set(el, {
+        onHoverGraceEnd() {
+          finishHoverClear();
+        },
         clear(fromEscape) {
           hoveredKey = null;
+          hoveredAnchorEl = null;
           hoveredCoords = null;
           if (fromEscape && focusedKey !== null) {
             dismissedByEscape = true;
           } else {
             focusedKey = null;
+            focusedAnchorEl = null;
             dismissedByEscape = false;
           }
           setActive(null);

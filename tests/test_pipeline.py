@@ -4640,6 +4640,14 @@ for (const badHash of [
             self.assertIsNotNone(donut_focus_css)
             self.assertIn("outline:", donut_focus_css.group(1))
 
+            donut_tip_css = re.search(r"#donut-tooltip\s*\{([^}]*)\}", styles_css)
+            self.assertIsNotNone(donut_tip_css)
+            self.assertIn("pointer-events: auto;", donut_tip_css.group(1))
+
+            small_slice_css = re.search(r"\.donut-small-slice-link\s*\{([^}]*)\}", styles_css)
+            self.assertIsNotNone(small_slice_css)
+            self.assertIn("min-height: 28px;", small_slice_css.group(1))
+
             self.assertNotIn(".donut-legend", styles_css)
             self.assertNotIn(".donut-detail", styles_css)
             self.assertNotIn(".donut-figure--stacked", styles_css)
@@ -11235,6 +11243,21 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
     for (const fn of winListeners.get("hashchange") || []) fn();
   }}
   let activeEl = null;
+  let nextTimerId = 1;
+  const pendingTimers = new Map();
+  function fakeSetTimeout(fn) {{
+    const id = nextTimerId++;
+    pendingTimers.set(id, fn);
+    return id;
+  }}
+  function fakeClearTimeout(id) {{
+    pendingTimers.delete(id);
+  }}
+  function flushTimers() {{
+    const batch = [...pendingTimers.entries()];
+    pendingTimers.clear();
+    for (const [, fn] of batch) fn();
+  }}
 
   function makeEl(id) {{
     const listeners = new Map();
@@ -11245,6 +11268,7 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
     let _donutFigure = null;
     let _donutSegments = [];
     let _donutTargets = [];
+    let _donutSmallLinks = [];
     let _rect = id === "year-tooltip" || id === "donut-tooltip"
       ? {{ width: 220, height: 100, left: 0, top: 0 }}
       : {{ width: 720, height: 240, left: 0, top: 0 }};
@@ -11287,10 +11311,22 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
             t.setRect({{ left: 200 + idx * 10, top: 240, width: 40, height: 40 }});
             return t;
           }});
+          _donutSmallLinks = [..._html.matchAll(/<a[^>]*class="[^"]*donut-small-slice-link[^"]*"[^>]*data-donut-key="([^"]+)"([^>]*)>/g)].map((m, idx) => {{
+            const a = makeEl(`${{id}}-small-${{m[1]}}`);
+            a.setAttribute("data-donut-key", m[1]);
+            a.tagName = "A";
+            const hrefM = m[2].match(/href="([^"]+)"/);
+            if (hrefM) a.setAttribute("href", hrefM[1]);
+            const ariaLabelM = m[2].match(/aria-label="([^"]+)"/);
+            if (ariaLabelM) a.setAttribute("aria-label", ariaLabelM[1]);
+            a.setRect({{ left: 100 + idx * 10, top: 320, width: 120, height: 28 }});
+            return a;
+          }});
         }} else {{
           _donutFigure = null;
           _donutSegments = [];
           _donutTargets = [];
+          _donutSmallLinks = [];
         }}
       }},
       style: {{ display: "", left: "", top: "" }},
@@ -11336,11 +11372,12 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
         if (sel === "button[data-clear]") return _clearBtns;
         if (sel === ".donut-segment") return _donutSegments;
         if (sel === ".donut-slice-target") return _donutTargets;
+        if (sel === ".donut-small-slice-link") return _donutSmallLinks;
         return [];
       }},
       contains(node) {{
         if (!node) return false;
-        return node === el || node === _donutFigure || _donutTargets.includes(node) || _donutSegments.includes(node);
+        return node === el || node === _donutFigure || _donutTargets.includes(node) || _donutSegments.includes(node) || _donutSmallLinks.includes(node);
       }},
       setRect(r) {{ _rect = Object.assign({{ left: 0, top: 0, width: 0, height: 0 }}, r); }},
       getBoundingClientRect() {{ return _rect; }},
@@ -11374,8 +11411,8 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
     RegExp,
     URLSearchParams,
     Intl,
-    setTimeout,
-    clearTimeout,
+    setTimeout: fakeSetTimeout,
+    clearTimeout: fakeClearTimeout,
     requestAnimationFrame(cb) {{ cb(0); return 1; }},
     cancelAnimationFrame() {{}},
     location: locationObj,
@@ -11427,11 +11464,9 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
     locationObj,
     replaceCalls,
     sandbox,
+    flushTimers,
     evalExpr(expr) {{ return vm.runInContext(expr, ctx); }},
-    fireHash(h) {{
-      locationObj.hash = h;
-      sandbox.window.dispatchEvent("hashchange");
-    }},
+    fireHash,
   }};
 }}
 
@@ -11504,7 +11539,25 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
   // Mousemove near right edge flips left (-tipW - 14)
   target0.dispatchEvent("mousemove", {{ clientX: 1100, clientY: 260 }});
   assert.equal(donutTip.style.left, "866px");
+
+  // WCAG 1.4.13 hoverable tooltip: moving pointer from slice onto #donut-tooltip keeps it visible
   target0.dispatchEvent("mouseleave");
+  assert.equal(donutTip.hidden, false);
+  donutTip.dispatchEvent("mouseenter");
+  app.flushTimers();
+  assert.equal(donutTip.hidden, false);
+  assert.equal(donutTip.getAttribute("data-active-key"), "remissao_norma_revogada");
+  app.sandbox.document.dispatchEvent("pointerdown", {{ target: donutTip }});
+  assert.equal(donutTip.hidden, false);
+  // Escape dismisses even while pointer is over #donut-tooltip
+  app.sandbox.document.dispatchEvent("keydown", {{ key: "Escape" }});
+  assert.equal(donutTip.hidden, true);
+  // Leaving both slice and tooltip dismisses after grace timer
+  target0.dispatchEvent("mouseenter", {{ clientX: 300, clientY: 260 }});
+  target0.dispatchEvent("mouseleave");
+  donutTip.dispatchEvent("mouseenter");
+  donutTip.dispatchEvent("mouseleave");
+  app.flushTimers();
   assert.equal(catFigure.classList.contains("has-active"), false);
   assert.equal(seg0.classList.contains("is-active"), false);
   assert.equal(donutTip.hidden, true);
@@ -11532,6 +11585,7 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
   assert.match(donutTip.innerHTML, /vigencia_inconsistente/);
   assert.match(donutTip.innerHTML, /10,0%/);
   target5.dispatchEvent("mouseleave");
+  app.flushTimers();
   assert.equal(donutTip.getAttribute("data-active-key"), "data_impossivel");
   assert.equal(seg1.classList.contains("is-active"), true);
   assert.equal(seg5.classList.contains("is-active"), false);
@@ -11540,6 +11594,7 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
   target5.dispatchEvent("mouseenter", {{ clientX: 400, clientY: 300 }});
   assert.equal(donutTip.getAttribute("data-active-key"), "vigencia_inconsistente");
   catFigure.dispatchEvent("mouseleave");
+  app.flushTimers();
   assert.equal(donutTip.getAttribute("data-active-key"), "data_impossivel");
   assert.equal(seg1.classList.contains("is-active"), true);
 
@@ -11549,6 +11604,7 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
   assert.equal(donutTip.hidden, true);
   assert.equal(donutTip.getAttribute("data-active-key"), null);
   catFigure.dispatchEvent("mouseleave");
+  app.flushTimers();
   assert.equal(donutTip.hidden, true);
 
   // Blur clears focus cleanly
@@ -11598,6 +11654,7 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
   extTargets[0].dispatchEvent("mouseenter", {{ clientX: 320, clientY: 260 }});
   assert.match(donutTip.innerHTML, /Texto extraído/);
   extTargets[0].dispatchEvent("mouseleave");
+  app.flushTimers();
   assert.equal(extSegs[1].classList.contains("is-active"), true);
   assert.match(donutTip.innerHTML, /PDF sem texto \/ ilegível/);
 
@@ -11766,9 +11823,25 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
   const colorByCat18 = new Map(segMatches18.map(m => [m[1], m[2]]));
   // All 18 categories must have distinct colors (no palette recycling)
   assert.equal(new Set(colorByCat18.values()).size, 18);
-  // 1-finding slices must have valid arc paths and direct drill-down links
+  // 1-finding slices must have valid arc paths and full-size fallback drill-down links for pointer access
   assert.match(catHtml18, /href="#achados\?cat=data_impossivel"/);
   assert.match(catHtml18, /href="#achados\?cat=revogacao_duplicada"/);
+  const smallLinks18 = app18.getEl("cat-chart").querySelectorAll(".donut-small-slice-link");
+  assert.ok(smallLinks18.length > 0);
+  const smallKeys18 = new Set(smallLinks18.map(l => l.getAttribute("data-donut-key")));
+  assert.equal(smallKeys18.has("revogacao_duplicada"), true);
+  assert.equal(smallKeys18.has("data_impossivel"), true);
+  assert.equal(smallKeys18.has("formatacao_artigo_lc95"), false);
+  const revDupLink = smallLinks18.find(l => l.getAttribute("data-donut-key") === "revogacao_duplicada");
+  const tip18 = app18.getEl("donut-tooltip");
+  revDupLink.dispatchEvent("mouseenter", {{ clientX: 200, clientY: 320 }});
+  assert.equal(tip18.hidden, false);
+  assert.equal(tip18.getAttribute("data-active-key"), "revogacao_duplicada");
+  revDupLink.dispatchEvent("click", {{ button: 0 }});
+  assert.equal(app18.evalExpr("activeView"), "findings");
+  assert.equal(app18.evalExpr("state.cat"), "revogacao_duplicada");
+  assert.equal(app18.evalExpr("filteredRows().length"), 1);
+  assert.equal(tip18.hidden, true);
 
   // Rank-independent stable colors: swapping counts keeps exact same color per category ID
   const appSwapped = runDashboard({json.dumps(str(html_18_swapped))}, "#auditoria");
