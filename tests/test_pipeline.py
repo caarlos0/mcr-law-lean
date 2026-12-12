@@ -3230,13 +3230,10 @@ III - terceiro.
             pipeline_html = pipeline_match.group(1)
             self.assertIn("Como o pipeline funciona", pipeline_html)
             self.assertIn(
-                "A linha tracejada mostra o caminho de metadados sem extração de PDF. Nas execuções verificadas, o kernel do Lean 4 (<code>decide +kernel</code>) checa proposições em todas as categorias: decodifica o trecho citado quando aplicável e checa a regra sobre valores extraídos pelo analisador nos demais casos.",
+                "O caminho tracejado leva os metadados do SAPL direto às regras, sem passar pelo PDF. Nas execuções verificadas, o kernel do Lean 4 (<code>decide +kernel</code>) checa proposições em todas as categorias: decodifica o trecho citado quando aplicável e checa a regra sobre valores extraídos pelo analisador nos demais casos.",
                 pipeline_html,
             )
             self.assertNotIn("sem lean", pipeline_html.lower())
-            self.assertIn("Provas em todas", pipeline_html)
-            self.assertIn("as categorias", pipeline_html)
-            self.assertIn("e status da prova", pipeline_html)
             self.assertNotIn("Prova da proposição", pipeline_html)
             self.assertNotIn("Modo opcional: execução sem o kernel do Lean", pipeline_html)
             self.assertNotIn("Estamos trabalhando para provar todos os achados no Lean", pipeline_html)
@@ -3267,80 +3264,24 @@ III - terceiro.
             self.assertNotIn("\u2192", decoded_pipeline)
             self.assertNotIn("\u2197", decoded_pipeline)
 
-            svg_ns = {"svg": "http://www.w3.org/2000/svg"}
             pipeline_svgs = re.findall(r"<svg\b[^>]*>.*?</svg>", pipeline_html, re.S)
             self.assertEqual(len(pipeline_svgs), 2)
-            expected_titles = [
-                "SAPL",
-                "Extração de texto",
-                "Parser estrutural",
-                "Regras e evidências",
-                "Kernel do Lean 4",
-                "Painel público",
-            ]
             seen_ids: set[str] = set()
+            seen_layouts: list[str] = []
             for svg_raw in pipeline_svgs:
                 self.assertNotRegex(svg_raw, r"(?:fill|stroke)\s*=\s*['\"]#")
                 self.assertNotIn("<style", svg_raw)
                 root_el = ET.fromstring(svg_raw)
-                self.assertEqual(root_el.attrib.get("role"), "img")
-                labelled_by = (root_el.attrib.get("aria-labelledby") or "").split()
-                self.assertEqual(len(labelled_by), 2)
-                local_ids = {
-                    el.attrib["id"]
-                    for el in root_el.iter()
-                    if "id" in el.attrib
-                }
-                for ref_id in labelled_by:
-                    self.assertIn(ref_id, local_ids)
-                    self.assertNotIn(ref_id, seen_ids)
-                    seen_ids.add(ref_id)
-                marker_ids = {
-                    el.attrib["id"]
-                    for el in root_el.findall(".//svg:marker", svg_ns)
-                    if "id" in el.attrib
-                }
-                self.assertTrue(marker_ids)
-                for path_el in root_el.findall(".//svg:path[@marker-end]", svg_ns):
-                    m_ref = re.fullmatch(r"url\(#([^)]+)\)", path_el.attrib["marker-end"])
-                    self.assertIsNotNone(m_ref)
-                    self.assertIn(m_ref.group(1), marker_ids)
-                titles = [
-                    "".join(el.itertext()).strip()
-                    for el in root_el.findall(".//svg:text[@class='pl-title']", svg_ns)
-                ]
-                self.assertEqual(titles, expected_titles)
-                desc_el = root_el.find("svg:desc", svg_ns)
-                self.assertIsNotNone(desc_el)
-                self.assertIn(
-                    "Nas execuções verificadas, o kernel do Lean 4 (decide +kernel) checa proposições em todas as categorias, decodificando o trecho citado quando aplicável e checando a regra sobre valores extraídos pelo analisador nos demais casos, sem certificar a fidelidade do PDF, do OCR ou dos metadados do SAPL.",
-                    desc_el.text or "",
-                )
-                self.assertNotIn("sem lean", (desc_el.text or "").lower())
-                self.assertNotIn(
-                    "Estamos trabalhando para provar todos os achados no Lean",
-                    desc_el.text or "",
-                )
-                self.assertNotIn("26 categorias", desc_el.text or "")
-                connector_paths = root_el.findall(
-                    ".//svg:g[@data-layer='connectors']/svg:path", svg_ns
-                )
-                solid_paths = [
-                    p for p in connector_paths if p.attrib.get("class") == "pl-edge"
-                ]
-                dashed_paths = [
-                    p
-                    for p in connector_paths
-                    if p.attrib.get("class") == "pl-edge pl-edge-bypass"
-                ]
-                self.assertEqual(len(solid_paths), 5)
-                self.assertEqual(len(dashed_paths), 1)
-                expected_dashed_d = (
-                    "M168 112 V146 H782 V185"
+                layout = (
+                    "desktop"
                     if root_el.attrib.get("data-figure") == "pipeline-infographic"
-                    else "M34 56 H14 V440 H29"
+                    else "mobile"
                 )
-                self.assertEqual(dashed_paths[0].attrib.get("d"), expected_dashed_d)
+                seen_layouts.append(layout)
+                local_ids = self._assert_pipeline_svg_graph(root_el, layout=layout)
+                self.assertTrue(seen_ids.isdisjoint(local_ids))
+                seen_ids.update(local_ids)
+            self.assertEqual(seen_layouts, ["desktop", "mobile"])
             self.assertIn('<h2 class="panel-title" id="home-legislature-title">Achados por legislatura</h2>', home_html)
             self.assertIn('id="home-legislature-chart"', home_html)
             self.assertNotIn('id="home-legislature-metric-total"', home_html)
@@ -5275,7 +5216,7 @@ const plain = v => JSON.parse(JSON.stringify(v));
                 r"\.(?:content|stats|panel-head|panel-body|evidence-note|legislature-[a-zA-Z0-9_-]*)\b)"
             )
             excluded_selector_re = re.compile(
-                r"(?:\.page-shell\b|\.legislature-bar-fill\b|\.cat-bar-fill\b|\.bar-fill\b)"
+                r"(?:\.page-shell\b|\.legislature-bar-fill\b|\.cat-bar-fill\b|\.bar-fill\b|\.home-pipeline-svg-mobile\b)"
             )
             ch_ex_re = re.compile(r"(?:^|[^a-zA-Z_-])\d+(?:\.\d+)?(?:ch|ex)\b", re.I)
 
@@ -5316,22 +5257,227 @@ const plain = v => JSON.parse(JSON.stringify(v));
             self.assertIn("var(--chart-secondary)", site["app_js"])
 
             # Pipeline SVG classes use existing theme tokens and container-query responsive switching
-            self.assertRegex(css, r"@container\s+home-pipeline\s*\(min-width:\s*700px\)")
-            for pl_selector, expected_var in (
-                (r"\.pl-bg", "var(--bg)"),
-                (r"\.pl-card", "var(--surface)"),
-                (r"\.pl-chip", "var(--accent-soft)"),
-                (r"\.pl-chip-num", "var(--accent)"),
-                (r"\.pl-title", "var(--text)"),
-                (r"\.pl-detail", "var(--text-secondary)"),
-                (r"\.pl-edge", "var(--accent)"),
-                (r"\.pl-arrow", "var(--accent)"),
-                (r"\.pl-bypass-label", "var(--accent)"),
+            container_match = re.search(
+                r"@container\s+home-pipeline\s*\(min-width:\s*700px\)\s*\{((?:[^{}]|\{[^}]*\})*)\}",
+                css,
+                re.S,
+            )
+            self.assertIsNotNone(container_match)
+            container_body = container_match.group(1)
+            self.assertRegex(
+                container_body,
+                r"\.home-pipeline-svg-desktop\s*\{[^}]*display:\s*block",
+            )
+            self.assertRegex(
+                container_body,
+                r"\.home-pipeline-svg-mobile\s*\{[^}]*display:\s*none",
+            )
+            self.assertNotIn(".pl-bypass-label", css)
+            for pl_selector, expected_vars in (
+                (r"\.pl-bg", ("var(--bg)",)),
+                (r"\.pl-frame", ("var(--border)",)),
+                (r"\.pl-kicker", ("var(--text-muted)",)),
+                (r"\.pl-card", ("var(--surface)", "var(--border-strong)")),
+                (r"\.pl-card-kernel", ("var(--accent-soft)", "var(--accent)")),
+                (r"\.pl-card-meta", ("var(--surface-subtle)",)),
+                (r"\.pl-chip", ("var(--accent-soft)",)),
+                (r"\.pl-chip-num", ("var(--accent)",)),
+                (r"\.pl-kernel-rule", ("var(--accent)",)),
+                (r"\.pl-title", ("var(--text)",)),
+                (r"\.pl-detail", ("var(--text-secondary)",)),
+                (r"\.pl-meta-title", ("var(--text)",)),
+                (r"\.pl-meta-detail", ("var(--text-secondary)",)),
+                (r"\.pl-edge", ("var(--accent)",)),
+                (r"\.pl-arrow", ("var(--accent)",)),
             ):
                 pl_match = re.search(rf"{pl_selector}\s*\{{([^}}]*)\}}", css)
                 self.assertIsNotNone(pl_match, f"Missing CSS rule for {pl_selector}")
-                self.assertIn(expected_var, pl_match.group(1))
+                for expected_var in expected_vars:
+                    self.assertIn(expected_var, pl_match.group(1))
                 self.assertNotRegex(pl_match.group(1), r"#[0-9a-fA-F]{3,8}")
+            bypass_match = re.search(r"\.pl-edge-bypass\s*\{([^}]*)\}", css)
+            self.assertIsNotNone(bypass_match)
+            self.assertIn("stroke-dasharray", bypass_match.group(1))
+
+    def _assert_pipeline_svg_graph(self, root_el: ET.Element, *, layout: str) -> set[str]:
+        svg_ns = {"svg": "http://www.w3.org/2000/svg"}
+        expected_stages = [
+            ("01", "sapl", "SAPL", "API / catálogo"),
+            ("02", "pdf", "PDF", "Arquivo oficial"),
+            ("03", "texto", "Texto", "UTF-8 / OCR"),
+            ("04", "parser", "Parser", "Artigos / refs."),
+            ("05", "regras", "Regras", "Trechos + hash"),
+            ("06", "lean", "Lean 4", "Kernel"),
+            ("07", "painel", "Painel", "Site estático"),
+        ]
+        if layout == "desktop":
+            expected_figure = "pipeline-infographic"
+            expected_dims = ("926", "224", "0 0 926 224")
+            expected_aria = ["pipeline-desktop-title", "pipeline-desktop-desc"]
+            expected_marker = "pl-desktop-arrow"
+            expected_solid = [
+                ("sapl", "pdf", "M128 96 H144"),
+                ("pdf", "texto", "M258 96 H274"),
+                ("texto", "parser", "M388 96 H404"),
+                ("parser", "regras", "M518 96 H534"),
+                ("regras", "lean", "M648 96 H664"),
+                ("lean", "painel", "M778 96 H794"),
+            ]
+            expected_dashed = [
+                ("sapl", "metadados", "M73 144 V187 H310"),
+                ("metadados", "regras", "M482 187 H593 V148"),
+            ]
+        elif layout == "mobile":
+            expected_figure = "pipeline-infographic-mobile"
+            expected_dims = ("360", "712", "0 0 360 712")
+            expected_aria = ["pipeline-mobile-title", "pipeline-mobile-desc"]
+            expected_marker = "pl-mobile-arrow"
+            expected_solid = [
+                ("sapl", "pdf", "M244 116 V134"),
+                ("pdf", "texto", "M244 210 V228"),
+                ("texto", "parser", "M244 304 V322"),
+                ("parser", "regras", "M244 398 V416"),
+                ("regras", "lean", "M244 492 V510"),
+                ("lean", "painel", "M244 586 V604"),
+            ]
+            expected_dashed = [
+                ("sapl", "metadados", "M144 80 H69 V260"),
+                ("metadados", "regras", "M69 316 V456 H140"),
+            ]
+        else:
+            self.fail(f"Unknown pipeline layout: {layout}")
+
+        self.assertEqual(root_el.attrib.get("role"), "img")
+        self.assertEqual(root_el.attrib.get("data-figure"), expected_figure)
+        self.assertEqual(
+            (
+                root_el.attrib.get("width"),
+                root_el.attrib.get("height"),
+                root_el.attrib.get("viewBox"),
+            ),
+            expected_dims,
+        )
+
+        all_ids = [el.attrib["id"] for el in root_el.iter() if "id" in el.attrib]
+        self.assertEqual(len(all_ids), len(set(all_ids)))
+        local_ids = set(all_ids)
+        labelled_by = (root_el.attrib.get("aria-labelledby") or "").split()
+        self.assertEqual(labelled_by, expected_aria)
+        for ref_id in labelled_by:
+            self.assertIn(ref_id, local_ids)
+
+        title_el = root_el.find("svg:title", svg_ns)
+        desc_el = root_el.find("svg:desc", svg_ns)
+        self.assertIsNotNone(title_el)
+        self.assertIsNotNone(desc_el)
+        self.assertEqual(
+            (title_el.text or "").strip(),
+            "Pipeline em sete etapas do SAPL ao painel público",
+        )
+        desc_text = (desc_el.text or "").strip()
+        self.assertTrue(
+            desc_text.startswith(
+                "Fluxo em sete etapas: SAPL, PDF, Texto, Parser, Regras, Lean 4 e Painel. Os metadados do SAPL seguem por um caminho tracejado até Regras, sem passar pelo PDF."
+            )
+        )
+        self.assertIn(
+            "Nas execuções verificadas, o kernel do Lean 4 (decide +kernel) checa proposições em todas as categorias, decodificando o trecho citado quando aplicável e checando a regra sobre valores extraídos pelo analisador nos demais casos, sem certificar a fidelidade do PDF, do OCR ou dos metadados do SAPL.",
+            desc_text,
+        )
+        self.assertNotIn("sem lean", desc_text.lower())
+        self.assertNotIn(
+            "Estamos trabalhando para provar todos os achados no Lean",
+            desc_text,
+        )
+        self.assertNotIn("26 categorias", desc_text)
+
+        marker_ids = [
+            el.attrib["id"]
+            for el in root_el.findall(".//svg:marker", svg_ns)
+            if "id" in el.attrib
+        ]
+        self.assertEqual(marker_ids, [expected_marker])
+        for path_el in root_el.findall(".//svg:path[@marker-end]", svg_ns):
+            self.assertEqual(path_el.attrib["marker-end"], f"url(#{expected_marker})")
+
+        self.assertEqual(
+            root_el.findall(".//svg:text[@class='pl-bypass-label']", svg_ns),
+            [],
+        )
+        kickers = [
+            "".join(el.itertext()).strip()
+            for el in root_el.findall(".//svg:text[@class='pl-kicker']", svg_ns)
+        ]
+        self.assertEqual(kickers, ["FLUXO DE AUDITORIA"])
+
+        stage_rects = root_el.findall(
+            ".//svg:g[@data-layer='nodes']/svg:rect[@data-stage]", svg_ns
+        )
+        self.assertEqual(
+            [r.attrib["data-stage"] for r in stage_rects],
+            [key for _, key, _, _ in expected_stages],
+        )
+        kernel_rects = [
+            r.attrib["data-stage"]
+            for r in stage_rects
+            if "pl-card-kernel" in (r.attrib.get("class") or "").split()
+        ]
+        self.assertEqual(kernel_rects, ["lean"])
+
+        stage_groups = root_el.findall(
+            ".//svg:g[@data-layer='labels']/svg:g[@data-stage]", svg_ns
+        )
+        actual_stages = []
+        for group in stage_groups:
+            num_el = group.find("svg:text[@class='pl-chip-num']", svg_ns)
+            title_node = group.find("svg:text[@class='pl-title']", svg_ns)
+            detail_node = group.find("svg:text[@class='pl-detail']", svg_ns)
+            self.assertIsNotNone(num_el)
+            self.assertIsNotNone(title_node)
+            self.assertIsNotNone(detail_node)
+            actual_stages.append(
+                (
+                    "".join(num_el.itertext()).strip(),
+                    group.attrib["data-stage"],
+                    "".join(title_node.itertext()).strip(),
+                    "".join(detail_node.itertext()).strip(),
+                )
+            )
+        self.assertEqual(actual_stages, expected_stages)
+
+        meta_rects = root_el.findall(
+            ".//svg:g[@data-layer='nodes']/svg:rect[@data-node='metadados']", svg_ns
+        )
+        self.assertEqual(len(meta_rects), 1)
+        self.assertEqual(meta_rects[0].attrib.get("class"), "pl-card pl-card-meta")
+        meta_groups = root_el.findall(
+            ".//svg:g[@data-layer='labels']/svg:g[@data-node='metadados']", svg_ns
+        )
+        self.assertEqual(len(meta_groups), 1)
+        self.assertIsNone(meta_groups[0].find("svg:text[@class='pl-chip-num']", svg_ns))
+        meta_title = meta_groups[0].find("svg:text[@class='pl-meta-title']", svg_ns)
+        meta_detail = meta_groups[0].find("svg:text[@class='pl-meta-detail']", svg_ns)
+        self.assertIsNotNone(meta_title)
+        self.assertIsNotNone(meta_detail)
+        self.assertEqual("".join(meta_title.itertext()).strip(), "Metadados")
+        self.assertEqual("".join(meta_detail.itertext()).strip(), "JSON / catálogo")
+
+        connector_paths = root_el.findall(
+            ".//svg:g[@data-layer='connectors']/svg:path", svg_ns
+        )
+        solid_edges = [
+            (p.attrib.get("data-from"), p.attrib.get("data-to"), p.attrib.get("d"))
+            for p in connector_paths
+            if p.attrib.get("class") == "pl-edge"
+        ]
+        dashed_edges = [
+            (p.attrib.get("data-from"), p.attrib.get("data-to"), p.attrib.get("d"))
+            for p in connector_paths
+            if p.attrib.get("class") == "pl-edge pl-edge-bypass"
+        ]
+        self.assertEqual(solid_edges, expected_solid)
+        self.assertEqual(dashed_edges, expected_dashed)
+        return local_ids
 
     def test_readme_pipeline_assets(self) -> None:
         repo_root = Path(__file__).resolve().parents[1]
@@ -5346,116 +5492,50 @@ const plain = v => JSON.parse(JSON.stringify(v));
         svg_text = svg_path.read_text(encoding="utf-8")
         self.assertNotIn("sem lean", svg_text.lower())
         svg_root = ET.fromstring(svg_text)
-        self.assertEqual(svg_root.attrib.get("viewBox"), "0 0 960 302")
-        self.assertEqual(svg_root.attrib.get("height"), "302")
-        title_el = svg_root.find("svg:title", svg_ns)
-        desc_el = svg_root.find("svg:desc", svg_ns)
-        self.assertIsNotNone(title_el)
-        self.assertIsNotNone(desc_el)
-        self.assertTrue((title_el.text or "").strip())
-        self.assertTrue((desc_el.text or "").strip())
-        self.assertIn(
-            "Nas execuções verificadas, o kernel do Lean 4 (decide +kernel) checa proposições em todas as categorias, decodificando o trecho citado quando aplicável e checando a regra sobre valores extraídos pelo analisador nos demais casos, sem certificar a fidelidade do PDF, do OCR ou dos metadados do SAPL.",
-            desc_el.text or "",
-        )
-        self.assertNotIn("sem lean", (desc_el.text or "").lower())
-        self.assertNotIn(
-            "Estamos trabalhando para provar todos os achados no Lean",
-            desc_el.text or "",
-        )
-        self.assertNotIn("26 categorias", desc_el.text or "")
-        bypass_labels = [
-            "".join(t.itertext()).strip()
-            for t in svg_root.findall(".//svg:text[@class='pl-bypass-label']", svg_ns)
-        ]
-        self.assertEqual(bypass_labels, ["Metadados direto às regras"])
-        self.assertNotIn("Modo opcional: execução sem o kernel do Lean", bypass_labels)
-        self.assertNotIn("Em andamento: provar todos os achados no Lean", bypass_labels)
-        self.assertNotIn("Sem verificação no Lean", bypass_labels)
+        style_el = svg_root.find("svg:style", svg_ns)
+        self.assertIsNotNone(style_el)
+        self.assertIn("#FCF9F3", style_el.text or "")
+        self._assert_pipeline_svg_graph(svg_root, layout="desktop")
 
-        def _assert_connectors(el: ET.Element, expected_dashed_d: str) -> None:
-            connector_paths = el.findall(
-                ".//svg:g[@data-layer='connectors']/svg:path", svg_ns
-            )
-            solid_paths = [
-                p for p in connector_paths if p.attrib.get("class") == "pl-edge"
-            ]
-            dashed_paths = [
-                p
-                for p in connector_paths
-                if p.attrib.get("class") == "pl-edge pl-edge-bypass"
-            ]
-            self.assertEqual(len(solid_paths), 5)
-            self.assertEqual(len(dashed_paths), 1)
-            self.assertEqual(dashed_paths[0].attrib.get("d"), expected_dashed_d)
-
-        _assert_connectors(svg_root, "M168 112 V146 H782 V185")
-
-        def _extract_stages(el: ET.Element) -> list[tuple[str, list[str]]]:
-            titles = [
-                "".join(t.itertext()).strip()
-                for t in el.findall(".//svg:text[@class='pl-title']", svg_ns)
-            ]
-            details = [
-                ["".join(sp.itertext()).strip() for sp in d.findall("svg:tspan", svg_ns)]
-                for d in el.findall(".//svg:text[@class='pl-detail']", svg_ns)
-            ]
-            self.assertEqual(len(titles), 6)
-            self.assertEqual(len(details), 6)
-            return list(zip(titles, details))
-
-        standalone_stages = _extract_stages(svg_root)
-        self.assertEqual(standalone_stages[4], ("Kernel do Lean 4", ["Provas em todas", "as categorias"]))
-        self.assertEqual(standalone_stages[5], ("Painel público", ["Achados, fontes", "e status da prova"]))
         from scripts.gen_site import _load_pipeline_desktop_svg, _render_pipeline_mobile_svg
 
         desktop_svg_raw = _load_pipeline_desktop_svg()
         mobile_svg_raw = _render_pipeline_mobile_svg()
         self.assertNotIn("sem lean", desktop_svg_raw.lower())
         self.assertNotIn("sem lean", mobile_svg_raw.lower())
+        self.assertNotIn("<style", desktop_svg_raw)
+        self.assertNotIn("<style", mobile_svg_raw)
         desktop_svg = ET.fromstring(desktop_svg_raw)
         mobile_svg = ET.fromstring(mobile_svg_raw)
-        desktop_stages = _extract_stages(desktop_svg)
-        mobile_stages = _extract_stages(mobile_svg)
-        self.assertEqual(desktop_stages, standalone_stages)
-        self.assertEqual(mobile_stages, standalone_stages)
-        _assert_connectors(desktop_svg, "M168 112 V146 H782 V185")
-        _assert_connectors(mobile_svg, "M34 56 H14 V440 H29")
-        for embedded_svg in (desktop_svg, mobile_svg):
-            embedded_desc = embedded_svg.find("svg:desc", svg_ns)
-            self.assertIsNotNone(embedded_desc)
-            self.assertIn(
-                "Nas execuções verificadas, o kernel do Lean 4 (decide +kernel) checa proposições em todas as categorias, decodificando o trecho citado quando aplicável e checando a regra sobre valores extraídos pelo analisador nos demais casos, sem certificar a fidelidade do PDF, do OCR ou dos metadados do SAPL.",
-                embedded_desc.text or "",
-            )
-            self.assertNotIn("sem lean", (embedded_desc.text or "").lower())
-            self.assertNotIn(
-                "Estamos trabalhando para provar todos os achados no Lean",
-                embedded_desc.text or "",
-            )
-            self.assertNotIn("26 categorias", embedded_desc.text or "")
+        desktop_ids = self._assert_pipeline_svg_graph(desktop_svg, layout="desktop")
+        mobile_ids = self._assert_pipeline_svg_graph(mobile_svg, layout="mobile")
+        self.assertTrue(desktop_ids.isdisjoint(mobile_ids))
 
         png_bytes = png_path.read_bytes()
         self.assertEqual(png_bytes[:8], b"\x89PNG\r\n\x1a\n")
         self.assertEqual(png_bytes[12:16], b"IHDR")
         width, height = struct.unpack(">II", png_bytes[16:24])
-        self.assertEqual((width, height), (1920, 604))
+        self.assertEqual((width, height), (1852, 448))
 
         readme = readme_path.read_text(encoding="utf-8")
         img_match = re.search(r"!\[([^\]]+)\]\((docs/pipeline-infographic\.png)\)", readme)
         self.assertIsNotNone(img_match)
-        self.assertGreaterEqual(len(img_match.group(1).strip()), 30)
-        self.assertIn(
-            "Lean 4 kernel checks across all categories on verified runs",
-            img_match.group(1),
-        )
-        self.assertNotIn("no-lean", img_match.group(1).lower())
+        alt_text = img_match.group(1).strip()
+        self.assertGreaterEqual(len(alt_text), 30)
+        self.assertIn("Seven stages from SAPL", alt_text)
+        self.assertIn("SAPL metadata takes a dashed path directly to the rules", alt_text)
+        self.assertIn("Lean 4 kernel checks span all categories on verified runs", alt_text)
+        self.assertNotIn("no-lean", alt_text.lower())
         pipeline_section_match = re.search(
             r"## From PDFs to auditable findings\n(.*?)\n## ",
             readme,
             re.S,
         )
         self.assertIsNotNone(pipeline_section_match)
+        self.assertIn(
+            "The dashed path takes SAPL catalog metadata directly to the rules without PDF text extraction.",
+            pipeline_section_match.group(1),
+        )
         self.assertNotIn("no-lean", pipeline_section_match.group(1).lower())
         self.assertNotIn("sem lean", pipeline_section_match.group(1).lower())
         self.assertNotIn("26 audit categories", readme)

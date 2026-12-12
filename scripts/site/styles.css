@@ -1759,6 +1759,8 @@
     }
     .home-pipeline-svg-mobile {
       display: block;
+      max-width: 420px;
+      align-self: center;
     }
     @container home-pipeline (min-width: 700px) {
       .home-pipeline-svg-desktop {
@@ -1771,30 +1773,67 @@
     .pl-bg {
       fill: var(--bg);
     }
+    .pl-frame {
+      fill: none;
+      stroke: var(--border);
+      stroke-width: 1;
+    }
+    .pl-kicker {
+      fill: var(--text-muted);
+      font-family: var(--mono);
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+    }
     .pl-card {
       fill: var(--surface);
       stroke: var(--border-strong);
-      stroke-width: 1.5;
+      stroke-width: 1.25;
+    }
+    .pl-card-kernel {
+      fill: var(--accent-soft);
+      stroke: var(--accent);
+      stroke-width: 1.75;
+    }
+    .pl-card-meta {
+      fill: var(--surface-subtle);
     }
     .pl-chip {
       fill: var(--accent-soft);
     }
     .pl-chip-num {
       fill: var(--accent);
-      font-family: var(--sans);
+      font-family: var(--mono);
       font-size: 14px;
       font-weight: 600;
+    }
+    .pl-kernel-rule {
+      fill: none;
+      stroke: var(--accent);
+      stroke-width: 1;
     }
     .pl-title {
       fill: var(--text);
       font-family: var(--sans);
-      font-size: 18px;
-      font-weight: 600;
+      font-size: 20px;
+      font-weight: 650;
     }
     .pl-detail {
       fill: var(--text-secondary);
       font-family: var(--sans);
+      font-size: 13px;
+      font-weight: 400;
+    }
+    .pl-meta-title {
+      fill: var(--text);
+      font-family: var(--sans);
       font-size: 16px;
+      font-weight: 650;
+    }
+    .pl-meta-detail {
+      fill: var(--text-secondary);
+      font-family: var(--sans);
+      font-size: 12px;
       font-weight: 400;
     }
     .pl-edge {
@@ -1809,12 +1848,6 @@
     }
     .pl-arrow {
       fill: var(--accent);
-    }
-    .pl-bypass-label {
-      fill: var(--accent);
-      font-family: var(--sans);
-      font-size: 13px;
-      font-weight: 600;
     }
     .home-pipeline-caption {
       margin: 0;
