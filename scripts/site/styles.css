@@ -1294,6 +1294,67 @@ td.empty {
   display: block;
   color: var(--text-secondary);
 }
+.finding-detail-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.finding-detail-toggle .finding-summary {
+  flex: 1 1 auto;
+}
+.finding-detail-toggle::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin-right: 2px;
+  border-right: 1.5px solid var(--text-muted);
+  border-bottom: 1.5px solid var(--text-muted);
+  transform: rotate(45deg);
+  flex-shrink: 0;
+  transition: transform var(--ease-fast);
+}
+.finding-detail-toggle[aria-expanded="true"]::after {
+  transform: rotate(-135deg);
+}
+.finding-detail-toggle:focus-visible {
+  outline-offset: 2px;
+}
+tbody tr.finding-detail-row,
+tbody tr.finding-detail-row:hover {
+  background: var(--surface-subtle);
+}
+tbody tr.finding-detail-row td {
+  padding: 12px 16px;
+}
+.finding-detail-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.finding-detail-text {
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+.finding-detail-meta {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: normal;
+}
 .skeleton-line {
   display: block;
   height: 12px;

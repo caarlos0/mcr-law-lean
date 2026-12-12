@@ -7386,7 +7386,7 @@ const auditHtml = getEl("tbody").innerHTML;
 assert.doesNotMatch(auditHtml, /→/);
 assert.match(
   auditHtml,
-  /<tr class="finding-row" data-open-id="101" data-finding-id="MCR-00001" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101">[\s\S]*?<a class="finding-row-link finding-norm num" href="#achados\\?norma=101&amp;achado=MCR-00001" data-open-id="101" data-finding-id="MCR-00001" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101" title="LO 100\\/2020">LO 100\\/2020<\\/a>/
+  /<tr class="finding-row"[^>]*data-open-id="101" data-finding-id="MCR-00001" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101">[\s\S]*?<a class="finding-row-link finding-norm num" href="#achados\\?norma=101&amp;achado=MCR-00001" data-open-id="101" data-finding-id="MCR-00001" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101" title="LO 100\\/2020" aria-label="LO 100\\/2020 \\(MCR-00001\\)">LO 100\\/2020<\\/a>/
 );
 
 // 2. Catálogo renders NORMA anchor with catalog-law-link class
@@ -15856,11 +15856,13 @@ const REMOVED = [
   "Extração verificada no kernel",
 ];
 
-// 1. Semantic table rows: 2 cataloged <a> rows + 1 finding-only <button> row; none of the 3 removed strings
+// 1. Semantic table rows: 2 cataloged <a> rows + 1 finding-only <button> row with distinct accessible names; none of the 3 removed strings
 const tbodyHtml = getEl("tbody").innerHTML;
 for (const s of REMOVED) assert.equal(tbodyHtml.includes(s), false, `tbody must not contain ${{s}}`);
-assert.match(tbodyHtml, /<tr class="finding-row"[^>]*data-open-id="101" data-finding-id="MCR-00001"[\s\S]*?<a class="finding-row-link finding-norm num"[^>]*data-open-id="101" data-finding-id="MCR-00001"/);
-assert.match(tbodyHtml, /<tr class="finding-row" data-finding-only="MCR-00003" data-row-index="2"[\s\S]*?<button type="button" class="finding-row-link finding-norm num" data-finding-only="MCR-00003" data-row-index="2"/);
+assert.match(tbodyHtml, /<tr class="finding-row"[^>]*data-open-id="101" data-finding-id="MCR-00001"[\s\S]*?<a class="finding-row-link finding-norm num"[^>]*data-open-id="101" data-finding-id="MCR-00001"[^>]*aria-label="LO 100\/2020 \(MCR-00001\)"/);
+assert.match(tbodyHtml, /<tr class="finding-row"[^>]*data-open-id="101" data-finding-id="MCR-00002"[\s\S]*?<a class="finding-row-link finding-norm num"[^>]*data-open-id="101" data-finding-id="MCR-00002"[^>]*aria-label="LO 100\/2020 \(MCR-00002\)"/);
+assert.match(tbodyHtml, /<tr class="finding-row"[^>]*data-finding-only="MCR-00003" data-row-index="2"[\s\S]*?<button type="button" class="finding-row-link finding-norm num" data-finding-only="MCR-00003" data-row-index="2"[^>]*aria-label="LO 999\/1999 \(MCR-00003\)"/);
+assert.doesNotMatch(tbodyHtml, /<tr class="finding-detail-row"/);
 
 // 2. Modified click on cataloged row does not intercept; plain click opens modal and focus returns on close
 const catalogRow = makeNode("A");
@@ -15979,35 +15981,88 @@ for (const s of REMOVED) assert.equal(getEl("modal-jump-list").textContent.inclu
 getEl("law-modal").close();
 assert.equal(fallbackBtn.focusCalls, 1);
 
-// 5. Clicking a non-interactive cell in a cataloged <tr class="finding-row"> navigates to the row's modal link
+// 5. Same-law rows expose distinct accessible names and each opens its own finding without toggling the detail row
+const sameLawControls = [...tbodyHtml.matchAll(/<a class="finding-row-link finding-norm num" href="([^"]+)" data-open-id="(\d+)" data-finding-id="([^"]+)"[^>]*aria-label="([^"]+)"/g)];
+assert.equal(sameLawControls.length, 2);
+const byAccName = Object.fromEntries(sameLawControls.map(m => [m[4], {{ href: m[1].replace(/&amp;/g, "&"), openId: m[2], findingId: m[3] }}]));
+assert.ok(byAccName["LO 100/2020 (MCR-00001)"]);
+assert.ok(byAccName["LO 100/2020 (MCR-00002)"]);
+for (const [accName, expectedId] of [
+  ["LO 100/2020 (MCR-00001)", "MCR-00001"],
+  ["LO 100/2020 (MCR-00002)", "MCR-00002"],
+]) {{
+  const meta = byAccName[accName];
+  const linkNode = makeNode("A");
+  linkNode.className = "finding-row-link finding-norm num";
+  linkNode.dataset.openId = meta.openId;
+  linkNode.dataset.findingId = meta.findingId;
+  linkNode.setAttribute("href", meta.href);
+  linkNode.closest = sel => (sel.includes("a[data-open-id]") ? linkNode : null);
+  getEl("tbody").dispatchEvent("click", {{
+    button: 0, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, defaultPrevented: false,
+    target: linkNode, preventDefault() {{}},
+  }});
+  assert.doesNotMatch(getEl("tbody").innerHTML, /<tr class="finding-detail-row"/, "activating LO link must not toggle detail row");
+  locationObj.hash = meta.href;
+  for (const fn of winListeners.get("hashchange") || []) fn();
+  await new Promise(r => setTimeout(r, 25));
+  assert.equal(getEl("law-modal").open, true);
+  const activeGroups = getEl("modal-jump-list").children.filter(g => String(g.className || "").split(/\s+/).includes("is-active-finding"));
+  assert.equal(activeGroups.length, 1);
+  assert.equal(activeGroups[0].getAttribute("data-finding-id"), expectedId);
+  getEl("law-modal").close();
+}}
+
+// 6. Keyboard-operable disclosure button and non-interactive row click toggle sibling <tr class="finding-detail-row"><td colspan="4"> without changing hash or modal
+const hashBeforeDisclosure = locationObj.hash;
+const toggleBtn = makeNode("BUTTON");
+toggleBtn.className = "finding-detail-toggle";
+toggleBtn.dataset.toggleDetail = "MCR-00001:0";
+toggleBtn.closest = sel => (sel.includes("button[data-toggle-detail]") ? toggleBtn : null);
+let togglePrevented = false;
+getEl("tbody").dispatchEvent("click", {{
+  button: 0, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, defaultPrevented: false,
+  target: toggleBtn, preventDefault() {{ togglePrevented = true; }},
+}});
+assert.equal(togglePrevented, true);
+assert.equal(locationObj.hash, hashBeforeDisclosure, "disclosure must leave hash unchanged");
+assert.equal(getEl("law-modal").open, false, "disclosure must leave modal closed");
+assert.match(getEl("tbody").innerHTML, /data-toggle-detail="MCR-00001:0" aria-expanded="true" aria-controls="finding-detail-0"/);
+assert.match(getEl("tbody").innerHTML, /<tr class="finding-detail-row" id="finding-detail-0" data-detail-for="MCR-00001:0"><td colspan="4">/);
+// Clicking disclosure again collapses it
+getEl("tbody").dispatchEvent("click", {{
+  button: 0, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, defaultPrevented: false,
+  target: toggleBtn, preventDefault() {{}},
+}});
+assert.equal(locationObj.hash, hashBeforeDisclosure);
+assert.equal(getEl("law-modal").open, false);
+assert.doesNotMatch(getEl("tbody").innerHTML, /<tr class="finding-detail-row"/);
+
+// Clicking a non-interactive cell on <tr class="finding-row"> toggles detail row without opening modal
 const catTr = makeNode("TR");
 catTr.className = "finding-row";
-catTr.querySelector = sel => (sel === "a[data-open-id]" ? catalogRow : null);
-const summaryCell = makeNode("TD");
-summaryCell.closest = sel => (sel === "tr.finding-row" ? catTr : null);
+catTr.dataset.rowKey = "MCR-00002:1";
+const idCell = makeNode("TD");
+idCell.closest = sel => (sel === "tr.finding-row" ? catTr : null);
 getEl("tbody").dispatchEvent("click", {{
   button: 0, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, defaultPrevented: false,
-  target: summaryCell, preventDefault() {{}},
+  target: idCell, preventDefault() {{}},
 }});
-assert.equal(locationObj.hash, "#achados?norma=101&achado=MCR-00001");
-for (const fn of winListeners.get("hashchange") || []) fn();
-await new Promise(r => setTimeout(r, 25));
-assert.equal(getEl("law-modal").open, true);
-getEl("law-modal").close();
-
-// 6. Clicking a non-interactive cell in an uncataloged <tr class="finding-row"> opens the finding-only modal
-const uncatTr = makeNode("TR");
-uncatTr.className = "finding-row";
-uncatTr.querySelector = sel => (sel === "button[data-finding-only]" ? fallbackBtn : null);
-const uncatCell = makeNode("TD");
-uncatCell.closest = sel => (sel === "tr.finding-row" ? uncatTr : null);
+assert.equal(locationObj.hash, hashBeforeDisclosure);
+assert.equal(getEl("law-modal").open, false);
+assert.match(getEl("tbody").innerHTML, /<tr class="finding-detail-row" id="finding-detail-1" data-detail-for="MCR-00002:1"><td colspan="4">/);
+// Activating the LO link while a row is expanded opens modal without toggling the detail row
 getEl("tbody").dispatchEvent("click", {{
   button: 0, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, defaultPrevented: false,
-  target: uncatCell, preventDefault() {{}},
+  target: catalogRow, preventDefault() {{}},
 }});
-assert.equal(getEl("law-modal").open, true);
-assert.equal(getEl("modal-title").textContent, "MCR-00003 · LO 999/1999");
-getEl("law-modal").close();
+assert.match(getEl("tbody").innerHTML, /<tr class="finding-detail-row" id="finding-detail-1" data-detail-for="MCR-00002:1"><td colspan="4">/);
+assert.doesNotMatch(getEl("tbody").innerHTML, /data-detail-for="MCR-00001:0"/);
+getEl("tbody").dispatchEvent("click", {{
+  button: 0, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, defaultPrevented: false,
+  target: idCell, preventDefault() {{}},
+}});
+assert.doesNotMatch(getEl("tbody").innerHTML, /<tr class="finding-detail-row"/);
 
 // 7. Sortable column header buttons toggle sort order and update aria-sort
 assert.equal(getEl("audit-th-norma").getAttribute("aria-sort"), "none");

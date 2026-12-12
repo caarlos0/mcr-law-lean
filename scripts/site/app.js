@@ -108,6 +108,7 @@ const state = {
   page: 1,
 };
 const rowInputOrder = new Map(rows.map((r, idx) => [r, idx]));
+const expandedFindingKeys = new Set();
 const originLawLabels = new Map();
 const linkedNormMeta = new Map();
 const validAuditCats = new Set();
@@ -2786,6 +2787,37 @@ function compareFindings(a, b, key, dir) {
   return compareFindingTieBreak(a, b);
 }
 
+function findingRowKey(row) {
+  const rowIdx = rowInputOrder.get(row);
+  return rowIdx != null ? `${row.id}:${rowIdx}` : String(row.id || "");
+}
+
+function toggleFindingDetail(rowKey, restoreFocus = false) {
+  if (!rowKey) return;
+  if (expandedFindingKeys.has(rowKey)) {
+    expandedFindingKeys.delete(rowKey);
+  } else {
+    expandedFindingKeys.add(rowKey);
+  }
+  renderTable();
+  if (restoreFocus) {
+    const tbodyEl = document.getElementById("tbody");
+    if (tbodyEl && typeof tbodyEl.querySelectorAll === "function") {
+      for (const btn of tbodyEl.querySelectorAll("button[data-toggle-detail]")) {
+        const k =
+          (btn.dataset && btn.dataset.toggleDetail) ||
+          (typeof btn.getAttribute === "function"
+            ? btn.getAttribute("data-toggle-detail")
+            : "");
+        if (k === rowKey && typeof btn.focus === "function") {
+          btn.focus();
+          break;
+        }
+      }
+    }
+  }
+}
+
 function renderTable() {
   const list = filteredRows();
   if (FINDINGS_SORT_DEFAULTS.has(state.sort)) {
@@ -2812,18 +2844,27 @@ function renderTable() {
         const sev = catSev(r.categoria);
         const normLabel = r.norma_origem || "—";
         const detailText = r.detalhe || "";
+        const catDescText = catDesc(r.categoria) || "";
+        const rowIdx = rowInputOrder.get(r);
+        const rowKey = findingRowKey(r);
+        const isExpanded = expandedFindingKeys.has(rowKey);
+        const detailRowId = `finding-detail-${rowIdx != null ? rowIdx : String(r.id || "").replace(/[^a-zA-Z0-9_-]/g, "_")}`;
+        const popupAriaLabel = `${normLabel} (${r.id})`;
         const idCell = `<td class="finding-id-cell"><span class="finding-id num" title="${esc(r.id)}">${esc(r.id)}</span></td>`;
-        const catCell = `<td class="finding-cat-cell"><span class="tag finding-cat" title="${esc(catDesc(r.categoria))}"><span class="sev-dot sev-${sev}" aria-hidden="true"></span><span class="sev-label sev-text-${sev}">${esc(sevLabel(sev))}</span><span class="tag-sep" aria-hidden="true">·</span><span class="finding-cat-name">${esc(catLabel(r.categoria))}</span></span></td>`;
-        const summaryCell = `<td class="finding-summary-cell"><span class="finding-summary" title="${esc(detailText)}">${esc(detailText)}</span></td>`;
+        const catCell = `<td class="finding-cat-cell"><span class="tag finding-cat" title="${esc(catDescText)}"><span class="sev-dot sev-${sev}" aria-hidden="true"></span><span class="sev-label sev-text-${sev}">${esc(sevLabel(sev))}</span><span class="tag-sep" aria-hidden="true">·</span><span class="finding-cat-name">${esc(catLabel(r.categoria))}</span></span></td>`;
+        const summaryCell = `<td class="finding-summary-cell"><button type="button" class="finding-detail-toggle" data-toggle-detail="${esc(rowKey)}" aria-expanded="${isExpanded ? "true" : "false"}" aria-controls="${esc(detailRowId)}"><span class="finding-summary" title="${esc(detailText)}">${esc(detailText)}</span></button></td>`;
+        const detailRow = isExpanded
+          ? `<tr class="finding-detail-row" id="${esc(detailRowId)}" data-detail-for="${esc(rowKey)}"><td colspan="4"><div class="finding-detail-panel"><p class="finding-detail-text">${esc(detailText)}</p>${catDescText ? `<p class="finding-detail-meta">${esc(catDescText)}</p>` : ""}</div></td></tr>`
+          : "";
+        const expandedCls = isExpanded ? " is-expanded" : "";
         if (DATA.catalog_count > 0 && origId > 0) {
           const href = auditNormHref(origId, r.id);
           const url = String(r.url_origem || "").trim();
           const saplAttr = url ? ` data-sapl-url="${esc(url)}"` : "";
-          return `<tr class="finding-row" data-open-id="${origId}" data-finding-id="${esc(r.id)}"${saplAttr}>${idCell}<td class="finding-norm-cell"><a class="finding-row-link finding-norm num" href="${esc(href)}" data-open-id="${origId}" data-finding-id="${esc(r.id)}"${saplAttr} title="${esc(normLabel)}">${esc(normLabel)}</a></td>${catCell}${summaryCell}</tr>`;
+          return `<tr class="finding-row${expandedCls}" data-row-key="${esc(rowKey)}" data-open-id="${origId}" data-finding-id="${esc(r.id)}"${saplAttr}>${idCell}<td class="finding-norm-cell"><a class="finding-row-link finding-norm num" href="${esc(href)}" data-open-id="${origId}" data-finding-id="${esc(r.id)}"${saplAttr} title="${esc(normLabel)}" aria-label="${esc(popupAriaLabel)}">${esc(normLabel)}</a></td>${catCell}${summaryCell}</tr>${detailRow}`;
         }
-        const rowIdx = rowInputOrder.get(r);
         const rowIdxAttr = rowIdx != null ? ` data-row-index="${rowIdx}"` : "";
-        return `<tr class="finding-row" data-finding-only="${esc(r.id)}"${rowIdxAttr}>${idCell}<td class="finding-norm-cell"><button type="button" class="finding-row-link finding-norm num" data-finding-only="${esc(r.id)}"${rowIdxAttr} title="${esc(normLabel)}">${esc(normLabel)}</button></td>${catCell}${summaryCell}</tr>`;
+        return `<tr class="finding-row${expandedCls}" data-row-key="${esc(rowKey)}" data-finding-only="${esc(r.id)}"${rowIdxAttr}>${idCell}<td class="finding-norm-cell"><button type="button" class="finding-row-link finding-norm num" data-finding-only="${esc(r.id)}"${rowIdxAttr} title="${esc(normLabel)}" aria-label="${esc(popupAriaLabel)}">${esc(normLabel)}</button></td>${catCell}${summaryCell}</tr>${detailRow}`;
       })
       .join("");
   }
@@ -3387,6 +3428,23 @@ function onLawLinkClick(e) {
   )
     return;
   const fromCatalog = e.currentTarget.id === "law-tbody";
+  if (!fromCatalog && e.currentTarget.id === "tbody") {
+    const toggleBtn =
+      e.target && typeof e.target.closest === "function"
+        ? e.target.closest("button[data-toggle-detail]")
+        : null;
+    if (toggleBtn && e.currentTarget.contains(toggleBtn)) {
+      e.preventDefault();
+      const rowKey =
+        (toggleBtn.dataset && toggleBtn.dataset.toggleDetail) ||
+        (typeof toggleBtn.getAttribute === "function"
+          ? toggleBtn.getAttribute("data-toggle-detail")
+          : "") ||
+        "";
+      toggleFindingDetail(rowKey, true);
+      return;
+    }
+  }
   const findingOnlyBtn =
     e.target && typeof e.target.closest === "function"
       ? e.target.closest("button[data-finding-only]")
@@ -3469,55 +3527,13 @@ function onLawLinkClick(e) {
         ? e.target.closest("tr.finding-row")
         : null;
     if (!findingRow || !e.currentTarget.contains(findingRow)) return;
-    const rowBtn =
-      typeof findingRow.querySelector === "function"
-        ? findingRow.querySelector("button[data-finding-only]")
-        : null;
-    if (rowBtn) {
-      const rowData = findRowForButton(rowBtn);
-      if (rowData) openFindingOnlyModal(rowData, { opener: rowBtn });
-      return;
-    }
-    const rowLink =
-      typeof findingRow.querySelector === "function"
-        ? findingRow.querySelector("a[data-open-id]")
-        : null;
-    if (!rowLink) return;
-    pendingModalOpener = rowLink;
-    const rawHref = rowLink.getAttribute("href") || "";
-    if (rawHref.startsWith("#achados?") || rawHref.startsWith("#auditoria?")) {
-      if (location.hash === rawHref) {
-        applyHashRoute(rawHref);
-      } else {
-        location.hash = rawHref;
-      }
-      return;
-    }
-    const id = Number(
-      (rowLink.dataset && rowLink.dataset.openId) ||
-        (typeof rowLink.getAttribute === "function"
-          ? rowLink.getAttribute("data-open-id")
-          : 0),
-    );
-    const findingId =
-      (rowLink.dataset && rowLink.dataset.findingId) ||
-      (typeof rowLink.getAttribute === "function"
-        ? rowLink.getAttribute("data-finding-id")
+    const rowKey =
+      (findingRow.dataset && findingRow.dataset.rowKey) ||
+      (typeof findingRow.getAttribute === "function"
+        ? findingRow.getAttribute("data-row-key")
         : "") ||
       "";
-    const saplUrl =
-      (rowLink.dataset && rowLink.dataset.saplUrl) ||
-      (typeof rowLink.getAttribute === "function"
-        ? rowLink.getAttribute("data-sapl-url")
-        : "") ||
-      "";
-    openLawModal(id, {
-      fromCatalog: false,
-      findingId,
-      fallbackTitle: rowLink.textContent.trim(),
-      fallbackUrl:
-        saplUrl || (rawHref && !rawHref.startsWith("#") ? rawHref : ""),
-    });
+    toggleFindingDetail(rowKey, false);
     return;
   }
   const row = e.target.closest("tr[data-open-id]");
