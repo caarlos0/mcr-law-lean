@@ -1513,6 +1513,17 @@ private def pularMoeda : List (List Char) → List (List Char)
   | ['r', 's'] :: rest => rest
   | xs => xs
 
+private def pularNumero : List (List Char) → Option (List (List Char))
+  | n :: rest =>
+    if ehTokenNumerico n then
+      let rec go : List (List Char) → List (List Char)
+        | m :: tail => if ehTokenNumerico m then go tail else m :: tail
+        | [] => []
+      some (go rest)
+    else
+      none
+  | [] => none
+
 private def ehPalavraFaixa : List Char → Bool
   | ['m', 'i', 'n', 'i', 'm', 'o']
   | ['m', 'a', 'x', 'i', 'm', 'o']
@@ -1529,24 +1540,21 @@ private def temFaixaLegalMulta : List (List Char) → Bool
     else
       match t with
       | ['d', 'e'] =>
-        match pularMoeda rest with
-        | n1 :: conn :: rest2 =>
-          if ehTokenNumerico n1 && (conn == ['a'] || conn == ['a', 't', 'e']) then
-            match pularMoeda rest2 with
-            | n2 :: _ => if ehTokenNumerico n2 then true else temFaixaLegalMulta rest
-            | [] => temFaixaLegalMulta rest
+        match pularNumero (pularMoeda rest) with
+        | some (conn :: rest2) =>
+          if conn == ['a'] || conn == ['a', 't', 'e'] then
+            match pularNumero (pularMoeda rest2) with
+            | some _ => true
+            | none => temFaixaLegalMulta rest
           else
             temFaixaLegalMulta rest
         | _ => temFaixaLegalMulta rest
       | ['e', 'n', 't', 'r', 'e'] =>
-        match pularMoeda rest with
-        | n1 :: ['e'] :: rest2 =>
-          if ehTokenNumerico n1 then
-            match pularMoeda rest2 with
-            | n2 :: _ => if ehTokenNumerico n2 then true else temFaixaLegalMulta rest
-            | [] => temFaixaLegalMulta rest
-          else
-            temFaixaLegalMulta rest
+        match pularNumero (pularMoeda rest) with
+        | some (['e'] :: rest2) =>
+          match pularNumero (pularMoeda rest2) with
+          | some _ => true
+          | none => temFaixaLegalMulta rest
         | _ => temFaixaLegalMulta rest
       | _ => temFaixaLegalMulta rest
 
@@ -2892,6 +2900,9 @@ example : decodificarClausulaDelegacao
     some { materia := .atualizacaoTabelaIptuSemIndice, instrumento := .decreto, possuiLimiteInflacaoOuFaixaLegal := true } := by decide +kernel
 example : decodificarClausulaDelegacao
     "Art. 5º O valor da multa será fixado por Decreto, observados o mínimo de 10 UFM e o máximo de 100 UFM." =
+    some { materia := .fixacaoMultaSemFaixa, instrumento := .decreto, possuiLimiteInflacaoOuFaixaLegal := true } := by decide +kernel
+example : decodificarClausulaDelegacao
+    "Art. 1º O valor da multa será fixado por Decreto entre 0,5% e 2,5% do valor da operação." =
     some { materia := .fixacaoMultaSemFaixa, instrumento := .decreto, possuiLimiteInflacaoOuFaixaLegal := true } := by decide +kernel
 example : decodificarClausulaDelegacao
     "Art. 4º Fica o Poder Executivo autorizado a regulamentar esta Lei por Decreto no prazo de 90 dias." = none := by decide +kernel

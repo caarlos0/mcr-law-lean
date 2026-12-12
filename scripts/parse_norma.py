@@ -2060,6 +2060,15 @@ def _has_inflation_index(toks: list[str]) -> bool:
     return any(_has_token_seq(toks, seq) for seq in _DELEGACAO_INDICE_SEQS)
 
 
+def _skip_number_tokens(toks: list[str], idx: int) -> int | None:
+    n = len(toks)
+    if idx >= n or not toks[idx].isdigit():
+        return None
+    while idx < n and toks[idx].isdigit():
+        idx += 1
+    return idx
+
+
 def _has_fine_range_tokens(toks: list[str]) -> bool:
     if any(t in _DELEGACAO_FAIXA_WORDS for t in toks):
         return True
@@ -2070,19 +2079,18 @@ def _has_fine_range_tokens(toks: list[str]) -> bool:
         j = i + 1
         if j < n and toks[j] in ("r", "rs"):
             j += 1
-        if j >= n or not toks[j].isdigit():
+        j_after_n1 = _skip_number_tokens(toks, j)
+        if j_after_n1 is None or j_after_n1 >= n:
             continue
-        j += 1
-        if j >= n:
+        conn = toks[j_after_n1]
+        if t == "de" and conn not in ("a", "ate"):
             continue
-        if t == "de" and toks[j] not in ("a", "ate"):
+        if t == "entre" and conn != "e":
             continue
-        if t == "entre" and toks[j] != "e":
-            continue
-        j += 1
-        if j < n and toks[j] in ("r", "rs"):
-            j += 1
-        if j < n and toks[j].isdigit():
+        k = j_after_n1 + 1
+        if k < n and toks[k] in ("r", "rs"):
+            k += 1
+        if _skip_number_tokens(toks, k) is not None:
             return True
     return False
 
@@ -2223,29 +2231,112 @@ def _delegation_clause_bounds(text: str, match_start: int, match_end: int, floor
     return start, end
 
 
+_RE_CLAUSE_PAR_HEAD = re.compile(
+    r"^\s*(?:Par[áa]grafo\s+[úu]nico|§\s*(\d{1,3})\s*(?:[º°o])?(?:\s*-\s*([A-Za-z]))?)\b",
+    re.IGNORECASE,
+)
+_RE_CLAUSE_INC_HEAD = re.compile(
+    r"^\s*([IVXLCDM]{1,8})(?:\s*-\s*([A-Za-z]))?\s*[-–—.)]\s+",
+)
+_RE_REF_PAR_DELEG = re.compile(
+    r"\b(?:par[áa]grafo\s+[úu]nico|(?:§|par[áa]grafo)\s*(\d{1,3})(?:\s*[º°o])?(?:\s*-\s*([A-Za-z]))?)\b",
+    re.IGNORECASE,
+)
+_RE_REF_INC_DELEG = re.compile(
+    r"\binc(?:iso|\.)\s*([IVXLCDM]{1,8})(?:\s*-\s*([A-Za-z]))?\b",
+    re.IGNORECASE,
+)
+
+
+def _clause_subdivision(
+    articles_text: str,
+    art_start: int,
+    c_start: int,
+) -> tuple[int, int]:
+    """Return `(paragrafo_desig, inciso_desig)` active at `c_start` within its article."""
+    par_desig = 0
+    inc_desig = 0
+    slice_end = min(len(articles_text), c_start + 40)
+    pos = art_start
+    for line in articles_text[art_start:slice_end].splitlines(keepends=True):
+        if pos > c_start:
+            break
+        pm = _RE_CLAUSE_PAR_HEAD.match(line)
+        if pm:
+            if pm.group(1) is None:
+                par_desig = encode_paragrafo(unico=True)
+            else:
+                par_desig = encode_paragrafo(int(pm.group(1)), pm.group(2))
+            inc_desig = 0
+        else:
+            im = _RE_CLAUSE_INC_HEAD.match(line)
+            if im:
+                enc = encode_inciso(im.group(1).upper(), im.group(2))
+                if enc is not None:
+                    inc_desig = enc
+        pos += len(line)
+    return par_desig, inc_desig
+
+
 def _has_linked_fine_range(
     quote: str,
     art_desig: int,
+    clause_paragrafo: int,
+    clause_inciso: int,
     faixas_multa: list[ParsedFineRange],
     artigo_ocorrencias: list[ParsedArtigoOccurrence],
 ) -> bool:
     if not faixas_multa:
         return False
-    range_articles = {fr.artigo for fr in faixas_multa if fr.artigo}
-    if art_desig and art_desig in range_articles:
-        return True
+
+    ref_pars: set[int] = set()
+    for pm in _RE_REF_PAR_DELEG.finditer(quote):
+        if pm.group(1) is None:
+            ref_pars.add(encode_paragrafo(unico=True))
+        else:
+            ref_pars.add(encode_paragrafo(int(pm.group(1)), pm.group(2)))
+    ref_incs: set[int] = set()
+    for im in _RE_REF_INC_DELEG.finditer(quote):
+        enc = encode_inciso(im.group(1).upper(), im.group(2))
+        if enc is not None:
+            ref_incs.add(enc)
+
+    # 1. Ranges inside the same article: caput ranges apply broadly;
+    #    paragraph- or inciso-scoped ranges apply only to the same subdivision or explicit ref.
+    if art_desig:
+        for fr in faixas_multa:
+            if fr.artigo != art_desig:
+                continue
+            if fr.paragrafo == 0 and fr.inciso == 0:
+                return True
+            if fr.inciso != 0:
+                if (clause_inciso == fr.inciso and clause_paragrafo == fr.paragrafo) or fr.inciso in ref_incs:
+                    return True
+            elif fr.paragrafo != 0:
+                if clause_paragrafo == fr.paragrafo or fr.paragrafo in ref_pars:
+                    return True
+
+    # 2. Explicit reference to another article that defines an applicable fine range
+    ref_articles: set[int] = set()
     for m in _RE_REF_ARTIGO_DELEG.finditer(quote):
         ref_desig = encode_artigo(int(m.group(1)), m.group(2))
-        if ref_desig in range_articles:
-            return True
+        if ref_desig and ref_desig != art_desig:
+            ref_articles.add(ref_desig)
     if _RE_ARTIGO_ANTERIOR_DELEG.search(quote) and art_desig:
         prev_desig = 0
         for occ in artigo_ocorrencias:
             if occ.desig == art_desig:
                 break
             prev_desig = occ.desig
-        if prev_desig and prev_desig in range_articles:
-            return True
+        if prev_desig:
+            ref_articles.add(prev_desig)
+
+    if ref_articles:
+        for fr in faixas_multa:
+            if fr.artigo not in ref_articles:
+                continue
+            if fr.inciso == 0 or fr.inciso in ref_incs:
+                return True
     return False
 
 
@@ -2276,13 +2367,16 @@ def _extract_delegacoes_decreto(
         if instrumento != "decreto" or possui_limite:
             continue
         art_desig = 0
+        art_start = floor_start
         for occ in artigo_ocorrencias:
             if occ.span and occ.span.inicio <= c_start:
                 art_desig = occ.desig
+                art_start = occ.span.inicio
             else:
                 break
+        clause_paragrafo, clause_inciso = _clause_subdivision(articles_text, art_start, c_start)
         if materia == "fixacaoMultaSemFaixa" and _has_linked_fine_range(
-            quote, art_desig, faixas_multa, artigo_ocorrencias
+            quote, art_desig, clause_paragrafo, clause_inciso, faixas_multa, artigo_ocorrencias
         ):
             continue
         seen_spans.append((c_start, c_end))
@@ -2290,7 +2384,7 @@ def _extract_delegacoes_decreto(
             ParsedDelegacaoDecreto(
                 materia=materia,
                 artigo=art_desig,
-                paragrafo=0,
+                paragrafo=clause_paragrafo,
                 snippet=_snippet(articles_text, c_start, c_end),
                 span=_make_span(full_text, line_starts, c_start, c_end),
             )

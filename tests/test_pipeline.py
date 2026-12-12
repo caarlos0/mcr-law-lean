@@ -15987,6 +15987,14 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
                 "Art. 5º O valor da multa será fixado por Decreto de 100 a 500 reais.",
                 ("fixacaoMultaSemFaixa", "decreto", True),
             ),
+            (
+                "Art. 1º O valor da multa será fixado por Decreto entre 0,5% e 2,5% do valor da operação.",
+                ("fixacaoMultaSemFaixa", "decreto", True),
+            ),
+            (
+                "Art. 1º O valor da multa será fixado por Decreto de R$ 1.000,50 a R$ 5.000,00.",
+                ("fixacaoMultaSemFaixa", "decreto", True),
+            ),
         ]
         for clause, expected in guarded_cases:
             with self.subTest(guarded_clause=clause):
@@ -16046,6 +16054,18 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
                 "Art. 1º A obstrução de via pública sujeita o infrator à multa de 10 a 100 UFM.\n"
                 "Art. 2º O Poder Executivo poderá fixar por Decreto o valor da multa por fraude.\n",
             ),
+            # Mixed-inciso positive case: fine range in inciso I must NOT suppress unbounded delegation in inciso II
+            (
+                _make_meta(9309, "LO", "9309", "2023-11-01", data_publicacao="2023-11-02"),
+                "Art. 1º São infrações administrativas:\n"
+                "I - obstruir via pública, com multa de 10 a 100 UFM;\n"
+                "II - fraudar licença, cujo valor da multa será fixado por Decreto.\n",
+            ),
+            # Guardrail: fractional percentage range bounds must NOT emit a violation
+            (
+                _make_meta(9311, "LO", "9311", "2023-11-01", data_publicacao="2023-11-02"),
+                "Art. 1º O valor da multa será fixado por Decreto entre 0,5% e 2,5% do valor da operação.\n",
+            ),
             # Guardrail: IPTU update tied to official INPC index
             (
                 _make_meta(9305, "LO", "9305", "2023-11-01", data_publicacao="2023-11-02"),
@@ -16054,10 +16074,10 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
         ]
         achados, _ = _run_fixture(entries)
         delegs = [a for a in achados if a.categoria == "delegacao_decreto_reserva_legal"]
-        self.assertEqual(len(delegs), 4, f"Expected 4 delegation findings, got {delegs}")
+        self.assertEqual(len(delegs), 5, f"Expected 5 delegation findings, got {delegs}")
         self.assertEqual(
             {a.norma_origem for a in delegs},
-            {"LO 9301/2023", "LC 9302/2019", "LO 9303/2020", "LO 9308/2023"},
+            {"LO 9301/2023", "LC 9302/2019", "LO 9303/2020", "LO 9308/2023", "LO 9309/2023"},
         )
         self.assertEqual(
             {a.payload["materia"] for a in delegs},
@@ -16126,6 +16146,13 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
                     [(
                         "Art. 2º A fixação do valor da multa será definida pelo Poder Executivo através de Decreto.",
                         "Art. 2º A fixação do valor da multa será definida por Decreto entre o mínimo de 10 e máximo de 100 UFM.",
+                    )],
+                ),
+                (
+                    "fractional_percent_range",
+                    [(
+                        "Art. 2º A fixação do valor da multa será definida pelo Poder Executivo através de Decreto.",
+                        "Art. 2º O valor da multa será fixado por Decreto entre 0,5% e 2,5% do valor da operação.",
                     )],
                 ),
                 (
