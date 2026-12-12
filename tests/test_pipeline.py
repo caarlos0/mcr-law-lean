@@ -5124,20 +5124,47 @@ const plain = v => JSON.parse(JSON.stringify(v));
             self.assertNotIn("border-top:", home_stats_css.group(1))
             self.assertNotIn("border-bottom:", home_stats_css.group(1))
             self.assertNotIn("#home-stats .stat + .stat", css)
-            stat_css = re.search(r"\.stat\s*\{([^}]*)\}", css)
-            self.assertIsNotNone(stat_css)
-            self.assertIn("background: var(--surface);", stat_css.group(1))
-            self.assertIn("border: 1px solid var(--border);", stat_css.group(1))
-            self.assertIn("border-radius: var(--radius-panel);", stat_css.group(1))
+            def _iter_css_rules(sheet: str) -> list[tuple[str, str]]:
+                cleaned = re.sub(r"/\*.*?\*/", "", sheet, flags=re.S)
+                rules: list[tuple[str, str]] = []
+                idx = 0
+                n = len(cleaned)
+                while idx < n:
+                    brace = cleaned.find("{", idx)
+                    if brace == -1:
+                        break
+                    prelude = cleaned[idx:brace].strip()
+                    depth = 1
+                    pos = brace + 1
+                    while pos < n and depth > 0:
+                        if cleaned[pos] == "{":
+                            depth += 1
+                        elif cleaned[pos] == "}":
+                            depth -= 1
+                        pos += 1
+                    body = cleaned[brace + 1 : pos - 1]
+                    idx = pos
+                    if prelude.startswith("@media") or prelude.startswith("@supports"):
+                        rules.extend(_iter_css_rules(body))
+                    elif not prelude.startswith("@"):
+                        rules.append((prelude, body))
+                return rules
+
+            css_rules = _iter_css_rules(css)
+
+            def _selector_decls(target: str) -> str:
+                return "\n".join(
+                    body
+                    for sel_list, body in css_rules
+                    if target in [s.strip() for s in sel_list.split(",")]
+                )
+
+            for surface_sel in (".stat", "#home-legislature-panel", ".home-editorial", ".home-method-item"):
+                surface_body = _selector_decls(surface_sel)
+                self.assertIn("background: var(--surface);", surface_body, surface_sel)
+                self.assertIn("border: 1px solid var(--border);", surface_body, surface_sel)
+                self.assertIn("border-radius: var(--radius-panel);", surface_body, surface_sel)
             self.assertIsNone(re.search(r"#home-stats\s+\.stat\s*\{", css))
-            home_surfaces_css = re.search(
-                r"#home-legislature-panel,\s*\.home-editorial,\s*\.home-method-item\s*\{([^}]*)\}",
-                css,
-            )
-            self.assertIsNotNone(home_surfaces_css)
-            self.assertIn("background: var(--surface);", home_surfaces_css.group(1))
-            self.assertIn("border: 1px solid var(--border);", home_surfaces_css.group(1))
-            self.assertIn("border-radius: var(--radius-panel);", home_surfaces_css.group(1))
             home_leg_head_css = re.search(r"#home-legislature-panel\s+\.panel-head\s*\{([^}]*)\}", css)
             self.assertIsNotNone(home_leg_head_css)
             self.assertIn("border-bottom: none;", home_leg_head_css.group(1))
@@ -5196,32 +5223,6 @@ const plain = v => JSON.parse(JSON.stringify(v));
                 r"\.home-editorial,\s*\.home-method\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);",
             )
 
-            def _iter_css_rules(sheet: str) -> list[tuple[str, str]]:
-                cleaned = re.sub(r"/\*.*?\*/", "", sheet, flags=re.S)
-                rules: list[tuple[str, str]] = []
-                idx = 0
-                n = len(cleaned)
-                while idx < n:
-                    brace = cleaned.find("{", idx)
-                    if brace == -1:
-                        break
-                    prelude = cleaned[idx:brace].strip()
-                    depth = 1
-                    pos = brace + 1
-                    while pos < n and depth > 0:
-                        if cleaned[pos] == "{":
-                            depth += 1
-                        elif cleaned[pos] == "}":
-                            depth -= 1
-                        pos += 1
-                    body = cleaned[brace + 1 : pos - 1]
-                    idx = pos
-                    if prelude.startswith("@media") or prelude.startswith("@supports"):
-                        rules.extend(_iter_css_rules(body))
-                    elif not prelude.startswith("@"):
-                        rules.append((prelude, body))
-                return rules
-
             home_selector_re = re.compile(
                 r"(?:#view-home\b|[.#]home-[a-zA-Z0-9_-]*|[.#]glossary[a-zA-Z0-9_-]*|"
                 r"\.(?:content|stats|panel-head|panel-body|evidence-note|legislature-[a-zA-Z0-9_-]*)\b)"
@@ -5231,7 +5232,7 @@ const plain = v => JSON.parse(JSON.stringify(v));
             )
             ch_ex_re = re.compile(r"(?:^|[^a-zA-Z_-])\d+(?:\.\d+)?(?:ch|ex)\b", re.I)
 
-            for selector_list, body in _iter_css_rules(css):
+            for selector_list, body in css_rules:
                 selectors = [s.strip() for s in selector_list.split(",") if s.strip()]
                 matched = [
                     s for s in selectors if home_selector_re.search(s) and not excluded_selector_re.search(s)
