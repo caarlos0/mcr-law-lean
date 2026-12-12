@@ -69,8 +69,9 @@ class CorpusContext:
     alterado_artigo: set[tuple[str, int]] = field(default_factory=set)
 
     def is_unique_key(self, meta: NormaMeta) -> bool:
-        key = (meta.tipo_sigla.upper(), meta.numero.lstrip("0") or "0", meta.ano)
-        return len(self.by_key_all.get(key, ())) == 1
+        from scripts.analyze import _norm_key
+
+        return len(self.by_key_all.get(_norm_key(meta.tipo_sigla, meta.numero, meta.ano), ())) == 1
 
     def catalog_meta_verifiable(self, meta: NormaMeta) -> bool:
         from scripts.analyze import _catalog_meta_verifiable

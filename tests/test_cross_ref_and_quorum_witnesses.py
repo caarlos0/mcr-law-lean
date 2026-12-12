@@ -631,6 +631,34 @@ for (const [hostname, pathname, expectedTarget] of [
             with self.assertRaises(ValueError):
                 resolve_quorum_config_evidence(cfg_path, asdict(cfg_ev))
 
+    def test_dotted_catalog_number_uniqueness(self) -> None:
+        # Single dotted catalog number must be treated as unique (kernel-verifiable).
+        lo_target = _make_meta(1234, "LO", "1.234", "2024-05-10")
+        lo_src = _make_meta(1235, "LO", "900", "2020-06-15")
+        ach_single, _ = _run_fixture(
+            [
+                (lo_src, "Art. 1º Aplica-se o art. 1º da Lei nº 1.234/2024.\n"),
+                (lo_target, "Art. 1º Norma posterior.\n"),
+            ]
+        )
+        rem_single = [a for a in ach_single if a.categoria == "remissao_futura"]
+        self.assertEqual(len(rem_single), 1)
+        self.assertEqual(rem_single[0].extracao, "verificada_no_kernel")
+
+        # Two catalog entries spelled "1.234" and "1234" normalize to the same key -> ambiguous.
+        lo_target_plain = _make_meta(1236, "LO", "1234", "2024-05-12")
+        ach_dup, _ = _run_fixture(
+            [
+                (lo_src, "Art. 1º Aplica-se o art. 1º da Lei nº 1.234/2024.\n"),
+                (lo_target, "Art. 1º Norma posterior A.\n"),
+                (lo_target_plain, "Art. 1º Norma posterior B.\n"),
+            ]
+        )
+        rem_dup = [a for a in ach_dup if a.categoria == "remissao_futura"]
+        self.assertEqual(len(rem_dup), 1)
+        self.assertEqual(rem_dup[0].extracao, "nao_verificada")
+        self.assertEqual(rem_dup[0].extracao_motivo, "chave_catalogo_ambigua")
+
     def test_fail_closed_cross_ref_and_quorum_guards(self) -> None:
         # 1. Duplicate catalog key (LC, 10, 2010) must fail closed on promotion
         lc10_a = _make_meta(10, "LC", "10", "2010-05-10")
