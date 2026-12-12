@@ -6,7 +6,7 @@
      aria-labelledby="pipeline-desktop-title pipeline-desktop-desc"
      data-figure="pipeline-infographic">
   <title id="pipeline-desktop-title">Pipeline em seis etapas do SAPL ao painel público</title>
-  <desc id="pipeline-desktop-desc">Fluxo em seis etapas: 01 SAPL (PDFs e metadados da Câmara Municipal), 02 Extração de texto (texto do PDF ou OCR quando necessário), 03 Parser estrutural (artigos, referências e datas), 04 Regras e evidências (checagens objetivas com trechos e hashes), 05 Kernel do Lean 4 (provas em todas as categorias) e 06 Painel público (achados, fontes e status da prova). Uma linha tracejada leva metadados do SAPL direto às regras. O kernel do Lean 4 (decide +kernel) checa proposições em todas as categorias para cada achado publicado, decodificando o trecho citado quando aplicável e checando a regra sobre valores extraídos pelo analisador nos demais casos, sem certificar a fidelidade do PDF, do OCR ou dos metadados do SAPL.</desc>
+  <desc id="pipeline-desktop-desc">Fluxo em seis etapas: 01 SAPL (PDFs e metadados da Câmara Municipal), 02 Extração de texto (texto do PDF ou OCR quando necessário), 03 Parser estrutural (artigos, referências e datas), 04 Regras e evidências (checagens objetivas com trechos e hashes), 05 Kernel do Lean 4 (provas em todas as categorias) e 06 Painel público (achados, fontes e status da prova). Uma linha tracejada leva metadados do SAPL direto às regras. Nas execuções verificadas, o kernel do Lean 4 (decide +kernel) checa proposições em todas as categorias, decodificando o trecho citado quando aplicável e checando a regra sobre valores extraídos pelo analisador nos demais casos, sem certificar a fidelidade do PDF, do OCR ou dos metadados do SAPL.</desc>
   <style>
     .pl-bg {
       fill: #FCF9F3;

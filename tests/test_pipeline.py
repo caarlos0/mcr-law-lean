@@ -3230,7 +3230,7 @@ III - terceiro.
             pipeline_html = pipeline_match.group(1)
             self.assertIn("Como o pipeline funciona", pipeline_html)
             self.assertIn(
-                "A linha tracejada mostra o caminho de metadados sem extração de PDF. O kernel do Lean 4 (<code>decide +kernel</code>) checa proposições em todas as categorias para cada achado publicado: decodifica o trecho citado quando aplicável e checa a regra sobre valores extraídos pelo analisador nos demais casos.",
+                "A linha tracejada mostra o caminho de metadados sem extração de PDF. Nas execuções verificadas, o kernel do Lean 4 (<code>decide +kernel</code>) checa proposições em todas as categorias: decodifica o trecho citado quando aplicável e checa a regra sobre valores extraídos pelo analisador nos demais casos.",
                 pipeline_html,
             )
             self.assertNotIn("sem lean", pipeline_html.lower())
@@ -3313,7 +3313,7 @@ III - terceiro.
                 desc_el = root_el.find("svg:desc", svg_ns)
                 self.assertIsNotNone(desc_el)
                 self.assertIn(
-                    "O kernel do Lean 4 (decide +kernel) checa proposições em todas as categorias para cada achado publicado, decodificando o trecho citado quando aplicável e checando a regra sobre valores extraídos pelo analisador nos demais casos, sem certificar a fidelidade do PDF, do OCR ou dos metadados do SAPL.",
+                    "Nas execuções verificadas, o kernel do Lean 4 (decide +kernel) checa proposições em todas as categorias, decodificando o trecho citado quando aplicável e checando a regra sobre valores extraídos pelo analisador nos demais casos, sem certificar a fidelidade do PDF, do OCR ou dos metadados do SAPL.",
                     desc_el.text or "",
                 )
                 self.assertNotIn("sem lean", (desc_el.text or "").lower())
@@ -5354,7 +5354,7 @@ const plain = v => JSON.parse(JSON.stringify(v));
         self.assertTrue((title_el.text or "").strip())
         self.assertTrue((desc_el.text or "").strip())
         self.assertIn(
-            "O kernel do Lean 4 (decide +kernel) checa proposições em todas as categorias para cada achado publicado, decodificando o trecho citado quando aplicável e checando a regra sobre valores extraídos pelo analisador nos demais casos, sem certificar a fidelidade do PDF, do OCR ou dos metadados do SAPL.",
+            "Nas execuções verificadas, o kernel do Lean 4 (decide +kernel) checa proposições em todas as categorias, decodificando o trecho citado quando aplicável e checando a regra sobre valores extraídos pelo analisador nos demais casos, sem certificar a fidelidade do PDF, do OCR ou dos metadados do SAPL.",
             desc_el.text or "",
         )
         self.assertNotIn("sem lean", (desc_el.text or "").lower())
@@ -5424,7 +5424,7 @@ const plain = v => JSON.parse(JSON.stringify(v));
             embedded_desc = embedded_svg.find("svg:desc", svg_ns)
             self.assertIsNotNone(embedded_desc)
             self.assertIn(
-                "O kernel do Lean 4 (decide +kernel) checa proposições em todas as categorias para cada achado publicado, decodificando o trecho citado quando aplicável e checando a regra sobre valores extraídos pelo analisador nos demais casos, sem certificar a fidelidade do PDF, do OCR ou dos metadados do SAPL.",
+                "Nas execuções verificadas, o kernel do Lean 4 (decide +kernel) checa proposições em todas as categorias, decodificando o trecho citado quando aplicável e checando a regra sobre valores extraídos pelo analisador nos demais casos, sem certificar a fidelidade do PDF, do OCR ou dos metadados do SAPL.",
                 embedded_desc.text or "",
             )
             self.assertNotIn("sem lean", (embedded_desc.text or "").lower())
@@ -5445,7 +5445,7 @@ const plain = v => JSON.parse(JSON.stringify(v));
         self.assertIsNotNone(img_match)
         self.assertGreaterEqual(len(img_match.group(1).strip()), 30)
         self.assertIn(
-            "Lean 4 kernel checks across all categories for every published finding",
+            "Lean 4 kernel checks across all categories on verified runs",
             img_match.group(1),
         )
         self.assertNotIn("no-lean", img_match.group(1).lower())
