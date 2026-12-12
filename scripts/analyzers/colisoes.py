@@ -102,26 +102,44 @@ def analyze_repeals_and_collisions(ctx: CorpusContext, achados: list[Achado]) ->
         by_repealer: dict[str, tuple[int, NormaMeta, str, TextSpan | None, bool]] = {}
         for ev_date, ev_meta, ev_snip, ev_span, ev_proven in events:
             if ev_date > 0 and ev_meta.urn not in by_repealer:
-                by_repealer[ev_meta.urn] = (ev_date, ev_meta, ev_snip, ev_span, ev_proven)
+                by_repealer[ev_meta.urn] = (
+                    ev_date,
+                    ev_meta,
+                    ev_snip,
+                    ev_span,
+                    ev_proven,
+                )
         ordered = sorted(by_repealer.values(), key=lambda x: (x[0], x[1].urn))
         if len(ordered) >= 2:
             first_date, first_meta, _, first_span, first_proven = ordered[0]
             target_meta = next((m for m in catalog if m.urn == target_urn), None)
             if target_meta is None:
                 continue
-            label_alvo = f"{target_meta.tipo_sigla} {target_meta.numero}/{target_meta.ano}"
-            label_first = f"{first_meta.tipo_sigla} {first_meta.numero}/{first_meta.ano}"
+            label_alvo = (
+                f"{target_meta.tipo_sigla} {target_meta.numero}/{target_meta.ano}"
+            )
+            label_first = (
+                f"{first_meta.tipo_sigla} {first_meta.numero}/{first_meta.ano}"
+            )
             for sec_date, sec_meta, sec_snip, sec_span, sec_proven in ordered[1:]:
                 if first_date < sec_date:
-                    label_sec = f"{sec_meta.tipo_sigla} {sec_meta.numero}/{sec_meta.ano}"
+                    label_sec = (
+                        f"{sec_meta.tipo_sigla} {sec_meta.numero}/{sec_meta.ano}"
+                    )
                     evidencias = [
                         *catalog_record_evidence(target_meta, "cat_alvo"),
                         text_span_evidence(
-                            first_meta, parsed_by_urn[first_meta.urn], first_span, "primeira_revogacao"
+                            first_meta,
+                            parsed_by_urn[first_meta.urn],
+                            first_span,
+                            "primeira_revogacao",
                         ),
                         *catalog_record_evidence(first_meta, "cat_rev1"),
                         text_span_evidence(
-                            sec_meta, parsed_by_urn[sec_meta.urn], sec_span, "segunda_revogacao"
+                            sec_meta,
+                            parsed_by_urn[sec_meta.urn],
+                            sec_span,
+                            "segunda_revogacao",
                         ),
                         *catalog_record_evidence(sec_meta, "cat_rev2"),
                     ]
@@ -207,7 +225,9 @@ def analyze_repeals_and_collisions(ctx: CorpusContext, achados: list[Achado]) ->
         for rev in p_rev.revogacoes:
             if rev.artigo != 0:
                 continue
-            t_rev = by_key.get(_norm_key(rev.target_tipo, rev.target_numero, rev.target_ano))
+            t_rev = by_key.get(
+                _norm_key(rev.target_tipo, rev.target_numero, rev.target_ano)
+            )
             if t_rev and t_rev.urn != m_rev.urn:
                 targets_rev.add(t_rev.urn)
         if targets_rev:
@@ -229,18 +249,37 @@ def analyze_repeals_and_collisions(ctx: CorpusContext, achados: list[Achado]) ->
         vig_src = eff_res[2] if eff_res is not None else ""
         d_fallback = d_vig if d_vig > 0 else _iso_to_int(m_act.data)
         self_key = _norm_key(m_act.tipo_sigla, m_act.numero, m_act.ano)
-        intra_by_dev: dict[tuple[str, str], dict[str, tuple[object, int, str, str, str]]] = {}
+        intra_by_dev: dict[
+            tuple[str, str], dict[str, tuple[object, int, str, str, str]]
+        ] = {}
         for acao in p_act.acoes_dispositivo:
-            if _norm_key(acao.target_tipo, acao.target_numero, acao.target_ano) == self_key:
+            if (
+                _norm_key(acao.target_tipo, acao.target_numero, acao.target_ano)
+                == self_key
+            ):
                 continue
-            target_key_str, alvo_id, alvo_urn, alvo_label, alvo_url = _resolve_target_ref(
-                by_key, acao.target_tipo, acao.target_numero, acao.target_ano
+            target_key_str, alvo_id, alvo_urn, alvo_label, alvo_url = (
+                _resolve_target_ref(
+                    by_key, acao.target_tipo, acao.target_numero, acao.target_ano
+                )
             )
             if alvo_id <= 0 or alvo_urn == m_act.urn:
                 continue
             if d_vig > 0:
-                same_day_buckets.setdefault((d_vig, target_key_str, acao.dispositivo), []).append(
-                    (m_act, p_act, acao, alvo_id, alvo_urn, alvo_label, alvo_url, vig_iso, vig_src)
+                same_day_buckets.setdefault(
+                    (d_vig, target_key_str, acao.dispositivo), []
+                ).append(
+                    (
+                        m_act,
+                        p_act,
+                        acao,
+                        alvo_id,
+                        alvo_urn,
+                        alvo_label,
+                        alvo_url,
+                        vig_iso,
+                        vig_src,
+                    )
                 )
             intra_by_dev.setdefault((target_key_str, acao.dispositivo), {}).setdefault(
                 acao.op, (acao, alvo_id, alvo_urn, alvo_label, alvo_url)
@@ -322,19 +361,31 @@ def analyze_repeals_and_collisions(ctx: CorpusContext, achados: list[Achado]) ->
         ],
     ] = {}
     for (d_vig, target_key_str, disp), entries in sorted(same_day_buckets.items()):
-        by_norm: dict[str, tuple[NormaMeta, ParsedNorma, object, int, str, str, str, str, str]] = {}
+        by_norm: dict[
+            str, tuple[NormaMeta, ParsedNorma, object, int, str, str, str, str, str]
+        ] = {}
         for entry in entries:
             m_e, _, a_e, _, _, _, _, _, _ = entry
             prev = by_norm.get(m_e.urn)
             if prev is None or (prev[2].op != "altera" and a_e.op == "altera"):
                 by_norm[m_e.urn] = entry
-        ordered_entries = sorted(by_norm.values(), key=lambda e: (e[0].source_id, e[0].urn))
+        ordered_entries = sorted(
+            by_norm.values(), key=lambda e: (e[0].source_id, e[0].urn)
+        )
         if len(ordered_entries) < 2:
             continue
         for i in range(len(ordered_entries)):
-            m_a, p_a, a_a, alvo_id, alvo_urn, alvo_label, alvo_url, vig_iso_a, vig_src_a = (
-                ordered_entries[i]
-            )
+            (
+                m_a,
+                p_a,
+                a_a,
+                alvo_id,
+                alvo_urn,
+                alvo_label,
+                alvo_url,
+                vig_iso_a,
+                vig_src_a,
+            ) = ordered_entries[i]
             for j in range(i + 1, len(ordered_entries)):
                 m_b, p_b, a_b, _, _, _, _, _, vig_src_b = ordered_entries[j]
                 if m_a.source_id == m_b.source_id:
@@ -345,7 +396,9 @@ def analyze_repeals_and_collisions(ctx: CorpusContext, achados: list[Achado]) ->
                     continue
                 if m_a.urn in whole_repeals_by_norm.get(m_b.urn, ()):
                     continue
-                pair_collisions.setdefault((m_a.urn, m_b.urn, target_key_str), []).append(
+                pair_collisions.setdefault(
+                    (m_a.urn, m_b.urn, target_key_str), []
+                ).append(
                     (
                         disp,
                         d_vig,
@@ -393,13 +446,21 @@ def analyze_repeals_and_collisions(ctx: CorpusContext, achados: list[Achado]) ->
             text_span_evidence(m_b, p_b, a_b.span, "acao_norma_b"),
         ]
         if p_a.vigencia_span is not None:
-            evidencias.append(text_span_evidence(m_a, p_a, p_a.vigencia_span, "clausula_vigencia_a"))
+            evidencias.append(
+                text_span_evidence(m_a, p_a, p_a.vigencia_span, "clausula_vigencia_a")
+            )
         if vig_src_a == "data_publicacao":
-            evidencias.append(catalog_field_evidence(m_a, "data_publicacao", "data_publicacao_a"))
+            evidencias.append(
+                catalog_field_evidence(m_a, "data_publicacao", "data_publicacao_a")
+            )
         if p_b.vigencia_span is not None:
-            evidencias.append(text_span_evidence(m_b, p_b, p_b.vigencia_span, "clausula_vigencia_b"))
+            evidencias.append(
+                text_span_evidence(m_b, p_b, p_b.vigencia_span, "clausula_vigencia_b")
+            )
         if vig_src_b == "data_publicacao":
-            evidencias.append(catalog_field_evidence(m_b, "data_publicacao", "data_publicacao_b"))
+            evidencias.append(
+                catalog_field_evidence(m_b, "data_publicacao", "data_publicacao_b")
+            )
         achados.append(
             Achado(
                 prefixo="col_sim",

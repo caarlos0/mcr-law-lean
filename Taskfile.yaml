@@ -4,12 +4,38 @@ vars:
   TIPOS: "1,2,3,11"
   CF_PROJECT: "mcr-law-lean"
   PORT: "8000"
+  PRETTIER_VERSION: "3.10.2"
 
 tasks:
   default:
     desc: List available tasks
     cmds:
       - task --list
+
+  check-node-version:
+    internal: true
+    cmds:
+      - >-
+        node -e 'const want = require("fs").readFileSync(".node-version", "utf8").trim().split(".")[0];
+        const got = process.versions.node.split(".")[0];
+        if (got !== want) { console.error(`Expected Node ${want}.x (from .node-version), got ${process.versions.node}`); process.exit(1); }'
+
+  lint:
+    desc: Run Python and frontend lint, syntax, and format checks
+    cmds:
+      - uv run --locked ruff check .
+      - uv run --locked ruff format --check .
+      - task: check-node-version
+      - node --check scripts/site/app.js
+      - npx --yes prettier@{{.PRETTIER_VERSION}} --check scripts/site/index.html scripts/site/styles.css scripts/site/app.js
+
+  fmt:
+    desc: Auto-fix and format Python and frontend source files
+    cmds:
+      - uv run --locked ruff check --fix .
+      - uv run --locked ruff format .
+      - task: check-node-version
+      - npx --yes prettier@{{.PRETTIER_VERSION}} --write scripts/site/index.html scripts/site/styles.css scripts/site/app.js
 
   test:
     desc: Run Python unit tests
@@ -67,8 +93,9 @@ tasks:
       - npx wrangler pages deploy docs --project-name={{.CF_PROJECT}}
 
   check:
-    desc: Run tests, Lean kernel fixtures, re-analyze cached corpus, and verify Lean proofs
+    desc: Run lint, tests, Lean kernel fixtures, re-analyze cached corpus, and verify Lean proofs
     cmds:
+      - task: lint
       - task: test
       - task: test-lean-fixtures
       - task: analyze

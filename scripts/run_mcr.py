@@ -9,16 +9,16 @@ Usage:
 from __future__ import annotations
 
 import argparse
-from collections.abc import Callable, Iterator
-from concurrent.futures import ThreadPoolExecutor, as_completed
-from contextlib import contextmanager
 import hashlib
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import threading
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import contextmanager
+from pathlib import Path
 
 try:
     import fcntl
@@ -112,7 +112,10 @@ def _process_one(
         should_try_reocr = (
             ocr
             and pdf_path.exists()
-            and (retry_pending or (reocr_bad and (force_reocr or looks_like_bad_ocr(cached_text))))
+            and (
+                retry_pending
+                or (reocr_bad and (force_reocr or looks_like_bad_ocr(cached_text)))
+            )
         )
         if not should_try_reocr:
             if dry_run:
@@ -121,7 +124,9 @@ def _process_one(
                         "source_id": meta.source_id,
                         "urn": meta.urn,
                         "action": "skip",
-                        "reason": "no_cached_pdf" if (reocr_bad and ocr and not pdf_path.exists()) else "not_flagged",
+                        "reason": "no_cached_pdf"
+                        if (reocr_bad and ocr and not pdf_path.exists())
+                        else "not_flagged",
                     }
                 )
             return meta.urn, cached_text, "cached"
@@ -155,11 +160,13 @@ def _process_one(
             )
             return meta.urn, cached_text, "ocr_error"
 
-        accepted, reason, existing_metrics, candidate_metrics = should_replace_cached_text(
-            cached_text,
-            result.text,
-            result.provenance,
-            verified_legal_values=verified_legal_values,
+        accepted, reason, existing_metrics, candidate_metrics = (
+            should_replace_cached_text(
+                cached_text,
+                result.text,
+                result.provenance,
+                verified_legal_values=verified_legal_values,
+            )
         )
         _record_report(
             {
@@ -174,7 +181,11 @@ def _process_one(
             }
         )
         if dry_run:
-            return meta.urn, cached_text, "dry_run_accept" if accepted else "dry_run_reject"
+            return (
+                meta.urn,
+                cached_text,
+                "dry_run_accept" if accepted else "dry_run_reject",
+            )
         if accepted and result.text:
             write_text_atomic(txt_path, result.text)
             write_provenance(txt_path, result.provenance)
@@ -292,7 +303,11 @@ def extract_corpus_texts(
         for meta in catalog:
             is_targeted = not target_source_ids or meta.source_id in target_source_ids
             meta_reocr = reocr_bad and is_targeted
-            meta_force_reocr = bool(target_source_ids) and meta.source_id in target_source_ids and reocr_bad
+            meta_force_reocr = (
+                bool(target_source_ids)
+                and meta.source_id in target_source_ids
+                and reocr_bad
+            )
             fut = pool.submit(
                 _process_one,
                 meta,
@@ -310,7 +325,9 @@ def extract_corpus_texts(
                 ocr_grayscale=ocr_grayscale,
                 allow_eng_fallback=allow_eng_fallback,
                 verified_legal_values=verified_legal_values,
-                report_out=report_out if (report_out is not None and (dry_run or use_ocr or meta_reocr)) else None,
+                report_out=report_out
+                if (report_out is not None and (dry_run or use_ocr or meta_reocr))
+                else None,
                 report_lock=report_lock,
             )
             future_to_meta[fut] = meta
@@ -345,9 +362,15 @@ def _run_lake_build(repo_root: Path) -> int:
     if not env.get("LEAN_NUM_THREADS"):
         env["LEAN_NUM_THREADS"] = str(max(1, (os.cpu_count() or 1) // 2))
     try:
-        res = subprocess.run(["lake", "--fail-fast", "build"], cwd=repo_root, env=env, check=False)
+        res = subprocess.run(
+            ["lake", "--fail-fast", "build"], cwd=repo_root, env=env, check=False
+        )
     except FileNotFoundError:
-        print("      Error: `lake` executable not found in PATH.", file=sys.stderr, flush=True)
+        print(
+            "      Error: `lake` executable not found in PATH.",
+            file=sys.stderr,
+            flush=True,
+        )
         return 127
     return res.returncode
 
@@ -415,7 +438,9 @@ def emit_and_verify_outputs(
 ) -> int:
     """Write unverified outputs, generate Lean + site, and optionally verify and promote."""
     gen_lean = generate_lean_fn or (
-        lambda achados_path, root, mod: generate_lean(achados_path, root, module_name=mod)
+        lambda achados_path, root, mod: generate_lean(
+            achados_path, root, module_name=mod
+        )
     )
     gen_site = generate_site_fn or generate_site
     build_lean = lean_builder or _run_lake_build
@@ -433,13 +458,23 @@ def emit_and_verify_outputs(
             n_theorems = gen_lean(out_dir / "achados.json", repo_root, module_name)
         except Exception as exc:
             gen_site(out_dir, docs_index)
-            print(f"      Error generating Lean modules: {exc}", file=sys.stderr, flush=True)
+            print(
+                f"      Error generating Lean modules: {exc}",
+                file=sys.stderr,
+                flush=True,
+            )
             return 1
-        print(f"      Generated {n_theorems} Lean theorem candidates in BrLaw/Achados/", flush=True)
+        print(
+            f"      Generated {n_theorems} Lean theorem candidates in BrLaw/Achados/",
+            flush=True,
+        )
 
         print("[5/5] Generating static dashboard...", flush=True)
         n_rows = gen_site(out_dir, docs_index)
-        print(f"      Generated docs/index.html ({n_rows} findings, evidencia=structurally_checked)", flush=True)
+        print(
+            f"      Generated docs/index.html ({n_rows} findings, evidencia=structurally_checked)",
+            flush=True,
+        )
 
         if n_theorems != len(achados):
             print(
@@ -490,17 +525,36 @@ def emit_and_verify_outputs(
 
 
 def main(argv: list[str] | None = None, *, repo_root: Path | None = None) -> None:
-    parser = argparse.ArgumentParser(description="Fetch, analyze, and generate Lean theorems for MCR laws.")
+    parser = argparse.ArgumentParser(
+        description="Fetch, analyze, and generate Lean theorems for MCR laws."
+    )
     parser.add_argument(
         "--tipos",
         default="2",
         help="Comma-separated SAPL tipo IDs (1=LO, 2=LC, 3=LOM, 11=ELO). Default: 2",
     )
-    parser.add_argument("--limit", type=int, default=None, help="Limit number of norms (for smoke tests).")
-    parser.add_argument("--skip-fetch", action="store_true", help="Reuse cached data/mcr/catalog.json.")
-    parser.add_argument("--skip-download", action="store_true", help="Do not download missing PDFs.")
-    parser.add_argument("--no-ocr", action="store_true", help="Disable tesseract OCR fallback for scanned PDFs.")
-    parser.add_argument("--reocr-bad", action="store_true", help="Re-OCR cached .txt files that fail quality checks.")
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help="Limit number of norms (for smoke tests).",
+    )
+    parser.add_argument(
+        "--skip-fetch", action="store_true", help="Reuse cached data/mcr/catalog.json."
+    )
+    parser.add_argument(
+        "--skip-download", action="store_true", help="Do not download missing PDFs."
+    )
+    parser.add_argument(
+        "--no-ocr",
+        action="store_true",
+        help="Disable tesseract OCR fallback for scanned PDFs.",
+    )
+    parser.add_argument(
+        "--reocr-bad",
+        action="store_true",
+        help="Re-OCR cached .txt files that fail quality checks.",
+    )
     parser.add_argument(
         "--source-id",
         action="append",
@@ -518,9 +572,17 @@ def main(argv: list[str] | None = None, *, repo_root: Path | None = None) -> Non
         default="auto",
         help="OCR engine selection (default: auto = Vision on macOS with Tesseract fallback).",
     )
-    parser.add_argument("--ocr-dpi", type=int, default=220, help="OCR render DPI (default: 220).")
-    parser.add_argument("--ocr-psm", type=int, default=6, help="Tesseract PSM mode (default: 6).")
-    parser.add_argument("--ocr-grayscale", action="store_true", help="Render PDFs in grayscale for Tesseract OCR.")
+    parser.add_argument(
+        "--ocr-dpi", type=int, default=220, help="OCR render DPI (default: 220)."
+    )
+    parser.add_argument(
+        "--ocr-psm", type=int, default=6, help="Tesseract PSM mode (default: 6)."
+    )
+    parser.add_argument(
+        "--ocr-grayscale",
+        action="store_true",
+        help="Render PDFs in grayscale for Tesseract OCR.",
+    )
     parser.add_argument(
         "--allow-eng-fallback",
         action="store_true",
@@ -532,8 +594,18 @@ def main(argv: list[str] | None = None, *, repo_root: Path | None = None) -> Non
         default=None,
         help="Verified source legal value (e.g. 'Cr$ 4.560,00' or '17 de agosto de 1972') authorizing a changed value during re-OCR promotion.",
     )
-    parser.add_argument("--ocr-max-pages", type=int, default=30, help="Max pages per scanned PDF to OCR.")
-    parser.add_argument("--workers", type=int, default=4, help="Parallel worker threads for download/OCR.")
+    parser.add_argument(
+        "--ocr-max-pages",
+        type=int,
+        default=30,
+        help="Max pages per scanned PDF to OCR.",
+    )
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=4,
+        help="Parallel worker threads for download/OCR.",
+    )
     parser.add_argument(
         "--verify-lean",
         action="store_true",
@@ -580,7 +652,10 @@ def main(argv: list[str] | None = None, *, repo_root: Path | None = None) -> Non
         if (args.dry_run and target_source_ids)
         else catalog
     )
-    print(f"[2/4] Downloading PDFs and extracting text (workers={args.workers}, ocr={use_ocr})...", flush=True)
+    print(
+        f"[2/4] Downloading PDFs and extracting text (workers={args.workers}, ocr={use_ocr})...",
+        flush=True,
+    )
     report_entries: list[dict[str, object]] = []
     parsed_by_urn, usable_text_source_ids, counts = extract_corpus_texts(
         work_catalog,
@@ -609,7 +684,9 @@ def main(argv: list[str] | None = None, *, repo_root: Path | None = None) -> Non
                 {
                     "dry_run": True,
                     "counts": counts,
-                    "entries": sorted(report_entries, key=lambda e: int(e.get("source_id", 0))),
+                    "entries": sorted(
+                        report_entries, key=lambda e: int(e.get("source_id", 0))
+                    ),
                 },
                 ensure_ascii=False,
                 indent=2,
@@ -635,13 +712,17 @@ def main(argv: list[str] | None = None, *, repo_root: Path | None = None) -> Non
             sys.exit(1)
 
     print("[3/4] Analyzing corpus...", flush=True)
-    quorum_config = load_quorum_config(Path(args.quorum_config)) if args.quorum_config else None
+    quorum_config = (
+        load_quorum_config(Path(args.quorum_config)) if args.quorum_config else None
+    )
     quorum_config_source = Path(args.quorum_config).name if args.quorum_config else None
     votacoes_source: str | None = None
     votacoes_bundle: dict | None = None
     quorum_report: dict | None = None
     if quorum_config is not None:
-        votacoes_path = Path(args.votacoes) if args.votacoes else (data_dir / "votacoes.json")
+        votacoes_path = (
+            Path(args.votacoes) if args.votacoes else (data_dir / "votacoes.json")
+        )
         votacoes_source = votacoes_path.name
         if args.fetch_votacoes:
             selected_materias = select_materia_ids_for_quorum(catalog, quorum_config)

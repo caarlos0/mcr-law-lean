@@ -15,7 +15,9 @@ def _validate_delegacao_decreto(
     item: dict, payload: dict, evidencias: list[dict], item_id: str
 ) -> None:
     if len(evidencias) != 1:
-        raise ValueError(f"Verified claim {item_id} expected 1 evidence, got {len(evidencias)}")
+        raise ValueError(
+            f"Verified claim {item_id} expected 1 evidence, got {len(evidencias)}"
+        )
     ev_clausula = _find_unique_ev(evidencias, "clausula_delegacao_decreto", item_id)
     _check_ev_kind(ev_clausula, "texto_extraido", "", item_id)
     clausula_quote = str(ev_clausula["trecho_exato"])
@@ -36,7 +38,12 @@ def _validate_delegacao_decreto(
 
 
 def _render_verified_delegacao_decreto(
-    lines: list[str], item: dict, thm: str, payload: dict, evidencias: list[dict], by_papel: dict[str, dict]
+    lines: list[str],
+    item: dict,
+    thm: str,
+    payload: dict,
+    evidencias: list[dict],
+    by_papel: dict[str, dict],
 ) -> None:
     ev_clausula = _find_unique_ev(evidencias, "clausula_delegacao_decreto", item["id"])
     mat = payload["materia"]

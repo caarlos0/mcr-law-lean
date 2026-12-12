@@ -37,7 +37,9 @@ class _FakeHTTPResponse:
 
 class TestTextAndDateUtils(unittest.TestCase):
     def test_normalize_ascii_and_fold_accents_lower(self) -> None:
-        self.assertEqual(normalize_ascii("Parágrafo Único — Art. 1º"), "paragrafo unico  art. 1o")
+        self.assertEqual(
+            normalize_ascii("Parágrafo Único — Art. 1º"), "paragrafo unico  art. 1o"
+        )
         folded = fold_accents_lower("Parágrafo Único — Art. 1º § 2°")
         self.assertEqual(folded, "paragrafo unico — art. 1º § 2°")
         self.assertEqual(len(folded), len("Parágrafo Único — Art. 1º § 2°"))
@@ -88,7 +90,9 @@ class TestSaplDownloadPdfSafeguards(unittest.TestCase):
                 calls += 1
                 return _FakeHTTPResponse(payload)
 
-            with mock.patch("scripts.sources.sapl.os.replace", wraps=sapl.os.replace) as rep_mock:
+            with mock.patch(
+                "scripts.sources.sapl.os.replace", wraps=sapl.os.replace
+            ) as rep_mock:
                 ok = sapl.download_pdf(
                     "https://example.invalid/law.pdf",
                     dest,
@@ -108,7 +112,9 @@ class TestSaplDownloadPdfSafeguards(unittest.TestCase):
                 dest,
                 delay_seconds=0,
                 max_bytes=1024,
-                urlopen=lambda *_a, **_kw: (_ for _ in ()).throw(AssertionError("unexpected fetch")),
+                urlopen=lambda *_a, **_kw: (_ for _ in ()).throw(
+                    AssertionError("unexpected fetch")
+                ),
             )
             self.assertTrue(ok_cached)
 
@@ -117,7 +123,9 @@ class TestSaplDownloadPdfSafeguards(unittest.TestCase):
             dest = Path(tmp) / "big.pdf"
 
             def fake_big_header(_req: object, timeout: int = 30) -> _FakeHTTPResponse:
-                return _FakeHTTPResponse(b"%PDF-1.4", headers={"Content-Length": "99999"})
+                return _FakeHTTPResponse(
+                    b"%PDF-1.4", headers={"Content-Length": "99999"}
+                )
 
             self.assertFalse(
                 sapl.download_pdf(
@@ -166,7 +174,9 @@ class TestSaplDownloadPdfSafeguards(unittest.TestCase):
             def fake_pdf(_req: object, timeout: int = 30) -> _FakeHTTPResponse:
                 return _FakeHTTPResponse(b"%PDF-1.4\nok")
 
-            with mock.patch("scripts.sources.sapl.os.replace", side_effect=OSError("disk full")):
+            with mock.patch(
+                "scripts.sources.sapl.os.replace", side_effect=OSError("disk full")
+            ):
                 self.assertFalse(
                     sapl.download_pdf(
                         "https://example.invalid/ok.pdf",
@@ -184,7 +194,9 @@ class TestSaplDownloadPdfSafeguards(unittest.TestCase):
             dest = Path(tmp) / "truncated.pdf"
 
             def fake_truncated(_req: object, timeout: int = 30) -> _FakeHTTPResponse:
-                return _FakeHTTPResponse(b"%PDF-1.4\n", headers={"Content-Length": "100"})
+                return _FakeHTTPResponse(
+                    b"%PDF-1.4\n", headers={"Content-Length": "100"}
+                )
 
             ok, err = sapl.download_pdf_capped(
                 "https://example.invalid/truncated.pdf",

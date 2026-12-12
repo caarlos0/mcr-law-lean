@@ -2,39 +2,21 @@
 
 from __future__ import annotations
 
-import csv
-from dataclasses import asdict
-import hashlib
-from html import unescape as html_unescape
-from html.parser import HTMLParser
 import json
-import os
 import re
-import select
 import shutil
-import struct
 import subprocess
-import sys
 import tempfile
-import threading
-import time
-import unicodedata
 import unittest
-import warnings
-import xml.etree.ElementTree as ET
+from dataclasses import asdict
 from pathlib import Path
-from unittest import mock
 
 from scripts.analyze import (
-    EVIDENCIA_VALUES,
     analyze_corpus,
-    canonical_catalog_record,
     catalog_record_evidence,
     decode_brl_value_strict,
     decode_delegation_clause_strict,
-    decode_device_citation_strict,
     decode_fixed_vigencia_clause_strict,
-    decode_repeated_word_pair_strict,
     decode_signature_date_strict,
     decode_sm_multiplier_bps_strict,
     decode_written_date_dia_strict,
@@ -43,85 +25,15 @@ from scripts.analyze import (
     is_sm_indexation_clause_strict,
     resolve_catalog_evidence,
     resolve_quorum_config_evidence,
-    resolve_vote_evidence,
-    verify_coexistencia_paragrafo_unico_strict,
-    verify_duplicado_recorte_strict,
-    verify_paragrafo_unico_numerado_strict,
-    verify_salto_recorte_strict,
     violates_lrf_art21,
-    write_results,
 )
-from scripts.categorize import categorize_law
-from scripts.desig import (
-    decode_alinea,
-    decode_artigo,
-    decode_inciso,
-    decode_paragrafo,
-    encode_alinea,
-    encode_artigo,
-    encode_inciso,
-    encode_paragrafo,
-    is_canonical_roman,
-    roman_to_int,
-)
-from scripts.extract_text import has_ocr_noise, is_placeholder_text, looks_like_bad_ocr
-from scripts.gen_lean import _render_module, generate_lean
+from scripts.gen_lean import _render_module
 from scripts.gen_site import (
-    CATEGORY_META,
-    EVIDENCE_META,
-    SITE_APP_JS_PATH,
-    SITE_DESCRIPTION,
-    SITE_NAME,
-    SITE_SOCIAL_IMAGE_ALT,
-    SITE_SOCIAL_IMAGE_HEIGHT,
-    SITE_SOCIAL_IMAGE_URL,
-    SITE_SOCIAL_IMAGE_WIDTH,
-    SITE_STYLES_PATH,
-    SITE_TITLE,
-    SITE_URL,
-    _compact_evidence,
-    _evidence_snapshot_fingerprint,
-    _extract_theme_bg_colors,
-    _fnv1a32,
-    _index_lean_theorems,
-    generate_catalog_assets,
     generate_site,
 )
-from scripts.text_quality import SCORE_VERSION, score_text_quality
-from scripts.legislaturas import (
-    DATE_OVERRIDES,
-    OFFICIAL_LEGISLATURAS,
-    OFFICIAL_PREFEITOS,
-    PREFEITURA_PREFEITOS_SOURCE_URL,
-    SAPL_LEGISLATURAS_CAPTURED_AT,
-    SAPL_LEGISLATURAS_SOURCE_URL,
-    DateOverride,
-    Legislatura,
-    PrefeitoMandato,
-    assign_legislatura,
-    backfill_legislature_mayors,
-    compute_legislature_aggregates,
-    parse_strict_iso_date,
-    prefeitos_for_interval,
-    resolve_origin_law_ids,
-    validate_legislaturas,
-    validate_prefeitos,
-)
 from scripts.parse_norma import parse_norma_text
-from scripts.run_mcr import emit_and_verify_outputs, extract_corpus_texts
-from scripts.sources.sapl import NormaMeta, save_catalog, save_votacoes_cache
-from scripts.urn import build_urn
 from tests._fixtures import (
-    EXPECTED_CATEGORIES,
-    _HeadParser,
-    _TIPO_INFO,
-    _build_negative_control_cases,
-    _extract_css_block,
-    _load_generated_site,
     _make_meta,
-    _normalize_html_ws,
-    _parse_data_js_payload,
-    _resolve_site_asset_path,
     _run_fixture,
 )
 
@@ -141,13 +53,18 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
         self.assertTrue(parsed.self_revogada)
         self.assertIsNotNone(parsed.self_revogada_span)
         assert parsed.self_revogada_span is not None
-        self.assertIn("Revogada pela Lei Complementar nº 20/2015", parsed.self_revogada_span.trecho_exato)
+        self.assertIn(
+            "Revogada pela Lei Complementar nº 20/2015",
+            parsed.self_revogada_span.trecho_exato,
+        )
         self.assertEqual(parsed.self_revogada_ref, ("LC", "20", 2015))
         self.assertIsNotNone(parsed.closing_clause_span)
         assert parsed.closing_clause_span is not None
         self.assertIn("entra em vigor", parsed.closing_clause_span.trecho_exato)
 
-    def test_resolve_catalog_evidence_normalizes_defaults_and_checks_pointer(self) -> None:
+    def test_resolve_catalog_evidence_normalizes_defaults_and_checks_pointer(
+        self,
+    ) -> None:
         meta = _make_meta(701, "LC", "10", "2010-05-10", data_publicacao="2010-05-11")
         evs = catalog_record_evidence(meta, "cat_alvo")
         by_papel = {ev.papel: ev for ev in evs}
@@ -169,7 +86,9 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             cat_path = Path(tmp) / "catalog.json"
             cat_path.write_text(json.dumps([raw_entry]), encoding="utf-8")
-            res_ok, detail_ok = resolve_catalog_evidence(cat_path, asdict(by_papel["cat_alvo_data"]))
+            res_ok, detail_ok = resolve_catalog_evidence(
+                cat_path, asdict(by_papel["cat_alvo_data"])
+            )
             self.assertTrue(res_ok, detail_ok)
             self.assertEqual(detail_ok, "2010-05-10")
 
@@ -179,7 +98,9 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
             with self.assertRaises(ValueError):
                 resolve_catalog_evidence(cat_path, bad_ptr)
 
-    def test_path_routing_entrypoints_subpath_popstate_and_legacy_hash_migration(self) -> None:
+    def test_path_routing_entrypoints_subpath_popstate_and_legacy_hash_migration(
+        self,
+    ) -> None:
         node = shutil.which("node")
         if not node:
             self.skipTest("node is required to execute dashboard path routing tests")
@@ -209,7 +130,9 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
-            (data_dir / "txt" / "101.txt").write_text("Art. 1º Texto da norma 101.\n", encoding="utf-8")
+            (data_dir / "txt" / "101.txt").write_text(
+                "Art. 1º Texto da norma 101.\n", encoding="utf-8"
+            )
             (res_dir / "achados.json").write_text(
                 json.dumps(
                     [
@@ -228,7 +151,13 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
                 encoding="utf-8",
             )
             (res_dir / "resumo.json").write_text(
-                json.dumps({"total_normas": 1, "total_achados": 1, "por_categoria": {"data_impossivel": 1}}),
+                json.dumps(
+                    {
+                        "total_normas": 1,
+                        "total_achados": 1,
+                        "por_categoria": {"data_impossivel": 1},
+                    }
+                ),
                 encoding="utf-8",
             )
             (res_dir / "metadata.json").write_text(
@@ -251,7 +180,9 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
 
             for route in ("inicio", "auditoria", "achados", "catalogo"):
                 route_html_path = docs_dir / route / "index.html"
-                self.assertTrue(route_html_path.exists(), f"missing entrypoint {route_html_path}")
+                self.assertTrue(
+                    route_html_path.exists(), f"missing entrypoint {route_html_path}"
+                )
                 route_html = route_html_path.read_text(encoding="utf-8")
                 self.assertIn('href="../favicon.svg"', route_html)
                 self.assertIn('href="../assets/styles.css?v=', route_html)
@@ -264,7 +195,9 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
                 self.assertNotIn("<script>", route_html)
 
             fallback_404_path = docs_dir / "404.html"
-            self.assertTrue(fallback_404_path.exists(), f"missing fallback {fallback_404_path}")
+            self.assertTrue(
+                fallback_404_path.exists(), f"missing fallback {fallback_404_path}"
+            )
             fallback_404_html = fallback_404_path.read_text(encoding="utf-8")
             self.assertNotIn("<script src=", fallback_404_html)
             self.assertNotIn("<link ", fallback_404_html)
@@ -600,8 +533,12 @@ for (const [hostname, pathname, expectedTarget] of [
 """,
                 encoding="utf-8",
             )
-            proc = subprocess.run([node, str(harness)], capture_output=True, text=True, check=False)
-            self.assertEqual(proc.returncode, 0, f"stderr:\n{proc.stderr}\nstdout:\n{proc.stdout}")
+            proc = subprocess.run(
+                [node, str(harness)], capture_output=True, text=True, check=False
+            )
+            self.assertEqual(
+                proc.returncode, 0, f"stderr:\n{proc.stderr}\nstdout:\n{proc.stdout}"
+            )
 
     def test_resolve_quorum_config_evidence(self) -> None:
         cfg = {"membros": 13, "regras_por_tipo": {"LC": "maioriaAbsoluta"}}
@@ -627,7 +564,12 @@ for (const [hostname, pathname, expectedTarget] of [
             ok, detail_ok = resolve_quorum_config_evidence(cfg_path, asdict(cfg_ev))
             self.assertTrue(ok, detail_ok)
 
-            cfg_path.write_text(json.dumps({"membros": 15, "regras_por_tipo": {"LC": "maioriaAbsoluta"}}), encoding="utf-8")
+            cfg_path.write_text(
+                json.dumps(
+                    {"membros": 15, "regras_por_tipo": {"LC": "maioriaAbsoluta"}}
+                ),
+                encoding="utf-8",
+            )
             with self.assertRaises(ValueError):
                 resolve_quorum_config_evidence(cfg_path, asdict(cfg_ev))
 
@@ -669,7 +611,10 @@ for (const [hostname, pathname, expectedTarget] of [
             [
                 (lc10_a, "Art. 1º Base A.\n"),
                 (lc10_b, "Art. 1º Base B.\n"),
-                (lc_rep, "Art. 1º Fica revogada, na íntegra, a Lei Complementar nº 10/2010.\n"),
+                (
+                    lc_rep,
+                    "Art. 1º Fica revogada, na íntegra, a Lei Complementar nº 10/2010.\n",
+                ),
                 (lc_src, "Art. 1º Aplica-se a Lei Complementar nº 10/2010.\n"),
             ]
         )
@@ -683,7 +628,10 @@ for (const [hostname, pathname, expectedTarget] of [
         lo_src = _make_meta(51, "LO", "900", "2018-06-15")
         ach_date_conflict, _ = _run_fixture(
             [
-                (lo_src, "Art. 1º Aplica-se a Lei nº 5400, de 25 de janeiro de 2022.\n"),
+                (
+                    lo_src,
+                    "Art. 1º Aplica-se a Lei nº 5400, de 25 de janeiro de 2022.\n",
+                ),
                 (lo_fut, "Art. 1º Norma posterior.\n"),
             ]
         )
@@ -696,14 +644,19 @@ for (const [hostname, pathname, expectedTarget] of [
         lc_ref_hdr = _make_meta(61, "LC", "61", "2020-08-10")
         ach_hdr, _ = _run_fixture(
             [
-                (lc_hdr, "(Revogada pela Lei Complementar nº 99/2015)\nArt. 1º Base.\n"),
+                (
+                    lc_hdr,
+                    "(Revogada pela Lei Complementar nº 99/2015)\nArt. 1º Base.\n",
+                ),
                 (lc_ref_hdr, "Art. 1º Aplica-se a Lei Complementar nº 60/2010.\n"),
             ]
         )
         rem_hdr = [a for a in ach_hdr if a.categoria == "remissao_norma_revogada"]
         self.assertEqual(len(rem_hdr), 1)
         self.assertEqual(rem_hdr[0].extracao, "nao_verificada")
-        self.assertEqual(rem_hdr[0].extracao_motivo, "cabecalho_consolidado_sem_clausula_operativa")
+        self.assertEqual(
+            rem_hdr[0].extracao_motivo, "cabecalho_consolidado_sem_clausula_operativa"
+        )
 
         # 4. Fixed as_of_date before repeal date -> revogadaAposCorte, does not promote
         lc_t = _make_meta(70, "LC", "70", "2010-05-10")
@@ -713,8 +666,12 @@ for (const [hostname, pathname, expectedTarget] of [
             [lc_t, lc_r, lc_s],
             {
                 lc_t.urn: parse_norma_text("Art. 1º Base.\n"),
-                lc_r.urn: parse_norma_text("Art. 1º Fica revogada, na íntegra, a Lei Complementar nº 70/2010.\n"),
-                lc_s.urn: parse_norma_text("Art. 1º Aplica-se a Lei Complementar nº 70/2010.\n"),
+                lc_r.urn: parse_norma_text(
+                    "Art. 1º Fica revogada, na íntegra, a Lei Complementar nº 70/2010.\n"
+                ),
+                lc_s.urn: parse_norma_text(
+                    "Art. 1º Aplica-se a Lei Complementar nº 70/2010.\n"
+                ),
             },
             as_of_date="2024-01-01",
         )
@@ -730,10 +687,15 @@ for (const [hostname, pathname, expectedTarget] of [
         ach_inline, _ = _run_fixture(
             [
                 (lc_art, "Art. 1º Um.\nArt. 2º (Revogado)\nArt. 3º Vigência.\n"),
-                (lc_ref_art, "Art. 1º Aplica-se o art. 2º da Lei Complementar nº 80/2010.\n"),
+                (
+                    lc_ref_art,
+                    "Art. 1º Aplica-se o art. 2º da Lei Complementar nº 80/2010.\n",
+                ),
             ]
         )
-        rem_inline = [a for a in ach_inline if a.categoria == "remissao_artigo_revogado"]
+        rem_inline = [
+            a for a in ach_inline if a.categoria == "remissao_artigo_revogado"
+        ]
         self.assertEqual(len(rem_inline), 1)
         self.assertEqual(rem_inline[0].extracao, "nao_verificada")
         self.assertEqual(rem_inline[0].extracao_motivo, "marcador_inline_sem_data")
@@ -772,7 +734,10 @@ for (const [hostname, pathname, expectedTarget] of [
         ach_qual, _ = _run_fixture(
             [
                 (lo_base, "Art. 1º Regra base.\n"),
-                (lo_qual, "Art. 1º Fica revogada a Lei nº 10/2010 apenas quanto aos benefícios fiscais.\n"),
+                (
+                    lo_qual,
+                    "Art. 1º Fica revogada a Lei nº 10/2010 apenas quanto aos benefícios fiscais.\n",
+                ),
                 (lo_src, "Art. 1º Aplica-se a Lei nº 10/2010.\n"),
             ]
         )
@@ -796,7 +761,12 @@ for (const [hostname, pathname, expectedTarget] of [
 
         # 7b. Negated, semicolon-ended, and scan-truncated repeal clauses fail closed
         for label, rep_text, ref_text, expect_prefix in (
-            ("negacao_inicio", "Não fica revogada a Lei nº 10/2010.\n", "Art. 1º Aplica-se a Lei nº 10/2010.\n", "Não "),
+            (
+                "negacao_inicio",
+                "Não fica revogada a Lei nº 10/2010.\n",
+                "Art. 1º Aplica-se a Lei nº 10/2010.\n",
+                "Não ",
+            ),
             (
                 "negacao_artigo",
                 "Art. 1º Não fica revogada a Lei nº 10/2010.\n",
@@ -823,7 +793,9 @@ for (const [hostname, pathname, expectedTarget] of [
             ),
             (
                 "limite_400_chars",
-                "Art. 1º Fica revogada a Lei nº 10/2010" + (" " * 420) + "apenas quanto aos benefícios fiscais.\n",
+                "Art. 1º Fica revogada a Lei nº 10/2010"
+                + (" " * 420)
+                + "apenas quanto aos benefícios fiscais.\n",
                 "Art. 1º Aplica-se a Lei nº 10/2010.\n",
                 None,
             ),
@@ -926,11 +898,17 @@ for (const [hostname, pathname, expectedTarget] of [
                         (lo_src, ref_text),
                     ]
                 )
-                rem_guard = [a for a in ach_guard if a.categoria == "remissao_norma_revogada"]
+                rem_guard = [
+                    a for a in ach_guard if a.categoria == "remissao_norma_revogada"
+                ]
                 self.assertEqual(len(rem_guard), 1)
                 self.assertEqual(rem_guard[0].extracao, "nao_verificada")
                 if expect_prefix is not None:
-                    rev_evs_g = [e for e in rem_guard[0].evidencias if e.papel == "revogacao_alvo"]
+                    rev_evs_g = [
+                        e
+                        for e in rem_guard[0].evidencias
+                        if e.papel == "revogacao_alvo"
+                    ]
                     self.assertTrue(rev_evs_g)
                     self.assertTrue(
                         rev_evs_g[0].trecho_exato.startswith(expect_prefix),
@@ -1008,10 +986,14 @@ for (const [hostname, pathname, expectedTarget] of [
                 (lo_ref_upper, "Art. 1º Aplica-se o art. 4º da Lei nº 40/2010.\n"),
             ]
         )
-        rem_upper = [a for a in ach_upper if a.categoria == "remissao_artigo_inexistente"]
+        rem_upper = [
+            a for a in ach_upper if a.categoria == "remissao_artigo_inexistente"
+        ]
         for finding in rem_upper:
             self.assertEqual(finding.extracao, "nao_verificada")
-            self.assertEqual(finding.extracao_motivo, "ausencia_sem_cobertura_integral_no_kernel")
+            self.assertEqual(
+                finding.extracao_motivo, "ausencia_sem_cobertura_integral_no_kernel"
+            )
             forged = asdict(finding)
             forged["extracao"] = "verificada_no_kernel"
             with self.assertRaises(ValueError):
@@ -1033,7 +1015,12 @@ for (const [hostname, pathname, expectedTarget] of [
             "ponteiro_json": "",
         }
         cases = [
-            ("numeracao_duplicada", "artigos_ordem", [100, 200, 100, 300, 200], [100, 200]),
+            (
+                "numeracao_duplicada",
+                "artigos_ordem",
+                [100, 200, 100, 300, 200],
+                [100, 200],
+            ),
             ("paragrafo_duplicado", "sequencia", [100, 200, 100, 200], [100, 200]),
             ("inciso_duplicado", "sequencia", [400, 500, 400, 600, 500], [400, 500]),
             ("alinea_duplicada", "sequencia", [100, 200, 300, 100, 200], [100, 200]),
@@ -1055,14 +1042,18 @@ for (const [hostname, pathname, expectedTarget] of [
                 self.assertEqual(count, 1)
                 seq_str = ", ".join(str(x) for x in seq)
                 dups_str = ", ".join(str(x) for x in dups)
-                self.assertIn(f"BrLaw.todosDuplicados [{seq_str}] [{dups_str}] = true", content)
+                self.assertIn(
+                    f"BrLaw.todosDuplicados [{seq_str}] [{dups_str}] = true", content
+                )
                 self.assertNotIn("BrLaw.duplicados", content)
 
                 empty_item = dict(item, payload={seq_key: seq, "duplicados": []})
                 with self.assertRaises(ValueError):
                     _render_module("FallbackDupsEmpty", [empty_item])
 
-    def test_clausula_revogacao_generica_verified_extraction_and_validation(self) -> None:
+    def test_clausula_revogacao_generica_verified_extraction_and_validation(
+        self,
+    ) -> None:
         for phrase in (
             "Revogam-se as disposições em contrário",
             "revogadas as\ndisposições em\ncontrário",
@@ -1083,7 +1074,9 @@ for (const [hostname, pathname, expectedTarget] of [
             with self.subTest(invalid_phrase=bad_phrase):
                 self.assertFalse(is_generic_repeal_clause_strict(bad_phrase))
 
-        meta = _make_meta(9201, "LO", "9201", "2001-04-27", data_publicacao="2001-04-28")
+        meta = _make_meta(
+            9201, "LO", "9201", "2001-04-27", data_publicacao="2001-04-28"
+        )
         text = "Art. 1º Disposição.\nArt. 2º Esta Lei entra em vigor, revogadas as\ndisposicoes em contrario.\n"
         achados, _ = _run_fixture([(meta, text)])
         rev_gen = [a for a in achados if a.categoria == "clausula_revogacao_generica"]
@@ -1097,10 +1090,12 @@ for (const [hostname, pathname, expectedTarget] of [
         # Python validation rejects forged clause quote, pre-cutoff date, and mismatched source_id.
         base_dict = asdict(rev_gen[0])
         forged_phrase = json.loads(json.dumps(base_dict))
-        forged_phrase["evidencias"][0]["trecho_exato"] = "Esta Lei entra em vigor na data"
-        forged_phrase["evidencias"][0]["fim"] = (
-            forged_phrase["evidencias"][0]["inicio"] + len(forged_phrase["evidencias"][0]["trecho_exato"])
+        forged_phrase["evidencias"][0]["trecho_exato"] = (
+            "Esta Lei entra em vigor na data"
         )
+        forged_phrase["evidencias"][0]["fim"] = forged_phrase["evidencias"][0][
+            "inicio"
+        ] + len(forged_phrase["evidencias"][0]["trecho_exato"])
         with self.assertRaises(ValueError):
             _render_module("RevGenBadPhrase", [forged_phrase])
 
@@ -1173,7 +1168,9 @@ for (const [hostname, pathname, expectedTarget] of [
         self.assertNotIn("BrLaw.Evidencia.RegraSobreDadosExtraidos", content)
 
         # True violation with preceding article deadline mentioning Câmara Municipal
-        meta_deadline = _make_meta(9220, "LO", "9220", "2016-02-18", data_publicacao=None)
+        meta_deadline = _make_meta(
+            9220, "LO", "9220", "2016-02-18", data_publicacao=None
+        )
         text_deadline = (
             "Art. 1º A proposta será elaborada pela Câmara Municipal e encaminhada ao Executivo "
             "até a data de 15 de março de 2016.\n"
@@ -1188,14 +1185,18 @@ for (const [hostname, pathname, expectedTarget] of [
         self.assertEqual(dl_hits[0].payload["data_assinatura_texto"], 20160218)
 
         # Guardrail 1: SAPL catalog error (signature <= vigência) must not fire
-        meta_sapl_err = _make_meta(9211, "LO", "9211", "2013-05-11", data_publicacao=None)
+        meta_sapl_err = _make_meta(
+            9211, "LO", "9211", "2013-05-11", data_publicacao=None
+        )
         text_sapl_err = (
             "Art. 1º Regra.\n"
             "Art. 2º Esta Lei entra em vigor no dia 1° de maio de 2013.\n"
             "Gabinete do Prefeito, em 22 de abril de 2013.\n"
         )
         achados_err, _ = _run_fixture([(meta_sapl_err, text_sapl_err)])
-        self.assertEqual([a for a in achados_err if a.categoria == "vigencia_anterior_sancao"], [])
+        self.assertEqual(
+            [a for a in achados_err if a.categoria == "vigencia_anterior_sancao"], []
+        )
 
         # Guardrail 2: proper retroactivity technique must not fire
         text_retro_ok = (
@@ -1205,18 +1206,30 @@ for (const [hostname, pathname, expectedTarget] of [
             "Gabinete do Prefeito, em 18 de fevereiro de 2016.\n"
         )
         achados_retro_ok, _ = _run_fixture([(meta_bad, text_retro_ok)])
-        self.assertEqual([a for a in achados_retro_ok if a.categoria == "vigencia_anterior_sancao"], [])
+        self.assertEqual(
+            [a for a in achados_retro_ok if a.categoria == "vigencia_anterior_sancao"],
+            [],
+        )
 
         # Distinction from publicacao_anterior_sancao
-        meta_pub_ant = _make_meta(9212, "LO", "9212", "2020-05-10", data_publicacao="2020-05-01")
+        meta_pub_ant = _make_meta(
+            9212, "LO", "9212", "2020-05-10", data_publicacao="2020-05-01"
+        )
         text_pub_ant = (
             "Art. 1º Regra.\n"
             "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n"
             "Gabinete do Prefeito, em 10 de maio de 2020.\n"
         )
         achados_pub, _ = _run_fixture([(meta_pub_ant, text_pub_ant)])
-        self.assertEqual(len([a for a in achados_pub if a.categoria == "publicacao_anterior_sancao"]), 1)
-        self.assertEqual([a for a in achados_pub if a.categoria == "vigencia_anterior_sancao"], [])
+        self.assertEqual(
+            len(
+                [a for a in achados_pub if a.categoria == "publicacao_anterior_sancao"]
+            ),
+            1,
+        )
+        self.assertEqual(
+            [a for a in achados_pub if a.categoria == "vigencia_anterior_sancao"], []
+        )
 
         # Negative 4: express effects-date phrase without retroag-/retroativ- word
         self.assertEqual(
@@ -1225,7 +1238,9 @@ for (const [hostname, pathname, expectedTarget] of [
             ),
             (20160201, True),
         )
-        meta_effects = _make_meta(9216, "LO", "9216", "2016-02-18", data_publicacao=None)
+        meta_effects = _make_meta(
+            9216, "LO", "9216", "2016-02-18", data_publicacao=None
+        )
         text_effects = (
             "LEI Nº 9216, DE 18 DE FEVEREIRO DE 2016.\n"
             "Art. 1º Fica autorizada a revisao.\n"
@@ -1234,16 +1249,31 @@ for (const [hostname, pathname, expectedTarget] of [
             "Gabinete do Prefeito, em 18 de fevereiro de 2016.\n"
         )
         achados_eff, _ = _run_fixture([(meta_effects, text_effects)])
-        self.assertEqual([a for a in achados_eff if a.categoria == "vigencia_anterior_sancao"], [])
+        self.assertEqual(
+            [a for a in achados_eff if a.categoria == "vigencia_anterior_sancao"], []
+        )
 
         # Negative 5: host law closes normally, followed by attached protocol without ANEXO heading
-        for idx, (host_closing, proto_closing) in enumerate((
-            ("Gabinete do Prefeito, em 18 de fevereiro de 2016.", "Gabinete do Presidente, 20 de fevereiro de 2016."),
-            ("Câmara Municipal de Marechal Cândido Rondon, em 18 de fevereiro de 2016.", "Prefeitura Municipal, em 20 de fevereiro de 2016."),
-            ("Prefeitura Municipal de Marechal Cândido Rondon, em 18 de fevereiro de 2016.", "Câmara Municipal, em 20 de fevereiro de 2016."),
-        )):
+        for idx, (host_closing, proto_closing) in enumerate(
+            (
+                (
+                    "Gabinete do Prefeito, em 18 de fevereiro de 2016.",
+                    "Gabinete do Presidente, 20 de fevereiro de 2016.",
+                ),
+                (
+                    "Câmara Municipal de Marechal Cândido Rondon, em 18 de fevereiro de 2016.",
+                    "Prefeitura Municipal, em 20 de fevereiro de 2016.",
+                ),
+                (
+                    "Prefeitura Municipal de Marechal Cândido Rondon, em 18 de fevereiro de 2016.",
+                    "Câmara Municipal, em 20 de fevereiro de 2016.",
+                ),
+            )
+        ):
             sid = 9217 + idx
-            meta_attached = _make_meta(sid, "LO", str(sid), "2016-02-18", data_publicacao=None)
+            meta_attached = _make_meta(
+                sid, "LO", str(sid), "2016-02-18", data_publicacao=None
+            )
             text_attached = (
                 f"LEI Nº {sid}, DE 18 DE FEVEREIRO DE 2016.\n"
                 "Art. 1º Fica ratificado o protocolo anexo.\n"
@@ -1254,7 +1284,10 @@ for (const [hostname, pathname, expectedTarget] of [
                 f"{proto_closing}\n"
             )
             achados_att, _ = _run_fixture([(meta_attached, text_attached)])
-            self.assertEqual([a for a in achados_att if a.categoria == "vigencia_anterior_sancao"], [])
+            self.assertEqual(
+                [a for a in achados_att if a.categoria == "vigencia_anterior_sancao"],
+                [],
+            )
 
         # Validation rejects tampered evidence
         base_dict = asdict(vig_hits[0])
@@ -1264,9 +1297,9 @@ for (const [hostname, pathname, expectedTarget] of [
         ):
             forged_retro = json.loads(json.dumps(base_dict))
             forged_retro["evidencias"][0]["trecho_exato"] = forged_text
-            forged_retro["evidencias"][0]["fim"] = (
-                forged_retro["evidencias"][0]["inicio"] + len(forged_text)
-            )
+            forged_retro["evidencias"][0]["fim"] = forged_retro["evidencias"][0][
+                "inicio"
+            ] + len(forged_text)
             with self.assertRaises(ValueError):
                 _render_module("VigAntBadRetro", [forged_retro])
 
@@ -1277,13 +1310,31 @@ for (const [hostname, pathname, expectedTarget] of [
 
     def test_vinculacao_salario_minimo_verified_extraction_and_validation(self) -> None:
         valid_cases = (
-            ("bolsa de estágio equivalente a 85% (oitenta e cinco por cento) do salário mínimo", 8500),
-            ("auxílio-transporte no valor equivalente a 10% (dez por cento) do salário mínimo", 1000),
-            ("bolsa de estágio equivalente a 1,25 (um vírgula vinte e cinco) salário mínimo", 12500),
+            (
+                "bolsa de estágio equivalente a 85% (oitenta e cinco por cento) do salário mínimo",
+                8500,
+            ),
+            (
+                "auxílio-transporte no valor equivalente a 10% (dez por cento) do salário mínimo",
+                1000,
+            ),
+            (
+                "bolsa de estágio equivalente a 1,25 (um vírgula vinte e cinco) salário mínimo",
+                12500,
+            ),
             ("subsídio financeiro acrescido de ½ salário mínimo", 5000),
-            ("adicional de insalubridade incide à razão de 20% sobre o salário mínimo", 2000),
-            ("adicional de insalubridade será calculado com base no salário mínimo", 10000),
-            ("adicional de insalubridade tem como base de cálculo o salário mínimo", 10000),
+            (
+                "adicional de insalubridade incide à razão de 20% sobre o salário mínimo",
+                2000,
+            ),
+            (
+                "adicional de insalubridade será calculado com base no salário mínimo",
+                10000,
+            ),
+            (
+                "adicional de insalubridade tem como base de cálculo o salário mínimo",
+                10000,
+            ),
             ("auxílio financeiro em importância não superior ao salário mínimo", 10000),
             (
                 "Os membros do Conselho Deliberativo receberão auxílio financeiro para exercício de suas funções e comparecimento à reuniões ordinárias em importância não superior ao salário mínimo vigente, sendo vedada a remuneração para comparecimento a sessões extraordinárias.",
@@ -1322,8 +1373,12 @@ for (const [hostname, pathname, expectedTarget] of [
                 self.assertFalse(is_sm_indexation_clause_strict(bad_phrase))
 
         # Exact CF/88 boundary: 1988-10-05 emits finding, 1988-10-04 does not.
-        meta_on = _make_meta(9301, "LO", "9301", "1988-10-05", data_publicacao="1988-10-06")
-        meta_pre = _make_meta(9302, "LO", "9302", "1988-10-04", data_publicacao="1988-10-05")
+        meta_on = _make_meta(
+            9301, "LO", "9301", "1988-10-05", data_publicacao="1988-10-06"
+        )
+        meta_pre = _make_meta(
+            9302, "LO", "9302", "1988-10-04", data_publicacao="1988-10-05"
+        )
         text = "Art. 1º Fica instituído auxílio-transporte no valor equivalente a 2 (dois) salários mínimos.\n"
         ach_on, _ = _run_fixture([(meta_on, text)])
         ach_pre, _ = _run_fixture([(meta_pre, text)])
@@ -1346,7 +1401,9 @@ for (const [hostname, pathname, expectedTarget] of [
         self.assertIn("BrLaw.Evidencia.VinculacaoSalarioMinimoConfere", content)
 
         # Corpus positive control: LO 4542/2013 with unrelated trailing prohibition ('sendo vedada ...').
-        lo4542_meta = _make_meta(1579, "LO", "4542", "2013-05-03", data_publicacao="2013-05-04")
+        lo4542_meta = _make_meta(
+            1579, "LO", "4542", "2013-05-03", data_publicacao="2013-05-04"
+        )
         lo4542_text = (
             "Art. 4º Os membros do Conselho Deliberativo receberão auxílio financeiro para exercício "
             "de suas funções e comparecimento à reuniões ordinárias em importância não superior ao "
@@ -1359,12 +1416,24 @@ for (const [hostname, pathname, expectedTarget] of [
         self.assertEqual(vsm_4542[0].payload["multiplicador_bps"], 10000)
 
         # Express negation ('não tem como base de cálculo') vs affirmative counterpart.
-        neg_meta = _make_meta(9304, "LO", "9304", "2023-03-16", data_publicacao="2023-03-17")
+        neg_meta = _make_meta(
+            9304, "LO", "9304", "2023-03-16", data_publicacao="2023-03-17"
+        )
         ach_aff, _ = _run_fixture(
-            [(neg_meta, "Art. 1º O adicional de insalubridade tem como base de cálculo o salário mínimo.\n")]
+            [
+                (
+                    neg_meta,
+                    "Art. 1º O adicional de insalubridade tem como base de cálculo o salário mínimo.\n",
+                )
+            ]
         )
         ach_neg, _ = _run_fixture(
-            [(neg_meta, "Art. 1º O adicional de insalubridade não tem como base de cálculo o salário mínimo.\n")]
+            [
+                (
+                    neg_meta,
+                    "Art. 1º O adicional de insalubridade não tem como base de cálculo o salário mínimo.\n",
+                )
+            ]
         )
         vsm_aff = [a for a in ach_aff if a.categoria == "vinculacao_salario_minimo"]
         vsm_neg = [a for a in ach_neg if a.categoria == "vinculacao_salario_minimo"]
@@ -1377,10 +1446,12 @@ for (const [hostname, pathname, expectedTarget] of [
         # Python validation rejects forged clause, forged multiplier, pre-CF/88 cutoff, and mismatched source_id.
         base_dict = asdict(vsm_on[0])
         forged_phrase = json.loads(json.dumps(base_dict))
-        forged_phrase["evidencias"][0]["trecho_exato"] = "renda familiar de até 2 salários mínimos"
-        forged_phrase["evidencias"][0]["fim"] = (
-            forged_phrase["evidencias"][0]["inicio"] + len(forged_phrase["evidencias"][0]["trecho_exato"])
+        forged_phrase["evidencias"][0]["trecho_exato"] = (
+            "renda familiar de até 2 salários mínimos"
         )
+        forged_phrase["evidencias"][0]["fim"] = forged_phrase["evidencias"][0][
+            "inicio"
+        ] + len(forged_phrase["evidencias"][0]["trecho_exato"])
         with self.assertRaises(ValueError):
             _render_module("VincSMBadPhrase", [forged_phrase])
 
@@ -1415,7 +1486,11 @@ for (const [hostname, pathname, expectedTarget] of [
             "Art. 2º Esta Lei entra em vigor na data de sua publicação, com efeitos a partir de 1º de janeiro de 2020.\n"
         )
         ach_retro, _ = _run_fixture([(meta_retro, text_retro)])
-        hits_retro = [a for a in ach_retro if a.categoria == "anterioridade_e_irretroatividade_tributaria"]
+        hits_retro = [
+            a
+            for a in ach_retro
+            if a.categoria == "anterioridade_e_irretroatividade_tributaria"
+        ]
         self.assertEqual(len(hits_retro), 1)
         self.assertEqual(hits_retro[0].extracao, "verificada_no_kernel")
         self.assertEqual(hits_retro[0].payload["especie"], "iptuBaseCalculo")
@@ -1437,7 +1512,11 @@ for (const [hostname, pathname, expectedTarget] of [
             "Art. 2º Esta Lei entrará em vigor a partir de 01 de janeiro de 2004.\n"
         )
         ach_nov, _ = _run_fixture([(meta_nov, text_nov)])
-        hits_nov = [a for a in ach_nov if a.categoria == "anterioridade_e_irretroatividade_tributaria"]
+        hits_nov = [
+            a
+            for a in ach_nov
+            if a.categoria == "anterioridade_e_irretroatividade_tributaria"
+        ]
         self.assertEqual(len(hits_nov), 1)
         self.assertEqual(hits_nov[0].payload["violacoes"], ["noventena"])
         self.assertEqual(hits_nov[0].evidencias[2].ponteiro_json, "/data")
@@ -1453,7 +1532,10 @@ for (const [hostname, pathname, expectedTarget] of [
         )
         ach_pre_ec42, _ = _run_fixture([(meta_pre_ec42, text_nov)])
         self.assertFalse(
-            any(a.categoria == "anterioridade_e_irretroatividade_tributaria" for a in ach_pre_ec42)
+            any(
+                a.categoria == "anterioridade_e_irretroatividade_tributaria"
+                for a in ach_pre_ec42
+            )
         )
 
         # 4. Safeguard clause referencing CF/88 art. 150, III -> clean
@@ -1471,7 +1553,10 @@ for (const [hostname, pathname, expectedTarget] of [
         )
         ach_safe, _ = _run_fixture([(meta_safe, text_safe)])
         self.assertFalse(
-            any(a.categoria == "anterioridade_e_irretroatividade_tributaria" for a in ach_safe)
+            any(
+                a.categoria == "anterioridade_e_irretroatividade_tributaria"
+                for a in ach_safe
+            )
         )
 
         # 4b. Negative control: disclosure-only IPTU bill rule (no tax institution or increase)
@@ -1489,7 +1574,10 @@ for (const [hostname, pathname, expectedTarget] of [
         )
         ach_disclosure, _ = _run_fixture([(meta_disclosure, text_disclosure)])
         self.assertFalse(
-            any(a.categoria == "anterioridade_e_irretroatividade_tributaria" for a in ach_disclosure)
+            any(
+                a.categoria == "anterioridade_e_irretroatividade_tributaria"
+                for a in ach_disclosure
+            )
         )
 
         # 4c. Negative control: distinct general commencement date vs express compliant tax-effects date
@@ -1507,7 +1595,10 @@ for (const [hostname, pathname, expectedTarget] of [
         )
         ach_eff, _ = _run_fixture([(meta_eff, text_eff)])
         self.assertFalse(
-            any(a.categoria == "anterioridade_e_irretroatividade_tributaria" for a in ach_eff)
+            any(
+                a.categoria == "anterioridade_e_irretroatividade_tributaria"
+                for a in ach_eff
+            )
         )
 
         # 4d. Negative control: December IPTU tax-base increase without PGV naming, effective Jan 1 next year
@@ -1526,7 +1617,10 @@ for (const [hostname, pathname, expectedTarget] of [
         )
         ach_iptu_base, _ = _run_fixture([(meta_iptu_base, text_iptu_base)])
         self.assertFalse(
-            any(a.categoria == "anterioridade_e_irretroatividade_tributaria" for a in ach_iptu_base)
+            any(
+                a.categoria == "anterioridade_e_irretroatividade_tributaria"
+                for a in ach_iptu_base
+            )
         )
         # Same-year immediate IPTU base increase (no PGV) still flags annual anteriority as iptuBaseCalculo
         text_iptu_base_imm = (
@@ -1535,11 +1629,15 @@ for (const [hostname, pathname, expectedTarget] of [
         )
         ach_iptu_base_imm, _ = _run_fixture([(meta_iptu_base, text_iptu_base_imm)])
         hits_iptu_base_imm = [
-            a for a in ach_iptu_base_imm if a.categoria == "anterioridade_e_irretroatividade_tributaria"
+            a
+            for a in ach_iptu_base_imm
+            if a.categoria == "anterioridade_e_irretroatividade_tributaria"
         ]
         self.assertEqual(len(hits_iptu_base_imm), 1)
         self.assertEqual(hits_iptu_base_imm[0].payload["especie"], "iptuBaseCalculo")
-        self.assertEqual(hits_iptu_base_imm[0].payload["violacoes"], ["anterioridade_anual"])
+        self.assertEqual(
+            hits_iptu_base_imm[0].payload["violacoes"], ["anterioridade_anual"]
+        )
 
         # Explicit IPTU rate increase in December effective Jan 1 next year flags noventena as iptuAliquota
         meta_iptu_aliq = _make_meta(
@@ -1556,7 +1654,9 @@ for (const [hostname, pathname, expectedTarget] of [
         )
         ach_iptu_aliq, _ = _run_fixture([(meta_iptu_aliq, text_iptu_aliq)])
         hits_iptu_aliq = [
-            a for a in ach_iptu_aliq if a.categoria == "anterioridade_e_irretroatividade_tributaria"
+            a
+            for a in ach_iptu_aliq
+            if a.categoria == "anterioridade_e_irretroatividade_tributaria"
         ]
         self.assertEqual(len(hits_iptu_aliq), 1)
         self.assertEqual(hits_iptu_aliq[0].payload["especie"], "iptuAliquota")
@@ -1577,7 +1677,10 @@ for (const [hostname, pathname, expectedTarget] of [
         )
         ach_iptu_kept, _ = _run_fixture([(meta_iptu_kept, text_iptu_kept)])
         self.assertFalse(
-            any(a.categoria == "anterioridade_e_irretroatividade_tributaria" for a in ach_iptu_kept)
+            any(
+                a.categoria == "anterioridade_e_irretroatividade_tributaria"
+                for a in ach_iptu_kept
+            )
         )
 
         # Positive control: clause raising BOTH IPTU base and rate flags noventena as iptuAliquota
@@ -1595,7 +1698,9 @@ for (const [hostname, pathname, expectedTarget] of [
         )
         ach_iptu_both, _ = _run_fixture([(meta_iptu_both, text_iptu_both)])
         hits_iptu_both = [
-            a for a in ach_iptu_both if a.categoria == "anterioridade_e_irretroatividade_tributaria"
+            a
+            for a in ach_iptu_both
+            if a.categoria == "anterioridade_e_irretroatividade_tributaria"
         ]
         self.assertEqual(len(hits_iptu_both), 1)
         self.assertEqual(hits_iptu_both[0].payload["especie"], "iptuAliquota")
@@ -1616,7 +1721,9 @@ for (const [hostname, pathname, expectedTarget] of [
         )
         ach_iptu_full, _ = _run_fixture([(meta_iptu_full, text_iptu_full)])
         hits_iptu_full = [
-            a for a in ach_iptu_full if a.categoria == "anterioridade_e_irretroatividade_tributaria"
+            a
+            for a in ach_iptu_full
+            if a.categoria == "anterioridade_e_irretroatividade_tributaria"
         ]
         self.assertEqual(len(hits_iptu_full), 1)
         self.assertEqual(hits_iptu_full[0].payload["especie"], "iptuAliquota")
@@ -1637,7 +1744,9 @@ for (const [hostname, pathname, expectedTarget] of [
         )
         ach_iptu_official, _ = _run_fixture([(meta_iptu_official, text_iptu_official)])
         hits_iptu_official = [
-            a for a in ach_iptu_official if a.categoria == "anterioridade_e_irretroatividade_tributaria"
+            a
+            for a in ach_iptu_official
+            if a.categoria == "anterioridade_e_irretroatividade_tributaria"
         ]
         self.assertEqual(len(hits_iptu_official), 1)
         self.assertEqual(hits_iptu_official[0].payload["especie"], "iptuAliquota")
@@ -1652,9 +1761,24 @@ for (const [hostname, pathname, expectedTarget] of [
 
         base_dict = asdict(hits_retro[0])
         for label, mutator in (
-            ("bad_tax", lambda d: d["evidencias"][0].update(trecho_exato="Art. 1º Disposição administrativa.")),
-            ("bad_vig", lambda d: d["evidencias"][1].update(trecho_exato="Art. 2º Disposição final.")),
-            ("bad_pub", lambda d: d["evidencias"][2].update(trecho_exato='"data_publicacao":"1988-10-04"')),
+            (
+                "bad_tax",
+                lambda d: d["evidencias"][0].update(
+                    trecho_exato="Art. 1º Disposição administrativa."
+                ),
+            ),
+            (
+                "bad_vig",
+                lambda d: d["evidencias"][1].update(
+                    trecho_exato="Art. 2º Disposição final."
+                ),
+            ),
+            (
+                "bad_pub",
+                lambda d: d["evidencias"][2].update(
+                    trecho_exato='"data_publicacao":"1988-10-04"'
+                ),
+            ),
             ("bad_src", lambda d: d["evidencias"][2].update(source_id=99999)),
         ):
             with self.subTest(validation_mutation=label):
@@ -1662,13 +1786,15 @@ for (const [hostname, pathname, expectedTarget] of [
                 mutator(forged)
                 if label in ("bad_tax", "bad_vig"):
                     idx = 0 if label == "bad_tax" else 1
-                    forged["evidencias"][idx]["fim"] = (
-                        forged["evidencias"][idx]["inicio"] + len(forged["evidencias"][idx]["trecho_exato"])
-                    )
+                    forged["evidencias"][idx]["fim"] = forged["evidencias"][idx][
+                        "inicio"
+                    ] + len(forged["evidencias"][idx]["trecho_exato"])
                 with self.assertRaises(ValueError):
                     _render_module(f"AntTrib_{label}", [forged])
 
-    def test_despesa_pessoal_periodo_eleitoral_lrf_extraction_and_guardrails(self) -> None:
+    def test_despesa_pessoal_periodo_eleitoral_lrf_extraction_and_guardrails(
+        self,
+    ) -> None:
         for formula in (
             "sanciono a seguinte LEI",
             "sanciono seguinte LEI",
@@ -1677,7 +1803,12 @@ for (const [hostname, pathname, expectedTarget] of [
         ):
             with self.subTest(valid_formula=formula):
                 self.assertTrue(is_sanction_formula_strict(formula))
-        for bad_formula in ("", "aprovou a seguinte LEI", "PROJETO DE LEI", "sanciono esta lei"):
+        for bad_formula in (
+            "",
+            "aprovou a seguinte LEI",
+            "PROJETO DE LEI",
+            "sanciono esta lei",
+        ):
             with self.subTest(invalid_formula=bad_formula):
                 self.assertFalse(is_sanction_formula_strict(bad_formula))
 
@@ -1687,31 +1818,61 @@ for (const [hostname, pathname, expectedTarget] of [
         self.assertIsNone(decode_brl_value_strict("R$ 1234,00"))
         self.assertIsNone(decode_brl_value_strict("26.535,60"))
 
-        self.assertEqual(decode_written_date_dia_strict("1º de janeiro de 2021"), 20210101)
-        self.assertEqual(decode_written_date_dia_strict("1 ° de janeiro de 2021"), 20210101)
+        self.assertEqual(
+            decode_written_date_dia_strict("1º de janeiro de 2021"), 20210101
+        )
+        self.assertEqual(
+            decode_written_date_dia_strict("1 ° de janeiro de 2021"), 20210101
+        )
         self.assertIsNone(decode_written_date_dia_strict("31 de fevereiro de 2021"))
 
         # Boundary checks matching BrLaw.Regras.violaLrfArt21.
-        self.assertEqual(violates_lrf_art21(20000504, 20010101, 100000, 200000), (False, False))
-        self.assertEqual(violates_lrf_art21(20040704, 20050101, 100000, 200000), (False, False))
-        self.assertEqual(violates_lrf_art21(20040705, 20050101, 100000, 200000), (True, False))
-        self.assertEqual(violates_lrf_art21(20201008, 20210101, 2600000, 2653560), (True, True))
-        self.assertEqual(violates_lrf_art21(20240603, 20250101, 2653560, 3211500), (False, True))
-        self.assertEqual(violates_lrf_art21(20201008, 20210101, 2600000, 2600000), (False, False))
-        self.assertEqual(violates_lrf_art21(20210801, 20220101, 2600000, 2800000), (False, False))
+        self.assertEqual(
+            violates_lrf_art21(20000504, 20010101, 100000, 200000), (False, False)
+        )
+        self.assertEqual(
+            violates_lrf_art21(20040704, 20050101, 100000, 200000), (False, False)
+        )
+        self.assertEqual(
+            violates_lrf_art21(20040705, 20050101, 100000, 200000), (True, False)
+        )
+        self.assertEqual(
+            violates_lrf_art21(20201008, 20210101, 2600000, 2653560), (True, True)
+        )
+        self.assertEqual(
+            violates_lrf_art21(20240603, 20250101, 2653560, 3211500), (False, True)
+        )
+        self.assertEqual(
+            violates_lrf_art21(20201008, 20210101, 2600000, 2600000), (False, False)
+        )
+        self.assertEqual(
+            violates_lrf_art21(20210801, 20220101, 2600000, 2800000), (False, False)
+        )
 
         # Synthetic multi-legislature corpus with positive cases and negative controls.
         fixtures = [
             # 1998 pre-LRF baseline
             (
-                _make_meta(9301, "LO", "9301", "1998-09-01", ementa="Fixa subsídios do Prefeito."),
+                _make_meta(
+                    9301,
+                    "LO",
+                    "9301",
+                    "1998-09-01",
+                    ementa="Fixa subsídios do Prefeito.",
+                ),
                 "A Câmara aprovou e eu, Prefeito, sanciono a seguinte LEI:\n"
                 "Art. 1º O subsídio do Prefeito Municipal fica fixado em R$ 9.550,00.\n"
                 "Gabinete, em 01 de setembro de 1998.\n",
             ),
             # 2000 reduction (NOT a violation: 9.000,00 < 9.550,00)
             (
-                _make_meta(9302, "LO", "9302", "2000-09-26", ementa="Fixa subsídios do Prefeito."),
+                _make_meta(
+                    9302,
+                    "LO",
+                    "9302",
+                    "2000-09-26",
+                    ementa="Fixa subsídios do Prefeito.",
+                ),
                 "A Câmara aprovou e eu, Prefeito, sanciono a seguinte LEI:\n"
                 "Art. 1º O subsídio do Prefeito Municipal fica fixado em R$ 9.000,00.\n"
                 "Art. 2º Esta Lei produz efeitos a partir de 1º de janeiro de 2001.\n"
@@ -1719,7 +1880,13 @@ for (const [hostname, pathname, expectedTarget] of [
             ),
             # 2004 pre-LC 173 violation (LRF art. 21, II)
             (
-                _make_meta(9303, "LO", "9303", "2004-08-25", ementa="Fixa subsídios do Prefeito."),
+                _make_meta(
+                    9303,
+                    "LO",
+                    "9303",
+                    "2004-08-25",
+                    ementa="Fixa subsídios do Prefeito.",
+                ),
                 "A Câmara aprovou e eu, Prefeito, sanciono a seguinte LEI:\n"
                 "Art. 1º O subsídio do Prefeito Municipal fica fixado em R$ 14.777,40.\n"
                 "Art. 2º Esta Lei produz efeitos a partir de 1º de janeiro de 2005.\n"
@@ -1727,20 +1894,38 @@ for (const [hostname, pathname, expectedTarget] of [
             ),
             # 2012 draft bill without sanction formula (NOT a violation)
             (
-                _make_meta(9304, "LO", "9304", "2012-09-10", ementa="Fixa subsídios do Prefeito."),
+                _make_meta(
+                    9304,
+                    "LO",
+                    "9304",
+                    "2012-09-10",
+                    ementa="Fixa subsídios do Prefeito.",
+                ),
                 "PROJETO DE LEI nº 101/2012.\n"
                 "Art. 1º O subsídio do Prefeito Municipal fica fixado em R$ 19.000,00.\n",
             ),
             # 2012 internal signature date mismatch vs SAPL /data (NOT a violation)
             (
-                _make_meta(9305, "LO", "9305", "2012-07-10", ementa="Fixa subsídios do Prefeito."),
+                _make_meta(
+                    9305,
+                    "LO",
+                    "9305",
+                    "2012-07-10",
+                    ementa="Fixa subsídios do Prefeito.",
+                ),
                 "A Câmara aprovou e eu, Prefeito, sanciono a seguinte LEI:\n"
                 "Art. 1º O subsídio do Prefeito Municipal fica fixado em R$ 20.000,00.\n"
                 "Gabinete, em 27 de junho de 2012.\n",
             ),
             # 2020 post-LC 173 violation (LRF art. 21, II, III e IV) with OCR-glitched year Q020
             (
-                _make_meta(9306, "LO", "9306", "2020-10-08", ementa="Define os subsídios do Prefeito."),
+                _make_meta(
+                    9306,
+                    "LO",
+                    "9306",
+                    "2020-10-08",
+                    ementa="Define os subsídios do Prefeito.",
+                ),
                 "A Câmara aprovou e eu, Prefeito, sanciono seguinte LEI:\n"
                 "Art. 1º O subsídio do Prefeito Municipal fica fixado em R$ 26.535,60.\n"
                 "Art. 2º Esta Lei produz efeitos a partir de 1 ° de janeiro de 2021.\n"
@@ -1748,7 +1933,13 @@ for (const [hostname, pathname, expectedTarget] of [
             ),
             # 2024 post-LC 173 pre-July-5 violation (LRF art. 21, III e IV only)
             (
-                _make_meta(9307, "LO", "9307", "2024-06-03", ementa="Define os subsídios do Prefeito."),
+                _make_meta(
+                    9307,
+                    "LO",
+                    "9307",
+                    "2024-06-03",
+                    ementa="Define os subsídios do Prefeito.",
+                ),
                 "A Câmara aprovou e eu, Prefeito, sanciono a seguinte LEI:\n"
                 "Art. 1º O subsídio do Prefeito Municipal fica fixado em R$ 32.115,00.\n"
                 "Art. 2º Esta Lei produz efeitos a partir de 1º de janeiro de 2025.\n"
@@ -1756,7 +1947,13 @@ for (const [hostname, pathname, expectedTarget] of [
             ),
             # 2024 RGA subsidy-fixing increase inside final 180 days (LRF art. 21, II violation)
             (
-                _make_meta(9308, "LO", "9308", "2024-08-10", ementa="Fixa os subsídios do Prefeito por revisão geral anual."),
+                _make_meta(
+                    9308,
+                    "LO",
+                    "9308",
+                    "2024-08-10",
+                    ementa="Fixa os subsídios do Prefeito por revisão geral anual.",
+                ),
                 "A Câmara aprovou e eu, Prefeito, sanciono a seguinte LEI:\n"
                 "Art. 1º O subsídio do Prefeito Municipal fica fixado em R$ 34.000,00.\n"
                 "Gabinete, em 10 de agosto de 2024.\n",
@@ -1764,8 +1961,13 @@ for (const [hostname, pathname, expectedTarget] of [
         ]
 
         achados, _ = _run_fixture(fixtures)
-        lrf = [a for a in achados if a.categoria == "despesa_pessoal_periodo_eleitoral_lrf"]
-        self.assertEqual([a.norma_origem for a in lrf], ["LO 9303/2004", "LO 9306/2020", "LO 9307/2024", "LO 9308/2024"])
+        lrf = [
+            a for a in achados if a.categoria == "despesa_pessoal_periodo_eleitoral_lrf"
+        ]
+        self.assertEqual(
+            [a.norma_origem for a in lrf],
+            ["LO 9303/2004", "LO 9306/2020", "LO 9307/2024", "LO 9308/2024"],
+        )
         self.assertTrue(all(a.extracao == "verificada_no_kernel" for a in lrf))
         self.assertEqual(lrf[0].payload["regime"], "pre_lc173")
         self.assertTrue(lrf[0].payload["viola_inciso_ii"])
@@ -1784,7 +1986,9 @@ for (const [hostname, pathname, expectedTarget] of [
         # 2020-05-27 with post-mandate effective date 2021-01-01 is NOT a violation;
         # 2020-05-28 with the same post-mandate effective date IS an incisos III/IV violation.
         base_2016 = (
-            _make_meta(9320, "LO", "9320", "2016-06-10", ementa="Fixa subsídios do Prefeito."),
+            _make_meta(
+                9320, "LO", "9320", "2016-06-10", ementa="Fixa subsídios do Prefeito."
+            ),
             "A Câmara aprovou e eu, Prefeito, sanciono a seguinte LEI:\n"
             "Art. 1º O subsídio do Prefeito Municipal fica fixado em R$ 26.000,00.\n"
             "Gabinete, em 10 de junho de 2016.\n",
@@ -1793,7 +1997,13 @@ for (const [hostname, pathname, expectedTarget] of [
             [
                 base_2016,
                 (
-                    _make_meta(9321, "LO", "9321", "2020-05-27", ementa="Fixa subsídios do Prefeito."),
+                    _make_meta(
+                        9321,
+                        "LO",
+                        "9321",
+                        "2020-05-27",
+                        ementa="Fixa subsídios do Prefeito.",
+                    ),
                     "A Câmara aprovou e eu, Prefeito, sanciono a seguinte LEI:\n"
                     "Art. 1º O subsídio do Prefeito Municipal fica fixado em R$ 26.535,60.\n"
                     "Art. 2º Esta Lei produz efeitos a partir de 1º de janeiro de 2021.\n"
@@ -1802,14 +2012,24 @@ for (const [hostname, pathname, expectedTarget] of [
             ]
         )
         self.assertEqual(
-            [a for a in may27_achados if a.categoria == "despesa_pessoal_periodo_eleitoral_lrf"],
+            [
+                a
+                for a in may27_achados
+                if a.categoria == "despesa_pessoal_periodo_eleitoral_lrf"
+            ],
             [],
         )
         may28_achados, _ = _run_fixture(
             [
                 base_2016,
                 (
-                    _make_meta(9322, "LO", "9322", "2020-05-28", ementa="Fixa subsídios do Prefeito."),
+                    _make_meta(
+                        9322,
+                        "LO",
+                        "9322",
+                        "2020-05-28",
+                        ementa="Fixa subsídios do Prefeito.",
+                    ),
                     "A Câmara aprovou e eu, Prefeito, sanciono a seguinte LEI:\n"
                     "Art. 1º O subsídio do Prefeito Municipal fica fixado em R$ 26.535,60.\n"
                     "Art. 2º Esta Lei produz efeitos a partir de 1º de janeiro de 2021.\n"
@@ -1817,7 +2037,11 @@ for (const [hostname, pathname, expectedTarget] of [
                 ),
             ]
         )
-        may28_lrf = [a for a in may28_achados if a.categoria == "despesa_pessoal_periodo_eleitoral_lrf"]
+        may28_lrf = [
+            a
+            for a in may28_achados
+            if a.categoria == "despesa_pessoal_periodo_eleitoral_lrf"
+        ]
         self.assertEqual([a.norma_origem for a in may28_lrf], ["LO 9322/2020"])
         self.assertEqual(may28_lrf[0].payload["regime"], "pos_lc173")
         self.assertFalse(may28_lrf[0].payload["viola_inciso_ii"])
@@ -1825,34 +2049,40 @@ for (const [hostname, pathname, expectedTarget] of [
 
         content, count = _render_module("LrfVerified", [asdict(a) for a in lrf])
         self.assertEqual(count, 4)
-        self.assertIn("BrLaw.Evidencia.DespesaPessoalPeriodoEleitoralLrfConfere", content)
+        self.assertIn(
+            "BrLaw.Evidencia.DespesaPessoalPeriodoEleitoralLrfConfere", content
+        )
         self.assertNotIn("BrLaw.Evidencia.RegraSobreDadosExtraidos", content)
 
         # Python validation rejects forged sanction formula, reduction, and same-URN baseline.
         base_dict = asdict(lrf[1])
         forged_formula = json.loads(json.dumps(base_dict))
         forged_formula["evidencias"][0]["trecho_exato"] = "aprovou a seguinte LEI"
-        forged_formula["evidencias"][0]["fim"] = (
-            forged_formula["evidencias"][0]["inicio"] + len(forged_formula["evidencias"][0]["trecho_exato"])
-        )
+        forged_formula["evidencias"][0]["fim"] = forged_formula["evidencias"][0][
+            "inicio"
+        ] + len(forged_formula["evidencias"][0]["trecho_exato"])
         with self.assertRaises(ValueError):
             _render_module("LrfBadFormula", [forged_formula])
 
         forged_reduction = json.loads(json.dumps(base_dict))
         forged_reduction["evidencias"][2]["trecho_exato"] = "R$ 10.000,00"
-        forged_reduction["evidencias"][2]["fim"] = (
-            forged_reduction["evidencias"][2]["inicio"] + len("R$ 10.000,00")
-        )
+        forged_reduction["evidencias"][2]["fim"] = forged_reduction["evidencias"][2][
+            "inicio"
+        ] + len("R$ 10.000,00")
         forged_reduction["payload"]["valor_novo"] = 1000000
         with self.assertRaises(ValueError):
             _render_module("LrfBadReduction", [forged_reduction])
 
         forged_same_urn = json.loads(json.dumps(base_dict))
-        forged_same_urn["evidencias"][3]["urn"] = forged_same_urn["evidencias"][2]["urn"]
+        forged_same_urn["evidencias"][3]["urn"] = forged_same_urn["evidencias"][2][
+            "urn"
+        ]
         with self.assertRaises(ValueError):
             _render_module("LrfBadSameUrn", [forged_same_urn])
 
-    def test_delegacao_decreto_reserva_legal_verified_extraction_and_guardrails(self) -> None:
+    def test_delegacao_decreto_reserva_legal_verified_extraction_and_guardrails(
+        self,
+    ) -> None:
         positive_cases = [
             (
                 "Art. 3º A fixação do valor e do procedimento para fiscalização e aplicação da multa serão definidos pelo Poder Executivo Municipal através de Decreto.",
@@ -1932,56 +2162,76 @@ for (const [hostname, pathname, expectedTarget] of [
         # End-to-end fixture across all 3 domains
         entries = [
             (
-                _make_meta(9301, "LO", "9301", "2023-10-05", data_publicacao="2023-10-10"),
+                _make_meta(
+                    9301, "LO", "9301", "2023-10-05", data_publicacao="2023-10-10"
+                ),
                 "Art. 1º Obrigação.\nArt. 2º A fixação do valor da multa será definida por Decreto.\n",
             ),
             (
-                _make_meta(9302, "LC", "9302", "2019-12-18", data_publicacao="2019-12-20"),
+                _make_meta(
+                    9302, "LC", "9302", "2019-12-18", data_publicacao="2019-12-20"
+                ),
                 "Art. 1º O Executivo fica autorizado a estabelecer, por Decreto, redução sobre o ISSQN Fixo até 20%.\n",
             ),
             (
-                _make_meta(9303, "LO", "9303", "2020-04-23", data_publicacao="2020-04-24"),
+                _make_meta(
+                    9303, "LO", "9303", "2020-04-23", data_publicacao="2020-04-24"
+                ),
                 "Art. 1º Inclui imóveis na Planta Genérica de Valores.\n"
                 "Art. 2º A atualização da Tabela de Valores por m² se fará através de Decreto do Executivo.\n",
             ),
             # Guardrail: fine law that fixes a legal range in the same article
             (
-                _make_meta(9304, "LO", "9304", "2023-11-01", data_publicacao="2023-11-02"),
+                _make_meta(
+                    9304, "LO", "9304", "2023-11-01", data_publicacao="2023-11-02"
+                ),
                 "Art. 1º A infração sujeita o infrator à multa de 10 a 100 UFM.\n"
                 "§ 1º O valor da multa será definido em Decreto conforme a gravidade.\n",
             ),
             # Guardrail: fine law that explicitly links to the article defining the legal range
             (
-                _make_meta(9306, "LO", "9306", "2023-11-01", data_publicacao="2023-11-02"),
+                _make_meta(
+                    9306, "LO", "9306", "2023-11-01", data_publicacao="2023-11-02"
+                ),
                 "Art. 1º A infração sujeita o infrator à multa de 10 a 100 UFM.\n"
                 "Art. 2º O valor da multa prevista no art. 1º será definido em Decreto conforme a gravidade.\n",
             ),
             # Guardrail: explicit prohibition of delegation must NOT emit a violation
             (
-                _make_meta(9307, "LO", "9307", "2023-11-01", data_publicacao="2023-11-02"),
+                _make_meta(
+                    9307, "LO", "9307", "2023-11-01", data_publicacao="2023-11-02"
+                ),
                 "Art. 1º É vedado ao Poder Executivo fixar por Decreto o valor da multa.\n",
             ),
             # Mixed-offense positive case: unrelated fine range in Art. 1º must NOT suppress delegation in Art. 2º
             (
-                _make_meta(9308, "LO", "9308", "2023-11-01", data_publicacao="2023-11-02"),
+                _make_meta(
+                    9308, "LO", "9308", "2023-11-01", data_publicacao="2023-11-02"
+                ),
                 "Art. 1º A obstrução de via pública sujeita o infrator à multa de 10 a 100 UFM.\n"
                 "Art. 2º O Poder Executivo poderá fixar por Decreto o valor da multa por fraude.\n",
             ),
             # Mixed-inciso positive case: fine range in inciso I must NOT suppress unbounded delegation in inciso II
             (
-                _make_meta(9309, "LO", "9309", "2023-11-01", data_publicacao="2023-11-02"),
+                _make_meta(
+                    9309, "LO", "9309", "2023-11-01", data_publicacao="2023-11-02"
+                ),
                 "Art. 1º São infrações administrativas:\n"
                 "I - obstruir via pública, com multa de 10 a 100 UFM;\n"
                 "II - fraudar licença, cujo valor da multa será fixado por Decreto.\n",
             ),
             # Guardrail: fractional percentage range bounds must NOT emit a violation
             (
-                _make_meta(9311, "LO", "9311", "2023-11-01", data_publicacao="2023-11-02"),
+                _make_meta(
+                    9311, "LO", "9311", "2023-11-01", data_publicacao="2023-11-02"
+                ),
                 "Art. 1º O valor da multa será fixado por Decreto entre 0,5% e 2,5% do valor da operação.\n",
             ),
             # Cross-article paragraph mismatch: § 1º range must NOT suppress delegation referencing § 2º do art. 1º
             (
-                _make_meta(9312, "LO", "9312", "2023-11-01", data_publicacao="2023-11-02"),
+                _make_meta(
+                    9312, "LO", "9312", "2023-11-01", data_publicacao="2023-11-02"
+                ),
                 "Art. 1º São infrações administrativas.\n"
                 "§ 1º Obstruir via pública, com multa de 10 a 100 UFM.\n"
                 "§ 2º Fraudar licença.\n"
@@ -1989,7 +2239,9 @@ for (const [hostname, pathname, expectedTarget] of [
             ),
             # Guardrail: cross-article paragraph match (§ 1º do art. 1º) DOES suppress delegation
             (
-                _make_meta(9313, "LO", "9313", "2023-11-01", data_publicacao="2023-11-02"),
+                _make_meta(
+                    9313, "LO", "9313", "2023-11-01", data_publicacao="2023-11-02"
+                ),
                 "Art. 1º São infrações administrativas.\n"
                 "§ 1º Obstruir via pública, com multa de 10 a 100 UFM.\n"
                 "§ 2º Fraudar licença.\n"
@@ -1997,13 +2249,17 @@ for (const [hostname, pathname, expectedTarget] of [
             ),
             # Revoked range must NOT suppress delegation on surviving clause
             (
-                _make_meta(9314, "LO", "9314", "2023-11-01", data_publicacao="2023-11-02"),
+                _make_meta(
+                    9314, "LO", "9314", "2023-11-01", data_publicacao="2023-11-02"
+                ),
                 "Art. 1º A infração sujeita o infrator à multa de 10 a 100 UFM. (Revogado)\n"
                 "Art. 2º O valor da multa prevista no art. 1º será fixado por Decreto.\n",
             ),
             # Guardrail: enclosing paragraph heading (§ 2º) must not shadow attached suffix ref (art. 1º, § 1º)
             (
-                _make_meta(9315, "LO", "9315", "2023-11-01", data_publicacao="2023-11-02"),
+                _make_meta(
+                    9315, "LO", "9315", "2023-11-01", data_publicacao="2023-11-02"
+                ),
                 "Art. 1º São infrações administrativas.\n"
                 "§ 1º Obstruir via pública, com multa de 10 a 100 UFM.\n"
                 "Art. 2º Disposições gerais.\n"
@@ -2011,7 +2267,9 @@ for (const [hostname, pathname, expectedTarget] of [
             ),
             # Guardrail: enclosing paragraph heading (§ 2º) with prefix ref (§ 1º do art. 1º) also suppresses
             (
-                _make_meta(9316, "LO", "9316", "2023-11-01", data_publicacao="2023-11-02"),
+                _make_meta(
+                    9316, "LO", "9316", "2023-11-01", data_publicacao="2023-11-02"
+                ),
                 "Art. 1º São infrações administrativas.\n"
                 "§ 1º Obstruir via pública, com multa de 10 a 100 UFM.\n"
                 "Art. 2º Disposições gerais.\n"
@@ -2019,12 +2277,16 @@ for (const [hostname, pathname, expectedTarget] of [
             ),
             # Guardrail: IPTU update with grouped thousands amount (R$ 1.000,00) keeps IPCA limit in clause
             (
-                _make_meta(9317, "LO", "9317", "2023-11-01", data_publicacao="2023-11-02"),
+                _make_meta(
+                    9317, "LO", "9317", "2023-11-01", data_publicacao="2023-11-02"
+                ),
                 "Art. 1º A atualização da Tabela de Valores do IPTU por Decreto, sobre a base de R$ 1.000,00, fica limitada à variação do IPCA.\n",
             ),
             # Cross-article subdivision (§ 1º do art. 1º) must NOT leak into same-article § 1º range matching
             (
-                _make_meta(9318, "LO", "9318", "2023-11-01", data_publicacao="2023-11-02"),
+                _make_meta(
+                    9318, "LO", "9318", "2023-11-01", data_publicacao="2023-11-02"
+                ),
                 "Art. 1º São infrações administrativas.\n"
                 "§ 1º Fraudar licença.\n"
                 "Art. 2º Infrações e multas.\n"
@@ -2033,13 +2295,19 @@ for (const [hostname, pathname, expectedTarget] of [
             ),
             # Guardrail: IPTU update tied to official INPC index
             (
-                _make_meta(9305, "LO", "9305", "2023-11-01", data_publicacao="2023-11-02"),
+                _make_meta(
+                    9305, "LO", "9305", "2023-11-01", data_publicacao="2023-11-02"
+                ),
                 "Art. 1º A atualização monetária da Tabela de Valores por m² se fará por Decreto, limitada ao INPC.\n",
             ),
         ]
         achados, _ = _run_fixture(entries)
-        delegs = [a for a in achados if a.categoria == "delegacao_decreto_reserva_legal"]
-        self.assertEqual(len(delegs), 8, f"Expected 8 delegation findings, got {delegs}")
+        delegs = [
+            a for a in achados if a.categoria == "delegacao_decreto_reserva_legal"
+        ]
+        self.assertEqual(
+            len(delegs), 8, f"Expected 8 delegation findings, got {delegs}"
+        )
         self.assertEqual(
             {a.norma_origem for a in delegs},
             {
@@ -2055,13 +2323,19 @@ for (const [hostname, pathname, expectedTarget] of [
         )
         self.assertEqual(
             {a.payload["materia"] for a in delegs},
-            {"fixacaoMultaSemFaixa", "reducaoTributaria", "atualizacaoTabelaIptuSemIndice"},
+            {
+                "fixacaoMultaSemFaixa",
+                "reducaoTributaria",
+                "atualizacaoTabelaIptuSemIndice",
+            },
         )
         for finding in delegs:
             self.assertEqual(finding.extracao, "verificada_no_kernel")
             content, count = _render_module("DelegVerified", [asdict(finding)])
             self.assertEqual(count, 1)
-            self.assertIn("BrLaw.Evidencia.DelegacaoDecretoReservaLegalConfere", content)
+            self.assertIn(
+                "BrLaw.Evidencia.DelegacaoDecretoReservaLegalConfere", content
+            )
             self.assertNotIn("BrLaw.Evidencia.RegraSobreDadosExtraidos", content)
 
         # Validation rejects forged quote (with INPC limit) and mismatched materia
@@ -2070,9 +2344,9 @@ for (const [hostname, pathname, expectedTarget] of [
         forged_limit["evidencias"][0]["trecho_exato"] = (
             "Art. 2º O valor da multa será fixado por Decreto, respeitando o mínimo de 10 UFM."
         )
-        forged_limit["evidencias"][0]["fim"] = (
-            forged_limit["evidencias"][0]["inicio"] + len(forged_limit["evidencias"][0]["trecho_exato"])
-        )
+        forged_limit["evidencias"][0]["fim"] = forged_limit["evidencias"][0][
+            "inicio"
+        ] + len(forged_limit["evidencias"][0]["trecho_exato"])
         with self.assertRaises(ValueError):
             _render_module("DelegBadLimit", [forged_limit])
 
@@ -2081,7 +2355,9 @@ for (const [hostname, pathname, expectedTarget] of [
         with self.assertRaises(ValueError):
             _render_module("DelegBadMateria", [forged_materia])
 
-    def test_comando_alterador_divergente_extraction_validation_and_guards(self) -> None:
+    def test_comando_alterador_divergente_extraction_validation_and_guards(
+        self,
+    ) -> None:
         # Positive cases: quoted, unquoted with OCR noise, coupled letter suffixes.
         pos_cases = [
             (
@@ -2125,16 +2401,22 @@ for (const [hostname, pathname, expectedTarget] of [
         ]
         for name, text, exp_decl, exp_trans in pos_cases:
             with self.subTest(positive=name):
-                meta = _make_meta(9301, "LC", "9301", "2025-05-01", data_publicacao="2025-05-02")
+                meta = _make_meta(
+                    9301, "LC", "9301", "2025-05-01", data_publicacao="2025-05-02"
+                )
                 achados, _ = _run_fixture([(meta, text)])
-                hits = [a for a in achados if a.categoria == "comando_alterador_divergente"]
+                hits = [
+                    a for a in achados if a.categoria == "comando_alterador_divergente"
+                ]
                 self.assertEqual(len(hits), 1, f"{name}: got {hits}")
                 self.assertEqual(hits[0].extracao, "verificada_no_kernel")
                 self.assertEqual(hits[0].payload["art_comando"], exp_decl)
                 self.assertEqual(hits[0].payload["art_transcrito"], exp_trans)
                 content, count = _render_module("CmdDivPos", [asdict(hits[0])])
                 self.assertEqual(count, 1)
-                self.assertIn("BrLaw.Evidencia.ComandoAlteradorDivergenteConfere", content)
+                self.assertIn(
+                    "BrLaw.Evidencia.ComandoAlteradorDivergenteConfere", content
+                )
                 self.assertNotIn("BrLaw.Evidencia.RegraSobreDadosExtraidos", content)
 
         # Negative guardrails: must emit zero comando_alterador_divergente findings.
@@ -2235,19 +2517,27 @@ for (const [hostname, pathname, expectedTarget] of [
         ]
         for name, text in neg_cases:
             with self.subTest(negative=name):
-                meta = _make_meta(9302, "LO", "9302", "2025-05-01", data_publicacao="2025-05-02")
+                meta = _make_meta(
+                    9302, "LO", "9302", "2025-05-01", data_publicacao="2025-05-02"
+                )
                 achados, _ = _run_fixture([(meta, text)])
-                hits = [a for a in achados if a.categoria == "comando_alterador_divergente"]
+                hits = [
+                    a for a in achados if a.categoria == "comando_alterador_divergente"
+                ]
                 self.assertEqual(hits, [], f"{name}: unexpectedly emitted {hits}")
 
         # Python validation rejects tampered verified evidence.
-        meta = _make_meta(9303, "LC", "9303", "2025-05-01", data_publicacao="2025-05-02")
+        meta = _make_meta(
+            9303, "LC", "9303", "2025-05-01", data_publicacao="2025-05-02"
+        )
         text = (
             "Art. 1º O Art. 122 da Lei Complementar nº 154/2024 passa a vigorar com a seguinte redação:\n"
             "“Art. 88. Novo texto.”\n"
         )
         achados, _ = _run_fixture([(meta, text)])
-        base_dict = asdict(next(a for a in achados if a.categoria == "comando_alterador_divergente"))
+        base_dict = asdict(
+            next(a for a in achados if a.categoria == "comando_alterador_divergente")
+        )
 
         forged_equal = json.loads(json.dumps(base_dict))
         forged_equal["payload"]["art_transcrito"] = 12200
@@ -2255,10 +2545,12 @@ for (const [hostname, pathname, expectedTarget] of [
             _render_module("CmdDivBadEqual", [forged_equal])
 
         forged_plural = json.loads(json.dumps(base_dict))
-        forged_plural["evidencias"][0]["trecho_exato"] = forged_plural["evidencias"][0]["trecho_exato"].replace("O Art. 122", "Os Arts. 122")
-        forged_plural["evidencias"][0]["fim"] = (
-            forged_plural["evidencias"][0]["inicio"] + len(forged_plural["evidencias"][0]["trecho_exato"])
-        )
+        forged_plural["evidencias"][0]["trecho_exato"] = forged_plural["evidencias"][0][
+            "trecho_exato"
+        ].replace("O Art. 122", "Os Arts. 122")
+        forged_plural["evidencias"][0]["fim"] = forged_plural["evidencias"][0][
+            "inicio"
+        ] + len(forged_plural["evidencias"][0]["trecho_exato"])
         with self.assertRaises(ValueError):
             _render_module("CmdDivBadPlural", [forged_plural])
 

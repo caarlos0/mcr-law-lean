@@ -38,7 +38,9 @@ _RE_SURNAME_PREFIX = re.compile(r"^(?:Mc|Mac)[A-ZÀ-Ý][a-zà-ÿ]+$")
 
 _RE_BROKEN_GLYPH_TRIGGER = re.compile(r"[\ufffd¢?|=¤¬¦]")
 _ALPHA_LATIN1_SET = frozenset(
-    chr(i) for i in range(256) if (65 <= i <= 90) or (97 <= i <= 122) or (192 <= i <= 255)
+    chr(i)
+    for i in range(256)
+    if (65 <= i <= 90) or (97 <= i <= 122) or (192 <= i <= 255)
 )
 _EQ_PREV_SET = _ALPHA_LATIN1_SET | frozenset("º°")
 
@@ -232,7 +234,9 @@ def _count_broken_glyphs(text: str) -> int:
                         if j < n and text[j] in alpha:
                             count += 1
         else:
-            if (pos > 0 and text[pos - 1] in alpha) or (pos + 1 < n and text[pos + 1] in alpha):
+            if (pos > 0 and text[pos - 1] in alpha) or (
+                pos + 1 < n and text[pos + 1] in alpha
+            ):
                 count += 1
     return count
 
@@ -258,7 +262,9 @@ def _count_digit_confusables(text: str) -> int:
             hi += 1
         last_hi = hi
         if hi - lo == 4:
-            if (lo == 0 or text[lo - 1] not in pre_block) and (hi == n or text[hi] not in post_block):
+            if (lo == 0 or text[lo - 1] not in pre_block) and (
+                hi == n or text[hi] not in post_block
+            ):
                 mapped = text[lo:hi].translate(_YEAR_TRANS)
                 if mapped.isdigit() and 1900 <= int(mapped) <= 2099:
                     hits += 1
@@ -271,7 +277,9 @@ def _count_digit_confusables(text: str) -> int:
             val = m.group(1)
             if _RE_COLON_DIGIT.search(val):
                 hits += 1
-            elif any(c.isdigit() for c in val) and _RE_CURRENCY_CONFUSABLE_ALPHA.search(val):
+            elif any(c.isdigit() for c in val) and _RE_CURRENCY_CONFUSABLE_ALPHA.search(
+                val
+            ):
                 hits += 1
 
     if "Art" in text:
@@ -299,7 +307,9 @@ def _count_noisy_lines(lines: list[str]) -> int:
 
 
 def _count_malformed_article_labels(text: str) -> tuple[int, int]:
-    malformed = len(RE_BAD_ART_HEAD.findall(text)) + len(_RE_MISSPELLED_ART.findall(text))
+    malformed = len(RE_BAD_ART_HEAD.findall(text)) + len(
+        _RE_MISSPELLED_ART.findall(text)
+    )
     if malformed == 0:
         return 0, 0
     valid = len(RE_BASE_ART.findall(text))

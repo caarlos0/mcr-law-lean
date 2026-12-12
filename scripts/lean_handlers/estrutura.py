@@ -10,9 +10,9 @@ from scripts.analyze import (
     verify_salto_recorte_strict,
 )
 from scripts.lean_handlers.common import (
-    CategoryHandler,
     _DUP_CATEGORY_TIPO,
     _SALTO_CATEGORY_TIPO,
+    CategoryHandler,
     _check_ev_kind,
     _emit_recorte_theorem,
     _escape_lean_str,
@@ -27,7 +27,9 @@ def _validate_comando_alterador_divergente(
     item: dict, payload: dict, evidencias: list[dict], item_id: str
 ) -> None:
     if len(evidencias) != 1:
-        raise ValueError(f"Verified claim {item_id} expected 1 evidence, got {len(evidencias)}")
+        raise ValueError(
+            f"Verified claim {item_id} expected 1 evidence, got {len(evidencias)}"
+        )
     ev_cmd = _find_unique_ev(evidencias, "comando_alterador_divergente", item_id)
     _check_ev_kind(ev_cmd, "texto_extraido", "", item_id)
     _validate_text_source_locator(ev_cmd, item, item_id, "comando_alterador_divergente")
@@ -41,7 +43,9 @@ def _validate_comando_alterador_divergente(
         or not isinstance(txt_cmd, str)
         or not isinstance(txt_trans, str)
     ):
-        raise ValueError(f"Verified claim {item_id} has invalid comando_alterador_divergente payload")
+        raise ValueError(
+            f"Verified claim {item_id} has invalid comando_alterador_divergente payload"
+        )
     if not verify_comando_alterador_divergente_strict(
         str(ev_cmd["trecho_exato"]), art_cmd, art_trans, txt_cmd, txt_trans
     ):
@@ -51,7 +55,12 @@ def _validate_comando_alterador_divergente(
 
 
 def _render_verified_comando_alterador_divergente(
-    lines: list[str], item: dict, thm: str, payload: dict, evidencias: list[dict], by_papel: dict[str, dict]
+    lines: list[str],
+    item: dict,
+    thm: str,
+    payload: dict,
+    evidencias: list[dict],
+    by_papel: dict[str, dict],
 ) -> None:
     ev_cmd = _find_unique_ev(evidencias, "comando_alterador_divergente", item["id"])
     txt_cmd = _escape_lean_str(str(payload["texto_comando"]))
@@ -100,7 +109,12 @@ def _validate_duplicado(
 
 
 def _render_verified_duplicado(
-    lines: list[str], item: dict, thm: str, payload: dict, evidencias: list[dict], by_papel: dict[str, dict]
+    lines: list[str],
+    item: dict,
+    thm: str,
+    payload: dict,
+    evidencias: list[dict],
+    by_papel: dict[str, dict],
 ) -> None:
     recorte = _find_recorte_evidence(evidencias, item, item["id"])
     tipo = _DUP_CATEGORY_TIPO[item["categoria"]]
@@ -155,7 +169,12 @@ def _validate_salto(
 
 
 def _render_verified_salto(
-    lines: list[str], item: dict, thm: str, payload: dict, evidencias: list[dict], by_papel: dict[str, dict]
+    lines: list[str],
+    item: dict,
+    thm: str,
+    payload: dict,
+    evidencias: list[dict],
+    by_papel: dict[str, dict],
 ) -> None:
     recorte = _find_recorte_evidence(evidencias, item, item["id"])
     tipo = _SALTO_CATEGORY_TIPO[item["categoria"]]
@@ -184,14 +203,21 @@ def _validate_paragrafo_unico_com_numerado(
     cat = item["categoria"]
     recorte = _find_recorte_evidence(evidencias, item, item_id)
     pars = [int(p) for p in payload.get("paragrafos") or []]
-    if not verify_coexistencia_paragrafo_unico_strict(str(recorte["trecho_exato"]), pars):
+    if not verify_coexistencia_paragrafo_unico_strict(
+        str(recorte["trecho_exato"]), pars
+    ):
         raise ValueError(
             f"Verified claim {item_id} ({cat}) failed strict structural verification for {pars}"
         )
 
 
 def _render_verified_paragrafo_unico_com_numerado(
-    lines: list[str], item: dict, thm: str, payload: dict, evidencias: list[dict], by_papel: dict[str, dict]
+    lines: list[str],
+    item: dict,
+    thm: str,
+    payload: dict,
+    evidencias: list[dict],
+    by_papel: dict[str, dict],
 ) -> None:
     recorte = _find_recorte_evidence(evidencias, item, item["id"])
     ps = ", ".join(str(int(p)) for p in payload["paragrafos"])
@@ -224,7 +250,12 @@ def _validate_paragrafo_unico_numerado(
 
 
 def _render_verified_paragrafo_unico_numerado(
-    lines: list[str], item: dict, thm: str, payload: dict, evidencias: list[dict], by_papel: dict[str, dict]
+    lines: list[str],
+    item: dict,
+    thm: str,
+    payload: dict,
+    evidencias: list[dict],
+    by_papel: dict[str, dict],
 ) -> None:
     recorte = _find_recorte_evidence(evidencias, item, item["id"])
     _emit_recorte_theorem(

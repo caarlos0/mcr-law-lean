@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection
 import csv
-from datetime import date, timedelta
 import hashlib
 import json
 import re
-from dataclasses import InitVar, asdict, dataclass, field, fields as dataclass_fields
+from collections.abc import Callable, Collection
+from dataclasses import InitVar, asdict, dataclass, field
+from dataclasses import fields as dataclass_fields
+from datetime import date
 from pathlib import Path
 from typing import Literal
 
@@ -26,30 +27,31 @@ from scripts.desig import (
 )
 from scripts.legislaturas import compute_legislature_aggregates
 from scripts.parse_norma import (
-    ParsedArtigo,
     ParsedNorma,
-    RE_LOA_OR_BUDGET_LAW,
     TextSpan,
-    decode_delegation_clause_strict,
-    decode_sm_multiplier_bps_strict,
-    is_sm_indexation_clause_strict,
+)
+from scripts.parse_norma import (
+    decode_delegation_clause_strict as decode_delegation_clause_strict,
+)
+from scripts.parse_norma import (
+    decode_sm_multiplier_bps_strict as decode_sm_multiplier_bps_strict,
+)
+from scripts.parse_norma import (
+    is_sm_indexation_clause_strict as is_sm_indexation_clause_strict,
 )
 from scripts.quorum import (
-    RULE_LABELS,
     QuorumConfig,
-    eligible_approved_shortfall_rounds,
-    evaluate_corpus_quorum,
     write_quorum_report,
 )
 from scripts.sources.sapl import NormaMeta
 from scripts.text_utils import (
     fold_accents_lower,
     fold_latin1_lower,
-    has_token_seq as _has_token_seq,
     is_valid_ymd,
     normalize_ascii,
-    valid_iso_date_int as _valid_iso_date_int,
 )
+from scripts.text_utils import has_token_seq as _has_token_seq
+from scripts.text_utils import valid_iso_date_int as _valid_iso_date_int
 
 LC95_EFFECTIVE_DATE = 19980528
 LRF_EFFECTIVE_DATE = 20000505
@@ -80,7 +82,9 @@ STRICT_MONTHS_PT = {
     "dezembro": 12,
 }
 
-_PT_LOWER_MAP = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZÇ", "abcdefghijklmnopqrstuvwxyzç")
+_PT_LOWER_MAP = str.maketrans(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZÇ", "abcdefghijklmnopqrstuvwxyzç"
+)
 
 _PT_FOLD_MAP = str.maketrans(
     "ABCDEFGHIJKLMNOPQRSTUVWXYZáÁàÀâÂãÃéÉêÊíÍóÓôÔõÕúÚüÜçÇ",
@@ -135,7 +139,9 @@ _LEAN_WS = r"[ \t\n\r\u00a0]"
 
 
 def _compile_lean_strict_re(pattern: str) -> re.Pattern[str]:
-    return re.compile(pattern.replace(r"\s", _LEAN_WS).replace(r"\d", "[0-9]"), re.IGNORECASE)
+    return re.compile(
+        pattern.replace(r"\s", _LEAN_WS).replace(r"\d", "[0-9]"), re.IGNORECASE
+    )
 
 
 _STRICT_ART_HEAD_RE = _compile_lean_strict_re(
@@ -217,12 +223,16 @@ def decode_citation_strict(quote: str) -> dict | None:
     m = _STRICT_CITACAO_RE.match(quote)
     if not m:
         return None
-    if (m.group("par1") or m.group("par1_u")) and (m.group("par2") or m.group("par2_u")):
+    if (m.group("par1") or m.group("par1_u")) and (
+        m.group("par2") or m.group("par2_u")
+    ):
         return None
     num = _parse_positive_norm_num(m.group("num"))
     if num is None:
         return None
-    yd = _decode_norm_year_and_date(m.group("y_slash"), m.group("w_dia"), m.group("w_mes"), m.group("w_ano"))
+    yd = _decode_norm_year_and_date(
+        m.group("y_slash"), m.group("w_dia"), m.group("w_mes"), m.group("w_ano")
+    )
     if yd is None:
         return None
     ano, data_escrita = yd
@@ -232,7 +242,9 @@ def decode_citation_strict(quote: str) -> dict | None:
         art_n = int(m.group("art"))
         if art_n <= 0:
             return None
-        art = encode_artigo(art_n, m.group("art_suf").upper() if m.group("art_suf") else None)
+        art = encode_artigo(
+            art_n, m.group("art_suf").upper() if m.group("art_suf") else None
+        )
     par = 0
     if m.group("par1_u") or m.group("par2_u"):
         par = encode_paragrafo(unico=True)
@@ -240,12 +252,16 @@ def decode_citation_strict(quote: str) -> dict | None:
         par_n = int(m.group("par1"))
         if par_n <= 0:
             return None
-        par = encode_paragrafo(par_n, m.group("par1_suf").upper() if m.group("par1_suf") else None)
+        par = encode_paragrafo(
+            par_n, m.group("par1_suf").upper() if m.group("par1_suf") else None
+        )
     elif m.group("par2"):
         par_n = int(m.group("par2"))
         if par_n <= 0:
             return None
-        par = encode_paragrafo(par_n, m.group("par2_suf").upper() if m.group("par2_suf") else None)
+        par = encode_paragrafo(
+            par_n, m.group("par2_suf").upper() if m.group("par2_suf") else None
+        )
     return {
         "tipo": tipo,
         "numero": num,
@@ -281,7 +297,9 @@ def _caminho_valido(artigo: int, paragrafo: int, inciso: int, alinea: int) -> bo
         return False
     if inciso != 0 and (inciso < 100 or (inciso % 100) > 26):
         return False
-    if alinea != 0 and (inciso == 0 or alinea < 100 or (alinea // 100) > 26 or (alinea % 100) > 26):
+    if alinea != 0 and (
+        inciso == 0 or alinea < 100 or (alinea // 100) > 26 or (alinea % 100) > 26
+    ):
         return False
     return True
 
@@ -320,7 +338,9 @@ def decode_device_citation_strict(quote: str) -> dict | None:
     art_n = int(m.group("art"))
     if art_n <= 0:
         return None
-    art = encode_artigo(art_n, m.group("art_suf").upper() if m.group("art_suf") else None)
+    art = encode_artigo(
+        art_n, m.group("art_suf").upper() if m.group("art_suf") else None
+    )
 
     par = 0
     if m.group("par1_u") or m.group("par2_u"):
@@ -329,23 +349,31 @@ def decode_device_citation_strict(quote: str) -> dict | None:
         par_n = int(m.group("par1"))
         if par_n <= 0:
             return None
-        par = encode_paragrafo(par_n, m.group("par1_suf").upper() if m.group("par1_suf") else None)
+        par = encode_paragrafo(
+            par_n, m.group("par1_suf").upper() if m.group("par1_suf") else None
+        )
     elif m.group("par2"):
         par_n = int(m.group("par2"))
         if par_n <= 0:
             return None
-        par = encode_paragrafo(par_n, m.group("par2_suf").upper() if m.group("par2_suf") else None)
+        par = encode_paragrafo(
+            par_n, m.group("par2_suf").upper() if m.group("par2_suf") else None
+        )
 
     inc = 0
     if inc_raw:
-        inc_val = encode_inciso(inc_raw.upper(), m.group("inc_suf").upper() if m.group("inc_suf") else None)
+        inc_val = encode_inciso(
+            inc_raw.upper(), m.group("inc_suf").upper() if m.group("inc_suf") else None
+        )
         if inc_val is None:
             return None
         inc = inc_val
 
     ali = 0
     if ali_raw:
-        ali_val = encode_alinea(ali_raw.lower(), m.group("ali_suf").upper() if m.group("ali_suf") else None)
+        ali_val = encode_alinea(
+            ali_raw.lower(), m.group("ali_suf").upper() if m.group("ali_suf") else None
+        )
         if ali_val is None:
             return None
         ali = ali_val
@@ -365,7 +393,9 @@ def decode_device_citation_strict(quote: str) -> dict | None:
     num = _parse_positive_norm_num(m.group("num"))
     if num is None:
         return None
-    yd = _decode_norm_year_and_date(m.group("y_slash"), m.group("w_dia"), m.group("w_mes"), m.group("w_ano"))
+    yd = _decode_norm_year_and_date(
+        m.group("y_slash"), m.group("w_dia"), m.group("w_mes"), m.group("w_ano")
+    )
     if yd is None:
         return None
     ano, data_escrita = yd
@@ -388,23 +418,41 @@ def decode_repeal_clause_strict(quote: str) -> dict | None:
     m = _STRICT_REVOGA_ARTIGO_RE.match(quote)
     if m:
         num = _parse_positive_norm_num(m.group("num"))
-        yd = _decode_norm_year_and_date(m.group("y_slash"), m.group("w_dia"), m.group("w_mes"), m.group("w_ano"))
+        yd = _decode_norm_year_and_date(
+            m.group("y_slash"), m.group("w_dia"), m.group("w_mes"), m.group("w_ano")
+        )
         art_n = int(m.group("art"))
         if num is None or yd is None or art_n <= 0:
             return None
         ano, data_escrita = yd
         tipo = "LC" if "complementar" in normalize_ascii(m.group("tipo")) else "LO"
-        art = encode_artigo(art_n, m.group("art_suf").upper() if m.group("art_suf") else None)
-        return {"tipo": tipo, "numero": num, "ano": ano, "artigo": art, "data_escrita": data_escrita}
+        art = encode_artigo(
+            art_n, m.group("art_suf").upper() if m.group("art_suf") else None
+        )
+        return {
+            "tipo": tipo,
+            "numero": num,
+            "ano": ano,
+            "artigo": art,
+            "data_escrita": data_escrita,
+        }
     m = _STRICT_REVOGA_NORMA_RE.match(quote)
     if m:
         num = _parse_positive_norm_num(m.group("num"))
-        yd = _decode_norm_year_and_date(m.group("y_slash"), m.group("w_dia"), m.group("w_mes"), m.group("w_ano"))
+        yd = _decode_norm_year_and_date(
+            m.group("y_slash"), m.group("w_dia"), m.group("w_mes"), m.group("w_ano")
+        )
         if num is None or yd is None:
             return None
         ano, data_escrita = yd
         tipo = "LC" if "complementar" in normalize_ascii(m.group("tipo")) else "LO"
-        return {"tipo": tipo, "numero": num, "ano": ano, "artigo": 0, "data_escrita": data_escrita}
+        return {
+            "tipo": tipo,
+            "numero": num,
+            "ano": ano,
+            "artigo": 0,
+            "data_escrita": data_escrita,
+        }
     return None
 
 
@@ -453,7 +501,13 @@ _TIPO_NIVEL = {
 
 def _is_latin_letter(c: str) -> bool:
     n = ord(c)
-    return (65 <= n <= 90) or (97 <= n <= 122) or (0xC0 <= n <= 0xD6) or (0xD8 <= n <= 0xF6) or (0xF8 <= n <= 0xFF)
+    return (
+        (65 <= n <= 90)
+        or (97 <= n <= 122)
+        or (0xC0 <= n <= 0xD6)
+        or (0xD8 <= n <= 0xF6)
+        or (0xF8 <= n <= 0xFF)
+    )
 
 
 def _latin_lower(c: str) -> str:
@@ -469,9 +523,15 @@ def decode_repeated_word_pair_strict(quote: str) -> tuple[str, str] | None:
     if len(parts) != 2:
         return None
     w1_raw, w2_raw = parts
-    if not (1 <= len(w1_raw) <= MAX_REPEATED_WORD_LEN and 1 <= len(w2_raw) <= MAX_REPEATED_WORD_LEN):
+    if not (
+        1 <= len(w1_raw) <= MAX_REPEATED_WORD_LEN
+        and 1 <= len(w2_raw) <= MAX_REPEATED_WORD_LEN
+    ):
         return None
-    if not (all(_is_latin_letter(c) for c in w1_raw) and all(_is_latin_letter(c) for c in w2_raw)):
+    if not (
+        all(_is_latin_letter(c) for c in w1_raw)
+        and all(_is_latin_letter(c) for c in w2_raw)
+    ):
         return None
     w1 = "".join(_latin_lower(c) for c in w1_raw)
     w2 = "".join(_latin_lower(c) for c in w2_raw)
@@ -516,7 +576,9 @@ def _parse_coupled_suffix(s: str, i: int) -> tuple[int, int] | None:
         if i + 2 >= len(s) or not _is_alnum_latin(s[i + 2]):
             return (ord(s[i + 1]) - ord("A") + 1, i + 2)
         return None
-    if i + 1 < len(s) and (_is_alnum_latin(s[i + 1]) or s[i + 1] in ("-", "\u2013", "\u2014")):
+    if i + 1 < len(s) and (
+        _is_alnum_latin(s[i + 1]) or s[i + 1] in ("-", "\u2013", "\u2014")
+    ):
         return None
     return (0, i)
 
@@ -667,7 +729,9 @@ def _decode_inciso_heading_strict(line: str) -> int | None:
     delim = trimmed[i]
     if delim not in ("-", "\u2013", "\u2014", ".", ")"):
         return None
-    if i + 1 < len(trimmed) and not (_is_hspace(trimmed[i + 1]) or trimmed[i + 1] == "\r"):
+    if i + 1 < len(trimmed) and not (
+        _is_hspace(trimmed[i + 1]) or trimmed[i + 1] == "\r"
+    ):
         return None
     if delim == ")" and len(rom) == 1 and suf == 0:
         return None
@@ -687,7 +751,9 @@ def _decode_alinea_heading_strict(line: str) -> int | None:
     suf, i = suf_res
     if i >= len(trimmed) or trimmed[i] != ")":
         return None
-    if i + 1 < len(trimmed) and not (_is_hspace(trimmed[i + 1]) or trimmed[i + 1] == "\r"):
+    if i + 1 < len(trimmed) and not (
+        _is_hspace(trimmed[i + 1]) or trimmed[i + 1] == "\r"
+    ):
         return None
     return (ord(trimmed[0]) - ord("a") + 1) * 100 + suf
 
@@ -711,7 +777,9 @@ def _has_isolated_word_no_accent(line: str, target: str) -> bool:
 def _has_truncation_or_amendment_strict(line: str) -> bool:
     if "..." in line or "…" in line:
         return True
-    if _has_isolated_word_no_accent(line, "omissis") or _has_isolated_word_no_accent(line, "ilegivel"):
+    if _has_isolated_word_no_accent(line, "omissis") or _has_isolated_word_no_accent(
+        line, "ilegivel"
+    ):
         return True
     return "seguinte redacao:" in fold_latin1_lower(line)
 
@@ -734,7 +802,12 @@ def _is_norm_end_line_strict(line: str) -> bool:
             return True
         if _is_hspace(rest[0]):
             j = _skip_hspace(rest, 1)
-            if j == len(rest) or rest[j] in (":", "-", "\u2013", "\u2014") or ("0" <= rest[j] <= "9") or (rest[j] in ROMAN_CHARS):
+            if (
+                j == len(rest)
+                or rest[j] in (":", "-", "\u2013", "\u2014")
+                or ("0" <= rest[j] <= "9")
+                or (rest[j] in ROMAN_CHARS)
+            ):
                 return True
     i = 0
     while i < len(trimmed) and (_is_hspace(trimmed[i]) or trimmed[i] in "'\".,;:|-`"):
@@ -784,7 +857,12 @@ def _is_suspicious_heading_strict(line: str) -> bool:
         return True
     if len(trimmed) >= 2 and "a" <= trimmed[0] <= "z" and trimmed[1] == ")":
         return True
-    if len(trimmed) >= 4 and "a" <= trimmed[0] <= "z" and trimmed[1] == "-" and trimmed[3] == ")":
+    if (
+        len(trimmed) >= 4
+        and "a" <= trimmed[0] <= "z"
+        and trimmed[1] == "-"
+        and trimmed[3] == ")"
+    ):
         if len(trimmed) == 4 or _is_hspace(trimmed[4]) or trimmed[4] == "\r":
             return True
     i = 0
@@ -794,12 +872,20 @@ def _is_suspicious_heading_strict(line: str) -> bool:
         rom = trimmed[:i]
         if rom not in ("Vi", "Li", "Ci", "Di", "Mi", "vi", "li", "ci", "di", "mi"):
             j = i
-            if j + 1 < len(trimmed) and trimmed[j] == "-" and _is_alnum_latin(trimmed[j + 1]):
+            if (
+                j + 1 < len(trimmed)
+                and trimmed[j] == "-"
+                and _is_alnum_latin(trimmed[j + 1])
+            ):
                 j += 2
             j = _skip_hspace(trimmed, j)
             if j < len(trimmed) and trimmed[j] in ("-", "\u2013", "\u2014", ".", ")"):
                 delim = trimmed[j]
-                if j + 1 == len(trimmed) or _is_hspace(trimmed[j + 1]) or trimmed[j + 1] == "\r":
+                if (
+                    j + 1 == len(trimmed)
+                    or _is_hspace(trimmed[j + 1])
+                    or trimmed[j + 1] == "\r"
+                ):
                     all_upper = all(c in ROMAN_CHARS for c in rom)
                     if all_upper or (len(rom) >= 2 and delim != ")"):
                         return True
@@ -843,15 +929,18 @@ def _classify_recorte_line_strict(
 
 def trace_recorte_partes_strict(
     partes: list[str],
-) -> tuple[
-    list[
-        tuple[
-            tuple[list[str], int, int, bool, bool, bool],
-            list[tuple[tuple[str, str | None, int, bool], bool]],
-        ]
-    ],
-    tuple[tuple[str, str | None, int, bool], bool],
-] | None:
+) -> (
+    tuple[
+        list[
+            tuple[
+                tuple[list[str], int, int, bool, bool, bool],
+                list[tuple[tuple[str, str | None, int, bool], bool]],
+            ]
+        ],
+        tuple[tuple[str, str | None, int, bool], bool],
+    ]
+    | None
+):
     """Mirror BrLaw.Evidencia.escanearPartes + finalizarScan across contiguous UTF-8 chunks."""
     if not partes or any(not p for p in partes):
         return None
@@ -872,7 +961,14 @@ def trace_recorte_partes_strict(
             if char_count > MAX_RECORTE_CODEPOINTS:
                 return None
             cur_chars.extend(p)
-            cursor = (list(reversed(p)), char_count, line_count, prev_ref_art, prev_ref_sub, True)
+            cursor = (
+                list(reversed(p)),
+                char_count,
+                line_count,
+                prev_ref_art,
+                prev_ref_sub,
+                True,
+            )
             steps.append((cursor, []))
             continue
         emitidas: list[tuple[tuple[str, str | None, int, bool], bool]] = []
@@ -884,7 +980,9 @@ def trace_recorte_partes_strict(
                 line_count += 1
                 if line_count > MAX_RECORTE_LINES:
                     return None
-                ln = "".join(cur_chars[:-1] if cur_chars and cur_chars[-1] == "\r" else cur_chars)
+                ln = "".join(
+                    cur_chars[:-1] if cur_chars and cur_chars[-1] == "\r" else cur_chars
+                )
                 item = _classify_recorte_line_strict(ln, prev_ref_art, prev_ref_sub)
                 if item is None:
                     return None
@@ -895,7 +993,14 @@ def trace_recorte_partes_strict(
                 cur_chars = []
             else:
                 cur_chars.append(c)
-        cursor = (list(reversed(cur_chars)), char_count, line_count, prev_ref_art, prev_ref_sub, False)
+        cursor = (
+            list(reversed(cur_chars)),
+            char_count,
+            line_count,
+            prev_ref_art,
+            prev_ref_sub,
+            False,
+        )
         steps.append((cursor, emitidas))
     if char_count == 0:
         return None
@@ -983,7 +1088,7 @@ def _lean_duplicados(seq: list[int]) -> list[int]:
 
 def _lean_saltos(seq: list[int]) -> list[tuple[int, int]]:
     gaps: list[tuple[int, int]] = []
-    for a, b in zip(seq, seq[1:]):
+    for a, b in zip(seq, seq[1:], strict=False):
         na, nb = a // 100, b // 100
         if na >= 1 and nb > na + 1:
             gaps.append((a, b))
@@ -1056,7 +1161,12 @@ def verify_remissao_dispositivo_duplicado_alvo_strict(
 
         if eh_artigo:
             if idx == pos2:
-                if kind == "cabecalho" and ltipo == "artigo" and desig == art and not rev:
+                if (
+                    kind == "cabecalho"
+                    and ltipo == "artigo"
+                    and desig == art
+                    and not rev
+                ):
                     m2 = True
                 else:
                     return False
@@ -1064,12 +1174,22 @@ def verify_remissao_dispositivo_duplicado_alvo_strict(
             if kind == "cabecalho" and ltipo == "artigo":
                 return False
             if idx == pos1:
-                if kind == "cabecalho" and ltipo == "paragrafo" and desig == par and not rev:
+                if (
+                    kind == "cabecalho"
+                    and ltipo == "paragrafo"
+                    and desig == par
+                    and not rev
+                ):
                     m1 = True
                 else:
                     return False
             elif idx == pos2:
-                if kind == "cabecalho" and ltipo == "paragrafo" and desig == par and not rev:
+                if (
+                    kind == "cabecalho"
+                    and ltipo == "paragrafo"
+                    and desig == par
+                    and not rev
+                ):
                     m2 = True
                 else:
                     return False
@@ -1157,7 +1277,9 @@ def verify_remissao_dispositivo_duplicado_alvo_strict(
     return m1 and m2
 
 
-def verify_salto_recorte_strict(quote: str, tipo: str, anterior: int, posterior: int) -> bool:
+def verify_salto_recorte_strict(
+    quote: str, tipo: str, anterior: int, posterior: int
+) -> bool:
     """Mirror BrLaw.Evidencia.verificarSaltoExtraido."""
     lines = _scan_recorte_strict(quote)
     if lines is None:
@@ -1168,7 +1290,9 @@ def verify_salto_recorte_strict(quote: str, tipo: str, anterior: int, posterior:
     return (anterior, posterior) in _lean_saltos(seq)
 
 
-def verify_coexistencia_paragrafo_unico_strict(quote: str, paragrafos_ativos: list[int]) -> bool:
+def verify_coexistencia_paragrafo_unico_strict(
+    quote: str, paragrafos_ativos: list[int]
+) -> bool:
     """Mirror BrLaw.Evidencia.verificarCoexistenciaParagrafoUnico."""
     lines = _scan_recorte_strict(quote)
     if lines is None:
@@ -1185,8 +1309,15 @@ def verify_coexistencia_paragrafo_unico_strict(quote: str, paragrafos_ativos: li
             return False
         if ltipo == "paragrafo" and not rev:
             ativos.append(desig)
-    has_conflict = lambda ps: (1 in ps) and any(p >= 100 for p in ps)
-    return has_conflict(ativos) and has_conflict(paragrafos_ativos) and all(p in ativos for p in paragrafos_ativos)
+
+    def has_conflict(ps: list[int]) -> bool:
+        return (1 in ps) and any(p >= 100 for p in ps)
+
+    return (
+        has_conflict(ativos)
+        and has_conflict(paragrafos_ativos)
+        and all(p in ativos for p in paragrafos_ativos)
+    )
 
 
 def verify_paragrafo_unico_numerado_strict(quote: str, artigo: int) -> bool:
@@ -1456,7 +1587,9 @@ def is_last_180_days_mandate(d: int) -> bool:
     dia = d % 100
     if not is_valid_ymd(ano, mes, dia):
         return False
-    return is_municipal_election_year(ano) and (ano * 10000 + 705) <= d <= (ano * 10000 + 1231)
+    return is_municipal_election_year(ano) and (ano * 10000 + 705) <= d <= (
+        ano * 10000 + 1231
+    )
 
 
 def violates_lrf_art21(
@@ -1468,7 +1601,11 @@ def violates_lrf_art21(
     """Return `(viola_inciso_ii, viola_incisos_iii_iv)` matching BrLaw.Regras.violaLrfArt21."""
     if data_sancao < 10000101:
         return False, False
-    s_ano, s_mes, s_dia = data_sancao // 10000, (data_sancao // 100) % 100, data_sancao % 100
+    s_ano, s_mes, s_dia = (
+        data_sancao // 10000,
+        (data_sancao // 100) % 100,
+        data_sancao % 100,
+    )
     if not is_valid_ymd(s_ano, s_mes, s_dia):
         return False, False
     aumento = valor_novo > valor_anterior
@@ -1479,7 +1616,11 @@ def violates_lrf_art21(
     )
     viola_iii_iv = False
     if data_eficacia >= 10000101:
-        e_ano, e_mes, e_dia = data_eficacia // 10000, (data_eficacia // 100) % 100, data_eficacia % 100
+        e_ano, e_mes, e_dia = (
+            data_eficacia // 10000,
+            (data_eficacia // 100) % 100,
+            data_eficacia % 100,
+        )
         if is_valid_ymd(e_ano, e_mes, e_dia):
             viola_iii_iv = (
                 data_sancao >= LC173_EFFECTIVE_DATE
@@ -1560,7 +1701,12 @@ def _extract_date_after_trigger(toks: list[str]) -> tuple[int, int, int] | None:
             dia = _decode_day_token(toks[i])
             mes = _MES_PT_NUM.get(toks[i + 2])
             ano_tok = toks[i + 4]
-            if dia is not None and mes is not None and len(ano_tok) == 4 and ano_tok.isdigit():
+            if (
+                dia is not None
+                and mes is not None
+                and len(ano_tok) == 4
+                and ano_tok.isdigit()
+            ):
                 ano = int(ano_tok)
                 if is_valid_ymd(ano, mes, dia):
                     return (ano, mes, dia)
@@ -1582,18 +1728,27 @@ def decode_vigencia_tributaria_strict(
             d = _extract_date_after_trigger(toks[i + 1 :])
             if d is not None:
                 return d
-    if any(w in toks for w in ("efeitos", "eteitos", "retroagindo", "retroativos", "retroativo")):
+    if any(
+        w in toks
+        for w in ("efeitos", "eteitos", "retroagindo", "retroativos", "retroativo")
+    ):
         return None
     # Pass 2: explicit general commencement date.
     for i in range(len(toks)):
-        if toks[i : i + 3] in (["a", "partir", "de"], ["a", "contar", "de"], ["em", "vigor", "em"]):
+        if toks[i : i + 3] in (
+            ["a", "partir", "de"],
+            ["a", "contar", "de"],
+            ["em", "vigor", "em"],
+        ):
             d = _extract_date_after_trigger(toks[i + 3 :])
             if d is not None:
                 return d
     if (
         _has_token_seq(toks, ["na", "data", "de", "sua", "publicacao"])
         or _has_token_seq(toks, ["a", "partir", "de", "sua", "publicacao"])
-        or _has_token_seq(toks, ["a", "partir", "da", "data", "de", "sua", "publicacao"])
+        or _has_token_seq(
+            toks, ["a", "partir", "da", "data", "de", "sua", "publicacao"]
+        )
         or _has_token_seq(toks, ["na", "data", "da", "sua", "publicacao"])
     ):
         return pub_date
@@ -1709,8 +1864,29 @@ _TAX_RATE_PRESERVATION_TOKENS = frozenset(
 
 
 _IPTU_NAME_PREFIXES_AFTER_RATE: tuple[list[str], ...] = (
-    ["do", "imposto", "sobre", "a", "propriedade", "predial", "e", "territorial", "urbana", "iptu"],
-    ["do", "imposto", "sobre", "a", "propriedade", "predial", "e", "territorial", "urbana"],
+    [
+        "do",
+        "imposto",
+        "sobre",
+        "a",
+        "propriedade",
+        "predial",
+        "e",
+        "territorial",
+        "urbana",
+        "iptu",
+    ],
+    [
+        "do",
+        "imposto",
+        "sobre",
+        "a",
+        "propriedade",
+        "predial",
+        "e",
+        "territorial",
+        "urbana",
+    ],
     ["do", "imposto", "predial", "e", "territorial", "urbano", "iptu"],
     ["do", "imposto", "predial", "e", "territorial", "urbano"],
     ["do", "imposto", "predial", "iptu"],
@@ -1770,7 +1946,16 @@ def _mentions_iptu_tokens(toks: list[str]) -> bool:
         or _has_token_seq(toks, ["imposto", "predial"])
         or _has_token_seq(
             toks,
-            ["imposto", "sobre", "a", "propriedade", "predial", "e", "territorial", "urbana"],
+            [
+                "imposto",
+                "sobre",
+                "a",
+                "propriedade",
+                "predial",
+                "e",
+                "territorial",
+                "urbana",
+            ],
         )
     )
 
@@ -1784,10 +1969,15 @@ def tax_clause_matches_species_strict(quote: str, especie: str) -> bool:
             or _has_token_seq(toks, ["planta", "genenca", "de", "valores"])
             or _has_token_seq(toks, ["planta", "de", "valores"])
             or _has_token_seq(toks, ["valor", "venal"])
-            or (_mentions_iptu_tokens(toks) and _has_token_seq(toks, ["base", "de", "calculo"]))
+            or (
+                _mentions_iptu_tokens(toks)
+                and _has_token_seq(toks, ["base", "de", "calculo"])
+            )
         )
     if especie == "iptuAliquota":
-        return _mentions_iptu_tokens(toks) and _clause_indicates_rate_burden_tokens(toks)
+        return _mentions_iptu_tokens(toks) and _clause_indicates_rate_burden_tokens(
+            toks
+        )
     if especie == "issqn":
         return (
             "issqn" in toks
@@ -1894,7 +2084,9 @@ _RE_VIGENCIA_CLAUSE = re.compile(
 )
 
 
-def _detect_anterioridade_tributaria(meta: NormaMeta, parsed: ParsedNorma) -> dict | None:
+def _detect_anterioridade_tributaria(
+    meta: NormaMeta, parsed: ParsedNorma
+) -> dict | None:
     """Detect high-precision CF/88 art. 150, III (a/b/c) tax anteriority/irretroactivity violations."""
     pub_field = "data_publicacao" if meta.data_publicacao else "data"
     pub_str = meta.data_publicacao or meta.data
@@ -1922,7 +2114,9 @@ def _detect_anterioridade_tributaria(meta: NormaMeta, parsed: ParsedNorma) -> di
     vig_m = vig_matches[-1]
     vig_start, vig_end = vig_m.start(), vig_m.end()
     vig_quote = raw_text[vig_start:vig_end].strip()
-    lead_ws = len(raw_text[vig_start:vig_end]) - len(raw_text[vig_start:vig_end].lstrip())
+    lead_ws = len(raw_text[vig_start:vig_end]) - len(
+        raw_text[vig_start:vig_end].lstrip()
+    )
     vig_start += lead_ws
     vig_end = vig_start + len(vig_quote)
 
@@ -1936,7 +2130,10 @@ def _detect_anterioridade_tributaria(meta: NormaMeta, parsed: ParsedNorma) -> di
 
     combined_norm = f"{ementa_norm}\n{body_norm}"
     has_pgv = bool(
-        re.search(r"\b(planta\s+gen[eê]r?i?ca|planta\s+genenca|planta\s+de\s+valores)\b", combined_norm)
+        re.search(
+            r"\b(planta\s+gen[eê]r?i?ca|planta\s+genenca|planta\s+de\s+valores)\b",
+            combined_norm,
+        )
     )
     has_iptu = bool(
         re.search(
@@ -1950,13 +2147,21 @@ def _detect_anterioridade_tributaria(meta: NormaMeta, parsed: ParsedNorma) -> di
     )
     has_iptu_aliquota = has_iptu and bool(re.search(r"\baliquotas?\b", combined_norm))
     has_issqn = bool(
-        re.search(r"\b(issqn|iss|imposto\s+sobre\s+servicos|servicos\s+de\s+qualquer\s+natureza)\b", combined_norm)
+        re.search(
+            r"\b(issqn|iss|imposto\s+sobre\s+servicos|servicos\s+de\s+qualquer\s+natureza)\b",
+            combined_norm,
+        )
     )
     has_itbi = bool(
-        re.search(r"\b(itbi|transmissao\s+de\s+bens\s+imoveis|inter\s+vivos)\b", combined_norm)
+        re.search(
+            r"\b(itbi|transmissao\s+de\s+bens\s+imoveis|inter\s+vivos)\b", combined_norm
+        )
     )
     has_cosip = bool(
-        re.search(r"\b(cosip|cip|iluminacao\s+publica|contribuicao\s+de\s+melhoria)\b", combined_norm)
+        re.search(
+            r"\b(cosip|cip|iluminacao\s+publica|contribuicao\s+de\s+melhoria)\b",
+            combined_norm,
+        )
     )
     has_taxa_raw = bool(re.search(r"\btaxas?\b", combined_norm))
     has_taxa = has_taxa_raw and not (
@@ -1967,7 +2172,14 @@ def _detect_anterioridade_tributaria(meta: NormaMeta, parsed: ParsedNorma) -> di
             combined_norm,
         )
     )
-    if not (has_iptu_base or has_iptu_aliquota or has_issqn or has_itbi or has_cosip or has_taxa):
+    if not (
+        has_iptu_base
+        or has_iptu_aliquota
+        or has_issqn
+        or has_itbi
+        or has_cosip
+        or has_taxa
+    ):
         return None
 
     species_candidates: list[str] = []
@@ -2010,7 +2222,9 @@ def _detect_anterioridade_tributaria(meta: NormaMeta, parsed: ParsedNorma) -> di
             if not tax_clause_indicates_burden_strict(txt):
                 continue
             txt_norm = fold_accents_lower(txt)
-            ctx_norm = fold_accents_lower(raw_text[max(0, s0 - 40) : min(body_end, e0 + 120)])
+            ctx_norm = fold_accents_lower(
+                raw_text[max(0, s0 - 40) : min(body_end, e0 + 120)]
+            )
             if _RE_TAX_DESONERATIVE_CLAUSE.search(ctx_norm):
                 continue
             if especie == "taxa" and _RE_TAX_NON_FISCAL_TAXA.search(ctx_norm):
@@ -2088,9 +2302,28 @@ def is_complete_closing_strict(quote: str) -> bool:
 
 _CMD_DIV_GUARD_WORDS = frozenset(
     {
-        "arts", "artigos", "passam", "ficam", "alteram", "acrescentam", "dispositivo", "dispositivos",
-        "capitulo", "secao", "subsecao", "titulo", "anexo", "quadro", "tabela",
-        "apos", "antes", "depois", "seguida", "subsequente", "posterior", "anterior",
+        "arts",
+        "artigos",
+        "passam",
+        "ficam",
+        "alteram",
+        "acrescentam",
+        "dispositivo",
+        "dispositivos",
+        "capitulo",
+        "secao",
+        "subsecao",
+        "titulo",
+        "anexo",
+        "quadro",
+        "tabela",
+        "apos",
+        "antes",
+        "depois",
+        "seguida",
+        "subsequente",
+        "posterior",
+        "anterior",
     }
 )
 _RE_CMD_DIV_HEAD_STRICT = re.compile(
@@ -2210,7 +2443,11 @@ def verify_comando_alterador_divergente_strict(
 def decode_catalog_date_field_strict(field_name: str, quote: str) -> int | None:
     """Decode exact canonical JSON date fragment `"field":"YYYY-MM-DD"` matching Lean."""
     prefix = f'"{field_name}":"'
-    if len(quote) != len(prefix) + 11 or not quote.startswith(prefix) or not quote.endswith('"'):
+    if (
+        len(quote) != len(prefix) + 11
+        or not quote.startswith(prefix)
+        or not quote.endswith('"')
+    ):
         return None
     iso = quote[len(prefix) : len(prefix) + 10]
     if iso[4] != "-" or iso[7] != "-":
@@ -2285,17 +2522,29 @@ def decode_deadline_strict(quote: str) -> int | None:
 
 
 _VIGENCIA_EDGE_PUNCT = ".,;:()"
-_VIGENCIA_SIGNATURE_ANCHORS = frozenset(("gabinete", "paco", "sala", "prefeitura", "camara", "em"))
-_VIGENCIA_EFFECT_ADJECTIVES = frozenset((
-    "financeiro", "financeiros",
-    "juridico", "juridicos",
-    "legal", "legais",
-    "fiscal", "fiscais",
-    "funcional", "funcionais",
-    "orcamentario", "orcamentarios",
-    "pecuniario", "pecuniarios",
-    "tributario", "tributarios",
-))
+_VIGENCIA_SIGNATURE_ANCHORS = frozenset(
+    ("gabinete", "paco", "sala", "prefeitura", "camara", "em")
+)
+_VIGENCIA_EFFECT_ADJECTIVES = frozenset(
+    (
+        "financeiro",
+        "financeiros",
+        "juridico",
+        "juridicos",
+        "legal",
+        "legais",
+        "fiscal",
+        "fiscais",
+        "funcional",
+        "funcionais",
+        "orcamentario",
+        "orcamentarios",
+        "pecuniario",
+        "pecuniarios",
+        "tributario",
+        "tributarios",
+    )
+)
 
 
 def _has_retroactivity_phrase_strict(norm_toks: list[str | None]) -> bool:
@@ -2323,10 +2572,18 @@ def _strip_vigencia_edge_punct(tok: str) -> str:
     return tok.strip(_VIGENCIA_EDGE_PUNCT)
 
 
-def _consume_written_date_prefix_strict(tokens: list[str]) -> tuple[int, list[str]] | None:
+def _consume_written_date_prefix_strict(
+    tokens: list[str],
+) -> tuple[int, list[str]] | None:
     if len(tokens) < 5:
         return None
-    cand5 = [tokens[0], tokens[1], tokens[2], tokens[3], _strip_vigencia_edge_punct(tokens[4])]
+    cand5 = [
+        tokens[0],
+        tokens[1],
+        tokens[2],
+        tokens[3],
+        _strip_vigencia_edge_punct(tokens[4]),
+    ]
     decoded = decode_written_date_strict(" ".join(cand5))
     if decoded is not None:
         dia, mes, ano = decoded
@@ -2368,7 +2625,8 @@ def decode_fixed_vigencia_clause_strict(quote: str) -> tuple[int, bool] | None:
         w0 == "a"
         and w1 == "presente"
         and len(raw_toks) >= 3
-        and _fold_pt_word_strict(_strip_vigencia_edge_punct(raw_toks[2])) in ("lei", "lel")
+        and _fold_pt_word_strict(_strip_vigencia_edge_punct(raw_toks[2]))
+        in ("lei", "lel")
     ):
         rest = raw_toks[3:]
     else:
@@ -2392,7 +2650,11 @@ def decode_fixed_vigencia_clause_strict(quote: str) -> tuple[int, bool] | None:
     p0 = _fold_pt_word_strict(after_vigor[0])
     if p0 == "em":
         data_and_rest = after_vigor[1:]
-    elif len(after_vigor) >= 2 and p0 == "no" and _fold_pt_word_strict(after_vigor[1]) == "dia":
+    elif (
+        len(after_vigor) >= 2
+        and p0 == "no"
+        and _fold_pt_word_strict(after_vigor[1]) == "dia"
+    ):
         data_and_rest = after_vigor[2:]
     elif (
         len(after_vigor) >= 3
@@ -2407,7 +2669,9 @@ def decode_fixed_vigencia_clause_strict(quote: str) -> tuple[int, bool] | None:
     if consumed is None:
         return None
     data_vigencia, _ = consumed
-    norm_toks = [_fold_pt_word_strict(_strip_vigencia_edge_punct(tok)) for tok in raw_toks]
+    norm_toks = [
+        _fold_pt_word_strict(_strip_vigencia_edge_punct(tok)) for tok in raw_toks
+    ]
     declara_retro = _has_retroactivity_phrase_strict(norm_toks)
     return (data_vigencia, declara_retro)
 
@@ -2453,7 +2717,9 @@ def is_supported_numeral_quote_strict(quote: str) -> bool:
     return bool(left.rstrip(" \t\r\n"))
 
 
-def is_supported_credit_block_strict(block_text: str, declarado: int, parcelas: list[int]) -> bool:
+def is_supported_credit_block_strict(
+    block_text: str, declarado: int, parcelas: list[int]
+) -> bool:
     """Check eligibility of a contiguous credit block for BrLaw.Texto.decodificarBlocoCredito."""
     if declarado <= 0 or len(parcelas) < 2:
         return False
@@ -2471,7 +2737,9 @@ def is_supported_credit_block_strict(block_text: str, declarado: int, parcelas: 
     head_vals = _RE_CREDIT_BRL_STRICT.findall(lines[0])
     if len(head_vals) != 1 or lines[0].count("R$") != 1:
         return False
-    head_int = int(head_vals[0].split(",")[0].replace(".", "")) * 100 + int(head_vals[0].split(",")[1])
+    head_int = int(head_vals[0].split(",")[0].replace(".", "")) * 100 + int(
+        head_vals[0].split(",")[1]
+    )
     if head_int != declarado:
         return False
     last_line = lines[-1]
@@ -2480,7 +2748,9 @@ def is_supported_credit_block_strict(block_text: str, declarado: int, parcelas: 
     tot_vals = _RE_CREDIT_BRL_STRICT.findall(last_line)
     if len(tot_vals) != 1 or last_line.count("R$") != 1:
         return False
-    tot_int = int(tot_vals[0].split(",")[0].replace(".", "")) * 100 + int(tot_vals[0].split(",")[1])
+    tot_int = int(tot_vals[0].split(",")[0].replace(".", "")) * 100 + int(
+        tot_vals[0].split(",")[1]
+    )
     if tot_int != declarado:
         return False
     found_parcelas: list[int] = []
@@ -2493,7 +2763,9 @@ def is_supported_credit_block_strict(block_text: str, declarado: int, parcelas: 
             vals = _RE_CREDIT_BRL_STRICT.findall(ln)
             if len(vals) != 1 or ln.count("R$") != 1:
                 return False
-            v = int(vals[0].split(",")[0].replace(".", "")) * 100 + int(vals[0].split(",")[1])
+            v = int(vals[0].split(",")[0].replace(".", "")) * 100 + int(
+                vals[0].split(",")[1]
+            )
             found_parcelas.append(v)
         else:
             if "R$" in ln or _RE_CREDIT_LEAF_LIKE.match(ln):
@@ -2531,6 +2803,8 @@ def is_supported_fine_range_strict(raw_range: str) -> bool:
     if any(ch.isdigit() or ch in "$;()" for ch in bridge):
         return False
     return True
+
+
 @dataclass(frozen=True)
 class EvidenciaFonte:
     papel: str
@@ -2550,10 +2824,14 @@ class EvidenciaFonte:
 
 def canonical_catalog_record(meta: NormaMeta) -> str:
     """Serialize a NormaMeta record deterministically as UTF-8 sorted-key JSON."""
-    return json.dumps(asdict(meta), ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return json.dumps(
+        asdict(meta), ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    )
 
 
-def catalog_field_evidence(meta: NormaMeta, field_name: str, papel: str) -> EvidenciaFonte:
+def catalog_field_evidence(
+    meta: NormaMeta, field_name: str, papel: str
+) -> EvidenciaFonte:
     """Build exact source-evidence span for a top-level field in canonical SAPL catalog metadata."""
     data = asdict(meta)
     if field_name not in data:
@@ -2577,7 +2855,9 @@ def catalog_field_evidence(meta: NormaMeta, field_name: str, papel: str) -> Evid
         pos += len(entry)
     canonical = "{" + ",".join(parts) + "}"
     if field_start < 0:
-        raise ValueError(f"Failed to locate field {field_name} in canonical catalog record")
+        raise ValueError(
+            f"Failed to locate field {field_name} in canonical catalog record"
+        )
     quote = canonical[field_start:field_end]
     digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
     return EvidenciaFonte(
@@ -2614,7 +2894,9 @@ def catalog_record_evidence(
         catalog_field_evidence(meta, "data", f"{prefix}_data"),
     ]
     if include_pub and meta.data_publicacao:
-        evs.append(catalog_field_evidence(meta, "data_publicacao", f"{prefix}_data_publicacao"))
+        evs.append(
+            catalog_field_evidence(meta, "data_publicacao", f"{prefix}_data_publicacao")
+        )
     if include_materia and meta.materia_id is not None:
         evs.append(catalog_field_evidence(meta, "materia_id", f"{prefix}_materia_id"))
     return evs
@@ -2647,21 +2929,33 @@ def resolve_catalog_evidence(
     records = json.loads(catalog_path.read_text(encoding="utf-8"))
     if not isinstance(records, list):
         raise ValueError(f"Expected JSON array in {catalog_path}")
-    matches = [rec for rec in records if isinstance(rec, dict) and rec.get("source_id") == source_id]
+    matches = [
+        rec
+        for rec in records
+        if isinstance(rec, dict) and rec.get("source_id") == source_id
+    ]
     if len(matches) != 1:
-        raise KeyError(f"Expected 1 record with source_id={source_id} in {catalog_path}, found {len(matches)}")
+        raise KeyError(
+            f"Expected 1 record with source_id={source_id} in {catalog_path}, found {len(matches)}"
+        )
     raw_record = matches[0]
 
     record = raw_record
-    canonical = json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    canonical = json.dumps(
+        record, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    )
     digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-    if digest != ev_dict["sha256"] and set(raw_record.keys()).issubset(_NORMA_META_FIELDS):
+    if digest != ev_dict["sha256"] and set(raw_record.keys()).issubset(
+        _NORMA_META_FIELDS
+    ):
         try:
             normalized = asdict(NormaMeta(**raw_record))
         except TypeError:
             normalized = None
         if normalized is not None:
-            norm_canonical = json.dumps(normalized, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+            norm_canonical = json.dumps(
+                normalized, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+            )
             norm_digest = hashlib.sha256(norm_canonical.encode("utf-8")).hexdigest()
             if norm_digest == ev_dict["sha256"]:
                 record = normalized
@@ -2669,7 +2963,9 @@ def resolve_catalog_evidence(
                 digest = norm_digest
 
     if digest != ev_dict["sha256"]:
-        raise ValueError(f"Catalog SHA-256 mismatch for source_id={source_id}: {digest} != {ev_dict['sha256']}")
+        raise ValueError(
+            f"Catalog SHA-256 mismatch for source_id={source_id}: {digest} != {ev_dict['sha256']}"
+        )
 
     inicio = int(ev_dict["inicio"])
     fim = int(ev_dict["fim"])
@@ -2686,7 +2982,9 @@ def resolve_catalog_evidence(
     cur: object = record
     for token in tokens:
         if not isinstance(cur, dict) or token not in cur:
-            raise KeyError(f"JSON pointer {pointer!r} not found on source_id={source_id}")
+            raise KeyError(
+                f"JSON pointer {pointer!r} not found on source_id={source_id}"
+            )
         cur = cur[token]
     if len(tokens) == 1:
         expected_entry = (
@@ -2708,14 +3006,20 @@ def vote_record_evidence(
     votacoes_source: str = "votacoes.json",
 ) -> EvidenciaFonte:
     """Create exact canonical JSON evidence for a SAPL vote record in `votacoes.json`."""
-    canonical = json.dumps(vote_record, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    canonical = json.dumps(
+        vote_record, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    )
     digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
     raw_id = vote_record.get("id")
     if isinstance(raw_id, int) and not isinstance(raw_id, bool) and raw_id > 0:
         locator = f"{votacoes_source}?id={raw_id}"
         source_id = raw_id
     else:
-        raw_mid = vote_record["materia"] if "materia" in vote_record else vote_record.get("materia_id")
+        raw_mid = (
+            vote_record["materia"]
+            if "materia" in vote_record
+            else vote_record.get("materia_id")
+        )
         locator = f"{votacoes_source}?materia={raw_mid}"
         source_id = meta.source_id
     return EvidenciaFonte(
@@ -2755,17 +3059,27 @@ def resolve_vote_evidence(
     elif isinstance(raw, dict) and isinstance(raw.get("records"), list):
         records = raw["records"]
     else:
-        raise ValueError(f"Expected JSON list or {{'records': [...]}} in {votacoes_path}")
+        raise ValueError(
+            f"Expected JSON list or {{'records': [...]}} in {votacoes_path}"
+        )
 
-    matches = [rec for rec in records if isinstance(rec, dict) and rec.get("id") == vote_id]
+    matches = [
+        rec for rec in records if isinstance(rec, dict) and rec.get("id") == vote_id
+    ]
     if len(matches) != 1:
-        raise KeyError(f"Expected 1 vote record with id={vote_id} in {votacoes_path}, found {len(matches)}")
+        raise KeyError(
+            f"Expected 1 vote record with id={vote_id} in {votacoes_path}, found {len(matches)}"
+        )
     record = matches[0]
 
-    canonical = json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    canonical = json.dumps(
+        record, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    )
     digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
     if digest != ev_dict["sha256"]:
-        raise ValueError(f"Vote SHA-256 mismatch for id={vote_id}: {digest} != {ev_dict['sha256']}")
+        raise ValueError(
+            f"Vote SHA-256 mismatch for id={vote_id}: {digest} != {ev_dict['sha256']}"
+        )
 
     inicio = int(ev_dict["inicio"])
     fim = int(ev_dict["fim"])
@@ -2786,7 +3100,9 @@ def quorum_config_evidence(
 ) -> EvidenciaFonte:
     """Create canonical JSON evidence identifying the quorum rule/membership configuration."""
     raw_cfg = asdict(config) if isinstance(config, QuorumConfig) else dict(config)
-    canonical = json.dumps(raw_cfg, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    canonical = json.dumps(
+        raw_cfg, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    )
     digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
     return EvidenciaFonte(
         papel=papel,
@@ -2819,15 +3135,21 @@ def resolve_quorum_config_evidence(
     matched_canonical: str | None = None
     matched_dict: dict | None = None
     for cand in candidates:
-        canonical = json.dumps(cand, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        canonical = json.dumps(
+            cand, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        )
         if hashlib.sha256(canonical.encode("utf-8")).hexdigest() == ev_dict["sha256"]:
             matched_canonical = canonical
             matched_dict = cand
             break
     if matched_canonical is None or matched_dict is None:
-        raw_canonical = json.dumps(raw, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        raw_canonical = json.dumps(
+            raw, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        )
         raw_digest = hashlib.sha256(raw_canonical.encode("utf-8")).hexdigest()
-        raise ValueError(f"Quorum config SHA-256 mismatch: {raw_digest} != {ev_dict['sha256']}")
+        raise ValueError(
+            f"Quorum config SHA-256 mismatch: {raw_digest} != {ev_dict['sha256']}"
+        )
 
     inicio = int(ev_dict["inicio"])
     fim = int(ev_dict["fim"])
@@ -2894,10 +3216,18 @@ class Achado:
 
     def __post_init__(self, prefixo: str) -> None:
         identity = (
-            self.categoria, self.urn_origem, self.urn_alvo, self.artigo, self.paragrafo,
-            self.payload, self.extracao, [asdict(ev) for ev in self.evidencias],
+            self.categoria,
+            self.urn_origem,
+            self.urn_alvo,
+            self.artigo,
+            self.paragrafo,
+            self.payload,
+            self.extracao,
+            [asdict(ev) for ev in self.evidencias],
         )
-        data = json.dumps(identity, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+        data = json.dumps(
+            identity, sort_keys=True, ensure_ascii=False, separators=(",", ":")
+        )
         self.id = hashlib.sha256(data.encode()).hexdigest()[:16]
         self.teorema = f"{prefixo}_{self.id}"
 
@@ -3080,10 +3410,14 @@ def analyze_corpus(
             ctx, meta, parsed, label_origem, data_sancao_int, data_pub_int, achados
         )
         analyze_paragrafo_unico_com_numerado(meta, parsed, label_origem, achados)
-        analyze_norma_budget_and_numerals(meta, parsed, label_origem, data_sancao_int, achados)
+        analyze_norma_budget_and_numerals(
+            meta, parsed, label_origem, data_sancao_int, achados
+        )
 
         citing_repealed = meta.urn in revogada_norma
-        analyze_norma_estrutura(ctx, meta, parsed, label_origem, data_sancao_int, achados)
+        analyze_norma_estrutura(
+            ctx, meta, parsed, label_origem, data_sancao_int, achados
+        )
         analyze_norma_dates_and_words(meta, parsed, label_origem, achados)
         analyze_norma_remissoes(
             ctx, meta, parsed, label_origem, data_sancao_int, citing_repealed, achados
@@ -3100,7 +3434,9 @@ def analyze_corpus(
         achados=achados,
     )
     fine_audit = analyze_fine_ranges(ctx, achados)
-    achados.extend(analyze_despesa_pessoal_periodo_eleitoral_lrf(catalog, parsed_by_urn))
+    achados.extend(
+        analyze_despesa_pessoal_periodo_eleitoral_lrf(catalog, parsed_by_urn)
+    )
 
     by_cat: dict[str, int] = {}
     by_extracao: dict[str, int] = {}
@@ -3126,7 +3462,9 @@ def analyze_corpus(
             elif rv in by_urn:
                 rm = by_urn[rv]
                 labels.append(f"{rm.tipo_sigla} {rm.numero}/{rm.ano}")
-        revogadas_map[str(target_meta.source_id)] = ", ".join(dict.fromkeys(labels)) or "Revogada"
+        revogadas_map[str(target_meta.source_id)] = (
+            ", ".join(dict.fromkeys(labels)) or "Revogada"
+        )
 
     effective_usable_sids = (
         usable_text_source_ids

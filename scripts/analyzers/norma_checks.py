@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from scripts.analyze import (
+    _DELEG_DETALHE,
     CF88_EFFECTIVE_DATE,
     Achado,
     EvidenciaFonte,
-    _DELEG_DETALHE,
     _detect_anterioridade_tributaria,
     _iso_to_int,
     _norm_key,
@@ -40,7 +40,7 @@ from scripts.analyzers.context import (
     _hierarquia_lean,
 )
 from scripts.desig import decode_artigo
-from scripts.parse_norma import ParsedNorma, RE_LOA_OR_BUDGET_LAW
+from scripts.parse_norma import RE_LOA_OR_BUDGET_LAW, ParsedNorma
 from scripts.sources.sapl import NormaMeta
 from scripts.text_utils import is_valid_ymd
 
@@ -64,8 +64,11 @@ def analyze_norma_substantive(
             catalog_field_evidence(meta, "data_publicacao", "metadado_publicacao"),
         ]
         pub_ant_verified = (
-            decode_catalog_date_field_strict("data", evidencias[0].trecho_exato) == data_sancao_int
-            and decode_catalog_date_field_strict("data_publicacao", evidencias[1].trecho_exato)
+            decode_catalog_date_field_strict("data", evidencias[0].trecho_exato)
+            == data_sancao_int
+            and decode_catalog_date_field_strict(
+                "data_publicacao", evidencias[1].trecho_exato
+            )
             == data_pub_int
         )
         achados.append(
@@ -83,9 +86,14 @@ def analyze_norma_substantive(
                 paragrafo=0,
                 detalhe=f"Publicação ({data_pub_int}) anterior à sanção ({data_sancao_int})",
                 trecho=f"{evidencias[0].trecho_exato}; {evidencias[1].trecho_exato}",
-                payload={"data_sancao": data_sancao_int, "data_publicacao": data_pub_int},
+                payload={
+                    "data_sancao": data_sancao_int,
+                    "data_publicacao": data_pub_int,
+                },
                 evidencias=evidencias,
-                extracao="verificada_no_kernel" if pub_ant_verified else "nao_verificada",
+                extracao="verificada_no_kernel"
+                if pub_ant_verified
+                else "nao_verificada",
             )
         )
 
@@ -103,7 +111,9 @@ def analyze_norma_substantive(
     ):
         evidencias = [
             text_span_evidence(meta, parsed, vf.clausula_span, "clausula_vigencia"),
-            text_span_evidence(meta, parsed, vf.assinatura_span, "data_assinatura_texto"),
+            text_span_evidence(
+                meta, parsed, vf.assinatura_span, "data_assinatura_texto"
+            ),
             catalog_field_evidence(meta, "data", "data_sancao_catalogo"),
         ]
         vig_ant_verified = (
@@ -140,21 +150,31 @@ def analyze_norma_substantive(
                     "declara_retroatividade": False,
                 },
                 evidencias=evidencias,
-                extracao="verificada_no_kernel" if vig_ant_verified else "nao_verificada",
+                extracao="verificada_no_kernel"
+                if vig_ant_verified
+                else "nao_verificada",
             )
         )
 
     # 1d. Generic repeal clause post-LC 107/2001 (2001-04-27)
-    if parsed.clausula_revogacao_generica and data_sancao_int and data_sancao_int >= 20010427:
+    if (
+        parsed.clausula_revogacao_generica
+        and data_sancao_int
+        and data_sancao_int >= 20010427
+    ):
         evidencias = [
             text_span_evidence(
-                meta, parsed, parsed.clausula_revogacao_generica_span, "clausula_revogacao_generica"
+                meta,
+                parsed,
+                parsed.clausula_revogacao_generica_span,
+                "clausula_revogacao_generica",
             ),
             catalog_field_evidence(meta, "data", "data_norma"),
         ]
         rev_gen_verified = (
             is_generic_repeal_clause_strict(evidencias[0].trecho_exato)
-            and decode_sanction_date_strict(evidencias[1].trecho_exato) == data_sancao_int
+            and decode_sanction_date_strict(evidencias[1].trecho_exato)
+            == data_sancao_int
         )
         achados.append(
             Achado(
@@ -173,7 +193,9 @@ def analyze_norma_substantive(
                 trecho=parsed.clausula_revogacao_generica,
                 payload={"data_norma": data_sancao_int},
                 evidencias=evidencias,
-                extracao="verificada_no_kernel" if rev_gen_verified else "nao_verificada",
+                extracao="verificada_no_kernel"
+                if rev_gen_verified
+                else "nao_verificada",
             )
         )
 
@@ -184,18 +206,30 @@ def analyze_norma_substantive(
         eff_y, eff_m, eff_d = tax_hit["efeitos"]
         pub_field = tax_hit["pub_field"]
         especie = tax_hit["especie"]
-        ev_trib = text_span_evidence(meta, parsed, tax_hit["trib_span"], "clausula_tributaria")
-        ev_vig = text_span_evidence(meta, parsed, tax_hit["vig_span"], "clausula_vigencia")
+        ev_trib = text_span_evidence(
+            meta, parsed, tax_hit["trib_span"], "clausula_tributaria"
+        )
+        ev_vig = text_span_evidence(
+            meta, parsed, tax_hit["vig_span"], "clausula_vigencia"
+        )
         ev_pub = catalog_field_evidence(meta, pub_field, "data_publicacao")
         evidencias = [ev_trib, ev_vig, ev_pub]
-        pub_int_decoded = decode_catalog_date_field_strict(pub_field, ev_pub.trecho_exato)
+        pub_int_decoded = decode_catalog_date_field_strict(
+            pub_field, ev_pub.trecho_exato
+        )
         pub_int_expected = pub_y * 10000 + pub_m * 100 + pub_d
         ant_verified = (
             pub_int_decoded == pub_int_expected
-            and decode_vigencia_tributaria_strict(ev_vig.trecho_exato, (pub_y, pub_m, pub_d))
+            and decode_vigencia_tributaria_strict(
+                ev_vig.trecho_exato, (pub_y, pub_m, pub_d)
+            )
             == (eff_y, eff_m, eff_d)
             and tax_clause_matches_species_strict(ev_trib.trecho_exato, especie)
-            and bool(tax_violation_kinds((pub_y, pub_m, pub_d), (eff_y, eff_m, eff_d), especie, True))
+            and bool(
+                tax_violation_kinds(
+                    (pub_y, pub_m, pub_d), (eff_y, eff_m, eff_d), especie, True
+                )
+            )
         )
         viols_label = ", ".join(tax_hit["violations"])
         achados.append(
@@ -230,16 +264,24 @@ def analyze_norma_substantive(
         )
 
     # 1d-ter. Minimum-wage indexation post-CF/88 (1988-10-05; CF/88 art. 7º, IV; SV 4/STF)
-    if parsed.vinculacoes_salario_minimo and data_sancao_int and data_sancao_int >= CF88_EFFECTIVE_DATE:
+    if (
+        parsed.vinculacoes_salario_minimo
+        and data_sancao_int
+        and data_sancao_int >= CF88_EFFECTIVE_DATE
+    ):
         for vinc in parsed.vinculacoes_salario_minimo:
             evidencias = [
-                text_span_evidence(meta, parsed, vinc.span, "clausula_vinculacao_salario_minimo"),
+                text_span_evidence(
+                    meta, parsed, vinc.span, "clausula_vinculacao_salario_minimo"
+                ),
                 catalog_field_evidence(meta, "data", "data_norma"),
             ]
             vinc_verified = (
                 is_sm_indexation_clause_strict(evidencias[0].trecho_exato)
-                and decode_sm_multiplier_bps_strict(evidencias[0].trecho_exato) == vinc.multiplicador_bps
-                and decode_sanction_date_strict(evidencias[1].trecho_exato) == data_sancao_int
+                and decode_sm_multiplier_bps_strict(evidencias[0].trecho_exato)
+                == vinc.multiplicador_bps
+                and decode_sanction_date_strict(evidencias[1].trecho_exato)
+                == data_sancao_int
                 and vinc.multiplicador_bps > 0
             )
             pct = vinc.multiplicador_bps / 100
@@ -268,7 +310,9 @@ def analyze_norma_substantive(
                         "multiplicador_bps": vinc.multiplicador_bps,
                     },
                     evidencias=evidencias,
-                    extracao="verificada_no_kernel" if vinc_verified else "nao_verificada",
+                    extracao="verificada_no_kernel"
+                    if vinc_verified
+                    else "nao_verificada",
                 )
             )
 
@@ -284,7 +328,9 @@ def analyze_norma_substantive(
     ):
         presentes_set = set(parsed.anexos_presentes)
         all_ref_ids = [ref.anexo_id for ref in parsed.anexos_referenciados]
-        fecho_ev = text_span_evidence(meta, parsed, parsed.fecho_completo_span, "fecho_norma")
+        fecho_ev = text_span_evidence(
+            meta, parsed, parsed.fecho_completo_span, "fecho_norma"
+        )
         for ref in parsed.anexos_referenciados:
             if ref.anexo_id in presentes_set:
                 continue
@@ -321,7 +367,9 @@ def analyze_norma_substantive(
                         "anexos_presentes": list(parsed.anexos_presentes),
                     },
                     evidencias=evidencias,
-                    extracao="verificada_no_kernel" if anexo_verified else "nao_verificada",
+                    extracao="verificada_no_kernel"
+                    if anexo_verified
+                    else "nao_verificada",
                 )
             )
 
@@ -359,7 +407,9 @@ def analyze_norma_substantive(
 
     # 1d-ter. Divergent amending command (LC 95/1998, art. 12, III): Art. X declared, Art. Y transcribed
     for cmd in parsed.comandos_alteradores_divergentes:
-        ev_cmd = text_span_evidence(meta, parsed, cmd.span, "comando_alterador_divergente")
+        ev_cmd = text_span_evidence(
+            meta, parsed, cmd.span, "comando_alterador_divergente"
+        )
         cmd_verified = verify_comando_alterador_divergente_strict(
             ev_cmd.trecho_exato,
             cmd.art_comando,
@@ -401,7 +451,9 @@ def analyze_norma_substantive(
     if h_orig == "leiOrdinaria":
         seen_hier: set[str] = set()
         for rev in parsed.revogacoes:
-            target = by_key.get(_norm_key(rev.target_tipo, rev.target_numero, rev.target_ano))
+            target = by_key.get(
+                _norm_key(rev.target_tipo, rev.target_numero, rev.target_ano)
+            )
             if not target or target.urn in seen_hier:
                 continue
             h_alvo = _hierarquia_lean(target.tipo_sigla)
@@ -434,7 +486,9 @@ def analyze_norma_substantive(
                     )
                 )
         for alt in parsed.alteracoes:
-            target = by_key.get(_norm_key(alt.target_tipo, alt.target_numero, alt.target_ano))
+            target = by_key.get(
+                _norm_key(alt.target_tipo, alt.target_numero, alt.target_ano)
+            )
             if not target or target.urn in seen_hier:
                 continue
             h_alvo = _hierarquia_lean(target.tipo_sigla)
@@ -480,13 +534,19 @@ def analyze_norma_budget_and_numerals(
     for cred in parsed.creditos_orcamentarios:
         soma = sum(cred.parcelas)
         if soma != cred.declarado:
-            evidencias = [text_span_evidence(meta, parsed, cred.head_span, "credito_declarado")]
+            evidencias = [
+                text_span_evidence(meta, parsed, cred.head_span, "credito_declarado")
+            ]
             for p_span in cred.parcela_spans:
                 evidencias.append(text_span_evidence(meta, parsed, p_span, "dotacao"))
-            evidencias.append(text_span_evidence(meta, parsed, cred.total_span, "total_tabela"))
+            evidencias.append(
+                text_span_evidence(meta, parsed, cred.total_span, "total_tabela")
+            )
             cred_verified = False
             if cred.block_span is not None:
-                ev_bloco = text_span_evidence(meta, parsed, cred.block_span, "bloco_credito")
+                ev_bloco = text_span_evidence(
+                    meta, parsed, cred.block_span, "bloco_credito"
+                )
                 evidencias.append(ev_bloco)
                 cred_verified = is_supported_credit_block_strict(
                     ev_bloco.trecho_exato, cred.declarado, cred.parcelas
@@ -511,7 +571,9 @@ def analyze_norma_budget_and_numerals(
                     trecho=cred.snippet,
                     payload={"declarado": cred.declarado, "parcelas": cred.parcelas},
                     evidencias=evidencias,
-                    extracao="verificada_no_kernel" if cred_verified else "nao_verificada",
+                    extracao="verificada_no_kernel"
+                    if cred_verified
+                    else "nao_verificada",
                 )
             )
 
@@ -520,9 +582,15 @@ def analyze_norma_budget_and_numerals(
         for cleg in parsed.creditos_legais:
             evidencias = []
             if cleg.auth_span is not None:
-                evidencias.append(text_span_evidence(meta, parsed, cleg.auth_span, "credito_autorizacao"))
+                evidencias.append(
+                    text_span_evidence(
+                        meta, parsed, cleg.auth_span, "credito_autorizacao"
+                    )
+                )
             if cleg.fonte_span is not None:
-                evidencias.append(text_span_evidence(meta, parsed, cleg.fonte_span, "credito_fonte"))
+                evidencias.append(
+                    text_span_evidence(meta, parsed, cleg.fonte_span, "credito_fonte")
+                )
             detalhe = cleg.motivo
             if (
                 cleg.fonte == "art43Especificada"
@@ -565,7 +633,9 @@ def analyze_norma_budget_and_numerals(
         if num.numerico != num.por_extenso:
             if num.unidade == "centavos":
                 prefix = "R$" if num.moeda in (None, "BRL") else num.moeda
-                fmt = lambda v, p=prefix: _fmt_money(v, p)
+
+                def fmt(v: int, p: str = prefix) -> str:
+                    return _fmt_money(v, p)
             elif num.unidade == "centesimos_percentuais":
                 fmt = _fmt_pct
             else:
@@ -593,9 +663,13 @@ def analyze_norma_budget_and_numerals(
                 if is_supported_numeral_quote_strict(ev_num.trecho_exato):
                     if needs_date:
                         if data_sancao_int is not None:
-                            ev_data_norma = catalog_field_evidence(meta, "data", "data_norma")
+                            ev_data_norma = catalog_field_evidence(
+                                meta, "data", "data_norma"
+                            )
                             if (
-                                decode_catalog_date_field_strict("data", ev_data_norma.trecho_exato)
+                                decode_catalog_date_field_strict(
+                                    "data", ev_data_norma.trecho_exato
+                                )
                                 == data_sancao_int
                             ):
                                 num_evidencias.append(ev_data_norma)
@@ -622,7 +696,9 @@ def analyze_norma_budget_and_numerals(
                     trecho=num.snippet,
                     payload=payload,
                     evidencias=num_evidencias,
-                    extracao="verificada_no_kernel" if num_verified else "nao_verificada",
+                    extracao="verificada_no_kernel"
+                    if num_verified
+                    else "nao_verificada",
                 )
             )
 
@@ -669,13 +745,17 @@ def analyze_norma_dates_and_words(
             prazo_int = d.ano * 10000 + d.mes * 100 + d.dia
             if prazo_int < pub_int:
                 pub_field = "data_publicacao" if meta.data_publicacao else "data"
-                ev_prazo = text_span_evidence(meta, parsed, d.full_span or d.span, "prazo_citado")
+                ev_prazo = text_span_evidence(
+                    meta, parsed, d.full_span or d.span, "prazo_citado"
+                )
                 ev_pub = catalog_field_evidence(meta, pub_field, "data_publicacao")
                 evidencias = [ev_prazo, ev_pub]
                 prazo_verified = (
                     bool(meta.data_publicacao)
                     and decode_deadline_strict(ev_prazo.trecho_exato) == prazo_int
-                    and decode_catalog_date_field_strict("data_publicacao", ev_pub.trecho_exato)
+                    and decode_catalog_date_field_strict(
+                        "data_publicacao", ev_pub.trecho_exato
+                    )
                     == pub_int
                 )
                 achados.append(
@@ -695,7 +775,9 @@ def analyze_norma_dates_and_words(
                         trecho=d.snippet,
                         payload={"prazo": prazo_int, "publicacao": pub_int},
                         evidencias=evidencias,
-                        extracao="verificada_no_kernel" if prazo_verified else "nao_verificada",
+                        extracao="verificada_no_kernel"
+                        if prazo_verified
+                        else "nao_verificada",
                     )
                 )
 

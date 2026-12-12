@@ -40,24 +40,47 @@ def _validate_remissao_norma_revogada(
         raise ValueError(f"Verified claim {item_id} is missing valid data_corte")
     rem = payload["remissao"]
     dec_cit = decode_citation_strict(str(cit_ev["trecho_exato"]))
-    if dec_cit is None or dec_cit["artigo"] != int(rem["artigo"]) or dec_cit["paragrafo"] != int(rem["paragrafo"]):
-        raise ValueError(f"Verified claim {item_id} citation quote does not decode to expected target")
+    if (
+        dec_cit is None
+        or dec_cit["artigo"] != int(rem["artigo"])
+        or dec_cit["paragrafo"] != int(rem["paragrafo"])
+    ):
+        raise ValueError(
+            f"Verified claim {item_id} citation quote does not decode to expected target"
+        )
     dec_rev = decode_repeal_clause_strict(str(rev_ev["trecho_exato"]))
     if dec_rev is None or dec_rev["artigo"] != 0:
-        raise ValueError(f"Verified claim {item_id} repeal quote is not an operative whole-norm repeal")
+        raise ValueError(
+            f"Verified claim {item_id} repeal quote is not an operative whole-norm repeal"
+        )
 
 
 def _render_verified_remissao_norma_revogada(
-    lines: list[str], item: dict, thm: str, payload: dict, evidencias: list[dict], by_papel: dict[str, dict]
+    lines: list[str],
+    item: dict,
+    thm: str,
+    payload: dict,
+    evidencias: list[dict],
+    by_papel: dict[str, dict],
 ) -> None:
     rem = payload["remissao"]
     base_lean = _base_data_lean(str(payload["base_data"]), item["id"])
     res_lean = _resultado_temporal_lean(str(payload["resultado_temporal"]), item["id"])
-    lines.append(f"def {thm}_citacao : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(by_papel['remissao_origem'])}")
-    lines.append(f"def {thm}_cat_orig : BrLaw.Evidencia.EvidenciaCatalogo := {_evidencia_catalogo_lit(by_papel, 'cat_origem')}")
-    lines.append(f"def {thm}_cat_alvo : BrLaw.Evidencia.EvidenciaCatalogo := {_evidencia_catalogo_lit(by_papel, 'cat_alvo')}")
-    lines.append(f"def {thm}_revogacao : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(by_papel['revogacao_alvo'])}")
-    lines.append(f"def {thm}_cat_rev : BrLaw.Evidencia.EvidenciaCatalogo := {_evidencia_catalogo_lit(by_papel, 'cat_revogadora')}")
+    lines.append(
+        f"def {thm}_citacao : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(by_papel['remissao_origem'])}"
+    )
+    lines.append(
+        f"def {thm}_cat_orig : BrLaw.Evidencia.EvidenciaCatalogo := {_evidencia_catalogo_lit(by_papel, 'cat_origem')}"
+    )
+    lines.append(
+        f"def {thm}_cat_alvo : BrLaw.Evidencia.EvidenciaCatalogo := {_evidencia_catalogo_lit(by_papel, 'cat_alvo')}"
+    )
+    lines.append(
+        f"def {thm}_revogacao : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(by_papel['revogacao_alvo'])}"
+    )
+    lines.append(
+        f"def {thm}_cat_rev : BrLaw.Evidencia.EvidenciaCatalogo := {_evidencia_catalogo_lit(by_papel, 'cat_revogadora')}"
+    )
     lines.append(
         f"theorem {thm} : BrLaw.Evidencia.RemissaoNormaRevogadaConfere "
         f"{thm}_citacao {thm}_cat_orig {thm}_cat_alvo {thm}_revogacao {thm}_cat_rev "
@@ -76,20 +99,39 @@ def _validate_remissao_futura(
     dec_cit = decode_citation_strict(str(cit_ev["trecho_exato"]))
     art_exp = int(payload.get("artigo", item.get("artigo", 0)))
     par_exp = int(payload.get("paragrafo", item.get("paragrafo", 0)))
-    if dec_cit is None or dec_cit["artigo"] != art_exp or dec_cit["paragrafo"] != par_exp:
-        raise ValueError(f"Verified claim {item_id} citation quote does not decode to expected target")
+    if (
+        dec_cit is None
+        or dec_cit["artigo"] != art_exp
+        or dec_cit["paragrafo"] != par_exp
+    ):
+        raise ValueError(
+            f"Verified claim {item_id} citation quote does not decode to expected target"
+        )
     if int(payload["data_origem"]) >= int(payload["data_alvo"]):
-        raise ValueError(f"Verified claim {item_id} does not satisfy data_origem < data_alvo")
+        raise ValueError(
+            f"Verified claim {item_id} does not satisfy data_origem < data_alvo"
+        )
 
 
 def _render_verified_remissao_futura(
-    lines: list[str], item: dict, thm: str, payload: dict, evidencias: list[dict], by_papel: dict[str, dict]
+    lines: list[str],
+    item: dict,
+    thm: str,
+    payload: dict,
+    evidencias: list[dict],
+    by_papel: dict[str, dict],
 ) -> None:
     art_val = int(payload.get("artigo", item.get("artigo", 0)))
     par_val = int(payload.get("paragrafo", item.get("paragrafo", 0)))
-    lines.append(f"def {thm}_citacao : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(by_papel['remissao_origem'])}")
-    lines.append(f"def {thm}_cat_orig : BrLaw.Evidencia.EvidenciaCatalogo := {_evidencia_catalogo_lit(by_papel, 'cat_origem')}")
-    lines.append(f"def {thm}_cat_alvo : BrLaw.Evidencia.EvidenciaCatalogo := {_evidencia_catalogo_lit(by_papel, 'cat_alvo')}")
+    lines.append(
+        f"def {thm}_citacao : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(by_papel['remissao_origem'])}"
+    )
+    lines.append(
+        f"def {thm}_cat_orig : BrLaw.Evidencia.EvidenciaCatalogo := {_evidencia_catalogo_lit(by_papel, 'cat_origem')}"
+    )
+    lines.append(
+        f"def {thm}_cat_alvo : BrLaw.Evidencia.EvidenciaCatalogo := {_evidencia_catalogo_lit(by_papel, 'cat_alvo')}"
+    )
     lines.append(
         f"theorem {thm} : BrLaw.Evidencia.RemissaoFuturaConfere "
         f"{thm}_citacao {thm}_cat_orig {thm}_cat_alvo "
@@ -117,20 +159,39 @@ def _validate_revogacao_duplicada(
     dec1 = decode_repeal_clause_strict(str(rev1_ev["trecho_exato"]))
     dec2 = decode_repeal_clause_strict(str(rev2_ev["trecho_exato"]))
     if dec1 is None or dec1["artigo"] != 0 or dec2 is None or dec2["artigo"] != 0:
-        raise ValueError(f"Verified claim {item_id} repeal quotes must be operative whole-norm repeals")
+        raise ValueError(
+            f"Verified claim {item_id} repeal quotes must be operative whole-norm repeals"
+        )
     if int(payload["primeira"]) >= int(payload["segunda"]):
-        raise ValueError(f"Verified claim {item_id} does not satisfy primeira < segunda")
+        raise ValueError(
+            f"Verified claim {item_id} does not satisfy primeira < segunda"
+        )
 
 
 def _render_verified_revogacao_duplicada(
-    lines: list[str], item: dict, thm: str, payload: dict, evidencias: list[dict], by_papel: dict[str, dict]
+    lines: list[str],
+    item: dict,
+    thm: str,
+    payload: dict,
+    evidencias: list[dict],
+    by_papel: dict[str, dict],
 ) -> None:
     base_lean = _base_data_lean(str(payload["base_data"]), item["id"])
-    lines.append(f"def {thm}_cat_alvo : BrLaw.Evidencia.EvidenciaCatalogo := {_evidencia_catalogo_lit(by_papel, 'cat_alvo')}")
-    lines.append(f"def {thm}_rev1 : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(by_papel['primeira_revogacao'])}")
-    lines.append(f"def {thm}_cat_rev1 : BrLaw.Evidencia.EvidenciaCatalogo := {_evidencia_catalogo_lit(by_papel, 'cat_rev1')}")
-    lines.append(f"def {thm}_rev2 : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(by_papel['segunda_revogacao'])}")
-    lines.append(f"def {thm}_cat_rev2 : BrLaw.Evidencia.EvidenciaCatalogo := {_evidencia_catalogo_lit(by_papel, 'cat_rev2')}")
+    lines.append(
+        f"def {thm}_cat_alvo : BrLaw.Evidencia.EvidenciaCatalogo := {_evidencia_catalogo_lit(by_papel, 'cat_alvo')}"
+    )
+    lines.append(
+        f"def {thm}_rev1 : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(by_papel['primeira_revogacao'])}"
+    )
+    lines.append(
+        f"def {thm}_cat_rev1 : BrLaw.Evidencia.EvidenciaCatalogo := {_evidencia_catalogo_lit(by_papel, 'cat_rev1')}"
+    )
+    lines.append(
+        f"def {thm}_rev2 : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(by_papel['segunda_revogacao'])}"
+    )
+    lines.append(
+        f"def {thm}_cat_rev2 : BrLaw.Evidencia.EvidenciaCatalogo := {_evidencia_catalogo_lit(by_papel, 'cat_rev2')}"
+    )
     lines.append(
         f"theorem {thm} : BrLaw.Evidencia.RevogacaoDuplicadaConfere "
         f"{thm}_cat_alvo {thm}_rev1 {thm}_cat_rev1 {thm}_rev2 {thm}_cat_rev2 "
@@ -161,27 +222,54 @@ def _validate_remissao_artigo_revogado(
     rem = payload["remissao"]
     art_exp = int(rem["artigo"])
     dec_cit = decode_citation_strict(str(cit_ev["trecho_exato"]))
-    if dec_cit is None or dec_cit["artigo"] != art_exp or dec_cit["paragrafo"] != int(rem["paragrafo"]):
-        raise ValueError(f"Verified claim {item_id} citation quote does not decode to expected article")
+    if (
+        dec_cit is None
+        or dec_cit["artigo"] != art_exp
+        or dec_cit["paragrafo"] != int(rem["paragrafo"])
+    ):
+        raise ValueError(
+            f"Verified claim {item_id} citation quote does not decode to expected article"
+        )
     if decode_article_header_strict(str(art_ev["trecho_exato"])) != art_exp:
-        raise ValueError(f"Verified claim {item_id} baseline article header does not match {art_exp}")
+        raise ValueError(
+            f"Verified claim {item_id} baseline article header does not match {art_exp}"
+        )
     dec_rev = decode_repeal_clause_strict(str(rev_ev["trecho_exato"]))
     if dec_rev is None or dec_rev["artigo"] != art_exp:
-        raise ValueError(f"Verified claim {item_id} article repeal quote does not match {art_exp}")
+        raise ValueError(
+            f"Verified claim {item_id} article repeal quote does not match {art_exp}"
+        )
 
 
 def _render_verified_remissao_artigo_revogado(
-    lines: list[str], item: dict, thm: str, payload: dict, evidencias: list[dict], by_papel: dict[str, dict]
+    lines: list[str],
+    item: dict,
+    thm: str,
+    payload: dict,
+    evidencias: list[dict],
+    by_papel: dict[str, dict],
 ) -> None:
     rem = payload["remissao"]
     base_lean = _base_data_lean(str(payload["base_data"]), item["id"])
     res_lean = _resultado_temporal_lean(str(payload["resultado_temporal"]), item["id"])
-    lines.append(f"def {thm}_citacao : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(by_papel['remissao_origem'])}")
-    lines.append(f"def {thm}_cat_orig : BrLaw.Evidencia.EvidenciaCatalogo := {_evidencia_catalogo_lit(by_papel, 'cat_origem')}")
-    lines.append(f"def {thm}_art_alvo : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(by_papel['artigo_alvo_revogado'])}")
-    lines.append(f"def {thm}_cat_alvo : BrLaw.Evidencia.EvidenciaCatalogo := {_evidencia_catalogo_lit(by_papel, 'cat_alvo')}")
-    lines.append(f"def {thm}_rev_art : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(by_papel['revogacao_artigo_alvo'])}")
-    lines.append(f"def {thm}_cat_rev : BrLaw.Evidencia.EvidenciaCatalogo := {_evidencia_catalogo_lit(by_papel, 'cat_revogadora')}")
+    lines.append(
+        f"def {thm}_citacao : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(by_papel['remissao_origem'])}"
+    )
+    lines.append(
+        f"def {thm}_cat_orig : BrLaw.Evidencia.EvidenciaCatalogo := {_evidencia_catalogo_lit(by_papel, 'cat_origem')}"
+    )
+    lines.append(
+        f"def {thm}_art_alvo : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(by_papel['artigo_alvo_revogado'])}"
+    )
+    lines.append(
+        f"def {thm}_cat_alvo : BrLaw.Evidencia.EvidenciaCatalogo := {_evidencia_catalogo_lit(by_papel, 'cat_alvo')}"
+    )
+    lines.append(
+        f"def {thm}_rev_art : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(by_papel['revogacao_artigo_alvo'])}"
+    )
+    lines.append(
+        f"def {thm}_cat_rev : BrLaw.Evidencia.EvidenciaCatalogo := {_evidencia_catalogo_lit(by_papel, 'cat_revogadora')}"
+    )
     lines.append(
         f"theorem {thm} : BrLaw.Evidencia.RemissaoArtigoRevogadoConfere "
         f"{thm}_citacao {thm}_cat_orig {thm}_art_alvo {thm}_cat_alvo {thm}_rev_art {thm}_cat_rev "
@@ -231,7 +319,9 @@ def _validate_remissao_dispositivo_duplicado(
     pos1 = payload.get("pos1")
     pos2 = payload.get("pos2")
     if type(pos1) is not int or type(pos2) is not int or not (0 <= pos1 < pos2):
-        raise ValueError(f"Verified claim {item_id} has invalid target positions ({pos1!r}, {pos2!r})")
+        raise ValueError(
+            f"Verified claim {item_id} has invalid target positions ({pos1!r}, {pos2!r})"
+        )
     dec_cit = decode_device_citation_strict(str(cit_ev["trecho_exato"]))
     if (
         dec_cit is None
@@ -240,10 +330,14 @@ def _validate_remissao_dispositivo_duplicado(
         or dec_cit["inciso"] != inc
         or dec_cit["alinea"] != ali
     ):
-        raise ValueError(f"Verified claim {item_id} citation quote does not decode to expected caminho")
+        raise ValueError(
+            f"Verified claim {item_id} citation quote does not decode to expected caminho"
+        )
     if modo == "interna_explicita":
         if dec_cit["modo"] != "interna_explicita":
-            raise ValueError(f"Verified claim {item_id} expected interna_explicita citation")
+            raise ValueError(
+                f"Verified claim {item_id} expected interna_explicita citation"
+            )
         if (
             cit_ev.get("source_id") != alvo_ev.get("source_id")
             or str(cit_ev.get("urn") or "") != str(alvo_ev.get("urn") or "")
@@ -251,37 +345,52 @@ def _validate_remissao_dispositivo_duplicado(
             or str(cit_ev.get("sha256") or "") != str(alvo_ev.get("sha256") or "")
             or not str(cit_ev.get("sha256") or "")
         ):
-            raise ValueError(f"Verified claim {item_id} internal citation/target identity mismatch")
+            raise ValueError(
+                f"Verified claim {item_id} internal citation/target identity mismatch"
+            )
     else:
         if dec_cit["modo"] != "nomeada":
-            raise ValueError(f"Verified claim {item_id} expected named citation for modo {modo!r}")
+            raise ValueError(
+                f"Verified claim {item_id} expected named citation for modo {modo!r}"
+            )
         _require_catalog_group(by_papel, "cat_origem", item_id)
         _require_catalog_group(by_papel, "cat_alvo", item_id)
         if modo == "interna_nomeada":
             if (
                 cit_ev.get("source_id") != alvo_ev.get("source_id")
                 or str(cit_ev.get("urn") or "") != str(alvo_ev.get("urn") or "")
-                or str(cit_ev.get("snapshot") or "") != str(alvo_ev.get("snapshot") or "")
+                or str(cit_ev.get("snapshot") or "")
+                != str(alvo_ev.get("snapshot") or "")
                 or str(cit_ev.get("sha256") or "") != str(alvo_ev.get("sha256") or "")
             ):
-                raise ValueError(f"Verified claim {item_id} interna_nomeada identity mismatch")
+                raise ValueError(
+                    f"Verified claim {item_id} interna_nomeada identity mismatch"
+                )
         else:
-            if (
-                cit_ev.get("source_id") == alvo_ev.get("source_id")
-                or str(cit_ev.get("urn") or "") == str(alvo_ev.get("urn") or "")
-            ):
-                raise ValueError(f"Verified claim {item_id} externa requires distinct source and target")
+            if cit_ev.get("source_id") == alvo_ev.get("source_id") or str(
+                cit_ev.get("urn") or ""
+            ) == str(alvo_ev.get("urn") or ""):
+                raise ValueError(
+                    f"Verified claim {item_id} externa requires distinct source and target"
+                )
     if not verify_remissao_dispositivo_duplicado_alvo_strict(
         str(alvo_ev["trecho_exato"]),
         {"artigo": art, "paragrafo": par, "inciso": inc, "alinea": ali},
         pos1,
         pos2,
     ):
-        raise ValueError(f"Verified claim {item_id} failed strict target duplicate witness verification")
+        raise ValueError(
+            f"Verified claim {item_id} failed strict target duplicate witness verification"
+        )
 
 
 def _render_verified_remissao_dispositivo_duplicado(
-    lines: list[str], item: dict, thm: str, payload: dict, evidencias: list[dict], by_papel: dict[str, dict]
+    lines: list[str],
+    item: dict,
+    thm: str,
+    payload: dict,
+    evidencias: list[dict],
+    by_papel: dict[str, dict],
 ) -> None:
     modo = str(payload["modo"])
     caminho = payload["caminho"]
@@ -338,11 +447,11 @@ def _render_unverified_colisao_normativa_simultanea(
     a_disp = _escape_lean_str(str(a["dispositivo"]))
     b_disp = _escape_lean_str(str(b["dispositivo"]))
     a_lit = (
-        f'⟨{int(a["norma_id"])}, {int(a["data_vigencia"])}, {int(a["alvo_id"])}, '
+        f"⟨{int(a['norma_id'])}, {int(a['data_vigencia'])}, {int(a['alvo_id'])}, "
         f'"{a_disp}", .{a["op"]}, {a_rev}⟩'
     )
     b_lit = (
-        f'⟨{int(b["norma_id"])}, {int(b["data_vigencia"])}, {int(b["alvo_id"])}, '
+        f"⟨{int(b['norma_id'])}, {int(b['data_vigencia'])}, {int(b['alvo_id'])}, "
         f'"{b_disp}", .{b["op"]}, {b_rev}⟩'
     )
     pred = (

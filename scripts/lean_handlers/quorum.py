@@ -19,24 +19,46 @@ def _validate_quorum_insuficiente(
     _require_catalog_group(by_papel, "cat_norma", item_id)
     vote_ev = _require_role(by_papel, "votacao_sapl", item_id)
     cfg_ev = _require_role(by_papel, "config_quorum", item_id)
-    if vote_ev.get("tipo_fonte") != "votacao_sapl" or "?id=" not in str(vote_ev.get("snapshot") or ""):
-        raise ValueError(f"Verified claim {item_id} votacao_sapl must have a unique positive vote id locator")
+    if vote_ev.get("tipo_fonte") != "votacao_sapl" or "?id=" not in str(
+        vote_ev.get("snapshot") or ""
+    ):
+        raise ValueError(
+            f"Verified claim {item_id} votacao_sapl must have a unique positive vote id locator"
+        )
     if cfg_ev.get("tipo_fonte") != "config_quorum":
         raise ValueError(f"Verified claim {item_id} config_quorum has wrong tipo_fonte")
     if payload.get("regra") not in ("maioriaAbsoluta", "doisTercos"):
-        raise ValueError(f"Verified claim {item_id} has invalid quorum rule {payload.get('regra')!r}")
+        raise ValueError(
+            f"Verified claim {item_id} has invalid quorum rule {payload.get('regra')!r}"
+        )
     if int(payload.get("membros") or 0) <= 0 or int(payload.get("limiar") or 0) <= 0:
         raise ValueError(f"Verified claim {item_id} has invalid membros/limiar")
-    if int(payload.get("materia_id") or 0) <= 0 or int(payload.get("votacao_id") or 0) <= 0:
-        raise ValueError(f"Verified claim {item_id} requires positive materia_id and votacao_id")
+    if (
+        int(payload.get("materia_id") or 0) <= 0
+        or int(payload.get("votacao_id") or 0) <= 0
+    ):
+        raise ValueError(
+            f"Verified claim {item_id} requires positive materia_id and votacao_id"
+        )
 
 
 def _render_verified_quorum_insuficiente(
-    lines: list[str], item: dict, thm: str, payload: dict, evidencias: list[dict], by_papel: dict[str, dict]
+    lines: list[str],
+    item: dict,
+    thm: str,
+    payload: dict,
+    evidencias: list[dict],
+    by_papel: dict[str, dict],
 ) -> None:
-    lines.append(f"def {thm}_cat_norma : BrLaw.Evidencia.EvidenciaCatalogo := {_evidencia_catalogo_lit(by_papel, 'cat_norma')}")
-    lines.append(f"def {thm}_votacao : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(by_papel['votacao_sapl'])}")
-    lines.append(f"def {thm}_config : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(by_papel['config_quorum'])}")
+    lines.append(
+        f"def {thm}_cat_norma : BrLaw.Evidencia.EvidenciaCatalogo := {_evidencia_catalogo_lit(by_papel, 'cat_norma')}"
+    )
+    lines.append(
+        f"def {thm}_votacao : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(by_papel['votacao_sapl'])}"
+    )
+    lines.append(
+        f"def {thm}_config : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(by_papel['config_quorum'])}"
+    )
     lines.append(
         f"theorem {thm} : BrLaw.Quorum.QuorumInsuficienteConfere "
         f"{thm}_cat_norma {thm}_votacao {thm}_config "

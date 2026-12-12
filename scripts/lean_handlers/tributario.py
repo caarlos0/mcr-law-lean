@@ -23,14 +23,19 @@ def _validate_anterioridade_tributaria(
     item: dict, payload: dict, evidencias: list[dict], item_id: str
 ) -> None:
     if len(evidencias) != 3:
-        raise ValueError(f"Verified claim {item_id} expected 3 evidences, got {len(evidencias)}")
+        raise ValueError(
+            f"Verified claim {item_id} expected 3 evidences, got {len(evidencias)}"
+        )
     ev_trib = _find_unique_ev(evidencias, "clausula_tributaria", item_id)
     ev_vig = _find_unique_ev(evidencias, "clausula_vigencia", item_id)
     ev_pub = _find_unique_ev(evidencias, "data_publicacao", item_id)
     _check_ev_kind(ev_trib, "texto_extraido", "", item_id)
     _check_ev_kind(ev_vig, "texto_extraido", "", item_id)
     pub_ptr = ev_pub.get("ponteiro_json") or ""
-    if ev_pub.get("tipo_fonte") != "catalogo_sapl" or pub_ptr not in ("/data_publicacao", "/data"):
+    if ev_pub.get("tipo_fonte") != "catalogo_sapl" or pub_ptr not in (
+        "/data_publicacao",
+        "/data",
+    ):
         raise ValueError(
             f"Verified claim {item_id} data_publicacao evidence must be catalogo_sapl /data_publicacao or /data"
         )
@@ -81,7 +86,12 @@ def _validate_anterioridade_tributaria(
 
 
 def _render_verified_anterioridade_tributaria(
-    lines: list[str], item: dict, thm: str, payload: dict, evidencias: list[dict], by_papel: dict[str, dict]
+    lines: list[str],
+    item: dict,
+    thm: str,
+    payload: dict,
+    evidencias: list[dict],
+    by_papel: dict[str, dict],
 ) -> None:
     ev_trib = _find_unique_ev(evidencias, "clausula_tributaria", item["id"])
     ev_vig = _find_unique_ev(evidencias, "clausula_vigencia", item["id"])

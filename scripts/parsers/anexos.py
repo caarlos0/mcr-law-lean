@@ -13,7 +13,9 @@ if TYPE_CHECKING:
 _RE_LEIS_ORG_FOOTER = re.compile(r"^(?:Leis\.org\s*-|\d+/\d+\s*$)", re.IGNORECASE)
 
 
-def _canonical_anexo_id(kind: str, raw_ident: str, *, allow_ocr_il: bool = False) -> str | None:
+def _canonical_anexo_id(
+    kind: str, raw_ident: str, *, allow_ocr_il: bool = False
+) -> str | None:
     from scripts.parse_norma import RE_CANONICAL_ROMAN
 
     kw = _strip_accents(kind.strip()).upper()
@@ -81,7 +83,6 @@ def _extract_anexos_info(
     parsed: ParsedNorma,
 ) -> None:
     from scripts.parse_norma import (
-        ParsedAnexoRef,
         _RE_ANEXO_HEADING,
         _RE_ANEXO_LINE_START,
         _RE_OTHER_LAW_IN_CLAUSE,
@@ -91,6 +92,7 @@ def _extract_anexos_info(
         _RE_SIG_AUTHORITY,
         _RE_TRAILING_ANNEX_BLOCK,
         _RE_VIGOR_ANY,
+        ParsedAnexoRef,
         _make_span,
         _snippet,
     )
@@ -110,9 +112,7 @@ def _extract_anexos_info(
         if not (is_upper or after_sig):
             continue
         is_heading_rest = (
-            not rest
-            or rest[0] in "-–—:.("
-            or (after_sig and rest[0].isupper())
+            not rest or rest[0] in "-–—:.(" or (after_sig and rest[0].isupper())
         )
         if not is_heading_rest:
             continue
@@ -138,7 +138,9 @@ def _extract_anexos_info(
     parsed.anexos_presentes = presentes
 
     if sig_match is not None:
-        unidentified_end = first_annex_after_sig if first_annex_after_sig is not None else len(text)
+        unidentified_end = (
+            first_annex_after_sig if first_annex_after_sig is not None else len(text)
+        )
         after_sig = text[sig_match.start() : unidentified_end]
         non_empty_lines = [
             ln.strip()
@@ -168,10 +170,16 @@ def _extract_anexos_info(
             last_vig = vig_matches[-1]
             if (
                 sig_match.start() - last_vig.start() <= 1500
-                and not _is_inside_quoted_amendment(articles_text, last_vig.start(), last_vig.end())
+                and not _is_inside_quoted_amendment(
+                    articles_text, last_vig.start(), last_vig.end()
+                )
             ):
                 fecho_start = body_text.rfind("\n", 0, last_vig.start()) + 1
-                fecho_end = first_annex_after_sig if first_annex_after_sig is not None else len(text)
+                fecho_end = (
+                    first_annex_after_sig
+                    if first_annex_after_sig is not None
+                    else len(text)
+                )
                 while fecho_end > fecho_start and text[fecho_end - 1].isspace():
                     fecho_end -= 1
                 while fecho_start < fecho_end and text[fecho_start].isspace():
@@ -183,11 +191,15 @@ def _extract_anexos_info(
                     and not _RE_PAGE_TRUNC_MARKER.search(fecho_txt)
                     and not _RE_SEPARATE_ANNEX_DOWNLOAD.search(fecho_txt)
                 ):
-                    parsed.fecho_completo_span = _make_span(text, line_starts, fecho_start, fecho_end)
+                    parsed.fecho_completo_span = _make_span(
+                        text, line_starts, fecho_start, fecho_end
+                    )
 
     seen_refs: set[str] = set()
     art_positions: list[tuple[int, int]] = [
-        (occ.span.inicio, occ.numero) for occ in parsed.artigo_ocorrencias if occ.span is not None
+        (occ.span.inicio, occ.numero)
+        for occ in parsed.artigo_ocorrencias
+        if occ.span is not None
     ]
     for rm in _RE_SELF_ANEXO_REF.finditer(articles_text):
         cid = _canonical_anexo_id(rm.group(1), rm.group(2))

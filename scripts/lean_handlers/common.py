@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable
 
 from scripts.analyze import trace_recorte_partes_strict
 
@@ -40,7 +40,9 @@ _UNIDADE_MULTA_LEAN = {
 }
 
 _MAX_LEAN_STR_CHUNK_BYTES = 192
-_CHUNKABLE_EVIDENCE_ROLES = frozenset({"recorte_estrutural", "bloco_credito", "fecho_norma"})
+_CHUNKABLE_EVIDENCE_ROLES = frozenset(
+    {"recorte_estrutural", "bloco_credito", "fecho_norma"}
+)
 _CAT_REQUIRED_FIELDS = ("source_id", "urn", "tipo_sigla", "numero", "ano", "data")
 
 
@@ -49,7 +51,9 @@ class CategoryHandler:
     """Validation and Lean rendering hooks for a finding category."""
 
     validate_verified: Callable[[dict, dict, list[dict], str], None] | None = None
-    render_verified: Callable[[list[str], dict, str, dict, list[dict], dict[str, dict]], None] | None = None
+    render_verified: (
+        Callable[[list[str], dict, str, dict, list[dict], dict[str, dict]], None] | None
+    ) = None
     render_unverified: Callable[[list[str], dict, str, dict], str] | None = None
 
 
@@ -116,7 +120,9 @@ def _tipo_fonte_lean(tipo_fonte: str) -> str:
     raise ValueError(f"Unsupported tipo_fonte: {tipo_fonte!r}")
 
 
-def _chunk_lean_text(text: str, max_bytes: int = _MAX_LEAN_STR_CHUNK_BYTES) -> list[str]:
+def _chunk_lean_text(
+    text: str, max_bytes: int = _MAX_LEAN_STR_CHUNK_BYTES
+) -> list[str]:
     """Split text into contiguous non-empty chunks bounded by UTF-8 byte length.
 
     Lean 4.36's kernel expands a single String literal into a List UInt8 AST whose
@@ -155,7 +161,9 @@ def _fonte_trecho_lit(ev: dict, *, partes_refs: list[str] | None = None) -> str:
     if inicio < 0 or fim < inicio:
         raise ValueError(f"Invalid evidence offsets: inicio={inicio}, fim={fim}")
     if linha_inicio < 1 or linha_fim < linha_inicio:
-        raise ValueError(f"Invalid evidence lines: linha_inicio={linha_inicio}, linha_fim={linha_fim}")
+        raise ValueError(
+            f"Invalid evidence lines: linha_inicio={linha_inicio}, linha_fim={linha_fim}"
+        )
     papel = str(ev["papel"])
     trecho = str(ev["trecho_exato"])
     ponteiro = _escape_lean_str(str(ev.get("ponteiro_json") or ""))
@@ -163,7 +171,10 @@ def _fonte_trecho_lit(ev: dict, *, partes_refs: list[str] | None = None) -> str:
         partes_lit = ", ".join(partes_refs)
         trecho_fields = 'trechoExato := "", '
         partes_suffix = f", trechoPartes := [{partes_lit}]"
-    elif papel in _CHUNKABLE_EVIDENCE_ROLES and len(trecho.encode("utf-8")) > _MAX_LEAN_STR_CHUNK_BYTES:
+    elif (
+        papel in _CHUNKABLE_EVIDENCE_ROLES
+        and len(trecho.encode("utf-8")) > _MAX_LEAN_STR_CHUNK_BYTES
+    ):
         partes = _chunk_lean_text(trecho)
         partes_lit = ", ".join(f'"{_escape_lean_str(p)}"' for p in partes)
         trecho_fields = 'trechoExato := "", '
@@ -172,16 +183,16 @@ def _fonte_trecho_lit(ev: dict, *, partes_refs: list[str] | None = None) -> str:
         trecho_fields = f'trechoExato := "{_escape_lean_str(trecho)}", '
         partes_suffix = ""
     return (
-        f"{{ papel := \"{_escape_lean_str(papel)}\", "
+        f'{{ papel := "{_escape_lean_str(papel)}", '
         f"tipoFonte := {_tipo_fonte_lean(str(ev['tipo_fonte']))}, "
-        f"urn := \"{_escape_lean_str(str(ev['urn']))}\", "
+        f'urn := "{_escape_lean_str(str(ev["urn"]))}", '
         f"sourceId := {int(ev['source_id'])}, "
-        f"snapshot := \"{_escape_lean_str(str(ev['snapshot']))}\", "
-        f"sha256 := \"{_escape_lean_str(str(ev['sha256']))}\", "
+        f'snapshot := "{_escape_lean_str(str(ev["snapshot"]))}", '
+        f'sha256 := "{_escape_lean_str(str(ev["sha256"]))}", '
         f"{trecho_fields}"
         f"inicio := {inicio}, fim := {fim}, "
         f"linhaInicio := {linha_inicio}, linhaFim := {linha_fim}, "
-        f"ponteiroJson := \"{ponteiro}\"{partes_suffix} }}"
+        f'ponteiroJson := "{ponteiro}"{partes_suffix} }}'
     )
 
 
@@ -213,7 +224,9 @@ def _lean_linha_escaneada_lit(item: tuple[str, str | None, int, bool]) -> str:
     return ".invalida"
 
 
-def _lean_linha_rev_pair_lit(pair: tuple[tuple[str, str | None, int, bool], bool]) -> str:
+def _lean_linha_rev_pair_lit(
+    pair: tuple[tuple[str, str | None, int, bool], bool],
+) -> str:
     item, rev_marker = pair
     return f"({_lean_linha_escaneada_lit(item)}, {_lean_bool(rev_marker)})"
 
@@ -253,7 +266,9 @@ def _emit_recorte_theorem(
         state_ref = f"{thm}_s{idx}"
         if is_no_nl:
             frag_ref = f"{thm}_f{idx}"
-            lines.append(f"private def {frag_ref} : List Char := {_lean_char_list_lit(frag_rev)}")
+            lines.append(
+                f"private def {frag_ref} : List Char := {_lean_char_list_lit(frag_rev)}"
+            )
             lines.append(
                 f"private def {state_ref} : BrLaw.Evidencia.CursorScan := "
                 f"{{ curFragsRev := {frag_ref} :: {prev_cursor_expr}.curFragsRev, "
@@ -289,9 +304,7 @@ def _emit_recorte_theorem(
 
     scan_chain = f"(BrLaw.Evidencia.escanearPartes_nil_nonempty {prev_cursor_expr})"
     for idx in range(len(steps) - 1, -1, -1):
-        scan_chain = (
-            f"(BrLaw.Evidencia.escanearPartes_cons_nonempty {thm}_p{idx} (by decide) {scan_chain})"
-        )
+        scan_chain = f"(BrLaw.Evidencia.escanearPartes_cons_nonempty {thm}_p{idx} (by decide) {scan_chain})"
 
     lines.append(
         f"theorem {thm} : {prop_expr} := by\n"
@@ -330,20 +343,28 @@ def _index_verified_evidences(evidencias: list[dict], item_id: str) -> dict[str,
         quote = str(ev.get("trecho_exato") or "")
         digest = str(ev.get("sha256") or "")
         if not papel or not quote or not digest:
-            raise ValueError(f"Verified claim {item_id} has incomplete source evidence ({papel!r})")
+            raise ValueError(
+                f"Verified claim {item_id} has incomplete source evidence ({papel!r})"
+            )
         if papel in by_papel:
-            raise ValueError(f"Verified claim {item_id} has duplicate evidence role {papel!r}")
+            raise ValueError(
+                f"Verified claim {item_id} has duplicate evidence role {papel!r}"
+            )
         by_papel[papel] = ev
     return by_papel
 
 
 def _require_role(by_papel: dict[str, dict], papel: str, item_id: str) -> dict:
     if papel not in by_papel:
-        raise ValueError(f"Verified claim {item_id} is missing required evidence role {papel!r}")
+        raise ValueError(
+            f"Verified claim {item_id} is missing required evidence role {papel!r}"
+        )
     return by_papel[papel]
 
 
-def _require_catalog_group(by_papel: dict[str, dict], prefix: str, item_id: str) -> None:
+def _require_catalog_group(
+    by_papel: dict[str, dict], prefix: str, item_id: str
+) -> None:
     for field_name in _CAT_REQUIRED_FIELDS:
         ev = _require_role(by_papel, f"{prefix}_{field_name}", item_id)
         if ev.get("tipo_fonte") != "catalogo_sapl":
@@ -363,21 +384,31 @@ def _base_data_lean(base: str, item_id: str) -> str:
 def _resultado_temporal_lean(res: str, item_id: str) -> str:
     if res in ("jaQuebradaNaOrigem", "quebrouEmVida"):
         return f".{res}"
-    raise ValueError(f"Verified claim {item_id} has non-verifiable resultado_temporal: {res!r}")
+    raise ValueError(
+        f"Verified claim {item_id} has non-verifiable resultado_temporal: {res!r}"
+    )
 
 
-def _validate_text_source_locator(ev: dict, item: dict, item_id: str, label: str) -> None:
+def _validate_text_source_locator(
+    ev: dict, item: dict, item_id: str, label: str
+) -> None:
     quote = str(ev.get("trecho_exato") or "")
     digest = str(ev.get("sha256") or "")
     urn = str(ev.get("urn") or "")
     snapshot = str(ev.get("snapshot") or "")
     sid = ev.get("source_id")
     if not quote or not urn or not snapshot:
-        raise ValueError(f"Verified claim {item_id} has incomplete {label} source evidence")
+        raise ValueError(
+            f"Verified claim {item_id} has incomplete {label} source evidence"
+        )
     if len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
-        raise ValueError(f"Verified claim {item_id} has invalid {label} sha256: {digest!r}")
+        raise ValueError(
+            f"Verified claim {item_id} has invalid {label} sha256: {digest!r}"
+        )
     if type(sid) is not int or sid <= 0:
-        raise ValueError(f"Verified claim {item_id} has invalid {label} source_id: {sid!r}")
+        raise ValueError(
+            f"Verified claim {item_id} has invalid {label} source_id: {sid!r}"
+        )
     if snapshot != f"txt/{sid}.txt":
         raise ValueError(
             f"Verified claim {item_id} {label} snapshot {snapshot!r} does not match txt/{sid}.txt"
@@ -389,7 +420,12 @@ def _validate_text_source_locator(ev: dict, item: dict, item_id: str, label: str
         )
     inicio = ev.get("inicio")
     fim = ev.get("fim")
-    if type(inicio) is not int or type(fim) is not int or inicio < 0 or fim - inicio != len(quote):
+    if (
+        type(inicio) is not int
+        or type(fim) is not int
+        or inicio < 0
+        or fim - inicio != len(quote)
+    ):
         raise ValueError(
             f"Verified claim {item_id} {label} span [{inicio}, {fim}) does not match quote length {len(quote)}"
         )
@@ -419,7 +455,9 @@ def _find_recorte_evidence(evidencias: list[dict], item: dict, item_id: str) -> 
         )
     _validate_text_source_locator(recorte, item, item_id, "recorte_estrutural")
     companions = [
-        ev for ev in evidencias if ev is not recorte and ev.get("tipo_fonte") == "texto_extraido"
+        ev
+        for ev in evidencias
+        if ev is not recorte and ev.get("tipo_fonte") == "texto_extraido"
     ]
     if not companions:
         raise ValueError(
@@ -437,7 +475,9 @@ def _find_recorte_evidence(evidencias: list[dict], item: dict, item_id: str) -> 
 def _require_complete_ev(ev: dict, item_id: str) -> None:
     for field in ("trecho_exato", "sha256", "urn", "snapshot"):
         if not str(ev.get(field) or ""):
-            raise ValueError(f"Verified claim {item_id} has incomplete source evidence ({field})")
+            raise ValueError(
+                f"Verified claim {item_id} has incomplete source evidence ({field})"
+            )
 
 
 def _find_unique_ev(evidencias: list[dict], papel: str, item_id: str) -> dict:
@@ -449,7 +489,9 @@ def _find_unique_ev(evidencias: list[dict], papel: str, item_id: str) -> dict:
     return matches[0]
 
 
-def _check_ev_kind(ev: dict, expected_tipo: str, expected_pointer: str, item_id: str) -> None:
+def _check_ev_kind(
+    ev: dict, expected_tipo: str, expected_pointer: str, item_id: str
+) -> None:
     _require_complete_ev(ev, item_id)
     if str(ev.get("tipo_fonte") or "") != expected_tipo:
         raise ValueError(
@@ -464,14 +506,19 @@ def _check_ev_kind(ev: dict, expected_tipo: str, expected_pointer: str, item_id:
         )
 
 
-def _check_same_source(ev_a: dict, ev_b: dict, same_catalog: bool, item_id: str) -> None:
-    if (
-        str(ev_a.get("urn") or "") != str(ev_b.get("urn") or "")
-        or int(ev_a.get("source_id", -1)) != int(ev_b.get("source_id", -2))
-    ):
-        raise ValueError(f"Verified claim {item_id} mixes evidence from different sources")
+def _check_same_source(
+    ev_a: dict, ev_b: dict, same_catalog: bool, item_id: str
+) -> None:
+    if str(ev_a.get("urn") or "") != str(ev_b.get("urn") or "") or int(
+        ev_a.get("source_id", -1)
+    ) != int(ev_b.get("source_id", -2)):
+        raise ValueError(
+            f"Verified claim {item_id} mixes evidence from different sources"
+        )
     if same_catalog and (
         str(ev_a.get("snapshot") or "") != str(ev_b.get("snapshot") or "")
         or str(ev_a.get("sha256") or "") != str(ev_b.get("sha256") or "")
     ):
-        raise ValueError(f"Verified claim {item_id} mixes catalog evidence with different snapshot/sha256")
+        raise ValueError(
+            f"Verified claim {item_id} mixes catalog evidence with different snapshot/sha256"
+        )

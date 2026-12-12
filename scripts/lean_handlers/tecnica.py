@@ -25,21 +25,35 @@ def _validate_formatacao_artigo_lc95(
             f"Verified claim {item_id} requires exactly 2 evidence records, got {len(evidencias)}"
         )
     art_ev, data_ev = evidencias[0], evidencias[1]
-    if art_ev.get("papel") != "artigo_formatacao" or art_ev.get("tipo_fonte") != "texto_extraido":
-        raise ValueError(f"Verified claim {item_id} has invalid heading evidence role/type")
+    if (
+        art_ev.get("papel") != "artigo_formatacao"
+        or art_ev.get("tipo_fonte") != "texto_extraido"
+    ):
+        raise ValueError(
+            f"Verified claim {item_id} has invalid heading evidence role/type"
+        )
     if (
         data_ev.get("papel") != "metadado_sancao"
         or data_ev.get("tipo_fonte") != "catalogo_sapl"
         or data_ev.get("ponteiro_json") != "/data"
     ):
-        raise ValueError(f"Verified claim {item_id} has invalid sanction metadata evidence")
+        raise ValueError(
+            f"Verified claim {item_id} has invalid sanction metadata evidence"
+        )
     art_quote = str(art_ev.get("trecho_exato") or "")
     art_digest = str(art_ev.get("sha256") or "")
     art_urn = str(art_ev.get("urn") or "")
     data_quote = str(data_ev.get("trecho_exato") or "")
     data_digest = str(data_ev.get("sha256") or "")
     data_urn = str(data_ev.get("urn") or "")
-    if not art_quote or not art_digest or not art_urn or not data_quote or not data_digest or not data_urn:
+    if (
+        not art_quote
+        or not art_digest
+        or not art_urn
+        or not data_quote
+        or not data_digest
+        or not data_urn
+    ):
         raise ValueError(f"Verified claim {item_id} has incomplete source evidence")
     for ev_label, ev_rec, ev_quote in (
         ("heading", art_ev, art_quote),
@@ -59,8 +73,15 @@ def _validate_formatacao_artigo_lc95(
             )
     art_sid = art_ev.get("source_id")
     data_sid = data_ev.get("source_id")
-    if type(art_sid) is not int or type(data_sid) is not int or art_sid != data_sid or art_urn != data_urn:
-        raise ValueError(f"Verified claim {item_id} has mismatched source identity across evidence records")
+    if (
+        type(art_sid) is not int
+        or type(data_sid) is not int
+        or art_sid != data_sid
+        or art_urn != data_urn
+    ):
+        raise ValueError(
+            f"Verified claim {item_id} has mismatched source identity across evidence records"
+        )
     numero = payload.get("numero")
     usa_prefixo_art = payload.get("usa_prefixo_art")
     usa_ordinal = payload.get("usa_ordinal")
@@ -88,7 +109,9 @@ def _validate_formatacao_artigo_lc95(
         raise ValueError(
             f"Verified claim {item_id} sanction date {data_sancao} precedes LC 95 cutoff {LC95_EFFECTIVE_DATE}"
         )
-    valid_fmt = usa_prefixo_art and ((numero <= 9 and usa_ordinal) or (numero >= 10 and not usa_ordinal))
+    valid_fmt = usa_prefixo_art and (
+        (numero <= 9 and usa_ordinal) or (numero >= 10 and not usa_ordinal)
+    )
     if valid_fmt:
         raise ValueError(
             f"Verified claim {item_id} payload {expected_head} does not violate LC 95 article formatting"
@@ -96,7 +119,12 @@ def _validate_formatacao_artigo_lc95(
 
 
 def _render_verified_formatacao_artigo_lc95(
-    lines: list[str], item: dict, thm: str, payload: dict, evidencias: list[dict], by_papel: dict[str, dict]
+    lines: list[str],
+    item: dict,
+    thm: str,
+    payload: dict,
+    evidencias: list[dict],
+    by_papel: dict[str, dict],
 ) -> None:
     art_lit = _fonte_trecho_lit(evidencias[0])
     sancao_lit = _fonte_trecho_lit(evidencias[1])
@@ -123,7 +151,9 @@ def _validate_clausula_revogacao_generica(
     item: dict, payload: dict, evidencias: list[dict], item_id: str
 ) -> None:
     if len(evidencias) != 2:
-        raise ValueError(f"Verified claim {item_id} expected 2 evidences, got {len(evidencias)}")
+        raise ValueError(
+            f"Verified claim {item_id} expected 2 evidences, got {len(evidencias)}"
+        )
     ev_clausula = _find_unique_ev(evidencias, "clausula_revogacao_generica", item_id)
     ev_data = _find_unique_ev(evidencias, "data_norma", item_id)
     _check_ev_kind(ev_clausula, "texto_extraido", "", item_id)
@@ -147,7 +177,12 @@ def _validate_clausula_revogacao_generica(
 
 
 def _render_verified_clausula_revogacao_generica(
-    lines: list[str], item: dict, thm: str, payload: dict, evidencias: list[dict], by_papel: dict[str, dict]
+    lines: list[str],
+    item: dict,
+    thm: str,
+    payload: dict,
+    evidencias: list[dict],
+    by_papel: dict[str, dict],
 ) -> None:
     ev_clausula = _find_unique_ev(evidencias, "clausula_revogacao_generica", item["id"])
     ev_data = _find_unique_ev(evidencias, "data_norma", item["id"])
@@ -166,7 +201,9 @@ def _render_verified_clausula_revogacao_generica(
 def _render_unverified_clausula_revogacao_generica(
     lines: list[str], item: dict, thm: str, payload: dict
 ) -> str:
-    return f"BrLaw.Regras.clausulaRevogacaoGenericaProibida {payload['data_norma']} = true"
+    return (
+        f"BrLaw.Regras.clausulaRevogacaoGenericaProibida {payload['data_norma']} = true"
+    )
 
 
 HANDLERS: dict[str, CategoryHandler] = {

@@ -43,7 +43,11 @@ def analyze_quorum(
     raw_vote_records: list[dict] = (
         [r for r in (votacoes.get("records") or []) if isinstance(r, dict)]
         if isinstance(votacoes, dict)
-        else ([r for r in votacoes if isinstance(r, dict)] if isinstance(votacoes, list) else [])
+        else (
+            [r for r in votacoes if isinstance(r, dict)]
+            if isinstance(votacoes, list)
+            else []
+        )
     )
     vote_by_id: dict[int, dict] = {}
     vote_id_counts: dict[int, int] = {}
@@ -84,9 +88,19 @@ def analyze_quorum(
             fallback_vote_rec = vote_rec
             if fallback_vote_rec is None:
                 for rec in raw_vote_records:
-                    raw_mid = rec["materia"] if "materia" in rec else rec.get("materia_id")
-                    rec_sim = rec["numero_votos_sim"] if "numero_votos_sim" in rec else rec.get("sim")
-                    rec_nao = rec["numero_votos_nao"] if "numero_votos_nao" in rec else rec.get("nao")
+                    raw_mid = (
+                        rec["materia"] if "materia" in rec else rec.get("materia_id")
+                    )
+                    rec_sim = (
+                        rec["numero_votos_sim"]
+                        if "numero_votos_sim" in rec
+                        else rec.get("sim")
+                    )
+                    rec_nao = (
+                        rec["numero_votos_nao"]
+                        if "numero_votos_nao" in rec
+                        else rec.get("nao")
+                    )
                     rec_abs = (
                         rec["numero_votos_abstencoes"]
                         if "numero_votos_abstencoes" in rec
@@ -108,7 +122,9 @@ def analyze_quorum(
                 extracao_motivo = "config_quorum_ausente"
             elif not ctx.catalog_meta_verifiable(meta):
                 extracao_motivo = "catalogo_incompleto_ou_invalido"
-            elif not isinstance(entry.get("materia_id"), int) or entry["materia_id"] <= 0:
+            elif (
+                not isinstance(entry.get("materia_id"), int) or entry["materia_id"] <= 0
+            ):
                 extracao_motivo = "materia_invalida"
             else:
                 extracao_mode = "verificada_no_kernel"
@@ -118,11 +134,15 @@ def analyze_quorum(
             ]
             if fallback_vote_rec is not None:
                 quorum_evidencias.append(
-                    vote_record_evidence(meta, fallback_vote_rec, votacoes_source=votacoes_label)
+                    vote_record_evidence(
+                        meta, fallback_vote_rec, votacoes_source=votacoes_label
+                    )
                 )
             if quorum_config is not None:
                 quorum_evidencias.append(
-                    quorum_config_evidence(meta, quorum_config, config_source=config_label)
+                    quorum_config_evidence(
+                        meta, quorum_config, config_source=config_label
+                    )
                 )
             achados.append(
                 Achado(
@@ -182,9 +202,13 @@ def analyze_fine_ranges(
         norm_verifiable = not parsed.has_duplicate_scan
 
         for fr in parsed.faixas_multa:
-            clause_repealed = norm_repealed or fr.revogado or (meta.urn, fr.artigo) in revogado_artigo
+            clause_repealed = (
+                norm_repealed or fr.revogado or (meta.urn, fr.artigo) in revogado_artigo
+            )
             clause_superseded = (meta.urn, fr.artigo) in alterado_artigo
-            operative = (not clause_repealed) and (not clause_superseded) and norm_verifiable
+            operative = (
+                (not clause_repealed) and (not clause_superseded) and norm_verifiable
+            )
             ordered = fr.min_value <= fr.max_value
 
             offense_key: tuple[str, int, int, int] | None = None
@@ -192,18 +216,30 @@ def analyze_fine_ranges(
             if fr.offense_ref is not None:
                 ref = fr.offense_ref
                 if ref["scope"] == "self":
-                    offense_key = (meta.urn, ref["artigo"], ref["paragrafo"], ref["inciso"])
+                    offense_key = (
+                        meta.urn,
+                        ref["artigo"],
+                        ref["paragrafo"],
+                        ref["inciso"],
+                    )
                 else:
-                    target = by_key.get(_norm_key(ref["target_tipo"], ref["target_numero"], ref["target_ano"]))
+                    target = by_key.get(
+                        _norm_key(
+                            ref["target_tipo"], ref["target_numero"], ref["target_ano"]
+                        )
+                    )
                     target_id = (
                         target.urn
                         if target is not None
                         else f"ext:{ref['target_tipo']}:{ref['target_numero']}/{ref['target_ano']}"
                     )
-                    offense_key = (target_id, ref["artigo"], ref["paragrafo"], ref["inciso"])
-                offense_key_str = (
-                    f"{offense_key[0]}#art={offense_key[1]}&par={offense_key[2]}&inc={offense_key[3]}"
-                )
+                    offense_key = (
+                        target_id,
+                        ref["artigo"],
+                        ref["paragrafo"],
+                        ref["inciso"],
+                    )
+                offense_key_str = f"{offense_key[0]}#art={offense_key[1]}&par={offense_key[2]}&inc={offense_key[3]}"
 
             rec = {
                 "urn": meta.urn,
@@ -247,9 +283,11 @@ def analyze_fine_ranges(
             if not ordered:
                 inverted_count += 1
                 ev_faixa = text_span_evidence(meta, parsed, fr_span, "faixa_multa")
-                fine_verified = fr.unit in ("BRL", "UFM", "VR") and is_supported_fine_range_strict(
-                    ev_faixa.trecho_exato
-                )
+                fine_verified = fr.unit in (
+                    "BRL",
+                    "UFM",
+                    "VR",
+                ) and is_supported_fine_range_strict(ev_faixa.trecho_exato)
                 achados.append(
                     Achado(
                         prefixo="multa_inv",
@@ -284,7 +322,9 @@ def analyze_fine_ranges(
                             "inciso": fr.inciso,
                         },
                         evidencias=[ev_faixa],
-                        extracao="verificada_no_kernel" if fine_verified else "nao_verificada",
+                        extracao="verificada_no_kernel"
+                        if fine_verified
+                        else "nao_verificada",
                     )
                 )
                 continue
@@ -320,8 +360,20 @@ def analyze_fine_ranges(
             for j in range(i + 1, len(group)):
                 r1 = group[i]["rec"]
                 r2 = group[j]["rec"]
-                clause_id1 = (r1["urn"], r1["artigo"], r1["paragrafo"], r1["inciso"], r1["clause_start"])
-                clause_id2 = (r2["urn"], r2["artigo"], r2["paragrafo"], r2["inciso"], r2["clause_start"])
+                clause_id1 = (
+                    r1["urn"],
+                    r1["artigo"],
+                    r1["paragrafo"],
+                    r1["inciso"],
+                    r1["clause_start"],
+                )
+                clause_id2 = (
+                    r2["urn"],
+                    r2["artigo"],
+                    r2["paragrafo"],
+                    r2["inciso"],
+                    r2["clause_start"],
+                )
                 if clause_id1 == clause_id2:
                     continue
                 lo1, hi1 = r1["min_value"], r1["max_value"]
@@ -417,8 +469,18 @@ def analyze_fine_ranges(
                                 },
                             },
                             evidencias=[
-                                text_span_evidence(group[i]["meta"], group[i]["parsed"], group[i]["span"], "faixa_multa_1"),
-                                text_span_evidence(group[j]["meta"], group[j]["parsed"], group[j]["span"], "faixa_multa_2"),
+                                text_span_evidence(
+                                    group[i]["meta"],
+                                    group[i]["parsed"],
+                                    group[i]["span"],
+                                    "faixa_multa_1",
+                                ),
+                                text_span_evidence(
+                                    group[j]["meta"],
+                                    group[j]["parsed"],
+                                    group[j]["span"],
+                                    "faixa_multa_2",
+                                ),
                             ],
                         )
                     )

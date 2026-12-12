@@ -21,8 +21,12 @@ def _validate_vinculacao_salario_minimo(
     item: dict, payload: dict, evidencias: list[dict], item_id: str
 ) -> None:
     if len(evidencias) != 2:
-        raise ValueError(f"Verified claim {item_id} expected 2 evidences, got {len(evidencias)}")
-    ev_clausula = _find_unique_ev(evidencias, "clausula_vinculacao_salario_minimo", item_id)
+        raise ValueError(
+            f"Verified claim {item_id} expected 2 evidences, got {len(evidencias)}"
+        )
+    ev_clausula = _find_unique_ev(
+        evidencias, "clausula_vinculacao_salario_minimo", item_id
+    )
     ev_data = _find_unique_ev(evidencias, "data_norma", item_id)
     _check_ev_kind(ev_clausula, "texto_extraido", "", item_id)
     _check_ev_kind(ev_data, "catalogo_sapl", "/data", item_id)
@@ -53,9 +57,16 @@ def _validate_vinculacao_salario_minimo(
 
 
 def _render_verified_vinculacao_salario_minimo(
-    lines: list[str], item: dict, thm: str, payload: dict, evidencias: list[dict], by_papel: dict[str, dict]
+    lines: list[str],
+    item: dict,
+    thm: str,
+    payload: dict,
+    evidencias: list[dict],
+    by_papel: dict[str, dict],
 ) -> None:
-    ev_clausula = _find_unique_ev(evidencias, "clausula_vinculacao_salario_minimo", item["id"])
+    ev_clausula = _find_unique_ev(
+        evidencias, "clausula_vinculacao_salario_minimo", item["id"]
+    )
     ev_data = _find_unique_ev(evidencias, "data_norma", item["id"])
     lines.append(
         f"def {thm}_clausula : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(ev_clausula)}"

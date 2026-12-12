@@ -3,15 +3,15 @@
 from __future__ import annotations
 
 import csv
-from dataclasses import asdict
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import subprocess
 import tempfile
 import unittest
+from dataclasses import asdict
+from pathlib import Path
 from unittest import mock
 
 from scripts.analyze import analyze_corpus, write_results
@@ -38,7 +38,9 @@ def _require_lean_fixture_lake(tc: unittest.TestCase, reason: str) -> str:
     return lake
 
 
-def _mk_synthetic_meta(sid: int, data: str = "2024-06-15", ano: int = 2024) -> NormaMeta:
+def _mk_synthetic_meta(
+    sid: int, data: str = "2024-06-15", ano: int = 2024
+) -> NormaMeta:
     return NormaMeta(
         urn=f"urn:lex:br;parana;marechal.candido.rondon:municipal:lei:{data};{sid}",
         source_id=sid,
@@ -89,7 +91,9 @@ class TestLeanFixtureSuiteGuard(unittest.TestCase):
     def test_taskfile_python_test_blocks_inherited_lean_fixture_opt_in(self) -> None:
         taskfile = (REPO_ROOT / "Taskfile.yaml").read_text(encoding="utf-8")
         test_block = re.search(r"(?ms)^  test:\n(.*?)(?=^  \S|\Z)", taskfile)
-        fixtures_block = re.search(r"(?ms)^  test-lean-fixtures:\n(.*?)(?=^  \S|\Z)", taskfile)
+        fixtures_block = re.search(
+            r"(?ms)^  test-lean-fixtures:\n(.*?)(?=^  \S|\Z)", taskfile
+        )
         analyze_block = re.search(r"(?ms)^  analyze:\n(.*?)(?=^  \S|\Z)", taskfile)
         check_block = re.search(r"(?ms)^  check:\n(.*?)(?=^  \S|\Z)", taskfile)
         self.assertIsNotNone(test_block)
@@ -103,7 +107,10 @@ class TestLeanFixtureSuiteGuard(unittest.TestCase):
             and analyze_block is not None
             and check_block is not None
         )
-        self.assertIn("RUN_LEAN_FIXTURES=0 uv run python -m unittest discover -s tests -v", test_block.group(1))
+        self.assertIn(
+            "RUN_LEAN_FIXTURES=0 uv run python -m unittest discover -s tests -v",
+            test_block.group(1),
+        )
         build_pos = fixtures_block.group(1).find("lake build BrLaw")
         opt_in_cmd = f"RUN_LEAN_FIXTURES=1 uv run {DISCOVERY_ARGS}"
         opt_in_pos = fixtures_block.group(1).find(opt_in_cmd)
@@ -111,7 +118,9 @@ class TestLeanFixtureSuiteGuard(unittest.TestCase):
         self.assertGreater(opt_in_pos, build_pos)
         self.assertNotIn("tests.test_pipeline.", fixtures_block.group(1))
 
-        ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(
+            encoding="utf-8"
+        )
         lean_job = re.search(r"(?ms)^  lean:\n(.*?)(?=^  \S|\Z)", ci_yml)
         self.assertIsNotNone(lean_job)
         assert lean_job is not None
@@ -135,7 +144,9 @@ class TestLeanFixtureSuiteGuard(unittest.TestCase):
         self.assertGreater(fixtures_pos, test_pos)
         self.assertGreater(analyze_pos, fixtures_pos)
         self.assertNotIn("scripts.run_mcr", check_block.group(1))
-        self.assertRegex(check_block.group(1)[analyze_pos:], r'(?m)^\s+CLI_ARGS:\s*""\s*$')
+        self.assertRegex(
+            check_block.group(1)[analyze_pos:], r'(?m)^\s+CLI_ARGS:\s*""\s*$'
+        )
 
         task_bin = shutil.which("task")
         if task_bin:
@@ -146,8 +157,12 @@ class TestLeanFixtureSuiteGuard(unittest.TestCase):
                 text=True,
                 check=False,
             )
-            self.assertEqual(dry_analyze.returncode, 0, dry_analyze.stderr + dry_analyze.stdout)
-            self.assertIn("--verify-lean --workers 1", dry_analyze.stdout + dry_analyze.stderr)
+            self.assertEqual(
+                dry_analyze.returncode, 0, dry_analyze.stderr + dry_analyze.stdout
+            )
+            self.assertIn(
+                "--verify-lean --workers 1", dry_analyze.stdout + dry_analyze.stderr
+            )
 
             dry_check = subprocess.run(
                 [task_bin, "--dry", "check", "--", "--dry-run"],
@@ -156,7 +171,9 @@ class TestLeanFixtureSuiteGuard(unittest.TestCase):
                 text=True,
                 check=False,
             )
-            self.assertEqual(dry_check.returncode, 0, dry_check.stderr + dry_check.stdout)
+            self.assertEqual(
+                dry_check.returncode, 0, dry_check.stderr + dry_check.stdout
+            )
             combined = dry_check.stdout + dry_check.stderr
             self.assertIn("--verify-lean", combined)
             self.assertNotIn("--dry-run", combined)
@@ -164,7 +181,9 @@ class TestLeanFixtureSuiteGuard(unittest.TestCase):
 
 class TestLeanKernelFixtures(unittest.TestCase):
     def test_verified_evidence_theorems_under_lean(self) -> None:
-        lake = _require_lean_fixture_lake(self, "verify extracted-evidence theorems under Lean")
+        lake = _require_lean_fixture_lake(
+            self, "verify extracted-evidence theorems under Lean"
+        )
         meta = NormaMeta(
             urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2024-06-15;7001",
             source_id=7001,
@@ -201,14 +220,18 @@ class TestLeanKernelFixtures(unittest.TestCase):
         verified = [a for a in achados if a.categoria in expected_cats]
         self.assertEqual({a.categoria for a in verified}, expected_cats)
         for a in verified:
-            self.assertEqual(a.extracao, "verificada_no_kernel", f"{a.categoria} was not verified")
+            self.assertEqual(
+                a.extracao, "verificada_no_kernel", f"{a.categoria} was not verified"
+            )
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             out_dir = root / "resultados"
             write_results(verified, summary, out_dir)
             achados_path = out_dir / "achados.json"
-            self.assertEqual(generate_lean(achados_path, root, module_name="ValidAll"), len(verified))
+            self.assertEqual(
+                generate_lean(achados_path, root, module_name="ValidAll"), len(verified)
+            )
             valid_lean = root / "BrLaw" / "Achados" / "ValidAll.lean"
             valid_code = valid_lean.read_text(encoding="utf-8")
             self.assertIn("BrLaw.Evidencia.DataExtraidaConfere", valid_code)
@@ -233,13 +256,29 @@ class TestLeanKernelFixtures(unittest.TestCase):
                 capture_output=True,
                 text=True,
             )
-            self.assertNotEqual(bad.returncode, 0, "Tampered DataExtraidaConfere theorem unexpectedly compiled")
+            self.assertNotEqual(
+                bad.returncode,
+                0,
+                "Tampered DataExtraidaConfere theorem unexpectedly compiled",
+            )
 
             # Bypass Python validation by mutating generated Lean literals for ArtigoFormatacaoLC95Confere.
             lc95_lean_mutations = [
-                ("lc95_tampered_numero", " 10 true true 20240615 :=", " 11 true true 20240615 :="),
-                ("lc95_tampered_cutoff", '\\"data\\":\\"2024-06-15\\"', '\\"data\\":\\"1998-05-27\\"'),
-                ("lc95_tampered_origin", 'ponteiroJson := "/data"', 'ponteiroJson := "/data_publicacao"'),
+                (
+                    "lc95_tampered_numero",
+                    " 10 true true 20240615 :=",
+                    " 11 true true 20240615 :=",
+                ),
+                (
+                    "lc95_tampered_cutoff",
+                    '\\"data\\":\\"2024-06-15\\"',
+                    '\\"data\\":\\"1998-05-27\\"',
+                ),
+                (
+                    "lc95_tampered_origin",
+                    'ponteiroJson := "/data"',
+                    'ponteiroJson := "/data_publicacao"',
+                ),
             ]
             for mut_name, old_lit, new_lit in lc95_lean_mutations:
                 with self.subTest(lean_mutation=mut_name):
@@ -266,7 +305,9 @@ class TestLeanKernelFixtures(unittest.TestCase):
                 "CCLXXXVIII - primeiro item duzentos e oitenta e oito;\n"
                 "CCLXXXVIII - segundo item duzentos e oitenta e oito.\n"
             )
-            ach_288, _ = analyze_corpus([meta_288], {meta_288.urn: parse_norma_text(txt_288)})
+            ach_288, _ = analyze_corpus(
+                [meta_288], {meta_288.urn: parse_norma_text(txt_288)}
+            )
             dup_288 = [a for a in ach_288 if a.categoria == "inciso_duplicado"]
             self.assertEqual(len(dup_288), 1)
             self.assertEqual(dup_288[0].extracao, "verificada_no_kernel")
@@ -291,7 +332,9 @@ class TestLeanKernelFixtures(unittest.TestCase):
             # Nonbreaking space (U+00A0) after Art. period must compile in Lean identically to Python.
             meta_nbsp = _mk_synthetic_meta(91289, data="2024-06-15", ano=2024)
             txt_nbsp = "Art.\u00a01º Um.\nArt. 3º Três.\n"
-            ach_nbsp, _ = analyze_corpus([meta_nbsp], {meta_nbsp.urn: parse_norma_text(txt_nbsp)})
+            ach_nbsp, _ = analyze_corpus(
+                [meta_nbsp], {meta_nbsp.urn: parse_norma_text(txt_nbsp)}
+            )
             gap_nbsp = [a for a in ach_nbsp if a.categoria == "salto_numeracao_artigo"]
             self.assertEqual(len(gap_nbsp), 1)
             self.assertEqual(gap_nbsp[0].extracao, "verificada_no_kernel")
@@ -329,7 +372,9 @@ class TestLeanKernelFixtures(unittest.TestCase):
             dup_compact = [a for a in ach_compact if a.categoria == "inciso_duplicado"]
             self.assertEqual(len(dup_compact), 1)
             self.assertEqual(dup_compact[0].extracao, "verificada_no_kernel")
-            code_compact, count_compact = _render_module("CompactHyphen", [asdict(dup_compact[0])])
+            code_compact, count_compact = _render_module(
+                "CompactHyphen", [asdict(dup_compact[0])]
+            )
             self.assertEqual(count_compact, 1)
             self.assertIn("BrLaw.Evidencia.DuplicadoExtraidoConfere", code_compact)
             self.assertIn(".inciso [500]", code_compact)
@@ -362,7 +407,9 @@ class TestLeanKernelFixtures(unittest.TestCase):
             )
             self.assertGreater(len(txt_long), 6000)
             self.assertLess(len(txt_long), 8192)
-            ach_long, _ = analyze_corpus([meta_long], {meta_long.urn: parse_norma_text(txt_long)})
+            ach_long, _ = analyze_corpus(
+                [meta_long], {meta_long.urn: parse_norma_text(txt_long)}
+            )
             dup_long = [a for a in ach_long if a.categoria == "numeracao_duplicada"]
             self.assertEqual(len(dup_long), 1)
             self.assertEqual(dup_long[0].extracao, "verificada_no_kernel")
@@ -370,7 +417,9 @@ class TestLeanKernelFixtures(unittest.TestCase):
             self.assertEqual(count_long, 1)
             self.assertIn("trechoPartes := [", code_long)
             self.assertIn('trechoExato := "", ', code_long)
-            self.assertIn("BrLaw.Evidencia.duplicadoExtraidoConfere_of_partes", code_long)
+            self.assertIn(
+                "BrLaw.Evidencia.duplicadoExtraidoConfere_of_partes", code_long
+            )
             self.assertIn("decide +kernel", code_long)
             self.assertNotIn("native_decide", code_long)
             self.assertNotIn("sorry", code_long)
@@ -397,11 +446,15 @@ class TestLeanKernelFixtures(unittest.TestCase):
             )
             self.assertGreater(len(txt_single), 7000)
             self.assertLess(len(txt_single), 8192)
-            ach_single, _ = analyze_corpus([meta_single], {meta_single.urn: parse_norma_text(txt_single)})
+            ach_single, _ = analyze_corpus(
+                [meta_single], {meta_single.urn: parse_norma_text(txt_single)}
+            )
             dup_single = [a for a in ach_single if a.categoria == "numeracao_duplicada"]
             self.assertEqual(len(dup_single), 1)
             self.assertEqual(dup_single[0].extracao, "verificada_no_kernel")
-            code_single, count_single = _render_module("LongSingleLineRecorte", [asdict(dup_single[0])])
+            code_single, count_single = _render_module(
+                "LongSingleLineRecorte", [asdict(dup_single[0])]
+            )
             self.assertEqual(count_single, 1)
             self.assertIn("BrLaw.Evidencia.escanearParte_sem_quebra", code_single)
             self.assertIn("decide +kernel", code_single)
@@ -431,11 +484,15 @@ class TestLeanKernelFixtures(unittest.TestCase):
                 + "I - primeira regra repetida.\n"
             )
             self.assertGreater(len(txt_acc.encode("utf-8")), 192)
-            ach_acc, _ = analyze_corpus([meta_acc], {meta_acc.urn: parse_norma_text(txt_acc)})
+            ach_acc, _ = analyze_corpus(
+                [meta_acc], {meta_acc.urn: parse_norma_text(txt_acc)}
+            )
             dup_acc = [a for a in ach_acc if a.categoria == "inciso_duplicado"]
             self.assertEqual(len(dup_acc), 1)
             self.assertEqual(dup_acc[0].extracao, "verificada_no_kernel")
-            code_acc, count_acc = _render_module("AccentedRevokedMarker", [asdict(dup_acc[0])])
+            code_acc, count_acc = _render_module(
+                "AccentedRevokedMarker", [asdict(dup_acc[0])]
+            )
             self.assertEqual(count_acc, 1)
             self.assertIn("trechoPartes := [", code_acc)
             self.assertIn("(.texto, true)", code_acc)
@@ -505,7 +562,9 @@ class TestLeanKernelFixtures(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             in_path = root / "corpus_target.json"
-            in_path.write_text(json.dumps(selected, ensure_ascii=False), encoding="utf-8")
+            in_path.write_text(
+                json.dumps(selected, ensure_ascii=False), encoding="utf-8"
+            )
             n = generate_lean(in_path, root, module_name="CorpusVerified")
             self.assertEqual(n, len(selected))
             lean_file = root / "BrLaw" / "Achados" / "CorpusVerified.lean"
@@ -520,7 +579,9 @@ class TestLeanKernelFixtures(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
 
     def test_negative_control_theorems_under_lean(self) -> None:
-        lake = _require_lean_fixture_lake(self, "verify negative-control theorems under Lean")
+        lake = _require_lean_fixture_lake(
+            self, "verify negative-control theorems under Lean"
+        )
 
         cases = _build_negative_control_cases()
         items = []
@@ -566,13 +627,19 @@ class TestLeanKernelFixtures(unittest.TestCase):
                 capture_output=True,
                 text=True,
             )
-            self.assertNotEqual(bad_res.returncode, 0, "Expected Lean to reject flipped proposition")
+            self.assertNotEqual(
+                bad_res.returncode, 0, "Expected Lean to reject flipped proposition"
+            )
 
     def test_verify_lean_cli_publishes_kernel_verified(self) -> None:
-        _require_lean_fixture_lake(self, "verify CLI --verify-lean promotion under Lean")
+        _require_lean_fixture_lake(
+            self, "verify CLI --verify-lean promotion under Lean"
+        )
         from scripts import run_mcr
 
-        meta = _make_meta(7002, "LO", "7002", "2024-03-01", data_publicacao="2024-03-02")
+        meta = _make_meta(
+            7002, "LO", "7002", "2024-03-01", data_publicacao="2024-03-02"
+        )
         text = "Art. 1º O prazo encerra em 31 de abril de 2024.\n"
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -580,7 +647,8 @@ class TestLeanKernelFixtures(unittest.TestCase):
             for name in ("lakefile.toml", "lean-toolchain", "BrLaw.lean"):
                 shutil.copy2(REPO_ROOT / name, root / name)
             shutil.copytree(
-                REPO_ROOT / "BrLaw", root / "BrLaw",
+                REPO_ROOT / "BrLaw",
+                root / "BrLaw",
                 ignore=shutil.ignore_patterns("Achados", "Achados.lean"),
             )
 
@@ -591,31 +659,54 @@ class TestLeanKernelFixtures(unittest.TestCase):
             (txt_dir / f"{meta.source_id}.txt").write_text(text, encoding="utf-8")
 
             with (
-                mock.patch.object(run_mcr, "iter_normas", side_effect=AssertionError("unexpected live fetch")),
-                mock.patch.object(run_mcr, "download_pdf", side_effect=AssertionError("unexpected PDF download")),
+                mock.patch.object(
+                    run_mcr,
+                    "iter_normas",
+                    side_effect=AssertionError("unexpected live fetch"),
+                ),
+                mock.patch.object(
+                    run_mcr,
+                    "download_pdf",
+                    side_effect=AssertionError("unexpected PDF download"),
+                ),
             ):
                 run_mcr.main(
-                    ["--tipos", "1", "--skip-fetch", "--skip-download", "--no-ocr", "--verify-lean"],
+                    [
+                        "--tipos",
+                        "1",
+                        "--skip-fetch",
+                        "--skip-download",
+                        "--no-ocr",
+                        "--verify-lean",
+                    ],
                     repo_root=root,
                 )
 
             out_dir = root / "resultados"
-            persisted_json = json.loads((out_dir / "achados.json").read_text(encoding="utf-8"))
+            persisted_json = json.loads(
+                (out_dir / "achados.json").read_text(encoding="utf-8")
+            )
             self.assertEqual(len(persisted_json), 1)
             self.assertEqual(persisted_json[0]["categoria"], "data_impossivel")
             self.assertEqual(persisted_json[0]["evidencia"], "kernel_verified")
 
-            with (out_dir / "achados.csv").open("r", encoding="utf-8", newline="") as fp:
+            with (out_dir / "achados.csv").open(
+                "r", encoding="utf-8", newline=""
+            ) as fp:
                 csv_rows = list(csv.DictReader(fp))
             self.assertEqual(len(csv_rows), 1)
             self.assertEqual(csv_rows[0]["evidencia"], "kernel_verified")
 
-            embedded_rows = _load_generated_site(root / "docs" / "index.html")["payload"]["rows"]
+            embedded_rows = _load_generated_site(root / "docs" / "index.html")[
+                "payload"
+            ]["rows"]
             self.assertEqual(len(embedded_rows), 1)
             self.assertEqual(embedded_rows[0]["evidencia"], "kernel_verified")
 
     def test_nbsp_repeal_witness_under_lean(self) -> None:
-        lake = _require_lean_fixture_lake(self, "verify U+00A0 repeal witness under Lean kernel")
+        lake = _require_lean_fixture_lake(
+            self, "verify U+00A0 repeal witness under Lean kernel"
+        )
         lo_base = _make_meta(100, "LO", "10", "2010-05-10")
         lo_qual = _make_meta(101, "LO", "20", "2015-03-01")
         lo_src = _make_meta(102, "LO", "30", "2020-08-10")
@@ -643,10 +734,14 @@ class TestLeanKernelFixtures(unittest.TestCase):
                 capture_output=True,
                 text=True,
             )
-            self.assertEqual(res_nbsp.returncode, 0, res_nbsp.stdout + "\n" + res_nbsp.stderr)
+            self.assertEqual(
+                res_nbsp.returncode, 0, res_nbsp.stdout + "\n" + res_nbsp.stderr
+            )
 
     def test_dl_quorum_witness_under_lean(self) -> None:
-        lake = _require_lean_fixture_lake(self, "verify DL quorum witness under Lean kernel")
+        lake = _require_lean_fixture_lake(
+            self, "verify DL quorum witness under Lean kernel"
+        )
         dl_q = _make_meta(120, "DL", "12", "2024-05-10", materia_id=9920)
         dl_cfg = {"membros": 13, "regras_por_tipo": {"DL": "maioriaAbsoluta"}}
         dl_vots = [
@@ -681,14 +776,24 @@ class TestLeanKernelFixtures(unittest.TestCase):
             self.assertEqual(res_dl.returncode, 0, res_dl.stdout + "\n" + res_dl.stderr)
 
     def test_five_witness_categories_tampering_under_lean(self) -> None:
-        lake = _require_lean_fixture_lake(self, "verify tampering rejection for all 5 new kernel witness categories")
+        lake = _require_lean_fixture_lake(
+            self, "verify tampering rejection for all 5 new kernel witness categories"
+        )
         cases_by_name = {c["name"]: c for c in _build_negative_control_cases()}
         targets = [
             ("revogacao_duplicada", "20150301 20180615", "20150301 20150301"),
             ("remissao_futura", "20180615 20220120", "20220120 20180615"),
             ("remissao_norma_revogada", ".jaQuebradaNaOrigem", ".vigente"),
-            ("remissao_artigo_revogado_external_repeal", " 200 0 .jaQuebradaNaOrigem", " 200 0 .vigente"),
-            ("quorum_insuficiente", " 13 7 6 5 1 9801 8101 :=", " 13 7 7 5 1 9801 8101 :="),
+            (
+                "remissao_artigo_revogado_external_repeal",
+                " 200 0 .jaQuebradaNaOrigem",
+                " 200 0 .vigente",
+            ),
+            (
+                "quorum_insuficiente",
+                " 13 7 6 5 1 9801 8101 :=",
+                " 13 7 7 5 1 9801 8101 :=",
+            ),
         ]
         with tempfile.TemporaryDirectory() as tmp:
             for name, old_tok, new_tok in targets:
@@ -699,7 +804,9 @@ class TestLeanKernelFixtures(unittest.TestCase):
                         quorum_config=case.get("quorum_config"),
                         votacoes=case.get("votacoes_bad"),
                     )
-                    finding = next(a for a in achados if a.categoria == case["categoria"])
+                    finding = next(
+                        a for a in achados if a.categoria == case["categoria"]
+                    )
                     self.assertEqual(finding.extracao, "verificada_no_kernel")
                     finding.id = "TM-00001"
                     finding.teorema = f"tm_{name}"
@@ -708,11 +815,20 @@ class TestLeanKernelFixtures(unittest.TestCase):
 
                     good_file = Path(tmp) / f"{name}_good.lean"
                     good_file.write_text(content, encoding="utf-8")
-                    ok = subprocess.run([lake, "env", "lean", str(good_file)], cwd=REPO_ROOT, capture_output=True, text=True)
+                    ok = subprocess.run(
+                        [lake, "env", "lean", str(good_file)],
+                        cwd=REPO_ROOT,
+                        capture_output=True,
+                        text=True,
+                    )
                     self.assertEqual(ok.returncode, 0, ok.stdout + "\n" + ok.stderr)
 
                     tampered = content.replace(old_tok, new_tok, 1)
-                    self.assertNotEqual(tampered, content, f"Replacement token {old_tok!r} not found in {name}")
+                    self.assertNotEqual(
+                        tampered,
+                        content,
+                        f"Replacement token {old_tok!r} not found in {name}",
+                    )
                     # Prove the tampered claim is strictly false in the kernel (¬ P := by decide +kernel)
                     negated = re.sub(
                         r"(theorem tm_\w+ : )(.+)( := by decide \+kernel)",
@@ -723,11 +839,23 @@ class TestLeanKernelFixtures(unittest.TestCase):
                     self.assertNotEqual(negated, tampered)
                     bad_file = Path(tmp) / f"{name}_neg.lean"
                     bad_file.write_text(negated, encoding="utf-8")
-                    neg_ok = subprocess.run([lake, "env", "lean", str(bad_file)], cwd=REPO_ROOT, capture_output=True, text=True)
-                    self.assertEqual(neg_ok.returncode, 0, f"Expected kernel to prove ¬(tampered {name}):\n{neg_ok.stdout}\n{neg_ok.stderr}")
+                    neg_ok = subprocess.run(
+                        [lake, "env", "lean", str(bad_file)],
+                        cwd=REPO_ROOT,
+                        capture_output=True,
+                        text=True,
+                    )
+                    self.assertEqual(
+                        neg_ok.returncode,
+                        0,
+                        f"Expected kernel to prove ¬(tampered {name}):\n{neg_ok.stdout}\n{neg_ok.stderr}",
+                    )
 
     def test_duplicates_and_generic_repeal_tampering_under_lean(self) -> None:
-        lake = _require_lean_fixture_lake(self, "verify Lean kernel tampering for fallback duplicates and generic repeal")
+        lake = _require_lean_fixture_lake(
+            self,
+            "verify Lean kernel tampering for fallback duplicates and generic repeal",
+        )
         base_ev = {
             "papel": "recorte_estrutural",
             "tipo_fonte": "texto_extraido",
@@ -743,7 +871,12 @@ class TestLeanKernelFixtures(unittest.TestCase):
             "ponteiro_json": "",
         }
         dup_cases = [
-            ("numeracao_duplicada", "artigos_ordem", [100, 200, 100, 300, 200], [100, 200]),
+            (
+                "numeracao_duplicada",
+                "artigos_ordem",
+                [100, 200, 100, 300, 200],
+                [100, 200],
+            ),
             ("paragrafo_duplicado", "sequencia", [100, 200, 100, 300, 200], [100, 200]),
             ("inciso_duplicado", "sequencia", [100, 200, 100, 300, 200], [100, 200]),
             ("alinea_duplicada", "sequencia", [100, 200, 100, 300, 200], [100, 200]),
@@ -765,7 +898,12 @@ class TestLeanKernelFixtures(unittest.TestCase):
                     content, _ = _render_module("FallbackDupCheck", [item])
                     good_file = Path(tmp) / f"{cat}_good.lean"
                     good_file.write_text(content, encoding="utf-8")
-                    ok = subprocess.run([lake, "env", "lean", str(good_file)], cwd=REPO_ROOT, capture_output=True, text=True)
+                    ok = subprocess.run(
+                        [lake, "env", "lean", str(good_file)],
+                        cwd=REPO_ROOT,
+                        capture_output=True,
+                        text=True,
+                    )
                     self.assertEqual(ok.returncode, 0, ok.stdout + "\n" + ok.stderr)
 
                     # Tamper with non-first designator (200 -> 300, which appears only once) and empty list.
@@ -777,7 +915,12 @@ class TestLeanKernelFixtures(unittest.TestCase):
                         self.assertNotEqual(tampered, content)
                         bad_file = Path(tmp) / f"{cat}_{mut_name}.lean"
                         bad_file.write_text(tampered, encoding="utf-8")
-                        bad = subprocess.run([lake, "env", "lean", str(bad_file)], cwd=REPO_ROOT, capture_output=True, text=True)
+                        bad = subprocess.run(
+                            [lake, "env", "lean", str(bad_file)],
+                            cwd=REPO_ROOT,
+                            capture_output=True,
+                            text=True,
+                        )
                         self.assertNotEqual(
                             bad.returncode,
                             0,
@@ -785,32 +928,64 @@ class TestLeanKernelFixtures(unittest.TestCase):
                         )
 
             # Generic repeal clause positive + negative tampering controls under Lean kernel.
-            meta = _make_meta(9202, "LO", "9202", "2001-04-27", data_publicacao="2001-04-28")
-            text = "Art. 1º Disposição.\nArt. 2º Revogam-se as disposições em contrário.\n"
+            meta = _make_meta(
+                9202, "LO", "9202", "2001-04-27", data_publicacao="2001-04-28"
+            )
+            text = (
+                "Art. 1º Disposição.\nArt. 2º Revogam-se as disposições em contrário.\n"
+            )
             achados, _ = _run_fixture([(meta, text)])
-            rev_gen = next(a for a in achados if a.categoria == "clausula_revogacao_generica")
+            rev_gen = next(
+                a for a in achados if a.categoria == "clausula_revogacao_generica"
+            )
             rev_gen.id = "RG-00001"
             rev_gen.teorema = "rg_00001"
             rg_content, _ = _render_module("RevGenCheck", [asdict(rev_gen)])
             rg_good = Path(tmp) / "rev_gen_good.lean"
             rg_good.write_text(rg_content, encoding="utf-8")
-            rg_ok = subprocess.run([lake, "env", "lean", str(rg_good)], cwd=REPO_ROOT, capture_output=True, text=True)
+            rg_ok = subprocess.run(
+                [lake, "env", "lean", str(rg_good)],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+            )
             self.assertEqual(rg_ok.returncode, 0, rg_ok.stdout + "\n" + rg_ok.stderr)
 
             for mut_name, repls in (
-                ("unrelated_phrase", [("Revogam-se as disposições em contrário", "Esta Lei entra em vigor na data")]),
-                ("pre_cutoff_date", [('\\"data\\":\\"2001-04-27\\"', '\\"data\\":\\"2001-04-26\\"'), (" 20010427 :=", " 20010426 :=")]),
+                (
+                    "unrelated_phrase",
+                    [
+                        (
+                            "Revogam-se as disposições em contrário",
+                            "Esta Lei entra em vigor na data",
+                        )
+                    ],
+                ),
+                (
+                    "pre_cutoff_date",
+                    [
+                        ('\\"data\\":\\"2001-04-27\\"', '\\"data\\":\\"2001-04-26\\"'),
+                        (" 20010427 :=", " 20010426 :="),
+                    ],
+                ),
                 ("mismatched_source", [("sourceId := 9202", "sourceId := 9999")]),
             ):
                 with self.subTest(generic_repeal_mutation=mut_name):
                     mut_code = rg_content
                     for old_tok, new_tok in repls:
                         updated = mut_code.replace(old_tok, new_tok, 1)
-                        self.assertNotEqual(updated, mut_code, f"Token {old_tok!r} not found")
+                        self.assertNotEqual(
+                            updated, mut_code, f"Token {old_tok!r} not found"
+                        )
                         mut_code = updated
                     mut_file = Path(tmp) / f"rev_gen_{mut_name}.lean"
                     mut_file.write_text(mut_code, encoding="utf-8")
-                    mut_res = subprocess.run([lake, "env", "lean", str(mut_file)], cwd=REPO_ROOT, capture_output=True, text=True)
+                    mut_res = subprocess.run(
+                        [lake, "env", "lean", str(mut_file)],
+                        cwd=REPO_ROOT,
+                        capture_output=True,
+                        text=True,
+                    )
                     self.assertNotEqual(
                         mut_res.returncode,
                         0,
@@ -818,37 +993,102 @@ class TestLeanKernelFixtures(unittest.TestCase):
                     )
 
             # Minimum-wage indexation positive + negative tampering controls under Lean kernel.
-            sm_meta = _make_meta(9303, "LO", "9303", "2023-03-16", data_publicacao="2023-03-17")
+            sm_meta = _make_meta(
+                9303, "LO", "9303", "2023-03-16", data_publicacao="2023-03-17"
+            )
             sm_text = "Art. 1º Fica instituída subvenção financeira de até 5 (cinco) salários mínimos vigentes.\n"
             sm_achados, _ = _run_fixture([(sm_meta, sm_text)])
-            vsm = next(a for a in sm_achados if a.categoria == "vinculacao_salario_minimo")
+            vsm = next(
+                a for a in sm_achados if a.categoria == "vinculacao_salario_minimo"
+            )
             vsm.id = "SM-00001"
             vsm.teorema = "sm_00001"
             sm_content, _ = _render_module("VincSMCheck", [asdict(vsm)])
             sm_good = Path(tmp) / "vsm_good.lean"
             sm_good.write_text(sm_content, encoding="utf-8")
-            sm_ok = subprocess.run([lake, "env", "lean", str(sm_good)], cwd=REPO_ROOT, capture_output=True, text=True)
+            sm_ok = subprocess.run(
+                [lake, "env", "lean", str(sm_good)],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+            )
             self.assertEqual(sm_ok.returncode, 0, sm_ok.stdout + "\n" + sm_ok.stderr)
 
             for mut_name, repls in (
-                ("administrative_fine", [("subvenção financeira de até 5 (cinco) salários mínimos", "multa administrativa de até 5 (cinco) salários mínimos")]),
-                ("negated_indexation", [("subvenção financeira de até 5 (cinco) salários mínimos", "adicional de insalubridade não será calculado com base no salário mínimo"), ("50000⟩ :=", "10000⟩ :=")]),
-                ("negated_nao_tem_base", [("subvenção financeira de até 5 (cinco) salários mínimos", "adicional de insalubridade não tem como base de cálculo o salário mínimo"), ("50000⟩ :=", "10000⟩ :=")]),
-                ("sem_qualquer_vinculacao", [("subvenção financeira de até 5 (cinco) salários mínimos", "auxílio será pago em valor fixo, sem qualquer vinculação ao salário mínimo"), ("50000⟩ :=", "10000⟩ :=")]),
-                ("income_criterion", [("subvenção financeira de até 5 (cinco) salários mínimos", "renda familiar de até 5 (cinco) salários mínimos")]),
+                (
+                    "administrative_fine",
+                    [
+                        (
+                            "subvenção financeira de até 5 (cinco) salários mínimos",
+                            "multa administrativa de até 5 (cinco) salários mínimos",
+                        )
+                    ],
+                ),
+                (
+                    "negated_indexation",
+                    [
+                        (
+                            "subvenção financeira de até 5 (cinco) salários mínimos",
+                            "adicional de insalubridade não será calculado com base no salário mínimo",
+                        ),
+                        ("50000⟩ :=", "10000⟩ :="),
+                    ],
+                ),
+                (
+                    "negated_nao_tem_base",
+                    [
+                        (
+                            "subvenção financeira de até 5 (cinco) salários mínimos",
+                            "adicional de insalubridade não tem como base de cálculo o salário mínimo",
+                        ),
+                        ("50000⟩ :=", "10000⟩ :="),
+                    ],
+                ),
+                (
+                    "sem_qualquer_vinculacao",
+                    [
+                        (
+                            "subvenção financeira de até 5 (cinco) salários mínimos",
+                            "auxílio será pago em valor fixo, sem qualquer vinculação ao salário mínimo",
+                        ),
+                        ("50000⟩ :=", "10000⟩ :="),
+                    ],
+                ),
+                (
+                    "income_criterion",
+                    [
+                        (
+                            "subvenção financeira de até 5 (cinco) salários mínimos",
+                            "renda familiar de até 5 (cinco) salários mínimos",
+                        )
+                    ],
+                ),
                 ("tampered_bps", [("50000⟩ :=", "60000⟩ :=")]),
-                ("pre_cf88_date", [('\\"data\\":\\"2023-03-16\\"', '\\"data\\":\\"1988-10-04\\"'), ("⟨20230316,", "⟨19881004,")]),
+                (
+                    "pre_cf88_date",
+                    [
+                        ('\\"data\\":\\"2023-03-16\\"', '\\"data\\":\\"1988-10-04\\"'),
+                        ("⟨20230316,", "⟨19881004,"),
+                    ],
+                ),
                 ("mismatched_source", [("sourceId := 9303", "sourceId := 9999")]),
             ):
                 with self.subTest(vinculacao_sm_mutation=mut_name):
                     mut_code = sm_content
                     for old_tok, new_tok in repls:
                         updated = mut_code.replace(old_tok, new_tok, 1)
-                        self.assertNotEqual(updated, mut_code, f"Token {old_tok!r} not found")
+                        self.assertNotEqual(
+                            updated, mut_code, f"Token {old_tok!r} not found"
+                        )
                         mut_code = updated
                     mut_file = Path(tmp) / f"vsm_{mut_name}.lean"
                     mut_file.write_text(mut_code, encoding="utf-8")
-                    mut_res = subprocess.run([lake, "env", "lean", str(mut_file)], cwd=REPO_ROOT, capture_output=True, text=True)
+                    mut_res = subprocess.run(
+                        [lake, "env", "lean", str(mut_file)],
+                        cwd=REPO_ROOT,
+                        capture_output=True,
+                        text=True,
+                    )
                     self.assertNotEqual(
                         mut_res.returncode,
                         0,
@@ -857,7 +1097,8 @@ class TestLeanKernelFixtures(unittest.TestCase):
 
     def test_anterioridade_tributaria_tampering_under_lean(self) -> None:
         lake = _require_lean_fixture_lake(
-            self, "verify Lean kernel positive and tampering proofs for anterioridade_e_irretroatividade_tributaria"
+            self,
+            "verify Lean kernel positive and tampering proofs for anterioridade_e_irretroatividade_tributaria",
         )
         meta = _make_meta(
             9305,
@@ -872,7 +1113,11 @@ class TestLeanKernelFixtures(unittest.TestCase):
             "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n"
         )
         achados, _ = _run_fixture([(meta, text)])
-        hit = next(a for a in achados if a.categoria == "anterioridade_e_irretroatividade_tributaria")
+        hit = next(
+            a
+            for a in achados
+            if a.categoria == "anterioridade_e_irretroatividade_tributaria"
+        )
         hit.id = "AT-00001"
         hit.teorema = "at_00001"
         content, _ = _render_module("AntTribCheck", [asdict(hit)])
@@ -880,21 +1125,53 @@ class TestLeanKernelFixtures(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             good_file = Path(tmp) / "ant_trib_good.lean"
             good_file.write_text(content, encoding="utf-8")
-            ok = subprocess.run([lake, "env", "lean", str(good_file)], cwd=REPO_ROOT, capture_output=True, text=True)
+            ok = subprocess.run(
+                [lake, "env", "lean", str(good_file)],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+            )
             self.assertEqual(ok.returncode, 0, ok.stdout + "\n" + ok.stderr)
 
             for mut_name, repls in (
-                ("unrelated_tax_clause", [("taxa de fiscalização municipal", "disposição administrativa geral")]),
+                (
+                    "unrelated_tax_clause",
+                    [
+                        (
+                            "taxa de fiscalização municipal",
+                            "disposição administrativa geral",
+                        )
+                    ],
+                ),
                 (
                     "disclosure_only_clause",
-                    [("Fica instituída a taxa de fiscalização municipal no valor de R$ 100,00.", "O boleto da taxa de fiscalização municipal deverá informar o prazo de pagamento.")],
+                    [
+                        (
+                            "Fica instituída a taxa de fiscalização municipal no valor de R$ 100,00.",
+                            "O boleto da taxa de fiscalização municipal deverá informar o prazo de pagamento.",
+                        )
+                    ],
                 ),
-                ("unrelated_vigencia", [("entra em vigor na data de sua publicação", "terá regulamentação posterior")]),
+                (
+                    "unrelated_vigencia",
+                    [
+                        (
+                            "entra em vigor na data de sua publicação",
+                            "terá regulamentação posterior",
+                        )
+                    ],
+                ),
                 (
                     "compliant_dates",
                     [
-                        ("Data.mk 2019 10 16, BrLaw.Regras.Data.mk 2019 10 16", "Data.mk 2019 9 1, BrLaw.Regras.Data.mk 2020 1 1"),
-                        ('\\"data_publicacao\\":\\"2019-10-16\\"', '\\"data_publicacao\\":\\"2019-09-01\\"'),
+                        (
+                            "Data.mk 2019 10 16, BrLaw.Regras.Data.mk 2019 10 16",
+                            "Data.mk 2019 9 1, BrLaw.Regras.Data.mk 2020 1 1",
+                        ),
+                        (
+                            '\\"data_publicacao\\":\\"2019-10-16\\"',
+                            '\\"data_publicacao\\":\\"2019-09-01\\"',
+                        ),
                     ],
                 ),
                 ("mismatched_source", [("sourceId := 9305", "sourceId := 9999")]),
@@ -903,12 +1180,17 @@ class TestLeanKernelFixtures(unittest.TestCase):
                     mut_code = content
                     for old_tok, new_tok in repls:
                         updated = mut_code.replace(old_tok, new_tok, 1)
-                        self.assertNotEqual(updated, mut_code, f"Token {old_tok!r} not found")
+                        self.assertNotEqual(
+                            updated, mut_code, f"Token {old_tok!r} not found"
+                        )
                         mut_code = updated
                     mut_file = Path(tmp) / f"ant_trib_{mut_name}.lean"
                     mut_file.write_text(mut_code, encoding="utf-8")
                     mut_res = subprocess.run(
-                        [lake, "env", "lean", str(mut_file)], cwd=REPO_ROOT, capture_output=True, text=True
+                        [lake, "env", "lean", str(mut_file)],
+                        cwd=REPO_ROOT,
+                        capture_output=True,
+                        text=True,
                     )
                     self.assertNotEqual(
                         mut_res.returncode,
@@ -917,16 +1199,30 @@ class TestLeanKernelFixtures(unittest.TestCase):
                     )
 
     def test_despesa_pessoal_periodo_eleitoral_lrf_tampering_under_lean(self) -> None:
-        lake = _require_lean_fixture_lake(self, "verify Lean kernel tampering for LRF art. 21")
+        lake = _require_lean_fixture_lake(
+            self, "verify Lean kernel tampering for LRF art. 21"
+        )
         fixtures = [
             (
-                _make_meta(9311, "LO", "9311", "2016-07-15", ementa="Fixa subsídios do Prefeito."),
+                _make_meta(
+                    9311,
+                    "LO",
+                    "9311",
+                    "2016-07-15",
+                    ementa="Fixa subsídios do Prefeito.",
+                ),
                 "A Câmara aprovou e eu, Prefeito, sanciono a seguinte LEI:\n"
                 "Art. 1º O subsídio do Prefeito Municipal fica fixado em R$ 26.000,00.\n"
                 "Gabinete, em 15 de julho de 2016.\n",
             ),
             (
-                _make_meta(9312, "LO", "9312", "2020-10-08", ementa="Define os subsídios do Prefeito."),
+                _make_meta(
+                    9312,
+                    "LO",
+                    "9312",
+                    "2020-10-08",
+                    ementa="Define os subsídios do Prefeito.",
+                ),
                 "A Câmara aprovou e eu, Prefeito, sanciono a seguinte LEI:\n"
                 "Art. 1º O subsídio do Prefeito Municipal fica fixado em R$ 26.535,60.\n"
                 "Art. 2º Esta Lei produz efeitos a partir de 1º de janeiro de 2021.\n"
@@ -934,7 +1230,9 @@ class TestLeanKernelFixtures(unittest.TestCase):
             ),
         ]
         achados, _ = _run_fixture(fixtures)
-        lrf = next(a for a in achados if a.categoria == "despesa_pessoal_periodo_eleitoral_lrf")
+        lrf = next(
+            a for a in achados if a.categoria == "despesa_pessoal_periodo_eleitoral_lrf"
+        )
         lrf.id = "LRF-00001"
         lrf.teorema = "lrf_00001"
         lrf_content, _ = _render_module("LrfKernelCheck", [asdict(lrf)])
@@ -942,24 +1240,48 @@ class TestLeanKernelFixtures(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             good_file = Path(tmp) / "lrf_good.lean"
             good_file.write_text(lrf_content, encoding="utf-8")
-            ok = subprocess.run([lake, "env", "lean", str(good_file)], cwd=REPO_ROOT, capture_output=True, text=True)
+            ok = subprocess.run(
+                [lake, "env", "lean", str(good_file)],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+            )
             self.assertEqual(ok.returncode, 0, ok.stdout + "\n" + ok.stderr)
 
             for mut_name, repls in (
-                ("forged_formula", [("sanciono a seguinte LEI", "aprovou a seguinte LEI")]),
-                ("reduction_not_increase", [("R$ 26.535,60", "R$ 25.000,00"), (" 2653560 :=", " 2500000 :=")]),
-                ("non_earlier_baseline", [('\\"data\\":\\"2016-07-15\\"', '\\"data\\":\\"2020-10-08\\"'), (" 20160715 ", " 20201008 ")]),
+                (
+                    "forged_formula",
+                    [("sanciono a seguinte LEI", "aprovou a seguinte LEI")],
+                ),
+                (
+                    "reduction_not_increase",
+                    [("R$ 26.535,60", "R$ 25.000,00"), (" 2653560 :=", " 2500000 :=")],
+                ),
+                (
+                    "non_earlier_baseline",
+                    [
+                        ('\\"data\\":\\"2016-07-15\\"', '\\"data\\":\\"2020-10-08\\"'),
+                        (" 20160715 ", " 20201008 "),
+                    ],
+                ),
                 ("mismatched_source", [("sourceId := 9312", "sourceId := 9999")]),
             ):
                 with self.subTest(lrf_mutation=mut_name):
                     mut_code = lrf_content
                     for old_tok, new_tok in repls:
                         updated = mut_code.replace(old_tok, new_tok, 1)
-                        self.assertNotEqual(updated, mut_code, f"Token {old_tok!r} not found")
+                        self.assertNotEqual(
+                            updated, mut_code, f"Token {old_tok!r} not found"
+                        )
                         mut_code = updated
                     mut_file = Path(tmp) / f"lrf_{mut_name}.lean"
                     mut_file.write_text(mut_code, encoding="utf-8")
-                    mut_res = subprocess.run([lake, "env", "lean", str(mut_file)], cwd=REPO_ROOT, capture_output=True, text=True)
+                    mut_res = subprocess.run(
+                        [lake, "env", "lean", str(mut_file)],
+                        cwd=REPO_ROOT,
+                        capture_output=True,
+                        text=True,
+                    )
                     self.assertNotEqual(
                         mut_res.returncode,
                         0,
@@ -967,70 +1289,107 @@ class TestLeanKernelFixtures(unittest.TestCase):
                     )
 
     def test_delegacao_decreto_reserva_legal_tampering_under_lean(self) -> None:
-        lake = _require_lean_fixture_lake(self, "verify Lean kernel proofs and tampering for delegacao_decreto_reserva_legal")
-        meta = _make_meta(9310, "LO", "9310", "2023-10-05", data_publicacao="2023-10-10")
+        lake = _require_lean_fixture_lake(
+            self,
+            "verify Lean kernel proofs and tampering for delegacao_decreto_reserva_legal",
+        )
+        meta = _make_meta(
+            9310, "LO", "9310", "2023-10-05", data_publicacao="2023-10-10"
+        )
         text = (
             "Art. 1º Obrigação.\n"
             "Art. 2º A fixação do valor da multa será definida pelo Poder Executivo através de Decreto.\n"
         )
         achados, _ = _run_fixture([(meta, text)])
-        deleg = next(a for a in achados if a.categoria == "delegacao_decreto_reserva_legal")
+        deleg = next(
+            a for a in achados if a.categoria == "delegacao_decreto_reserva_legal"
+        )
         deleg.id = "DD-00001"
         deleg.teorema = "dd_00001"
         dd_content, _ = _render_module("DelegCheck", [asdict(deleg)])
         with tempfile.TemporaryDirectory() as tmp:
             dd_good = Path(tmp) / "deleg_good.lean"
             dd_good.write_text(dd_content, encoding="utf-8")
-            dd_ok = subprocess.run([lake, "env", "lean", str(dd_good)], cwd=REPO_ROOT, capture_output=True, text=True)
+            dd_ok = subprocess.run(
+                [lake, "env", "lean", str(dd_good)],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+            )
             self.assertEqual(dd_ok.returncode, 0, dd_ok.stdout + "\n" + dd_ok.stderr)
 
             for mut_name, repls in (
                 (
                     "procedural_regulation",
-                    [(
-                        "Art. 2º A fixação do valor da multa será definida pelo Poder Executivo através de Decreto.",
-                        "Art. 2º O Poder Executivo regulamentará esta Lei por Decreto no prazo de 90 dias.",
-                    )],
+                    [
+                        (
+                            "Art. 2º A fixação do valor da multa será definida pelo Poder Executivo através de Decreto.",
+                            "Art. 2º O Poder Executivo regulamentará esta Lei por Decreto no prazo de 90 dias.",
+                        )
+                    ],
                 ),
                 (
                     "prohibited_delegation",
-                    [(
-                        "Art. 2º A fixação do valor da multa será definida pelo Poder Executivo através de Decreto.",
-                        "Art. 2º É vedado ao Poder Executivo fixar por Decreto o valor da multa.",
-                    )],
+                    [
+                        (
+                            "Art. 2º A fixação do valor da multa será definida pelo Poder Executivo através de Decreto.",
+                            "Art. 2º É vedado ao Poder Executivo fixar por Decreto o valor da multa.",
+                        )
+                    ],
                 ),
                 (
                     "with_legal_range",
-                    [(
-                        "Art. 2º A fixação do valor da multa será definida pelo Poder Executivo através de Decreto.",
-                        "Art. 2º A fixação do valor da multa será definida por Decreto entre o mínimo de 10 e máximo de 100 UFM.",
-                    )],
+                    [
+                        (
+                            "Art. 2º A fixação do valor da multa será definida pelo Poder Executivo através de Decreto.",
+                            "Art. 2º A fixação do valor da multa será definida por Decreto entre o mínimo de 10 e máximo de 100 UFM.",
+                        )
+                    ],
                 ),
                 (
                     "fractional_percent_range",
-                    [(
-                        "Art. 2º A fixação do valor da multa será definida pelo Poder Executivo através de Decreto.",
-                        "Art. 2º O valor da multa será fixado por Decreto entre 0,5% e 2,5% do valor da operação.",
-                    )],
+                    [
+                        (
+                            "Art. 2º A fixação do valor da multa será definida pelo Poder Executivo através de Decreto.",
+                            "Art. 2º O valor da multa será fixado por Decreto entre 0,5% e 2,5% do valor da operação.",
+                        )
+                    ],
                 ),
                 (
                     "wrong_materia",
-                    [("materia := .fixacaoMultaSemFaixa", "materia := .reducaoTributaria")],
+                    [
+                        (
+                            "materia := .fixacaoMultaSemFaixa",
+                            "materia := .reducaoTributaria",
+                        )
+                    ],
                 ),
                 (
                     "limite_true",
-                    [("possuiLimiteInflacaoOuFaixaLegal := false", "possuiLimiteInflacaoOuFaixaLegal := true")],
+                    [
+                        (
+                            "possuiLimiteInflacaoOuFaixaLegal := false",
+                            "possuiLimiteInflacaoOuFaixaLegal := true",
+                        )
+                    ],
                 ),
             ):
                 with self.subTest(delegation_mutation=mut_name):
                     mut_code = dd_content
                     for old_tok, new_tok in repls:
                         updated = mut_code.replace(old_tok, new_tok, 1)
-                        self.assertNotEqual(updated, mut_code, f"Token {old_tok!r} not found")
+                        self.assertNotEqual(
+                            updated, mut_code, f"Token {old_tok!r} not found"
+                        )
                         mut_code = updated
                     mut_file = Path(tmp) / f"deleg_{mut_name}.lean"
                     mut_file.write_text(mut_code, encoding="utf-8")
-                    mut_res = subprocess.run([lake, "env", "lean", str(mut_file)], cwd=REPO_ROOT, capture_output=True, text=True)
+                    mut_res = subprocess.run(
+                        [lake, "env", "lean", str(mut_file)],
+                        cwd=REPO_ROOT,
+                        capture_output=True,
+                        text=True,
+                    )
                     self.assertNotEqual(
                         mut_res.returncode,
                         0,
@@ -1038,45 +1397,81 @@ class TestLeanKernelFixtures(unittest.TestCase):
                     )
 
     def test_comando_alterador_divergente_tampering_under_lean(self) -> None:
-        lake = _require_lean_fixture_lake(self, "verify Lean kernel proofs and tampering for comando_alterador_divergente")
+        lake = _require_lean_fixture_lake(
+            self,
+            "verify Lean kernel proofs and tampering for comando_alterador_divergente",
+        )
         with tempfile.TemporaryDirectory() as tmp:
             # Divergent amending command positive + negative tampering controls under Lean kernel.
-            cmd_meta = _make_meta(9203, "LC", "9203", "2025-05-10", data_publicacao="2025-05-11")
+            cmd_meta = _make_meta(
+                9203, "LC", "9203", "2025-05-10", data_publicacao="2025-05-11"
+            )
             cmd_text = (
                 "Art. 1º O Art. 122 da Lei Complementar nº 154/2024 passa a vigorar com a seguinte alteração:\n"
                 "“Art. 88. Ao ocupante do cargo fica assegurada a vantagem.”\n"
                 "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n"
             )
             cmd_achados, _ = _run_fixture([(cmd_meta, cmd_text)])
-            cmd_f = next(a for a in cmd_achados if a.categoria == "comando_alterador_divergente")
+            cmd_f = next(
+                a for a in cmd_achados if a.categoria == "comando_alterador_divergente"
+            )
             cmd_f.id = "CD-00001"
             cmd_f.teorema = "cd_00001"
             cd_content, _ = _render_module("CmdDivCheck", [asdict(cmd_f)])
             cd_good = Path(tmp) / "cmd_div_good.lean"
             cd_good.write_text(cd_content, encoding="utf-8")
-            cd_ok = subprocess.run([lake, "env", "lean", str(cd_good)], cwd=REPO_ROOT, capture_output=True, text=True)
+            cd_ok = subprocess.run(
+                [lake, "env", "lean", str(cd_good)],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+            )
             self.assertEqual(cd_ok.returncode, 0, cd_ok.stdout + "\n" + cd_ok.stderr)
 
             for mut_name, repls in (
-                ("equal_articles", [("“Art. 88.", "“Art. 122."), ("artTranscrito := 8800", "artTranscrito := 12200")]),
+                (
+                    "equal_articles",
+                    [
+                        ("“Art. 88.", "“Art. 122."),
+                        ("artTranscrito := 8800", "artTranscrito := 12200"),
+                    ],
+                ),
                 ("plural_command", [("O Art. 122", "Os Arts. 122")]),
-                ("insertion_anchor", [("O Art. 122", "Fica acrescido, após o Art. 122")]),
+                (
+                    "insertion_anchor",
+                    [("O Art. 122", "Fica acrescido, após o Art. 122")],
+                ),
                 ("missing_art_prefix", [("“Art. 88.", "“Art 88.")]),
-                ("mismatched_art_transcrito", [("artTranscrito := 8800", "artTranscrito := 9900")]),
+                (
+                    "mismatched_art_transcrito",
+                    [("artTranscrito := 8800", "artTranscrito := 9900")],
+                ),
                 (
                     "intervening_unquoted_art",
-                    [("alteração:\\n“Art. 88.", "alteração:\\nArt. 2º Outro.\\n“Art. 88.")],
+                    [
+                        (
+                            "alteração:\\n“Art. 88.",
+                            "alteração:\\nArt. 2º Outro.\\n“Art. 88.",
+                        )
+                    ],
                 ),
             ):
                 with self.subTest(comando_alterador_mutation=mut_name):
                     mut_code = cd_content
                     for old_tok, new_tok in repls:
                         updated = mut_code.replace(old_tok, new_tok, 1)
-                        self.assertNotEqual(updated, mut_code, f"Token {old_tok!r} not found")
+                        self.assertNotEqual(
+                            updated, mut_code, f"Token {old_tok!r} not found"
+                        )
                         mut_code = updated
                     mut_file = Path(tmp) / f"cmd_div_{mut_name}.lean"
                     mut_file.write_text(mut_code, encoding="utf-8")
-                    mut_res = subprocess.run([lake, "env", "lean", str(mut_file)], cwd=REPO_ROOT, capture_output=True, text=True)
+                    mut_res = subprocess.run(
+                        [lake, "env", "lean", str(mut_file)],
+                        cwd=REPO_ROOT,
+                        capture_output=True,
+                        text=True,
+                    )
                     self.assertNotEqual(
                         mut_res.returncode,
                         0,
@@ -1084,45 +1479,66 @@ class TestLeanKernelFixtures(unittest.TestCase):
                     )
 
             # Real suffix mismatch with coupled en-dash compiles cleanly under Lean kernel.
-            dash_meta = _make_meta(9204, "LC", "9204", "2025-05-12", data_publicacao="2025-05-13")
+            dash_meta = _make_meta(
+                9204, "LC", "9204", "2025-05-12", data_publicacao="2025-05-13"
+            )
             dash_text = (
                 "Art. 1º O art. 10-A da Lei nº 100/2020 passa a vigorar com a seguinte redação:\n"
                 "“Art. 10–B. Novo texto.”\n"
             )
             dash_achados, _ = _run_fixture([(dash_meta, dash_text)])
-            dash_f = next(a for a in dash_achados if a.categoria == "comando_alterador_divergente")
+            dash_f = next(
+                a for a in dash_achados if a.categoria == "comando_alterador_divergente"
+            )
             dash_f.id = "CD-00002"
             dash_f.teorema = "cd_00002"
             dash_content, _ = _render_module("CmdDivDashCheck", [asdict(dash_f)])
             dash_good = Path(tmp) / "cmd_div_dash_good.lean"
             dash_good.write_text(dash_content, encoding="utf-8")
-            dash_ok = subprocess.run([lake, "env", "lean", str(dash_good)], cwd=REPO_ROOT, capture_output=True, text=True)
-            self.assertEqual(dash_ok.returncode, 0, dash_ok.stdout + "\n" + dash_ok.stderr)
+            dash_ok = subprocess.run(
+                [lake, "env", "lean", str(dash_good)],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(
+                dash_ok.returncode, 0, dash_ok.stdout + "\n" + dash_ok.stderr
+            )
 
     def test_colisao_normativa_simultanea_lean_kernel_check(self) -> None:
-        lake = _require_lean_fixture_lake(self, "verify colisao_normativa_simultanea under Lean")
+        lake = _require_lean_fixture_lake(
+            self, "verify colisao_normativa_simultanea under Lean"
+        )
         base = _make_meta(42, "LC", "26", "2002-12-19", data_publicacao="2002-12-20")
-        m_lo = _make_meta(10352, "LO", "5251", "2021-06-29", data_publicacao="2021-06-29")
-        m_lc = _make_meta(10353, "LC", "129", "2021-06-29", data_publicacao="2021-06-29")
-        m_self = _make_meta(10354, "LC", "130", "2021-07-05", data_publicacao="2021-07-06")
-        achados, _ = _run_fixture([
-            (base, "Art. 10. Base.\n"),
-            (
-                m_lo,
-                "Art. 1º Fica alterado o Capítulo III da Lei Complementar nº 26/2002.\n"
-                "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n",
-            ),
-            (
-                m_lc,
-                "Art. 1º Fica alterado o Capítulo III da Lei Complementar nº 26/2002.\n"
-                "Art. 2º Esta Lei Complementar entra em vigor na data de sua publicação.\n",
-            ),
-            (
-                m_self,
-                "Art. 1º Fica alterado o art. 10 da Lei Complementar nº 26/2002.\n"
-                "Art. 2º Fica revogado o art. 10 da Lei Complementar nº 26/2002.\n",
-            ),
-        ])
+        m_lo = _make_meta(
+            10352, "LO", "5251", "2021-06-29", data_publicacao="2021-06-29"
+        )
+        m_lc = _make_meta(
+            10353, "LC", "129", "2021-06-29", data_publicacao="2021-06-29"
+        )
+        m_self = _make_meta(
+            10354, "LC", "130", "2021-07-05", data_publicacao="2021-07-06"
+        )
+        achados, _ = _run_fixture(
+            [
+                (base, "Art. 10. Base.\n"),
+                (
+                    m_lo,
+                    "Art. 1º Fica alterado o Capítulo III da Lei Complementar nº 26/2002.\n"
+                    "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n",
+                ),
+                (
+                    m_lc,
+                    "Art. 1º Fica alterado o Capítulo III da Lei Complementar nº 26/2002.\n"
+                    "Art. 2º Esta Lei Complementar entra em vigor na data de sua publicação.\n",
+                ),
+                (
+                    m_self,
+                    "Art. 1º Fica alterado o art. 10 da Lei Complementar nº 26/2002.\n"
+                    "Art. 2º Fica revogado o art. 10 da Lei Complementar nº 26/2002.\n",
+                ),
+            ]
+        )
         hits = [a for a in achados if a.categoria == "colisao_normativa_simultanea"]
         self.assertEqual(len(hits), 2)
         items = [asdict(h) for h in hits]
@@ -1143,28 +1559,41 @@ class TestLeanKernelFixtures(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stdout + "\n" + res.stderr)
 
     def test_remissao_dispositivo_duplicado_under_lean(self) -> None:
-        lake = _require_lean_fixture_lake(self, "verify Lean kernel proofs for remissao_dispositivo_duplicado")
+        lake = _require_lean_fixture_lake(
+            self, "verify Lean kernel proofs for remissao_dispositivo_duplicado"
+        )
 
         # 1) Short internal explicit
-        m_int = _make_meta(8401, "LO", "401", "2024-06-15", data_publicacao="2024-06-16")
+        m_int = _make_meta(
+            8401, "LO", "401", "2024-06-15", data_publicacao="2024-06-16"
+        )
         t_int = (
             "Art. 1º Aplica-se o art. 2º desta Lei.\n"
             "Art. 2º Primeira regra.\n"
             "Art. 2º Segunda regra.\n"
         )
         # 2) External cross-law
-        m_ext_tgt = _make_meta(8402, "LO", "402", "2010-05-10", data_publicacao="2010-05-11")
+        m_ext_tgt = _make_meta(
+            8402, "LO", "402", "2010-05-10", data_publicacao="2010-05-11"
+        )
         t_ext_tgt = (
             "Art. 1º Base.\n"
             "Art. 2º Caput:\n"
             "I - primeiro inciso A;\n"
             "I - primeiro inciso B.\n"
         )
-        m_ext_src = _make_meta(8403, "LO", "403", "2024-06-15", data_publicacao="2024-06-16")
+        m_ext_src = _make_meta(
+            8403, "LO", "403", "2024-06-15", data_publicacao="2024-06-16"
+        )
         t_ext_src = "Art. 1º Aplica-se o inciso I do art. 2º da Lei nº 402/2010.\n"
         # 3) Chunked (> 192 UTF-8 bytes) target recorte
-        filler = "Texto administrativo extenso para forçar divisão em partes no recorte estrutural. " * 4
-        m_chunk = _make_meta(8404, "LO", "404", "2024-06-15", data_publicacao="2024-06-16")
+        filler = (
+            "Texto administrativo extenso para forçar divisão em partes no recorte estrutural. "
+            * 4
+        )
+        m_chunk = _make_meta(
+            8404, "LO", "404", "2024-06-15", data_publicacao="2024-06-16"
+        )
         t_chunk = (
             "Art. 1º Aplica-se o § 1º do art. 2º desta Lei.\n"
             f"Art. 2º {filler}\n"
@@ -1180,7 +1609,11 @@ class TestLeanKernelFixtures(unittest.TestCase):
                 (m_chunk, t_chunk),
             ]
         )
-        items = [asdict(a) for a in achados if a.categoria == "remissao_dispositivo_duplicado"]
+        items = [
+            asdict(a)
+            for a in achados
+            if a.categoria == "remissao_dispositivo_duplicado"
+        ]
         self.assertEqual(len(items), 3)
         for idx, it in enumerate(items, 1):
             it["id"] = f"RD-{idx:05d}"
@@ -1193,7 +1626,12 @@ class TestLeanKernelFixtures(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             good_file = Path(tmp) / "remissao_dup_good.lean"
             good_file.write_text(content, encoding="utf-8")
-            ok = subprocess.run([lake, "env", "lean", str(good_file)], cwd=REPO_ROOT, capture_output=True, text=True)
+            ok = subprocess.run(
+                [lake, "env", "lean", str(good_file)],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+            )
             self.assertEqual(ok.returncode, 0, ok.stdout + "\n" + ok.stderr)
 
             # Prove negations directly with `decide +kernel` for mutated witnesses.
@@ -1293,8 +1731,15 @@ end BrLaw.TestNegRemissaoDup
 """
             neg_file = Path(tmp) / "remissao_dup_neg.lean"
             neg_file.write_text(neg_lean, encoding="utf-8")
-            neg_res = subprocess.run([lake, "env", "lean", str(neg_file)], cwd=REPO_ROOT, capture_output=True, text=True)
-            self.assertEqual(neg_res.returncode, 0, neg_res.stdout + "\n" + neg_res.stderr)
+            neg_res = subprocess.run(
+                [lake, "env", "lean", str(neg_file)],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(
+                neg_res.returncode, 0, neg_res.stdout + "\n" + neg_res.stderr
+            )
 
 
 if __name__ == "__main__":

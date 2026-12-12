@@ -71,7 +71,14 @@ class CorpusContext:
     def is_unique_key(self, meta: NormaMeta) -> bool:
         from scripts.analyze import _norm_key
 
-        return len(self.by_key_all.get(_norm_key(meta.tipo_sigla, meta.numero, meta.ano), ())) == 1
+        return (
+            len(
+                self.by_key_all.get(
+                    _norm_key(meta.tipo_sigla, meta.numero, meta.ano), ()
+                )
+            )
+            == 1
+        )
 
     def catalog_meta_verifiable(self, meta: NormaMeta) -> bool:
         from scripts.analyze import _catalog_meta_verifiable
@@ -115,16 +122,26 @@ def build_corpus_context(
             revogada_norma.setdefault(meta.urn, []).append("cabecalho_oficial")
         meta_date = _iso_to_int(meta.data) or 0
         for rev in parsed.revogacoes:
-            target = by_key.get(_norm_key(rev.target_tipo, rev.target_numero, rev.target_ano))
+            target = by_key.get(
+                _norm_key(rev.target_tipo, rev.target_numero, rev.target_ano)
+            )
             if not target or target.urn == meta.urn:
                 continue
             if rev.artigo == 0:
                 revogada_norma.setdefault(target.urn, []).append(meta.urn)
                 revogada_norma_eventos.setdefault(target.urn, []).append(
-                    (meta_date, meta, rev.snippet, rev.span, rev.clausula_inicio_provado)
+                    (
+                        meta_date,
+                        meta,
+                        rev.snippet,
+                        rev.span,
+                        rev.clausula_inicio_provado,
+                    )
                 )
             else:
-                revogado_artigo.setdefault((target.urn, rev.artigo), []).append(meta.urn)
+                revogado_artigo.setdefault((target.urn, rev.artigo), []).append(
+                    meta.urn
+                )
                 revogado_artigo_eventos.setdefault((target.urn, rev.artigo), []).append(
                     (meta_date, meta, rev.span, rev.clausula_inicio_provado)
                 )
@@ -137,7 +154,9 @@ def build_corpus_context(
         if not parsed:
             continue
         for alt in parsed.artigos_alterados:
-            target = by_key.get(_norm_key(alt.target_tipo, alt.target_numero, alt.target_ano))
+            target = by_key.get(
+                _norm_key(alt.target_tipo, alt.target_numero, alt.target_ano)
+            )
             if target and target.urn != meta.urn:
                 alterado_artigo.add((target.urn, alt.artigo))
 

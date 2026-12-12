@@ -33,7 +33,9 @@ CATEGORY_HANDLERS: dict[str, CategoryHandler] = {}
 for _mod in _FAMILY_MODULES:
     for _cat, _handler in _mod.HANDLERS.items():
         if _cat in CATEGORY_HANDLERS:
-            raise RuntimeError(f"Duplicate Lean category handler registered for {_cat!r}")
+            raise RuntimeError(
+                f"Duplicate Lean category handler registered for {_cat!r}"
+            )
         CATEGORY_HANDLERS[_cat] = _handler
 
 __all__ = ["CATEGORY_HANDLERS", "CategoryHandler"]

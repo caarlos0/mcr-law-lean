@@ -5,81 +5,248 @@ from __future__ import annotations
 _SM_WS = " \t\n\r\xa0"
 _SM_MAX_CODEPOINTS = 1024
 _SM_CHAR_MAP = {
-    "Á": "a", "À": "a", "Â": "a", "Ã": "a", "Ä": "a",
-    "á": "a", "à": "a", "â": "a", "ã": "a", "ä": "a",
-    "Ç": "c", "ç": "c",
-    "É": "e", "È": "e", "Ê": "e", "Ë": "e",
-    "é": "e", "è": "e", "ê": "e", "ë": "e",
-    "Í": "i", "Ì": "i", "Î": "i", "Ï": "i",
-    "í": "i", "ì": "i", "î": "i", "ï": "i",
-    "Ó": "o", "Ò": "o", "Ô": "o", "Õ": "o", "Ö": "o",
-    "ó": "o", "ò": "o", "ô": "o", "õ": "o", "ö": "o",
-    "Ú": "u", "Ù": "u", "Û": "u", "Ü": "u",
-    "ú": "u", "ù": "u", "û": "u", "ü": "u",
+    "Á": "a",
+    "À": "a",
+    "Â": "a",
+    "Ã": "a",
+    "Ä": "a",
+    "á": "a",
+    "à": "a",
+    "â": "a",
+    "ã": "a",
+    "ä": "a",
+    "Ç": "c",
+    "ç": "c",
+    "É": "e",
+    "È": "e",
+    "Ê": "e",
+    "Ë": "e",
+    "é": "e",
+    "è": "e",
+    "ê": "e",
+    "ë": "e",
+    "Í": "i",
+    "Ì": "i",
+    "Î": "i",
+    "Ï": "i",
+    "í": "i",
+    "ì": "i",
+    "î": "i",
+    "ï": "i",
+    "Ó": "o",
+    "Ò": "o",
+    "Ô": "o",
+    "Õ": "o",
+    "Ö": "o",
+    "ó": "o",
+    "ò": "o",
+    "ô": "o",
+    "õ": "o",
+    "ö": "o",
+    "Ú": "u",
+    "Ù": "u",
+    "Û": "u",
+    "Ü": "u",
+    "ú": "u",
+    "ù": "u",
+    "û": "u",
+    "ü": "u",
 }
-_SM_INDEXED_TERMS = frozenset({
-    "bolsa", "bolsas", "estagio", "estagiario", "estagiarios",
-    "auxilio", "auxilios", "subsidio", "subsidios",
-    "subvencao", "subvencoes",
-    "taxa", "taxas", "tarifa", "tarifas",
-    "adicional", "adicionais", "insalubridade", "periculosidade",
-    "jeton", "jetons", "jetom", "gratificacao", "gratificacoes",
-    "diaria", "diarias", "abono", "abonos",
-    "indenizacao", "remuneracao", "vencimento", "vencimentos",
-    "labore",
-})
-_SM_AFFIRMATIVE_TERMS = frozenset({
-    "valor", "valores", "quantia", "importancia",
-    "equivalente", "equivale", "equivalencia",
-    "correspondente", "corresponde",
-    "calculado", "calculada", "calculados", "calculadas", "calculo",
-    "incide", "incidira", "incidente",
-    "fixado", "fixada", "fixados", "fixadas",
-    "estipulado", "estipulada", "estabelecido", "estabelecida",
-    "acrescido", "acrescida", "razao", "percentual",
-    "base", "ate", "maximo", "limite", "limitado", "limitada",
-    "proporcional", "reajustado", "reajustada",
-    "indexado", "indexada", "vinculado", "vinculada", "referencia",
-})
-_SM_EXCLUSION_SINGLE = frozenset({
-    "percapita", "hipossuficiencia", "equiparacao",
-    "rpv", "precatorio", "precatorios", "bpc", "loas",
-    "multa", "multas",
-    "desvinculado", "desvinculada", "desvinculacao",
-})
-_SM_RENDA_FOLLOWERS = frozenset({
-    "familiar", "per", "mensal", "bruta", "liquida",
-    "nao", "igual", "inferior", "superior", "de", "entre",
-})
-_SM_NAO_SAFE_MODIFIERS = frozenset({
-    "superior", "excedente",
-    "contributiva", "contributivo",
-    "cumulativa", "cumulativo",
-    "incorporavel", "incorporaveis",
-    "remunerada", "remunerado",
-    "obrigatoria", "obrigatorio",
-    "presencial", "docente",
-    "efetiva", "efetivo", "permanente",
-})
-_SM_PROHIBITION_TARGET_TERMS = frozenset({
-    "vinculacao", "indexacao", "utilizacao", "adocao",
-    "fixacao", "calculo", "base", "referencia", "equivalencia",
-})
-_SM_SEM_DETERMINERS = frozenset({
-    "qualquer", "quaisquer", "nenhuma", "nenhum",
-    "alguma", "algum", "a", "o", "uma", "um",
-    "tipo", "especie", "forma", "de", "que",
-    "haja", "ter", "tenha", "possuir", "manter",
-})
+_SM_INDEXED_TERMS = frozenset(
+    {
+        "bolsa",
+        "bolsas",
+        "estagio",
+        "estagiario",
+        "estagiarios",
+        "auxilio",
+        "auxilios",
+        "subsidio",
+        "subsidios",
+        "subvencao",
+        "subvencoes",
+        "taxa",
+        "taxas",
+        "tarifa",
+        "tarifas",
+        "adicional",
+        "adicionais",
+        "insalubridade",
+        "periculosidade",
+        "jeton",
+        "jetons",
+        "jetom",
+        "gratificacao",
+        "gratificacoes",
+        "diaria",
+        "diarias",
+        "abono",
+        "abonos",
+        "indenizacao",
+        "remuneracao",
+        "vencimento",
+        "vencimentos",
+        "labore",
+    }
+)
+_SM_AFFIRMATIVE_TERMS = frozenset(
+    {
+        "valor",
+        "valores",
+        "quantia",
+        "importancia",
+        "equivalente",
+        "equivale",
+        "equivalencia",
+        "correspondente",
+        "corresponde",
+        "calculado",
+        "calculada",
+        "calculados",
+        "calculadas",
+        "calculo",
+        "incide",
+        "incidira",
+        "incidente",
+        "fixado",
+        "fixada",
+        "fixados",
+        "fixadas",
+        "estipulado",
+        "estipulada",
+        "estabelecido",
+        "estabelecida",
+        "acrescido",
+        "acrescida",
+        "razao",
+        "percentual",
+        "base",
+        "ate",
+        "maximo",
+        "limite",
+        "limitado",
+        "limitada",
+        "proporcional",
+        "reajustado",
+        "reajustada",
+        "indexado",
+        "indexada",
+        "vinculado",
+        "vinculada",
+        "referencia",
+    }
+)
+_SM_EXCLUSION_SINGLE = frozenset(
+    {
+        "percapita",
+        "hipossuficiencia",
+        "equiparacao",
+        "rpv",
+        "precatorio",
+        "precatorios",
+        "bpc",
+        "loas",
+        "multa",
+        "multas",
+        "desvinculado",
+        "desvinculada",
+        "desvinculacao",
+    }
+)
+_SM_RENDA_FOLLOWERS = frozenset(
+    {
+        "familiar",
+        "per",
+        "mensal",
+        "bruta",
+        "liquida",
+        "nao",
+        "igual",
+        "inferior",
+        "superior",
+        "de",
+        "entre",
+    }
+)
+_SM_NAO_SAFE_MODIFIERS = frozenset(
+    {
+        "superior",
+        "excedente",
+        "contributiva",
+        "contributivo",
+        "cumulativa",
+        "cumulativo",
+        "incorporavel",
+        "incorporaveis",
+        "remunerada",
+        "remunerado",
+        "obrigatoria",
+        "obrigatorio",
+        "presencial",
+        "docente",
+        "efetiva",
+        "efetivo",
+        "permanente",
+    }
+)
+_SM_PROHIBITION_TARGET_TERMS = frozenset(
+    {
+        "vinculacao",
+        "indexacao",
+        "utilizacao",
+        "adocao",
+        "fixacao",
+        "calculo",
+        "base",
+        "referencia",
+        "equivalencia",
+    }
+)
+_SM_SEM_DETERMINERS = frozenset(
+    {
+        "qualquer",
+        "quaisquer",
+        "nenhuma",
+        "nenhum",
+        "alguma",
+        "algum",
+        "a",
+        "o",
+        "uma",
+        "um",
+        "tipo",
+        "especie",
+        "forma",
+        "de",
+        "que",
+        "haja",
+        "ter",
+        "tenha",
+        "possuir",
+        "manter",
+    }
+)
 _SM_CARDINAL_BPS = {
-    "meio": 5000, "meia": 5000, "½": 5000, "1/2": 5000,
-    "⅓": 3333, "1/3": 3333,
-    "¼": 2500, "1/4": 2500,
-    "um": 10000, "uma": 10000,
-    "dois": 20000, "duas": 20000,
-    "tres": 30000, "quatro": 40000, "cinco": 50000,
-    "seis": 60000, "sete": 70000, "oito": 80000,
-    "nove": 90000, "dez": 100000,
+    "meio": 5000,
+    "meia": 5000,
+    "½": 5000,
+    "1/2": 5000,
+    "⅓": 3333,
+    "1/3": 3333,
+    "¼": 2500,
+    "1/4": 2500,
+    "um": 10000,
+    "uma": 10000,
+    "dois": 20000,
+    "duas": 20000,
+    "tres": 30000,
+    "quatro": 40000,
+    "cinco": 50000,
+    "seis": 60000,
+    "sete": 70000,
+    "oito": 80000,
+    "nove": 90000,
+    "dez": 100000,
 }
 
 
@@ -108,7 +275,12 @@ def _tokenize_sm_clause_strict(quote: str) -> list[str] | None:
         elif ("a" <= c <= "z") or ("0" <= c <= "9"):
             cur.append(c)
         elif c in (",", "/"):
-            if cur and "0" <= cur[-1] <= "9" and i + 1 < n and "0" <= _sm_char_ascii_lower(quote[i + 1]) <= "9":
+            if (
+                cur
+                and "0" <= cur[-1] <= "9"
+                and i + 1 < n
+                and "0" <= _sm_char_ascii_lower(quote[i + 1]) <= "9"
+            ):
                 cur.append(c)
             else:
                 if cur:
@@ -194,9 +366,8 @@ def _has_sm_exclusion(tokens: list[str]) -> bool:
                 return True
         if i + 2 < n:
             t2, t3 = sem_par[i + 1], sem_par[i + 2]
-            if (
-                (t1 == "abaixo" and t2 == "do" and t3 in ("salario", "salarios"))
-                or (t1 == "inferior" and t2 == "ao" and t3 in ("salario", "salarios"))
+            if (t1 == "abaixo" and t2 == "do" and t3 in ("salario", "salarios")) or (
+                t1 == "inferior" and t2 == "ao" and t3 in ("salario", "salarios")
             ):
                 return True
     return False

@@ -2,127 +2,24 @@
 
 from __future__ import annotations
 
-import csv
-from dataclasses import asdict
 import hashlib
-from html import unescape as html_unescape
-from html.parser import HTMLParser
 import json
 import os
 import re
-import select
 import shutil
-import struct
 import subprocess
-import sys
 import tempfile
-import threading
 import time
-import unicodedata
 import unittest
-import warnings
-import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest import mock
 
-from scripts.analyze import (
-    EVIDENCIA_VALUES,
-    analyze_corpus,
-    canonical_catalog_record,
-    catalog_record_evidence,
-    decode_brl_value_strict,
-    decode_delegation_clause_strict,
-    decode_device_citation_strict,
-    decode_fixed_vigencia_clause_strict,
-    decode_repeated_word_pair_strict,
-    decode_signature_date_strict,
-    decode_sm_multiplier_bps_strict,
-    decode_written_date_dia_strict,
-    is_generic_repeal_clause_strict,
-    is_sanction_formula_strict,
-    is_sm_indexation_clause_strict,
-    resolve_catalog_evidence,
-    resolve_quorum_config_evidence,
-    resolve_vote_evidence,
-    verify_coexistencia_paragrafo_unico_strict,
-    verify_duplicado_recorte_strict,
-    verify_paragrafo_unico_numerado_strict,
-    verify_salto_recorte_strict,
-    violates_lrf_art21,
-    write_results,
-)
-from scripts.categorize import categorize_law
-from scripts.desig import (
-    decode_alinea,
-    decode_artigo,
-    decode_inciso,
-    decode_paragrafo,
-    encode_alinea,
-    encode_artigo,
-    encode_inciso,
-    encode_paragrafo,
-    is_canonical_roman,
-    roman_to_int,
-)
-from scripts.extract_text import has_ocr_noise, is_placeholder_text, looks_like_bad_ocr
-from scripts.gen_lean import _render_module, generate_lean
 from scripts.gen_site import (
-    CATEGORY_META,
-    EVIDENCE_META,
-    SITE_APP_JS_PATH,
-    SITE_DESCRIPTION,
-    SITE_NAME,
-    SITE_SOCIAL_IMAGE_ALT,
-    SITE_SOCIAL_IMAGE_HEIGHT,
-    SITE_SOCIAL_IMAGE_URL,
-    SITE_SOCIAL_IMAGE_WIDTH,
-    SITE_STYLES_PATH,
-    SITE_TITLE,
-    SITE_URL,
-    _compact_evidence,
-    _evidence_snapshot_fingerprint,
-    _extract_theme_bg_colors,
-    _fnv1a32,
-    _index_lean_theorems,
-    generate_catalog_assets,
     generate_site,
 )
-from scripts.text_quality import SCORE_VERSION, score_text_quality
-from scripts.legislaturas import (
-    DATE_OVERRIDES,
-    OFFICIAL_LEGISLATURAS,
-    OFFICIAL_PREFEITOS,
-    PREFEITURA_PREFEITOS_SOURCE_URL,
-    SAPL_LEGISLATURAS_CAPTURED_AT,
-    SAPL_LEGISLATURAS_SOURCE_URL,
-    DateOverride,
-    Legislatura,
-    PrefeitoMandato,
-    assign_legislatura,
-    backfill_legislature_mayors,
-    compute_legislature_aggregates,
-    parse_strict_iso_date,
-    prefeitos_for_interval,
-    resolve_origin_law_ids,
-    validate_legislaturas,
-    validate_prefeitos,
-)
-from scripts.parse_norma import parse_norma_text
-from scripts.run_mcr import emit_and_verify_outputs, extract_corpus_texts
-from scripts.sources.sapl import NormaMeta, save_catalog, save_votacoes_cache
-from scripts.urn import build_urn
 from tests._fixtures import (
-    EXPECTED_CATEGORIES,
-    _HeadParser,
-    _TIPO_INFO,
-    _build_negative_control_cases,
-    _extract_css_block,
     _load_generated_site,
-    _make_meta,
-    _normalize_html_ws,
-    _parse_data_js_payload,
     _resolve_site_asset_path,
-    _run_fixture,
 )
 
 
@@ -130,9 +27,13 @@ class TestSiteStaticAssetSplit(unittest.TestCase):
     """Focused tests for split static site assets, content hashing, and startup checks."""
 
     @staticmethod
-    def _write_minimal_results(res_dir: Path, achados: list[dict], resumo: dict | None = None) -> None:
+    def _write_minimal_results(
+        res_dir: Path, achados: list[dict], resumo: dict | None = None
+    ) -> None:
         res_dir.mkdir(parents=True, exist_ok=True)
-        (res_dir / "achados.json").write_text(json.dumps(achados, ensure_ascii=False), encoding="utf-8")
+        (res_dir / "achados.json").write_text(
+            json.dumps(achados, ensure_ascii=False), encoding="utf-8"
+        )
         resumo_obj = resumo or {
             "normas_no_catalogo": 1,
             "normas_com_texto": 1,
@@ -140,10 +41,14 @@ class TestSiteStaticAssetSplit(unittest.TestCase):
             "total_achados": len(achados),
             "revogadas": {},
         }
-        (res_dir / "resumo.json").write_text(json.dumps(resumo_obj, ensure_ascii=False), encoding="utf-8")
+        (res_dir / "resumo.json").write_text(
+            json.dumps(resumo_obj, ensure_ascii=False), encoding="utf-8"
+        )
 
     @staticmethod
-    def _write_minimal_catalog(data_dir: Path, text: str = "Art. 1º Tributo municipal anual.\n") -> None:
+    def _write_minimal_catalog(
+        data_dir: Path, text: str = "Art. 1º Tributo municipal anual.\n"
+    ) -> None:
         (data_dir / "txt").mkdir(parents=True, exist_ok=True)
         catalog = [
             {
@@ -159,7 +64,9 @@ class TestSiteStaticAssetSplit(unittest.TestCase):
                 "url_pdf": "https://example.org/norma/101.pdf",
             }
         ]
-        (data_dir / "catalog.json").write_text(json.dumps(catalog, ensure_ascii=False), encoding="utf-8")
+        (data_dir / "catalog.json").write_text(
+            json.dumps(catalog, ensure_ascii=False), encoding="utf-8"
+        )
         (data_dir / "txt" / "101.txt").write_text(text, encoding="utf-8")
 
     @staticmethod
@@ -168,7 +75,9 @@ class TestSiteStaticAssetSplit(unittest.TestCase):
         assert m is not None, f"missing ?v=<8hex> in {url!r}"
         return m.group(1)
 
-    def test_static_asset_urls_hashes_determinism_and_independent_invalidation(self) -> None:
+    def test_static_asset_urls_hashes_determinism_and_independent_invalidation(
+        self,
+    ) -> None:
         import scripts.gen_site as gen_site_mod
 
         achado_v1 = [
@@ -209,16 +118,25 @@ class TestSiteStaticAssetSplit(unittest.TestCase):
             html = site_a["html"]
             self.assertNotIn("<style>", html)
             self.assertNotIn('<script id="law-data"', html)
-            self.assertIsNone(re.search(r"<script(?:\s+type=\"text/javascript\")?>", html))
+            self.assertIsNone(
+                re.search(r"<script(?:\s+type=\"text/javascript\")?>", html)
+            )
             self.assertTrue(site_a["styles_url"].startswith("./assets/styles.css?v="))
             self.assertTrue(site_a["data_url"].startswith("./assets/data.js?v="))
             self.assertTrue(site_a["app_url"].startswith("./assets/app.js?v="))
             self.assertLess(html.index(site_a["styles_url"]), html.index("</head>"))
-            self.assertLess(html.index(site_a["data_url"]), html.index(site_a["app_url"]))
+            self.assertLess(
+                html.index(site_a["data_url"]), html.index(site_a["app_url"])
+            )
             self.assertLess(html.index(site_a["app_url"]), html.index("</body>"))
 
             # Exact sha256[:8] matches written bytes for every asset and lazy-fetch JSON
-            for url in (site_a["styles_url"], site_a["data_url"], site_a["app_url"], site_a["asset_urls"]["laws"]):
+            for url in (
+                site_a["styles_url"],
+                site_a["data_url"],
+                site_a["app_url"],
+                site_a["asset_urls"]["laws"],
+            ):
                 self.assertTrue(url.startswith("./"), url)
                 path, version = _resolve_site_asset_path(docs_a / "index.html", url)
                 expected = hashlib.sha256(path.read_bytes()).hexdigest()[:8]
@@ -243,16 +161,25 @@ class TestSiteStaticAssetSplit(unittest.TestCase):
             self.assertNotEqual(site_data_changed["data_url"], site_a["data_url"])
             self.assertEqual(site_data_changed["styles_url"], site_a["styles_url"])
             self.assertEqual(site_data_changed["app_url"], site_a["app_url"])
-            self.assertEqual(site_data_changed["asset_urls"]["txt"], site_a["asset_urls"]["txt"])
+            self.assertEqual(
+                site_data_changed["asset_urls"]["txt"], site_a["asset_urls"]["txt"]
+            )
 
             # Independent cache invalidation 2: editing only law text changes txt/search hashes, not styles/app
             self._write_minimal_results(res_dir, achado_v1)
-            self._write_minimal_catalog(data_dir, text="Art. 1º Nova redação tributária municipal.\n")
+            self._write_minimal_catalog(
+                data_dir, text="Art. 1º Nova redação tributária municipal.\n"
+            )
             docs_txt_changed = root / "docs_txt_changed"
             generate_site(res_dir, docs_txt_changed / "index.html", data_dir=data_dir)
             site_txt_changed = _load_generated_site(docs_txt_changed / "index.html")
-            self.assertNotEqual(site_txt_changed["asset_urls"]["txt"]["2020"], site_a["asset_urls"]["txt"]["2020"])
-            self.assertNotEqual(site_txt_changed["asset_urls"]["search"], site_a["asset_urls"]["search"])
+            self.assertNotEqual(
+                site_txt_changed["asset_urls"]["txt"]["2020"],
+                site_a["asset_urls"]["txt"]["2020"],
+            )
+            self.assertNotEqual(
+                site_txt_changed["asset_urls"]["search"], site_a["asset_urls"]["search"]
+            )
             self.assertEqual(site_txt_changed["styles_url"], site_a["styles_url"])
             self.assertEqual(site_txt_changed["app_url"], site_a["app_url"])
 
@@ -266,25 +193,35 @@ class TestSiteStaticAssetSplit(unittest.TestCase):
                 gen_site_mod.SITE_STYLES_PATH = site_copy / "styles.css"
                 gen_site_mod.SITE_APP_JS_PATH = site_copy / "app.js"
                 (site_copy / "styles.css").write_text(
-                    (site_copy / "styles.css").read_text(encoding="utf-8") + "\n/* cache-test */\n",
+                    (site_copy / "styles.css").read_text(encoding="utf-8")
+                    + "\n/* cache-test */\n",
                     encoding="utf-8",
                 )
                 docs_css_changed = root / "docs_css_changed"
-                generate_site(res_dir, docs_css_changed / "index.html", data_dir=data_dir)
+                generate_site(
+                    res_dir, docs_css_changed / "index.html", data_dir=data_dir
+                )
                 site_css_changed = _load_generated_site(docs_css_changed / "index.html")
-                self.assertNotEqual(site_css_changed["styles_url"], site_a["styles_url"])
+                self.assertNotEqual(
+                    site_css_changed["styles_url"], site_a["styles_url"]
+                )
                 self.assertEqual(site_css_changed["data_url"], site_a["data_url"])
                 self.assertEqual(site_css_changed["app_url"], site_a["app_url"])
                 self.assertEqual(site_css_changed["asset_urls"], site_a["asset_urls"])
 
                 (site_copy / "app.js").write_text(
-                    (site_copy / "app.js").read_text(encoding="utf-8") + "\n// cache-test\n",
+                    (site_copy / "app.js").read_text(encoding="utf-8")
+                    + "\n// cache-test\n",
                     encoding="utf-8",
                 )
                 docs_app_changed = root / "docs_app_changed"
-                generate_site(res_dir, docs_app_changed / "index.html", data_dir=data_dir)
+                generate_site(
+                    res_dir, docs_app_changed / "index.html", data_dir=data_dir
+                )
                 site_app_changed = _load_generated_site(docs_app_changed / "index.html")
-                self.assertEqual(site_app_changed["styles_url"], site_css_changed["styles_url"])
+                self.assertEqual(
+                    site_app_changed["styles_url"], site_css_changed["styles_url"]
+                )
                 self.assertEqual(site_app_changed["data_url"], site_a["data_url"])
                 self.assertNotEqual(site_app_changed["app_url"], site_a["app_url"])
                 self.assertEqual(site_app_changed["asset_urls"], site_a["asset_urls"])
@@ -298,15 +235,22 @@ class TestSiteStaticAssetSplit(unittest.TestCase):
             res_dir = root / "resultados"
             self._write_minimal_results(res_dir, [])
 
-            for label, data_dir in (("none", None), ("missing_catalog", root / "empty_data")):
+            for label, data_dir in (
+                ("none", None),
+                ("missing_catalog", root / "empty_data"),
+            ):
                 with self.subTest(mode=label):
                     if data_dir is not None:
                         data_dir.mkdir(parents=True, exist_ok=True)
                     docs_dir = root / f"docs_{label}"
-                    count = generate_site(res_dir, docs_dir / "index.html", data_dir=data_dir)
+                    count = generate_site(
+                        res_dir, docs_dir / "index.html", data_dir=data_dir
+                    )
                     self.assertEqual(count, 0)
                     site = _load_generated_site(docs_dir / "index.html")
-                    self.assertEqual(site["asset_urls"], {"laws": "", "search": {}, "txt": {}})
+                    self.assertEqual(
+                        site["asset_urls"], {"laws": "", "search": {}, "txt": {}}
+                    )
                     self.assertFalse((docs_dir / "laws.json").exists())
                     self.assertFalse((docs_dir / "search").exists())
                     self.assertFalse((docs_dir / "txt").exists())
@@ -316,7 +260,7 @@ class TestSiteStaticAssetSplit(unittest.TestCase):
         if not node:
             self.skipTest("node not installed")
 
-        tricky_detail = 'Aspas "duplas", \'simples\', barra \\, quebra\nlinha, </script><!-- tag -->, acentuação çãé, sep\u2028\u2029.'
+        tricky_detail = "Aspas \"duplas\", 'simples', barra \\, quebra\nlinha, </script><!-- tag -->, acentuação çãé, sep\u2028\u2029."
         achados = [
             {
                 "id": "MCR-99999",
@@ -340,7 +284,10 @@ class TestSiteStaticAssetSplit(unittest.TestCase):
             site["data_js"].encode("ascii")
             self.assertNotIn("</script>", site["data_js"].lower())
             self.assertEqual(site["payload"]["rows"][0]["detalhe"], tricky_detail)
-            self.assertEqual(site["payload"]["rows"][0]["trecho"], "</script><script>alert(1)</script>")
+            self.assertEqual(
+                site["payload"]["rows"][0]["trecho"],
+                "</script><script>alert(1)</script>",
+            )
 
             probe = root / "probe_roundtrip.mjs"
             probe.write_text(
@@ -417,27 +364,87 @@ for (const badValue of [undefined, null, "broken", {{ rows: "not-an-array" }}]) 
             root = Path(tmp)
             res_dir = root / "resultados"
             evidencias = [
-                {"tipo_fonte": "catalogo_sapl", "ponteiro_json": "/tipo_sigla", "trecho_exato": '"tipo_sigla":"LO"'},
-                {"tipo_fonte": "catalogo_sapl", "ponteiro_json": "/numero", "trecho_exato": '"numero":"4767"'},
-                {"tipo_fonte": "catalogo_sapl", "ponteiro_json": "/ano", "trecho_exato": '"ano":2015'},
-                {"tipo_fonte": "catalogo_sapl", "ponteiro_json": "/data", "trecho_exato": '"data":"2015-06-25"'},
-                {"tipo_fonte": "catalogo_sapl", "ponteiro_json": "/data_publicacao", "trecho_exato": '"data_publicacao":"2025-05-26"'},
-                {"tipo_fonte": "catalogo_sapl", "ponteiro_json": "/source_id", "trecho_exato": '"source_id":1318'},
+                {
+                    "tipo_fonte": "catalogo_sapl",
+                    "ponteiro_json": "/tipo_sigla",
+                    "trecho_exato": '"tipo_sigla":"LO"',
+                },
+                {
+                    "tipo_fonte": "catalogo_sapl",
+                    "ponteiro_json": "/numero",
+                    "trecho_exato": '"numero":"4767"',
+                },
+                {
+                    "tipo_fonte": "catalogo_sapl",
+                    "ponteiro_json": "/ano",
+                    "trecho_exato": '"ano":2015',
+                },
+                {
+                    "tipo_fonte": "catalogo_sapl",
+                    "ponteiro_json": "/data",
+                    "trecho_exato": '"data":"2015-06-25"',
+                },
+                {
+                    "tipo_fonte": "catalogo_sapl",
+                    "ponteiro_json": "/data_publicacao",
+                    "trecho_exato": '"data_publicacao":"2025-05-26"',
+                },
+                {
+                    "tipo_fonte": "catalogo_sapl",
+                    "ponteiro_json": "/source_id",
+                    "trecho_exato": '"source_id":1318',
+                },
                 {
                     "tipo_fonte": "catalogo_sapl",
                     "ponteiro_json": "/urn",
                     "trecho_exato": '"urn":"urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2011-08-31;4353"',
                 },
-                {"tipo_fonte": "catalogo_sapl", "ponteiro_json": "/materia_id", "trecho_exato": '"materia_id":9001'},
-                {"tipo_fonte": "catalogo_sapl", "ponteiro_json": "/ementa", "trecho_exato": '"ementa":"Dispõe sobre \\"orçamento\\" municipal"'},
-                {"tipo_fonte": "catalogo_sapl", "ponteiro_json": "/campo_extra", "trecho_exato": '"campo_extra":"valor"'},
-                {"tipo_fonte": "catalogo_sapl", "ponteiro_json": "/constructor", "trecho_exato": '"constructor":"x"'},
-                {"tipo_fonte": "catalogo_sapl", "ponteiro_json": "/data_publicacao", "trecho_exato": '"data_publicacao":null'},
-                {"tipo_fonte": "catalogo_sapl", "ponteiro_json": "/ementa", "trecho_exato": '"ementa":"Texto truncado sem fechar'},
-                {"tipo_fonte": "catalogo_sapl", "trecho_exato": "data=2020-01-10; publicacao=2020-01-05"},
-                {"tipo_fonte": "votacao_sapl", "trecho_exato": '{"sim":8,"nao":4,"abstencao":0}'},
-                {"tipo_fonte": "config_quorum", "trecho_exato": '{"total_cadeiras":13,"tipo":"maioria_absoluta"}'},
-                {"tipo_fonte": "texto_extraido", "trecho_exato": "Art. 1º Fica revogada a Lei nº 123."},
+                {
+                    "tipo_fonte": "catalogo_sapl",
+                    "ponteiro_json": "/materia_id",
+                    "trecho_exato": '"materia_id":9001',
+                },
+                {
+                    "tipo_fonte": "catalogo_sapl",
+                    "ponteiro_json": "/ementa",
+                    "trecho_exato": '"ementa":"Dispõe sobre \\"orçamento\\" municipal"',
+                },
+                {
+                    "tipo_fonte": "catalogo_sapl",
+                    "ponteiro_json": "/campo_extra",
+                    "trecho_exato": '"campo_extra":"valor"',
+                },
+                {
+                    "tipo_fonte": "catalogo_sapl",
+                    "ponteiro_json": "/constructor",
+                    "trecho_exato": '"constructor":"x"',
+                },
+                {
+                    "tipo_fonte": "catalogo_sapl",
+                    "ponteiro_json": "/data_publicacao",
+                    "trecho_exato": '"data_publicacao":null',
+                },
+                {
+                    "tipo_fonte": "catalogo_sapl",
+                    "ponteiro_json": "/ementa",
+                    "trecho_exato": '"ementa":"Texto truncado sem fechar',
+                },
+                {
+                    "tipo_fonte": "catalogo_sapl",
+                    "trecho_exato": "data=2020-01-10; publicacao=2020-01-05",
+                },
+                {
+                    "tipo_fonte": "votacao_sapl",
+                    "trecho_exato": '{"sim":8,"nao":4,"abstencao":0}',
+                },
+                {
+                    "tipo_fonte": "config_quorum",
+                    "trecho_exato": '{"total_cadeiras":13,"tipo":"maioria_absoluta"}',
+                },
+                {
+                    "tipo_fonte": "texto_extraido",
+                    "trecho_exato": "Art. 1º Fica revogada a Lei nº 123.",
+                },
             ]
             achados = [
                 {
@@ -467,7 +474,11 @@ for (const badValue of [undefined, null, "broken", {{ rows: "not-an-array" }}]) 
                     ],
                 }
             ]
-            self._write_minimal_results(res_dir, achados, {"normas_no_catalogo": 0, "normas_com_texto": 0, "total_achados": 1})
+            self._write_minimal_results(
+                res_dir,
+                achados,
+                {"normas_no_catalogo": 0, "normas_com_texto": 0, "total_achados": 1},
+            )
             docs_dir = root / "docs"
             generate_site(res_dir, docs_dir / "index.html")
             site = _load_generated_site(docs_dir / "index.html")
@@ -727,10 +738,14 @@ class TestSiteGenerationCache(unittest.TestCase):
             docs_nocache = root / "docs_nocache"
             docs_cached = root / "docs_cached"
 
-            generate_site(res_dir, docs_nocache / "index.html", data_dir=data_dir, use_cache=False)
+            generate_site(
+                res_dir, docs_nocache / "index.html", data_dir=data_dir, use_cache=False
+            )
             self.assertFalse((data_dir / gen_site_mod.CACHE_FILENAME).exists())
 
-            generate_site(res_dir, docs_cached / "index.html", data_dir=data_dir, use_cache=True)
+            generate_site(
+                res_dir, docs_cached / "index.html", data_dir=data_dir, use_cache=True
+            )
             cache_file = data_dir / gen_site_mod.CACHE_FILENAME
             self.assertTrue(cache_file.exists())
             self.assertFalse((docs_cached / gen_site_mod.CACHE_FILENAME).exists())
@@ -742,20 +757,31 @@ class TestSiteGenerationCache(unittest.TestCase):
             old_ts = time.time() - 10
             for txt_file in (data_dir / "txt").glob("*.txt"):
                 os.utime(txt_file, (old_ts, old_ts))
-            generate_site(res_dir, docs_cached / "index.html", data_dir=data_dir, use_cache=True)
+            generate_site(
+                res_dir, docs_cached / "index.html", data_dir=data_dir, use_cache=True
+            )
 
             with mock.patch.object(
                 gen_site_mod,
                 "score_text_quality",
-                side_effect=AssertionError("warm run should not re-score unchanged texts"),
+                side_effect=AssertionError(
+                    "warm run should not re-score unchanged texts"
+                ),
             ):
-                generate_site(res_dir, docs_cached / "index.html", data_dir=data_dir, use_cache=True)
+                generate_site(
+                    res_dir,
+                    docs_cached / "index.html",
+                    data_dir=data_dir,
+                    use_cache=True,
+                )
 
             self.assertEqual(cold_snap, self._snapshot_tree(docs_cached))
 
             # Missing catalog must never create cache DB.
             missing_data = root / "no_catalog"
-            generate_site(res_dir, root / "docs_missing" / "index.html", data_dir=missing_data)
+            generate_site(
+                res_dir, root / "docs_missing" / "index.html", data_dir=missing_data
+            )
             self.assertFalse((missing_data / gen_site_mod.CACHE_FILENAME).exists())
 
     def test_racy_same_second_same_length_txt_edit_invalidates(self) -> None:
@@ -776,7 +802,9 @@ class TestSiteGenerationCache(unittest.TestCase):
             os.utime(txt_path, ns=(st_before.st_atime_ns, st_before.st_mtime_ns))
 
             generate_site(res_dir, docs_dir / "index.html", data_dir=data_dir)
-            year_txt = json.loads((docs_dir / "txt" / "2022.json").read_text(encoding="utf-8"))
+            year_txt = json.loads(
+                (docs_dir / "txt" / "2022.json").read_text(encoding="utf-8")
+            )
             self.assertEqual(year_txt["101"], edited)
 
             # Search shards must contain beta5678 and no longer contain alfa1234.
@@ -800,7 +828,12 @@ class TestSiteGenerationCache(unittest.TestCase):
             self.assertFalse((docs_dir / "txt" / "2022.json").exists())
             self.assertTrue((docs_dir / "txt" / "2023.json").exists())
 
-            laws = {row["id"]: row for row in json.loads((docs_dir / "laws.json").read_text(encoding="utf-8"))}
+            laws = {
+                row["id"]: row
+                for row in json.loads(
+                    (docs_dir / "laws.json").read_text(encoding="utf-8")
+                )
+            }
             self.assertEqual(laws[101]["x"], 0)
             self.assertEqual(laws[102]["x"], 1)
 
@@ -812,7 +845,9 @@ class TestSiteGenerationCache(unittest.TestCase):
             generate_site(res_dir, docs_dir / "index.html", data_dir=data_dir)
             self.assertTrue((docs_dir / "txt" / "2022.json").exists())
 
-            catalog = json.loads((data_dir / "catalog.json").read_text(encoding="utf-8"))
+            catalog = json.loads(
+                (data_dir / "catalog.json").read_text(encoding="utf-8")
+            )
             catalog[0]["ano"] = 2024
             catalog[0]["numero"] = "999"
             catalog[0]["ementa"] = "Altera tributação e imposto predial exclusivo999."
@@ -823,7 +858,9 @@ class TestSiteGenerationCache(unittest.TestCase):
             generate_site(res_dir, docs_dir / "index.html", data_dir=data_dir)
             self.assertFalse((docs_dir / "txt" / "2022.json").exists())
             self.assertTrue((docs_dir / "txt" / "2024.json").exists())
-            txt_2024 = json.loads((docs_dir / "txt" / "2024.json").read_text(encoding="utf-8"))
+            txt_2024 = json.loads(
+                (docs_dir / "txt" / "2024.json").read_text(encoding="utf-8")
+            )
             self.assertIn("101", txt_2024)
 
             all_tokens: dict[str, list[int]] = {}
@@ -865,12 +902,21 @@ class TestSiteGenerationCache(unittest.TestCase):
             with mock.patch.object(
                 gen_site_mod,
                 "score_text_quality",
-                side_effect=AssertionError("resultados change should not re-score texts"),
+                side_effect=AssertionError(
+                    "resultados change should not re-score texts"
+                ),
             ):
-                count = generate_site(res_dir, docs_dir / "index.html", data_dir=data_dir)
+                count = generate_site(
+                    res_dir, docs_dir / "index.html", data_dir=data_dir
+                )
             self.assertEqual(count, 1)
 
-            laws = {row["id"]: row for row in json.loads((docs_dir / "laws.json").read_text(encoding="utf-8"))}
+            laws = {
+                row["id"]: row
+                for row in json.loads(
+                    (docs_dir / "laws.json").read_text(encoding="utf-8")
+                )
+            }
             self.assertEqual(laws[101]["f"], 1)
             self.assertEqual(laws[102]["f"], 0)
             site = _load_generated_site(docs_dir / "index.html")
@@ -900,8 +946,14 @@ class TestSiteGenerationCache(unittest.TestCase):
                 return orig_score(text)
 
             with (
-                mock.patch.object(gen_site_mod, "CACHE_SCHEMA_VERSION", gen_site_mod.CACHE_SCHEMA_VERSION + 1),
-                mock.patch.object(gen_site_mod, "score_text_quality", side_effect=counting_score),
+                mock.patch.object(
+                    gen_site_mod,
+                    "CACHE_SCHEMA_VERSION",
+                    gen_site_mod.CACHE_SCHEMA_VERSION + 1,
+                ),
+                mock.patch.object(
+                    gen_site_mod, "score_text_quality", side_effect=counting_score
+                ),
             ):
                 generate_site(res_dir, docs_dir / "index.html", data_dir=data_dir)
             self.assertEqual(calls, 2)
@@ -922,7 +974,9 @@ class TestSiteGenerationCache(unittest.TestCase):
             expected = self._snapshot_tree(docs_dir)
 
             (docs_dir / "txt" / "2022.json").unlink()
-            (docs_dir / "search" / "00.json").write_text('{"corrupt":true}', encoding="utf-8")
+            (docs_dir / "search" / "00.json").write_text(
+                '{"corrupt":true}', encoding="utf-8"
+            )
 
             generate_site(res_dir, docs_dir / "index.html", data_dir=data_dir)
             self.assertEqual(self._snapshot_tree(docs_dir), expected)
@@ -963,7 +1017,9 @@ class TestSiteGenerationCache(unittest.TestCase):
             generate_site(res_dir, docs_b / "index.html", data_dir=data_dir)
 
             docs_ref = root / "docs_ref"
-            generate_site(res_dir, docs_ref / "index.html", data_dir=data_dir, use_cache=False)
+            generate_site(
+                res_dir, docs_ref / "index.html", data_dir=data_dir, use_cache=False
+            )
 
             ref_tree = self._snapshot_tree(docs_ref)
             self.assertEqual(self._snapshot_tree(docs_a), ref_tree)
@@ -978,6 +1034,7 @@ class TestSiteGenerationCache(unittest.TestCase):
 
     def test_locked_cache_falls_back_without_replacing_db_file(self) -> None:
         import sqlite3
+
         import scripts.gen_site as gen_site_mod
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -990,7 +1047,9 @@ class TestSiteGenerationCache(unittest.TestCase):
             orig_ino = cache_path.stat().st_ino
 
             docs_ref = root / "docs_ref"
-            generate_site(res_dir, docs_ref / "index.html", data_dir=data_dir, use_cache=False)
+            generate_site(
+                res_dir, docs_ref / "index.html", data_dir=data_dir, use_cache=False
+            )
             expected = self._snapshot_tree(docs_ref)
 
             blocker = sqlite3.connect(str(cache_path), isolation_level=None)
@@ -998,7 +1057,9 @@ class TestSiteGenerationCache(unittest.TestCase):
                 blocker.execute("BEGIN EXCLUSIVE")
                 with mock.patch.object(gen_site_mod, "_CACHE_CONNECT_TIMEOUT", 0.05):
                     docs_locked = root / "docs_locked"
-                    generate_site(res_dir, docs_locked / "index.html", data_dir=data_dir)
+                    generate_site(
+                        res_dir, docs_locked / "index.html", data_dir=data_dir
+                    )
                 self.assertEqual(self._snapshot_tree(docs_locked), expected)
                 self.assertEqual(cache_path.stat().st_ino, orig_ino)
             finally:

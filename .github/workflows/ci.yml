@@ -23,8 +23,16 @@ jobs:
           python-version: "3.12"
       - uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version-file: ".node-version"
       - uses: astral-sh/setup-uv@v7
+      - name: Lint and format check (Python)
+        run: |
+          uv run --locked ruff check .
+          uv run --locked ruff format --check .
+      - name: Lint and format check (Frontend)
+        run: |
+          node --check scripts/site/app.js
+          npx --yes prettier@3.10.2 --check scripts/site/index.html scripts/site/styles.css scripts/site/app.js
       - name: Run Python unit tests
         run: uv run --locked python -m unittest discover -s tests -v
 

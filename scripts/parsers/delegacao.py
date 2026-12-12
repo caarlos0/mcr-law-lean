@@ -28,7 +28,20 @@ _RE_CLAUSE_HEAD = re.compile(
 _RE_ABBREV_DOT = re.compile(r"(?:Art|Par|Inc|n|nr|nº|n°|fls|p)\.$", re.IGNORECASE)
 
 _DELEGACAO_INDICE_SINGLE = frozenset(
-    {"inpc", "ipca", "igpm", "igp", "ufm", "ufir", "vr", "vrm", "ufesp", "selic", "tr", "ipc"}
+    {
+        "inpc",
+        "ipca",
+        "igpm",
+        "igp",
+        "ufm",
+        "ufir",
+        "vr",
+        "vrm",
+        "ufesp",
+        "selic",
+        "tr",
+        "ipc",
+    }
 )
 _DELEGACAO_INDICE_SEQS = (
     ("correcao", "monetaria"),
@@ -40,47 +53,118 @@ _DELEGACAO_INDICE_SEQS = (
     ("reajuste", "monetario"),
     ("valor", "de", "referencia"),
 )
-_DELEGACAO_FAIXA_WORDS = frozenset({"minimo", "maximo", "piso", "teto", "faixa", "limites"})
+_DELEGACAO_FAIXA_WORDS = frozenset(
+    {"minimo", "maximo", "piso", "teto", "faixa", "limites"}
+)
 _DELEGACAO_MULTA_VERBS = frozenset(
     {
-        "fixado", "fixados", "fixada", "fixadas", "fixacao", "fixar",
-        "definido", "definidos", "definida", "definidas", "definir",
-        "estabelecido", "estabelecidos", "estabelecida", "estabelecidas", "estabelecer",
-        "arbitrado", "arbitrados",
+        "fixado",
+        "fixados",
+        "fixada",
+        "fixadas",
+        "fixacao",
+        "fixar",
+        "definido",
+        "definidos",
+        "definida",
+        "definidas",
+        "definir",
+        "estabelecido",
+        "estabelecidos",
+        "estabelecida",
+        "estabelecidas",
+        "estabelecer",
+        "arbitrado",
+        "arbitrados",
     }
 )
 _DELEGACAO_REDUCAO_WORDS = frozenset({"reducao", "reducoes", "desconto", "descontos"})
 _DELEGACAO_REDUCAO_VERBS = frozenset(
     {
-        "estabelecer", "conceder", "fixar", "definir", "instituir", "outorgar",
-        "autorizado", "autorizada", "podera",
+        "estabelecer",
+        "conceder",
+        "fixar",
+        "definir",
+        "instituir",
+        "outorgar",
+        "autorizado",
+        "autorizada",
+        "podera",
     }
 )
 _DELEGACAO_TRIBUTO_WORDS = frozenset(
-    {"issqn", "iss", "iptu", "itbi", "taxa", "taxas", "tributo", "tributos", "imposto", "impostos"}
+    {
+        "issqn",
+        "iss",
+        "iptu",
+        "itbi",
+        "taxa",
+        "taxas",
+        "tributo",
+        "tributos",
+        "imposto",
+        "impostos",
+    }
 )
 _DELEGACAO_ORCAMENTO_WORDS = frozenset(
     {"dotacao", "dotacoes", "orcamentaria", "orcamentarias", "empenho", "empenhos"}
 )
 _DELEGACAO_ATUALIZACAO_WORDS = frozenset(
     {
-        "atualizacao", "atualizar", "atualizara", "atualizados", "atualizadas",
-        "reajuste", "reajustar", "revisao", "revisar",
+        "atualizacao",
+        "atualizar",
+        "atualizara",
+        "atualizados",
+        "atualizadas",
+        "reajuste",
+        "reajustar",
+        "revisao",
+        "revisar",
     }
 )
 _DELEGACAO_NUM_MARKERS = frozenset({"n", "no", "nr", "ng", "numero"})
 
-_DELEGACAO_PROHIBITION_WORDS = frozenset({
-    "vedado", "vedada", "vedados", "vedadas",
-    "proibido", "proibida", "proibidos", "proibidas",
-    "defeso", "defesa",
-})
-_DELEGACAO_NEGATED_VERBS = frozenset({
-    "podera", "poderao", "pode", "podem",
-    "sera", "serao", "fica", "ficam", "cabe", "cabera",
-    "autorizado", "autorizada", "permitido", "permitida", "admitido", "admitida",
-    "fixar", "definir", "estabelecer", "conceder", "atualizar", "reajustar", "fara",
-})
+_DELEGACAO_PROHIBITION_WORDS = frozenset(
+    {
+        "vedado",
+        "vedada",
+        "vedados",
+        "vedadas",
+        "proibido",
+        "proibida",
+        "proibidos",
+        "proibidas",
+        "defeso",
+        "defesa",
+    }
+)
+_DELEGACAO_NEGATED_VERBS = frozenset(
+    {
+        "podera",
+        "poderao",
+        "pode",
+        "podem",
+        "sera",
+        "serao",
+        "fica",
+        "ficam",
+        "cabe",
+        "cabera",
+        "autorizado",
+        "autorizada",
+        "permitido",
+        "permitida",
+        "admitido",
+        "admitida",
+        "fixar",
+        "definir",
+        "estabelecer",
+        "conceder",
+        "atualizar",
+        "reajustar",
+        "fara",
+    }
+)
 _RE_REF_ARTIGO_DELEG = re.compile(
     r"\bart(?:igo)?s?\.?\s*(\d{1,4})(?:\s*[º°o])?(?:\s*-\s*([A-Za-z]))?\b",
     re.IGNORECASE,
@@ -193,7 +277,11 @@ def _has_prohibition_delegacao(toks: list[str]) -> bool:
             nxt = toks[i + 1]
             if nxt in _DELEGACAO_NEGATED_VERBS:
                 return True
-            if nxt in ("e", "se") and i + 2 < n and toks[i + 2] in _DELEGACAO_NEGATED_VERBS:
+            if (
+                nxt in ("e", "se")
+                and i + 2 < n
+                and toks[i + 2] in _DELEGACAO_NEGATED_VERBS
+            ):
                 return True
     return False
 
@@ -231,7 +319,11 @@ def decode_delegation_clause_strict(quote: str) -> tuple[str, str, bool] | None:
         or ("valor" in tok_set and bool(tok_set & {"venal", "venais"}))
     )
     if tem_multa and tem_valor and tem_verbo_fix:
-        return ("fixacaoMultaSemFaixa", "decreto", _has_inflation_index(toks) or _has_fine_range_tokens(toks))
+        return (
+            "fixacaoMultaSemFaixa",
+            "decreto",
+            _has_inflation_index(toks) or _has_fine_range_tokens(toks),
+        )
     if tem_reducao and tem_verbo_red and tem_tributo and not tem_orcamento:
         return ("reducaoTributaria", "decreto", False)
     if tem_atualizacao and tem_tabela_iptu and "descritivo" not in tok_set:
@@ -239,7 +331,9 @@ def decode_delegation_clause_strict(quote: str) -> tuple[str, str, bool] | None:
     return None
 
 
-def _delegation_clause_bounds(text: str, match_start: int, match_end: int, floor_start: int) -> tuple[int, int]:
+def _delegation_clause_bounds(
+    text: str, match_start: int, match_end: int, floor_start: int
+) -> tuple[int, int]:
     """Find the enclosing sentence/clause boundaries around a `decreto` occurrence."""
     low = max(floor_start, match_start - 450)
     start = low
@@ -248,7 +342,9 @@ def _delegation_clause_bounds(text: str, match_start: int, match_end: int, floor
         ch = text[i]
         if ch == "\n":
             line_start = i + 1
-            stripped = text[line_start : min(len(text), line_start + 40)].lstrip(" \t\u00a0")
+            stripped = text[line_start : min(len(text), line_start + 40)].lstrip(
+                " \t\u00a0"
+            )
             if _RE_CLAUSE_HEAD.match(stripped):
                 start = line_start
                 break
@@ -272,7 +368,9 @@ def _delegation_clause_bounds(text: str, match_start: int, match_end: int, floor
         ch = text[k]
         if ch == "\n":
             line_start = k + 1
-            stripped = text[line_start : min(len(text), line_start + 40)].lstrip(" \t\u00a0")
+            stripped = text[line_start : min(len(text), line_start + 40)].lstrip(
+                " \t\u00a0"
+            )
             if _RE_CLAUSE_HEAD.match(stripped):
                 end = k
                 break
@@ -286,8 +384,15 @@ def _delegation_clause_bounds(text: str, match_start: int, match_end: int, floor
             if ch == ";":
                 end = k + 1
                 break
-            is_digit_dot = k > 0 and k + 1 < len(text) and text[k - 1].isdigit() and text[k + 1].isdigit()
-            if not is_digit_dot and not _RE_ABBREV_DOT.search(text[max(start, k - 10) : k + 1]):
+            is_digit_dot = (
+                k > 0
+                and k + 1 < len(text)
+                and text[k - 1].isdigit()
+                and text[k + 1].isdigit()
+            )
+            if not is_digit_dot and not _RE_ABBREV_DOT.search(
+                text[max(start, k - 10) : k + 1]
+            ):
                 end = k + 1
                 break
         k += 1
@@ -342,14 +447,20 @@ def _extract_cross_article_refs(
     head_m = _RE_CLAUSE_LEADING_HEAD.match(quote)
     body_start = head_m.end() if head_m else 0
 
-    def _parse_subdiv(window: str, base_offset: int) -> tuple[int, int, list[tuple[int, int]]]:
+    def _parse_subdiv(
+        window: str, base_offset: int
+    ) -> tuple[int, int, list[tuple[int, int]]]:
         par = 0
         inc = 0
         spans: list[tuple[int, int]] = []
         pm_list = list(_RE_REF_PAR_DELEG.finditer(window))
         if pm_list:
             pm = pm_list[-1]
-            par = encode_paragrafo(unico=True) if pm.group(1) is None else encode_paragrafo(int(pm.group(1)), pm.group(2))
+            par = (
+                encode_paragrafo(unico=True)
+                if pm.group(1) is None
+                else encode_paragrafo(int(pm.group(1)), pm.group(2))
+            )
             spans.append((base_offset + pm.start(), base_offset + pm.end()))
         im_list = list(_RE_REF_INC_DELEG.finditer(window))
         if im_list:
@@ -411,7 +522,9 @@ def _has_linked_fine_range(
     if not active_ranges:
         return False
 
-    cross_refs, consumed_spans = _extract_cross_article_refs(quote, art_desig, artigo_ocorrencias)
+    cross_refs, consumed_spans = _extract_cross_article_refs(
+        quote, art_desig, artigo_ocorrencias
+    )
     head_m = _RE_CLAUSE_LEADING_HEAD.match(quote)
     body_start = head_m.end() if head_m else 0
 
@@ -441,7 +554,9 @@ def _has_linked_fine_range(
             if fr.paragrafo == 0 and fr.inciso == 0:
                 return True
             if fr.inciso != 0:
-                if (clause_inciso == fr.inciso and clause_paragrafo == fr.paragrafo) or fr.inciso in ref_incs:
+                if (
+                    clause_inciso == fr.inciso and clause_paragrafo == fr.paragrafo
+                ) or fr.inciso in ref_incs:
                     return True
             elif fr.paragrafo != 0:
                 if clause_paragrafo == fr.paragrafo or fr.paragrafo in ref_pars:
@@ -471,17 +586,23 @@ def _extract_delegacoes_decreto(
     faixas_multa: list[ParsedFineRange],
 ) -> list[ParsedDelegacaoDecreto]:
     from scripts.parse_norma import (
-        ParsedDelegacaoDecreto,
         RE_CLAUSE_INACTIVE,
+        ParsedDelegacaoDecreto,
         _make_span,
         _snippet,
     )
 
-    floor_start = artigo_ocorrencias[0].span.inicio if artigo_ocorrencias and artigo_ocorrencias[0].span else 0
+    floor_start = (
+        artigo_ocorrencias[0].span.inicio
+        if artigo_ocorrencias and artigo_ocorrencias[0].span
+        else 0
+    )
     results: list[ParsedDelegacaoDecreto] = []
     seen_spans: list[tuple[int, int]] = []
     for m in _RE_DECRETO_WORD.finditer(articles_text, floor_start):
-        c_start, c_end = _delegation_clause_bounds(articles_text, m.start(), m.end(), floor_start)
+        c_start, c_end = _delegation_clause_bounds(
+            articles_text, m.start(), m.end(), floor_start
+        )
         if c_start >= c_end or (c_end - c_start) > _MAX_CODEPOINTS_DELEGACAO:
             continue
         if any(s <= m.start() < e for s, e in seen_spans):
@@ -503,9 +624,16 @@ def _extract_delegacoes_decreto(
                 art_start = occ.span.inicio
             else:
                 break
-        clause_paragrafo, clause_inciso = _clause_subdivision(articles_text, art_start, c_start)
+        clause_paragrafo, clause_inciso = _clause_subdivision(
+            articles_text, art_start, c_start
+        )
         if materia == "fixacaoMultaSemFaixa" and _has_linked_fine_range(
-            quote, art_desig, clause_paragrafo, clause_inciso, faixas_multa, artigo_ocorrencias
+            quote,
+            art_desig,
+            clause_paragrafo,
+            clause_inciso,
+            faixas_multa,
+            artigo_ocorrencias,
         ):
             continue
         seen_spans.append((c_start, c_end))

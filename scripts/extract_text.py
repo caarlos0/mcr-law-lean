@@ -2,10 +2,6 @@
 
 from __future__ import annotations
 
-from collections import Counter
-from collections.abc import Iterable
-from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
 import hashlib
 import json
 import os
@@ -16,6 +12,10 @@ import subprocess
 import sys
 import tempfile
 import threading
+from collections import Counter
+from collections.abc import Iterable
+from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 
 EXTRACTION_VERSION = 1
@@ -124,7 +124,7 @@ class ExtractionProvenance:
     warnings: list[str] = field(default_factory=list)
     text_sha256: str | None = None
     extracted_at: str = field(
-        default_factory=lambda: datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        default_factory=lambda: datetime.now(UTC).isoformat().replace("+00:00", "Z")
     )
     extraction_version: int = EXTRACTION_VERSION
 
@@ -206,7 +206,9 @@ def _tool_version(key: str, cmd: list[str]) -> str | None:
 def _pdf_page_count(pdf_path: Path) -> int | None:
     pdfinfo = shutil.which("pdfinfo")
     if pdfinfo:
-        proc = subprocess.run([pdfinfo, str(pdf_path)], capture_output=True, text=True, check=False)
+        proc = subprocess.run(
+            [pdfinfo, str(pdf_path)], capture_output=True, text=True, check=False
+        )
         if proc.returncode == 0:
             m = RE_PDFINFO_PAGES.search(proc.stdout or "")
             if m:
@@ -245,14 +247,20 @@ def _is_mixed_case_ocr_word(word: str) -> bool:
     low = word.lower()
     if low in _MIXED_CASE_EXEMPT:
         return False
-    if (word.startswith("Mc") or word.startswith("Mac")) and len(word) >= 4 and word[2:].istitle():
+    if (
+        (word.startswith("Mc") or word.startswith("Mac"))
+        and len(word) >= 4
+        and word[2:].istitle()
+    ):
         return False
     return True
 
 
 def count_mixed_case_ocr_words(text: str) -> int:
     """Count alphabetic words with abnormal mid-word case transitions (e.g. PreFetTO, MuniGiPAL)."""
-    return sum(1 for m in RE_ALPHA_WORD.finditer(text) if _is_mixed_case_ocr_word(m.group(0)))
+    return sum(
+        1 for m in RE_ALPHA_WORD.finditer(text) if _is_mixed_case_ocr_word(m.group(0))
+    )
 
 
 def _is_digit_letter_swap_token(raw_token: str) -> bool:
@@ -300,8 +308,12 @@ _NOISY_SYMBOLS = "|=[]{}<>~^`\\/*+@#$%&"
 _DELETE_NOISY_SYMBOLS = str.maketrans("", "", _NOISY_SYMBOLS)
 _RE_ALPHA_4 = re.compile(r"[A-Za-zÀ-ÿ]{4,}")
 _RE_NON_ALNUM_LOCAL = re.compile(r"[^A-Za-zÀ-ÿ0-9]")
-_LATIN1_DELETE_ALNUM = str.maketrans("", "", "".join(chr(i) for i in range(256) if chr(i).isalnum()))
-_LATIN1_DELETE_DIGIT = str.maketrans("", "", "".join(chr(i) for i in range(256) if chr(i).isdigit()))
+_LATIN1_DELETE_ALNUM = str.maketrans(
+    "", "", "".join(chr(i) for i in range(256) if chr(i).isalnum())
+)
+_LATIN1_DELETE_DIGIT = str.maketrans(
+    "", "", "".join(chr(i) for i in range(256) if chr(i).isdigit())
+)
 _LATIN1_STRIP_NON_ALNUM_LOCAL = str.maketrans(
     "", "", "".join(chr(i) for i in range(256) if _RE_NON_ALNUM_LOCAL.match(chr(i)))
 )
@@ -370,9 +382,17 @@ def is_placeholder_text(text: str) -> bool:
     stripped = text.strip()
     if not stripped:
         return False
-    if RE_PLACEHOLDER_LEI.match(stripped) and len(stripped) < 300 and not RE_BASE_ART.search(stripped):
+    if (
+        RE_PLACEHOLDER_LEI.match(stripped)
+        and len(stripped) < 300
+        and not RE_BASE_ART.search(stripped)
+    ):
         return True
-    if RE_PLACEHOLDER_HTML.match(stripped) and len(stripped) < 500 and not RE_BASE_ART.search(stripped):
+    if (
+        RE_PLACEHOLDER_HTML.match(stripped)
+        and len(stripped) < 500
+        and not RE_BASE_ART.search(stripped)
+    ):
         return True
     return False
 
@@ -385,9 +405,9 @@ def has_ocr_noise(text: str) -> bool:
         return True
     if RE_BAD_ART_HEAD.search(text):
         return True
-    lines = [l for l in text.splitlines() if l.strip()]
+    lines = [line for line in text.splitlines() if line.strip()]
     if len(lines) >= 8:
-        noisy = sum(1 for l in lines if _is_noisy_ocr_line(l))
+        noisy = sum(1 for line in lines if _is_noisy_ocr_line(line))
         ratio = noisy / len(lines)
         if (len(lines) >= 15 and ratio >= 0.18) or ratio >= 0.25:
             return True
@@ -406,7 +426,13 @@ def looks_like_bad_ocr(text: str) -> bool:
         return True
     if count_digit_letter_swaps(text) >= 1:
         return True
-    nums = sorted({int(m.group(1)) for m in RE_BASE_ART.finditer(text) if 1 <= int(m.group(1)) <= 200})
+    nums = sorted(
+        {
+            int(m.group(1))
+            for m in RE_BASE_ART.finditer(text)
+            if 1 <= int(m.group(1)) <= 200
+        }
+    )
     if len(nums) >= 4:
         max_n = nums[-1]
         if max_n <= 120 and len(nums) < max_n:
@@ -418,16 +444,22 @@ def looks_like_bad_ocr(text: str) -> bool:
 def score_ocr_quality(text: str) -> OcrQualityMetrics:
     """Compute a deterministic 0-100 OCR quality score and signal counts for comparison."""
     stripped = text.strip()
-    lines = [l for l in stripped.splitlines() if l.strip()]
+    lines = [line for line in stripped.splitlines() if line.strip()]
     words = RE_ALPHA_WORD.findall(stripped)
     word_count = len(words)
     line_count = len(lines)
     mixed_case = sum(1 for w in words if _is_mixed_case_ocr_word(w))
     swaps = count_digit_letter_swaps(stripped)
-    noisy = sum(1 for l in lines if _is_noisy_ocr_line(l))
+    noisy = sum(1 for line in lines if _is_noisy_ocr_line(line))
     broken = count_broken_glyphs(stripped)
     bad_heads = sum(1 for _ in RE_BAD_ART_HEAD.finditer(stripped))
-    article_count = len({int(m.group(1)) for m in RE_BASE_ART.finditer(stripped) if 1 <= int(m.group(1)) <= 200})
+    article_count = len(
+        {
+            int(m.group(1))
+            for m in RE_BASE_ART.finditer(stripped)
+            if 1 <= int(m.group(1)) <= 200
+        }
+    )
 
     p_mixed = min(25, round(300 * mixed_case / max(word_count, 40)))
     p_glyph = min(25, round(500 * broken / max(word_count, 40)))
@@ -459,11 +491,19 @@ def _normalize_legal_value(value: str) -> str:
 
 def extract_legal_values(text: str) -> dict[str, Counter[str]]:
     """Extract normalized critical legal values (amounts, dates, article IDs) for change gating."""
-    amounts = Counter(_normalize_legal_value(m.group(0)) for m in RE_CURRENCY_VALUE.finditer(text))
-    dates = Counter(_normalize_legal_value(m.group(0)) for m in RE_WRITTEN_DATE_VALUE.finditer(text))
-    dates.update(_normalize_legal_value(m.group(0)) for m in RE_NUMERIC_DATE_VALUE.finditer(text))
+    amounts = Counter(
+        _normalize_legal_value(m.group(0)) for m in RE_CURRENCY_VALUE.finditer(text)
+    )
+    dates = Counter(
+        _normalize_legal_value(m.group(0)) for m in RE_WRITTEN_DATE_VALUE.finditer(text)
+    )
+    dates.update(
+        _normalize_legal_value(m.group(0)) for m in RE_NUMERIC_DATE_VALUE.finditer(text)
+    )
     articles = Counter(
-        f"art.{int(m.group(1))}" for m in RE_BASE_ART.finditer(text) if 1 <= int(m.group(1)) <= 200
+        f"art.{int(m.group(1))}"
+        for m in RE_BASE_ART.finditer(text)
+        if 1 <= int(m.group(1)) <= 200
     )
     return {"amounts": amounts, "dates": dates, "articles": articles}
 
@@ -506,7 +546,9 @@ def has_pending_ocr_retry(txt_path: Path) -> bool:
         source_pdf_sha256=str(data.get("source_pdf_sha256") or ""),
         method=str(data.get("method") or ""),
         engine=str(data.get("engine") or ""),
-        engine_version=str(data["engine_version"]) if data.get("engine_version") is not None else None,
+        engine_version=str(data["engine_version"])
+        if data.get("engine_version") is not None
+        else None,
         warnings=[str(w) for w in warnings],
     )
     return bool(ocr_engine_errors(prov))
@@ -516,7 +558,11 @@ def is_complete_ocr_result(result: ExtractionResult) -> bool:
     """Return True when OCR ran without engine errors, produced usable non-placeholder text, and covered all expected pages."""
     if ocr_engine_errors(result.provenance):
         return False
-    if not result.text or len(result.text.strip()) < 40 or is_placeholder_text(result.text):
+    if (
+        not result.text
+        or len(result.text.strip()) < 40
+        or is_placeholder_text(result.text)
+    ):
         return False
     prov = result.provenance
     if (
@@ -543,7 +589,9 @@ def mark_ocr_retry_completed(txt_path: Path, reason: str | None = None) -> Path 
     data["ocr_retry_completed"] = True
     if reason:
         data["ocr_retry_resolution"] = reason
-    write_text_atomic(meta_path, json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+    write_text_atomic(
+        meta_path, json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+    )
     return meta_path
 
 
@@ -574,19 +622,33 @@ def should_replace_cached_text(
     ):
         return False, "incomplete_page_coverage", existing_metrics, candidate_metrics
 
-    if existing_metrics.char_count >= 200 and candidate_metrics.char_count < int(existing_metrics.char_count * 0.70):
+    if existing_metrics.char_count >= 200 and candidate_metrics.char_count < int(
+        existing_metrics.char_count * 0.70
+    ):
         return False, "candidate_truncated", existing_metrics, candidate_metrics
 
     if candidate_metrics.digit_letter_swaps > existing_metrics.digit_letter_swaps:
-        return False, "regression_digit_letter_swaps", existing_metrics, candidate_metrics
+        return (
+            False,
+            "regression_digit_letter_swaps",
+            existing_metrics,
+            candidate_metrics,
+        )
 
     if candidate_metrics.broken_glyphs > existing_metrics.broken_glyphs:
         return False, "regression_broken_glyphs", existing_metrics, candidate_metrics
 
-    if existing_metrics.article_count > 0 and candidate_metrics.article_count < existing_metrics.article_count:
+    if (
+        existing_metrics.article_count > 0
+        and candidate_metrics.article_count < existing_metrics.article_count
+    ):
         return False, "regression_article_count", existing_metrics, candidate_metrics
 
-    verified_counts = Counter(_normalize_legal_value(v) for v in (verified_legal_values or ()) if v and v.strip())
+    verified_counts = Counter(
+        _normalize_legal_value(v)
+        for v in (verified_legal_values or ())
+        if v and v.strip()
+    )
     existing_values = extract_legal_values(existing_text)
     candidate_values = extract_legal_values(cleaned)
     for kind in ("amounts", "dates", "articles"):
@@ -595,9 +657,19 @@ def should_replace_cached_text(
         if not removed and not added:
             continue
         if kind == "articles" and removed:
-            return False, "unverified_legal_value_change", existing_metrics, candidate_metrics
+            return (
+                False,
+                "unverified_legal_value_change",
+                existing_metrics,
+                candidate_metrics,
+            )
         if (added - verified_counts) or sum(removed.values()) > sum(added.values()):
-            return False, "unverified_legal_value_change", existing_metrics, candidate_metrics
+            return (
+                False,
+                "unverified_legal_value_change",
+                existing_metrics,
+                candidate_metrics,
+            )
 
     if candidate_metrics.score <= existing_metrics.score:
         return False, "no_quality_improvement", existing_metrics, candidate_metrics
@@ -619,14 +691,24 @@ def _ensure_vision_ocr_bin() -> tuple[Path | None, str | None]:
         swiftc = shutil.which("swiftc")
         src = Path(__file__).resolve().parent / "vision_ocr.swift"
         if not swiftc or not src.exists():
-            _VISION_COMPILE_ERROR = "vision_unavailable: swiftc or vision_ocr.swift missing"
+            _VISION_COMPILE_ERROR = (
+                "vision_unavailable: swiftc or vision_ocr.swift missing"
+            )
             return None, _VISION_COMPILE_ERROR
         out = Path(tempfile.gettempdir()) / "mcr_vision_ocr"
         module_cache = Path(tempfile.gettempdir()) / "mcr_vision_swift_module_cache"
         if not out.exists() or out.stat().st_mtime < src.stat().st_mtime:
             module_cache.mkdir(parents=True, exist_ok=True)
             res = subprocess.run(
-                [swiftc, "-O", "-module-cache-path", str(module_cache), str(src), "-o", str(out)],
+                [
+                    swiftc,
+                    "-O",
+                    "-module-cache-path",
+                    str(module_cache),
+                    str(src),
+                    "-o",
+                    str(out),
+                ],
                 capture_output=True,
                 text=True,
                 check=False,
@@ -698,22 +780,32 @@ def _vision_ocr_pdf(pdf_path: Path, max_pages: int = 30, dpi: int = 200) -> _Ocr
     if proc.returncode != 0:
         stderr_msg = (proc.stderr or "").strip()
         if not warnings:
-            warnings.append(f"vision_failed: exit={proc.returncode}" + (f" ({stderr_msg})" if stderr_msg else ""))
+            warnings.append(
+                f"vision_failed: exit={proc.returncode}"
+                + (f" ({stderr_msg})" if stderr_msg else "")
+            )
     elif not parsed_json and proc.stderr and proc.stderr.strip():
         warnings.append(f"vision_stderr: {proc.stderr.strip()}")
 
     incomplete = (
-        pages_expected is not None and pages_expected > 0 and pages_with_text < pages_expected
+        pages_expected is not None
+        and pages_expected > 0
+        and pages_with_text < pages_expected
     )
     if incomplete:
-        warnings.append(f"vision_incomplete_pages: {pages_with_text}/{pages_expected} pages with text")
+        warnings.append(
+            f"vision_incomplete_pages: {pages_with_text}/{pages_expected} pages with text"
+        )
 
     text_ok = combined if len(combined) >= 40 else None
     if text_ok is None and not warnings:
         warnings.append("vision_empty_output")
 
-    complete = proc.returncode == 0 and text_ok is not None and not incomplete and not any(
-        w.startswith("vision_error:") for w in warnings
+    complete = (
+        proc.returncode == 0
+        and text_ok is not None
+        and not incomplete
+        and not any(w.startswith("vision_error:") for w in warnings)
     )
     return _OcrAttempt(
         text=text_ok,
@@ -740,7 +832,9 @@ def _tesseract_ocr_pdf(
 ) -> _OcrAttempt:
     pdftoppm = shutil.which("pdftoppm")
     tesseract = shutil.which("tesseract")
-    version = _tool_version("tesseract", [tesseract, "--version"]) if tesseract else None
+    version = (
+        _tool_version("tesseract", [tesseract, "--version"]) if tesseract else None
+    )
     settings: dict[str, object] = {
         "lang": lang,
         "dpi": dpi,
@@ -754,7 +848,11 @@ def _tesseract_ocr_pdf(
     warnings: list[str] = []
 
     if not pdftoppm or not tesseract:
-        missing = [name for name, path in (("pdftoppm", pdftoppm), ("tesseract", tesseract)) if not path]
+        missing = [
+            name
+            for name, path in (("pdftoppm", pdftoppm), ("tesseract", tesseract))
+            if not path
+        ]
         warnings.append(f"tesseract_unavailable: missing {', '.join(missing)}")
         return _OcrAttempt(
             text=None,
@@ -774,11 +872,25 @@ def _tesseract_ocr_pdf(
         render_cmd = [pdftoppm, "-png"]
         if grayscale:
             render_cmd.append("-gray")
-        render_cmd.extend(["-r", str(dpi), "-f", "1", "-l", str(max_pages), str(pdf_path), str(prefix)])
+        render_cmd.extend(
+            [
+                "-r",
+                str(dpi),
+                "-f",
+                "1",
+                "-l",
+                str(max_pages),
+                str(pdf_path),
+                str(prefix),
+            ]
+        )
         render = subprocess.run(render_cmd, capture_output=True, text=True, check=False)
         if render.returncode != 0:
             err_msg = (render.stderr or "").strip()
-            warnings.append(f"pdftoppm_failed: exit={render.returncode}" + (f" ({err_msg})" if err_msg else ""))
+            warnings.append(
+                f"pdftoppm_failed: exit={render.returncode}"
+                + (f" ({err_msg})" if err_msg else "")
+            )
             return _OcrAttempt(
                 text=None,
                 engine="tesseract",
@@ -840,9 +952,13 @@ def _tesseract_ocr_pdf(
                     if proc.returncode != 0:
                         fb_err = (proc.stderr or "").strip().splitlines()
                         fb_detail = fb_err[0] if fb_err else f"exit={proc.returncode}"
-                        warnings.append(f"tesseract_page_failed: page {idx} lang=eng ({fb_detail})")
+                        warnings.append(
+                            f"tesseract_page_failed: page {idx} lang=eng ({fb_detail})"
+                        )
                 else:
-                    warnings.append(f"tesseract_page_failed: page {idx} lang={lang} ({detail})")
+                    warnings.append(
+                        f"tesseract_page_failed: page {idx} lang={lang} ({detail})"
+                    )
 
             if proc.returncode == 0 and proc.stdout and proc.stdout.strip():
                 pages_with_text += 1
@@ -856,8 +972,12 @@ def _tesseract_ocr_pdf(
         combined = "\n\n".join(parts).strip()
         text_ok = combined if len(combined) >= 40 else None
         if pages_expected > 0 and pages_with_text < pages_expected:
-            warnings.append(f"tesseract_incomplete_pages: {pages_with_text}/{pages_expected} pages with text")
-        complete = text_ok is not None and (pages_expected == 0 or pages_with_text >= pages_expected)
+            warnings.append(
+                f"tesseract_incomplete_pages: {pages_with_text}/{pages_expected} pages with text"
+            )
+        complete = text_ok is not None and (
+            pages_expected == 0 or pages_with_text >= pages_expected
+        )
         return _OcrAttempt(
             text=text_ok,
             engine="tesseract",
@@ -932,7 +1052,9 @@ def _ocr_pdf(
     ).text
 
 
-def _extract_embedded_text(pdf_path: Path) -> tuple[str | None, str, str | None, int | None, int, int, list[str]]:
+def _extract_embedded_text(
+    pdf_path: Path,
+) -> tuple[str | None, str, str | None, int | None, int, int, list[str]]:
     """Extract embedded PDF text using pdftotext with pypdf fallback on absence or failure."""
     warnings: list[str] = []
     pages_total = _pdf_page_count(pdf_path)
@@ -952,8 +1074,18 @@ def _extract_embedded_text(pdf_path: Path) -> tuple[str | None, str, str | None,
             if page_chunks and not page_chunks[-1].strip() and len(page_chunks) > 1:
                 page_chunks = page_chunks[:-1]
             pages_with_text = sum(1 for chunk in page_chunks if chunk.strip())
-            pages_processed = pages_total if pages_total is not None else len(page_chunks)
-            return raw, "pdftotext", version, pages_total, pages_processed, pages_with_text, warnings
+            pages_processed = (
+                pages_total if pages_total is not None else len(page_chunks)
+            )
+            return (
+                raw,
+                "pdftotext",
+                version,
+                pages_total,
+                pages_processed,
+                pages_with_text,
+                warnings,
+            )
         stderr_first = (proc.stderr or "").strip().splitlines()
         detail = stderr_first[0] if stderr_first else f"exit={proc.returncode}"
         warnings.append(f"pdftotext_failed: {detail}; falling back to pypdf")
@@ -997,7 +1129,9 @@ def _ocr_result(
             engine=attempt.engine,
             engine_version=attempt.engine_version,
             settings=attempt.settings,
-            pages_total=attempt.pages_total if attempt.pages_total is not None else pages_total,
+            pages_total=attempt.pages_total
+            if attempt.pages_total is not None
+            else pages_total,
             pages_expected=attempt.pages_expected,
             pages_processed=attempt.pages_processed,
             pages_with_text=attempt.pages_with_text,
@@ -1078,9 +1212,13 @@ def extract_pdf_text_with_provenance(
                     grayscale=ocr_grayscale,
                     allow_eng_fallback=allow_eng_fallback,
                 )
-                combined_warnings = warnings + ["embedded_text_looks_like_bad_ocr"] + attempt.warnings
+                combined_warnings = (
+                    warnings + ["embedded_text_looks_like_bad_ocr"] + attempt.warnings
+                )
                 if attempt.text:
-                    return _ocr_result(pdf_sha256, attempt, pages_total, combined_warnings)
+                    return _ocr_result(
+                        pdf_sha256, attempt, pages_total, combined_warnings
+                    )
                 warnings = combined_warnings
             return ExtractionResult(
                 text=cleaned,
@@ -1090,7 +1228,9 @@ def extract_pdf_text_with_provenance(
                     method=method,
                     engine=method,
                     engine_version=engine_version,
-                    settings={"layout": True, "encoding": "UTF-8"} if method == "pdftotext" else {},
+                    settings={"layout": True, "encoding": "UTF-8"}
+                    if method == "pdftotext"
+                    else {},
                     pages_total=pages_total,
                     pages_expected=pages_total,
                     pages_processed=pages_processed,
@@ -1113,7 +1253,9 @@ def extract_pdf_text_with_provenance(
             grayscale=ocr_grayscale,
             allow_eng_fallback=allow_eng_fallback,
         )
-        return _ocr_result(pdf_sha256, attempt, pages_total, warnings + attempt.warnings)
+        return _ocr_result(
+            pdf_sha256, attempt, pages_total, warnings + attempt.warnings
+        )
 
     return ExtractionResult(
         text=None,

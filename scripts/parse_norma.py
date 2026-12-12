@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from bisect import bisect_right
 import hashlib
 import re
+from bisect import bisect_right
 from dataclasses import dataclass, field
 from datetime import date
 
@@ -17,7 +17,7 @@ from scripts.desig import (
 )
 from scripts.extract_text import RE_BAD_ART_HEAD, has_ocr_noise
 from scripts.number_words import parse_currency_words, parse_percent_words
-from scripts.text_utils import has_token_seq as _has_token_seq
+from scripts.text_utils import has_token_seq as _has_token_seq  # noqa: F401
 from scripts.text_utils import normalize_ascii as _strip_accents
 
 MONTHS_PT = {
@@ -51,7 +51,9 @@ RE_ENACTING_FORMULA = re.compile(
     r"\b(?:sanciono|promulg[ao])\s+as?\s+seguintes?\s+(?:projeto\s+de\s+)?(?:l[ei][it]|emendas?|resolu)\b",
     re.IGNORECASE,
 )
-RE_VIGOR_CLAUSE = re.compile(r"\besta\s+lei\s+entra(?:r[áa])?\s+em\s+vigor\b", re.IGNORECASE)
+RE_VIGOR_CLAUSE = re.compile(
+    r"\besta\s+lei\s+entra(?:r[áa])?\s+em\s+vigor\b", re.IGNORECASE
+)
 # Marker introducing quoted amended text of another law
 RE_SEGUINTE_REDACAO = re.compile(r"seguinte\s+reda[çc][ãa]o\s*:", re.IGNORECASE)
 RE_PLURAL_REDACAO = re.compile(
@@ -106,7 +108,9 @@ RE_INCISO_HEAD_MIXED_CASE = re.compile(
 )
 _INCISO_DASH_DELIMS = ("-", "–", "—")
 _INCISO_RECOVERY_DELIMS = ("-", "–", "—", ".")
-_INCISO_AMBIGUOUS_PROSE = frozenset(("Vi", "Li", "Ci", "Di", "Mi", "vi", "li", "ci", "di", "mi"))
+_INCISO_AMBIGUOUS_PROSE = frozenset(
+    ("Vi", "Li", "Ci", "Di", "Mi", "vi", "li", "ci", "di", "mi")
+)
 
 # Alínea heading at line start: lowercase letter a..z followed by ")" ("a) ", "b-A) ")
 RE_ALINEA_HEAD = re.compile(
@@ -117,7 +121,9 @@ RE_ALINEA_HEAD = re.compile(
 RE_TRUNCATION = re.compile(r"(?:\.{3,}|…|\bomissis\b|\bileg[íi]vel\b)", re.IGNORECASE)
 
 # Explicit inline repeal marker on an article or paragraph
-RE_REVOGADO_INLINE = re.compile(r"\(\s*(?:revogad[oa]|vetad[oa]|suprimid[oa])\b", re.IGNORECASE)
+RE_REVOGADO_INLINE = re.compile(
+    r"\(\s*(?:revogad[oa]|vetad[oa]|suprimid[oa])\b", re.IGNORECASE
+)
 
 # Inline inactive/historical marker on a clause (repealed, vetoed, or superseded prior text)
 RE_CLAUSE_INACTIVE = re.compile(
@@ -185,7 +191,9 @@ RE_CMD_DIV_META_ARTICLE = re.compile(
     re.IGNORECASE,
 )
 RE_CMD_DIV_DELIM_AFTER = re.compile(r"^[ \t]*(?:[.\-–—,:]|[ \t]+|$)")
-RE_CMD_DIV_COMMA_CIT = re.compile(r"^[ \t]*,[ \t]*(?:§|par\b|inciso\b|al[íi]nea\b)", re.IGNORECASE)
+RE_CMD_DIV_COMMA_CIT = re.compile(
+    r"^[ \t]*,[ \t]*(?:§|par\b|inciso\b|al[íi]nea\b)", re.IGNORECASE
+)
 
 # Fine range parsing (BRL / UFM / VR normalized to 2-decimal scaled integers)
 _VALID_SCALED_NUM = re.compile(r"^(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{1,2}))?$")
@@ -260,7 +268,10 @@ RE_OFFENSE_SELF = re.compile(
 
 # Explicit liable-party patterns (matched on accent-stripped lowercase clause text)
 _LIABLE_PARTY_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
-    ("pessoa_fisica_ou_juridica", re.compile(r"\bpessoas?\s+fisicas?\s+(?:ou|e)\s+(?:pessoas?\s+)?juridicas?\b")),
+    (
+        "pessoa_fisica_ou_juridica",
+        re.compile(r"\bpessoas?\s+fisicas?\s+(?:ou|e)\s+(?:pessoas?\s+)?juridicas?\b"),
+    ),
     ("pessoa_fisica", re.compile(r"\bpessoas?\s+fisicas?\b")),
     ("pessoa_juridica", re.compile(r"\bpessoas?\s+juridicas?\b")),
     ("responsavel_tecnico", re.compile(r"\bresponsave(?:l|is)\s+tecnic[oa]s?\b")),
@@ -285,7 +296,12 @@ _LIABLE_PARTY_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
 # Applicability context qualifiers (matched on accent-stripped lowercase clause text)
 _QUALIFIER_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("reincidencia", re.compile(r"\breincidenc(?:ia|ias)\b|\breincidentes?\b")),
-    ("primaria", re.compile(r"\b(?:infracao\s+primaria|primeira\s+infracao|infrator\s+primario)\b")),
+    (
+        "primaria",
+        re.compile(
+            r"\b(?:infracao\s+primaria|primeira\s+infracao|infrator\s+primario)\b"
+        ),
+    ),
     ("leve", re.compile(r"\b(?:infracao|natureza|grau)\s+leve\b")),
     ("media", re.compile(r"\b(?:infracao|natureza|grau)\s+medi[ao]\b")),
     ("grave", re.compile(r"\b(?:infracao|natureza|grau)\s+grave\b")),
@@ -436,9 +452,11 @@ RE_SM_CLAUSE_HEAD = re.compile(
     r")",
     re.IGNORECASE,
 )
-RE_SM_REVOGADO = re.compile(r"\(\s*(?:revogad[oa]|vetad[oa]|suprimid[oa])\b", re.IGNORECASE)
+RE_SM_REVOGADO = re.compile(
+    r"\(\s*(?:revogad[oa]|vetad[oa]|suprimid[oa])\b", re.IGNORECASE
+)
 
-from scripts.parsers.salario_minimo import (  # noqa: E402
+from scripts.parsers.salario_minimo import (  # noqa: E402, F401
     _SM_AFFIRMATIVE_TERMS,
     _SM_CARDINAL_BPS,
     _SM_CHAR_MAP,
@@ -625,7 +643,9 @@ def _in_date_windows(d: date, windows: tuple[tuple[date, date], ...]) -> bool:
     return any(lo <= d <= hi for lo, hi in windows)
 
 
-def _resolve_currency(raw_symbol: str, norma_date: date | None) -> tuple[str, bool] | None:
+def _resolve_currency(
+    raw_symbol: str, norma_date: date | None
+) -> tuple[str, bool] | None:
     """Resolve a matched currency token to (canonical_code, allow_centavos) or None."""
     if raw_symbol == "R$":
         return ("BRL", True)
@@ -636,7 +656,9 @@ def _resolve_currency(raw_symbol: str, norma_date: date | None) -> tuple[str, bo
     if raw_symbol in ("NCr$", "NCR$", "Ncr$"):
         return ("NCr$", True)
     if raw_symbol == "Cr$":
-        allow_centavos = norma_date is not None and _in_date_windows(norma_date, _CRUZEIRO_CENTAVOS_WINDOWS)
+        allow_centavos = norma_date is not None and _in_date_windows(
+            norma_date, _CRUZEIRO_CENTAVOS_WINDOWS
+        )
         return ("Cr$", allow_centavos)
     if raw_symbol == "CR$":
         if norma_date is None:
@@ -664,6 +686,7 @@ def _has_range_prefix(text: str, start: int) -> bool:
         or RE_RANGE_DASH_PREFIX.search(clause)
     )
 
+
 # Written Portuguese dates: "31 de abril de 2022"
 RE_DATA_PT = re.compile(
     r"\b(at[ée]\s+(?:o\s+dia\s+)?)?(\d{1,2})(?:\s*[º°])?\s+de\s+([A-Za-zçÇáéíóúâêôãõ]+)\s+de\s+(\d{4})\b",
@@ -682,8 +705,24 @@ RE_WORD = re.compile(r"(?<!\S)[A-Za-zÀ-ÖØ-öø-ÿ]+(?!\S)")
 # Short words (>=3 chars) worth flagging when repeated adjacently in prose.
 # 2-letter prepositions are excluded because OCR word splits overwhelm genuine typos.
 REPEAT_CANDIDATES = {
-    "que", "com", "por", "dos", "das", "nos", "nas", "aos",
-    "uma", "uns", "sem", "sob", "mas", "nem", "não", "nao", "seu", "sua",
+    "que",
+    "com",
+    "por",
+    "dos",
+    "das",
+    "nos",
+    "nas",
+    "aos",
+    "uma",
+    "uns",
+    "sem",
+    "sob",
+    "mas",
+    "nem",
+    "não",
+    "nao",
+    "seu",
+    "sua",
 }
 
 
@@ -933,7 +972,9 @@ class ParsedCreditoLegal:
     eh_loa: bool
     eh_extraordinario: bool
     teto_centavos: int | None
-    fonte: str  # "ausente" | "delegadaDecreto" | "dotacaoGenerica" | "art43Especificada"
+    fonte: (
+        str  # "ausente" | "delegadaDecreto" | "dotacaoGenerica" | "art43Especificada"
+    )
     cobertura_centavos: int | None
     motivo: str
     snippet: str
@@ -949,7 +990,9 @@ class ParsedNumeralPair:
     par_original: str
     snippet: str
     span: TextSpan | None = None
-    moeda: str | None = None  # "BRL", "Cr$", "Cz$", "NCz$", "NCr$", "CR$" for currency; None for percent
+    moeda: str | None = (
+        None  # "BRL", "Cr$", "Cz$", "NCz$", "NCr$", "CR$" for currency; None for percent
+    )
     raw_currency: str | None = None
 
 
@@ -1062,12 +1105,16 @@ class ParsedNorma:
     vigencia_data: str | None = None
     vigencia_dias: int | None = None
     vigencia_span: TextSpan | None = None
-    comandos_alteradores_divergentes: list[ParsedComandoAlteradorDivergente] = field(default_factory=list)
+    comandos_alteradores_divergentes: list[ParsedComandoAlteradorDivergente] = field(
+        default_factory=list
+    )
     creditos_orcamentarios: list[ParsedCredito] = field(default_factory=list)
     creditos_legais: list[ParsedCreditoLegal] = field(default_factory=list)
     numerais: list[ParsedNumeralPair] = field(default_factory=list)
     faixas_multa: list[ParsedFineRange] = field(default_factory=list)
-    vinculacoes_salario_minimo: list[ParsedVinculacaoSalarioMinimo] = field(default_factory=list)
+    vinculacoes_salario_minimo: list[ParsedVinculacaoSalarioMinimo] = field(
+        default_factory=list
+    )
     delegacoes_decreto: list[ParsedDelegacaoDecreto] = field(default_factory=list)
     clausula_revogacao_generica: str | None = None
     clausula_revogacao_generica_span: TextSpan | None = None
@@ -1102,7 +1149,7 @@ class ParsedNorma:
         return _make_span(self._source_text, self._line_starts, start, end)
 
 
-from scripts.parsers.multas import (  # noqa: E402
+from scripts.parsers.multas import (  # noqa: E402, F401
     _RE_WRAPPED_CHILD_REF,
     _RE_WRAPPED_PAR_REF,
     _canonical_unsuffixed_inciso_value,
@@ -1119,9 +1166,27 @@ from scripts.parsers.multas import (  # noqa: E402
     _subclause_starts,
 )
 
-
 _CLAUSE_ABBREVS = frozenset(
-    ("art", "arts", "n", "no", "nos", "inc", "par", "lc", "lo", "fl", "fls", "p", "etc", "obs", "ex", "cf", "nro", "num")
+    (
+        "art",
+        "arts",
+        "n",
+        "no",
+        "nos",
+        "inc",
+        "par",
+        "lc",
+        "lo",
+        "fl",
+        "fls",
+        "p",
+        "etc",
+        "obs",
+        "ex",
+        "cf",
+        "nro",
+        "num",
+    )
 )
 _RE_LEADING_ARTICLE_HEADING = re.compile(
     r"^[ \t]*art(?:igo)?\.?\s*\d{1,4}(?:\s*[º°o])?(?:\s*-\s*[A-Z])?\s*(?:[-–—.]\s*)?",
@@ -1180,12 +1245,19 @@ def _inside_unclosed_quote(text: str, pos: int) -> bool:
         elif ch in _AMBIGUOUS_QUOTES:
             return True
         elif ch in ("'", "’"):
-            if not (i > 0 and i + 1 < len(prefix) and prefix[i - 1].isalpha() and prefix[i + 1].isalpha()):
+            if not (
+                i > 0
+                and i + 1 < len(prefix)
+                and prefix[i - 1].isalpha()
+                and prefix[i + 1].isalpha()
+            ):
                 return True
     return guillemet > 0
 
 
-def _find_operative_clause_start(text: str, match_start: int, max_scan: int = 400) -> tuple[int, bool]:
+def _find_operative_clause_start(
+    text: str, match_start: int, max_scan: int = 400
+) -> tuple[int, bool]:
     """Scan backward from a repeal verb to an unquoted top-level ``Art.`` heading at line start.
 
     Returns ``(start_offset, boundary_proven)``. Only a top-level article heading outside any open
@@ -1239,7 +1311,9 @@ def _extend_operative_clause_end(text: str, match_end: int, max_scan: int = 400)
     return pos
 
 
-def _article_at_offset(artigos_ordem_spans: list[tuple[int, TextSpan]], offset: int) -> int:
+def _article_at_offset(
+    artigos_ordem_spans: list[tuple[int, TextSpan]], offset: int
+) -> int:
     artigo = 0
     for desig, sp in artigos_ordem_spans:
         if sp.inicio <= offset:
@@ -1249,14 +1323,14 @@ def _article_at_offset(artigos_ordem_spans: list[tuple[int, TextSpan]], offset: 
     return artigo
 
 
-from scripts.parsers.creditos import (  # noqa: E402
+from scripts.parsers.creditos import (  # noqa: E402, F401
     RE_COV_ART_REF_GROUP,
     _coverage_referenced_articles,
     _extract_clean_coverage_centavos,
     _extract_creditos_adicionais_legais,
     _find_attributed_coverage,
 )
-from scripts.parsers.remissoes import (  # noqa: E402
+from scripts.parsers.remissoes import (  # noqa: E402, F401
     _clause_bounds,
     _extract_acoes_dispositivo,
     _extract_vigencia_clause,
@@ -1286,7 +1360,9 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
     self_rev_m = self_rev_full_m or RE_SELF_REVOGADA.search(body_text[:800])
     parsed.self_revogada = bool(self_rev_m)
     if self_rev_m:
-        parsed.self_revogada_span = _make_span(text, line_starts, self_rev_m.start(), self_rev_m.end())
+        parsed.self_revogada_span = _make_span(
+            text, line_starts, self_rev_m.start(), self_rev_m.end()
+        )
     if self_rev_full_m:
         rev_ano = _norm_year(self_rev_full_m.group(3), self_rev_full_m.group(4))
         if rev_ano is not None:
@@ -1299,7 +1375,9 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
     tail_start = max(0, len(body_text) - 1500)
     tail_text = body_text[tail_start:]
     tail_norm = _strip_accents(tail_text)
-    parsed.has_closing_clause = any(k in tail_norm for k in ("vigor", "publica", "revog"))
+    parsed.has_closing_clause = any(
+        k in tail_norm for k in ("vigor", "publica", "revog")
+    )
     close_m = RE_CLOSING_CLAUSE.search(tail_text)
     if close_m:
         abs_s = tail_start + close_m.start()
@@ -1351,7 +1429,9 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
         # Skip if preceded by an opening quote on the same line (amended text block)
         line_start = articles_text.rfind("\n", 0, art_head_start) + 1
         line_end = articles_text.find("\n", art_head_start)
-        full_line = articles_text[line_start : (line_end if line_end != -1 else len(articles_text))]
+        full_line = articles_text[
+            line_start : (line_end if line_end != -1 else len(articles_text))
+        ]
         if RE_ARTIGO_REF_LINE.match(full_line):
             continue
         prefix = articles_text[line_start:art_head_start]
@@ -1360,9 +1440,13 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
         # Skip mid-sentence line wraps (previous non-empty line ends with preposition/article)
         # and unquoted amended articles immediately following "seguinte redação:"
         prev_line = articles_text[max(0, line_start - 40) : line_start].rstrip()
-        if re.search(r"\b(?:do|da|no|na|ao|pelo|pela|o|a|e|,)\s*$", prev_line, re.IGNORECASE):
+        if re.search(
+            r"\b(?:do|da|no|na|ao|pelo|pela|o|a|e|,)\s*$", prev_line, re.IGNORECASE
+        ):
             continue
-        if RE_SEGUINTE_REDACAO.search(articles_text[max(0, line_start - 60) : line_start]):
+        if RE_SEGUINTE_REDACAO.search(
+            articles_text[max(0, line_start - 60) : line_start]
+        ):
             continue
         end = matches[idx + 1].start() if idx + 1 < len(matches) else len(articles_text)
         body = articles_text[m.start() : end]
@@ -1383,7 +1467,9 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
         if ocr_o:
             num = num * 10
         desig = encode_artigo(num, suf)
-        art_span = _heading_line_span(text, line_starts, m.start(), m.end(), len(articles_text))
+        art_span = _heading_line_span(
+            text, line_starts, m.start(), m.end(), len(articles_text)
+        )
         parsed.artigos_ordem.append(desig)
         parsed.artigos_ordem_spans.append((desig, art_span))
 
@@ -1445,7 +1531,12 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
             usa_ordinal=bool(ord_sym),
             suspect_ocr=bool(ocr_o or ascii_o),
             revogado=revogado,
-            snippet=_snippet(articles_text, m.start(), min(len(articles_text), m.start() + 120), radius=20),
+            snippet=_snippet(
+                articles_text,
+                m.start(),
+                min(len(articles_text), m.start() + 120),
+                radius=20,
+            ),
             has_ocr_noise=has_ocr_noise(own_body),
             has_amendment_block=bool(red_m),
             span=art_span,
@@ -1462,11 +1553,20 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
             c_head_start = ev_start
             while c_head_start < cm.end() and own_body[c_head_start].isspace():
                 c_head_start += 1
-            ev_end = child_events[ev_idx + 1][0] if ev_idx + 1 < len(child_events) else len(own_body)
+            ev_end = (
+                child_events[ev_idx + 1][0]
+                if ev_idx + 1 < len(child_events)
+                else len(own_body)
+            )
             ev_body = own_body[c_head_start:ev_end]
             ev_trunc = bool(RE_TRUNCATION.search(ev_body))
             ev_rev = bool(RE_REVOGADO_INLINE.search(ev_body[:140]))
-            ev_snip = _snippet(own_body, c_head_start, min(len(own_body), c_head_start + 120), radius=20)
+            ev_snip = _snippet(
+                own_body,
+                c_head_start,
+                min(len(own_body), c_head_start + 120),
+                radius=20,
+            )
             ev_span = _heading_line_span(
                 text,
                 line_starts,
@@ -1494,7 +1594,13 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
                     art.paragrafos.append(pdesig)
                 if ev_rev and pdesig not in art.paragrafos_revogados:
                     art.paragrafos_revogados.append(pdesig)
-                par_spans.append((ev_start, pdesig, ev_rev or bool(RE_CLAUSE_INACTIVE.search(ev_body[:140]))))
+                par_spans.append(
+                    (
+                        ev_start,
+                        pdesig,
+                        ev_rev or bool(RE_CLAUSE_INACTIVE.search(ev_body[:140])),
+                    )
+                )
 
                 par_occ = ParsedParagrafo(
                     desig=pdesig,
@@ -1531,7 +1637,9 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
                     snippet=ev_snip,
                     revogado=ev_rev,
                     parent_artigo=desig,
-                    parent_paragrafo=current_par.desig if current_par is not None else 0,
+                    parent_paragrafo=current_par.desig
+                    if current_par is not None
+                    else 0,
                     has_truncation=ev_trunc,
                     has_ocr_noise=has_ocr_noise(ev_body),
                     span=ev_span,
@@ -1557,7 +1665,9 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
                         snippet=ev_snip,
                         revogado=ev_rev,
                         parent_artigo=desig,
-                        parent_paragrafo=current_par.desig if current_par is not None else 0,
+                        parent_paragrafo=current_par.desig
+                        if current_par is not None
+                        else 0,
                         parent_inciso=current_inc.desig,
                         span=ev_span,
                     )
@@ -1603,7 +1713,9 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
         ano = _norm_year(m.group(5), m.group(6))
         if ano is None:
             continue
-        clause_start, clause_start_proven = _find_operative_clause_start(body_text, m.start())
+        clause_start, clause_start_proven = _find_operative_clause_start(
+            body_text, m.start()
+        )
         clause_end = _extend_operative_clause_end(body_text, m.end())
         if clause_end < len(body_text) and body_text[clause_end] in _CLOSING_QUOTES:
             clause_start_proven = False
@@ -1626,7 +1738,9 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
         ano = _norm_year(m.group(3), m.group(4))
         if ano is None:
             continue
-        clause_start, clause_start_proven = _find_operative_clause_start(body_text, m.start())
+        clause_start, clause_start_proven = _find_operative_clause_start(
+            body_text, m.start()
+        )
         clause_end = _extend_operative_clause_end(body_text, m.end())
         if clause_end < len(body_text) and body_text[clause_end] in _CLOSING_QUOTES:
             clause_start_proven = False
@@ -1644,11 +1758,18 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
         )
 
     # 3. Cross-references (enacting articles only: skip title/preamble, vetoes without Art., and attached annexes)
-    rem_iter = RE_REMISSAO.finditer(articles_text, matches[0].start()) if matches else ()
+    rem_iter = (
+        RE_REMISSAO.finditer(articles_text, matches[0].start()) if matches else ()
+    )
     for m in rem_iter:
         pre = articles_text[max(0, m.start() - 35) : m.start()].lower()
         post = articles_text[m.end() : min(len(articles_text), m.end() + 25)].lower()
-        if "federal" in pre or "estadual" in pre or "federal" in post or "estadual" in post:
+        if (
+            "federal" in pre
+            or "estadual" in pre
+            or "federal" in post
+            or "estadual" in post
+        ):
             continue
         if re.search(
             r"\(\s*(?:reda[çc][ãa]o\s+dada|acrescid[oa]|inclu[íi]d[oa]|alterad[oa]|vide)\b",
@@ -1669,7 +1790,9 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
             par_desig = encode_paragrafo(int(m.group(6)), m.group(7))
 
         clause_start = max(0, m.start() - 400)
-        last_art = list(RE_ARTIGO_HEAD.finditer(articles_text[clause_start : m.start()]))
+        last_art = list(
+            RE_ARTIGO_HEAD.finditer(articles_text[clause_start : m.start()])
+        )
         if last_art:
             clause_start += last_art[-1].start()
         clause_end = min(len(articles_text), m.end() + 100)
@@ -1716,9 +1839,15 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
         if 1 <= dia <= 31 and 1800 <= ano <= 2100:
             ctx_start = max(0, m.start() - 45)
             ctx_before = body_text[ctx_start : m.start()]
-            verb_m = RE_PRAZO_VERB.search(ctx_before + (m.group(1) or "")) if m.group(1) else None
+            verb_m = (
+                RE_PRAZO_VERB.search(ctx_before + (m.group(1) or ""))
+                if m.group(1)
+                else None
+            )
             is_prazo = bool(verb_m)
-            prazo_start = (ctx_start + verb_m.start()) if verb_m is not None else m.start()
+            prazo_start = (
+                (ctx_start + verb_m.start()) if verb_m is not None else m.start()
+            )
             parsed.datas.append(
                 ParsedData(
                     dia=dia,
@@ -1755,9 +1884,24 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
         win_txt = prose_text[max(0, s1 - 120) : min(len(prose_text), e2 + 120)]
         if "|" in win_txt or any(ch in line_txt for ch in ("=", "[", "]", "...")):
             continue
-        if any(tok in line_txt for tok in ("R$", "Cr$", "Cz$", "NCz$", "SOMA", "TOTAL", "DATA:", "ESTADO DO PARANÁ", "PREFEITURA")):
+        if any(
+            tok in line_txt
+            for tok in (
+                "R$",
+                "Cr$",
+                "Cz$",
+                "NCz$",
+                "SOMA",
+                "TOTAL",
+                "DATA:",
+                "ESTADO DO PARANÁ",
+                "PREFEITURA",
+            )
+        ):
             continue
-        if any(len(tok) > 24 for tok in line_txt.split()) or re.search(r"([a-z]{2,4})\1{2,}", line_txt.lower()):
+        if any(len(tok) > 24 for tok in line_txt.split()) or re.search(
+            r"([a-z]{2,4})\1{2,}", line_txt.lower()
+        ):
             continue
         l1, l2 = w1.lower(), w2.lower()
         if len(set(l1)) <= 2:
@@ -1767,7 +1911,9 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
                 ParsedRepeticao(
                     palavra=l1,
                     snippet=_snippet(prose_text, s1, e2),
-                    span=_make_span(text, line_starts, prose_offset + s1, prose_offset + e2),
+                    span=_make_span(
+                        text, line_starts, prose_offset + s1, prose_offset + e2
+                    ),
                 )
             )
 
@@ -1775,7 +1921,12 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
     for m in RE_ALTERA_NORMA.finditer(body_text):
         pre = body_text[max(0, m.start() - 25) : m.start()].lower()
         post = body_text[m.end() : min(len(body_text), m.end() + 25)].lower()
-        if "federal" in pre or "estadual" in pre or "federal" in post or "estadual" in post:
+        if (
+            "federal" in pre
+            or "estadual" in pre
+            or "federal" in post
+            or "estadual" in post
+        ):
             continue
         ano = _norm_year(m.group(3), m.group(4))
         if ano is None:
@@ -1794,15 +1945,30 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
     for m in RE_ALTERA_ARTIGO.finditer(body_text):
         pre = body_text[max(0, m.start() - 25) : m.start()].lower()
         post = body_text[m.end() : min(len(body_text), m.end() + 25)].lower()
-        if "federal" in pre or "estadual" in pre or "federal" in post or "estadual" in post:
+        if (
+            "federal" in pre
+            or "estadual" in pre
+            or "federal" in post
+            or "estadual" in post
+        ):
             continue
         if m.group(1):
             art_num, art_suf, t_label, t_num, y1, y2 = (
-                m.group(1), m.group(2), m.group(3), m.group(4), m.group(5), m.group(6)
+                m.group(1),
+                m.group(2),
+                m.group(3),
+                m.group(4),
+                m.group(5),
+                m.group(6),
             )
         else:
             art_num, art_suf, t_label, t_num, y1, y2 = (
-                m.group(7), m.group(8), m.group(9), m.group(10), m.group(11), m.group(12)
+                m.group(7),
+                m.group(8),
+                m.group(9),
+                m.group(10),
+                m.group(11),
+                m.group(12),
             )
         ano = _norm_year(y1, y2)
         if ano is None:
@@ -1819,7 +1985,9 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
 
     # 6c. Device-level operative actions and commencement clause (for simultaneous normative collision)
     enacting_start = matches[0].start() if matches else 0
-    parsed.acoes_dispositivo = _extract_acoes_dispositivo(body_text, text, line_starts, enacting_start)
+    parsed.acoes_dispositivo = _extract_acoes_dispositivo(
+        body_text, text, line_starts, enacting_start
+    )
     (
         parsed.vigencia_modo,
         parsed.vigencia_data,
@@ -1831,7 +1999,9 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
     gm = RE_REVOGACAO_GENERICA.search(body_text[-1500:])
     if gm:
         base_off = max(0, len(body_text) - 1500)
-        parsed.clausula_revogacao_generica = _snippet(body_text, base_off + gm.start(), base_off + gm.end())
+        parsed.clausula_revogacao_generica = _snippet(
+            body_text, base_off + gm.start(), base_off + gm.end()
+        )
         parsed.clausula_revogacao_generica_span = _make_span(
             text, line_starts, base_off + gm.start(), base_off + gm.end()
         )
@@ -1843,7 +2013,9 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
         for m in (sig_match, RE_ASSINATURA_INTERNA.search(articles_text, enact_start))
         if m is not None
     ]
-    host_sig_match = min(closing_candidates, key=lambda m: m.start()) if closing_candidates else None
+    host_sig_match = (
+        min(closing_candidates, key=lambda m: m.start()) if closing_candidates else None
+    )
     vig_scope = body_text[: host_sig_match.start()] if host_sig_match else articles_text
     vig_base = max(0, len(vig_scope) - 2500)
     vig_matches = list(RE_VIGENCIA_FIXA.finditer(vig_scope[vig_base:]))
@@ -1881,13 +2053,17 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
             if host_sig_match is not None:
                 sig_window_start = host_sig_match.start()
                 sig_window = (
-                    body_text[sig_window_start : min(len(body_text), sig_window_start + 400)]
+                    body_text[
+                        sig_window_start : min(len(body_text), sig_window_start + 400)
+                    ]
                     if sig_window_start - c_end <= 800
                     else ""
                 )
             else:
                 sig_window_start = c_end
-                sig_window = body_text[sig_window_start : min(len(body_text), sig_window_start + 800)]
+                sig_window = body_text[
+                    sig_window_start : min(len(body_text), sig_window_start + 800)
+                ]
             sm = RE_ASSINATURA_INTERNA.search(sig_window) if sig_window else None
             if sm:
                 s_dia = int(sm.group(2))
@@ -1938,7 +2114,9 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
             continue
         if RE_CMD_DIV_MULTI_AFTER.match(cmd_body[ref.end() :]):
             continue
-        if not ref.group(2) and RE_CMD_DIV_BAD_ATTACHED_DASH.match(cmd_body[ref.end() :]):
+        if not ref.group(2) and RE_CMD_DIV_BAD_ATTACHED_DASH.match(
+            cmd_body[ref.end() :]
+        ):
             continue
         declared_num = int(ref.group(1))
         if declared_num == 0:
@@ -1976,7 +2154,9 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
                             rf"(?m)^[ \t]*Art(?:igo)?(?:\.|[ \t]+)[ \t]*{amend_num + 1}\b",
                             rest_slice,
                         )
-                        check_slice = rest_slice[: next_own.start()] if next_own else rest_slice
+                        check_slice = (
+                            rest_slice[: next_own.start()] if next_own else rest_slice
+                        )
                         if not re.search(r'["”»]', check_slice):
                             break
                     transcribed = encode_artigo(t_num, t_suf)
@@ -1985,7 +2165,11 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
                     break
             stripped_line = raw_line.strip()
             if stripped_line:
-                after_leading_quote = stripped_line[1:] if stripped_line.startswith('"') else stripped_line
+                after_leading_quote = (
+                    stripped_line[1:]
+                    if stripped_line.startswith('"')
+                    else stripped_line
+                )
                 if (
                     RE_CMD_DIV_UNQUOTED_HEAD.match(raw_line)
                     or "”" in stripped_line
@@ -2019,7 +2203,9 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
             continue
         # Restrict block to next article heading (or 6000 chars)
         next_art = RE_ARTIGO_HEAD.search(body_text, cm.end())
-        block_end = min(next_art.start() if next_art else len(body_text), cm.end() + 6000)
+        block_end = min(
+            next_art.start() if next_art else len(body_text), cm.end() + 6000
+        )
         block = body_text[cm.end() : block_end]
         # Require a matching TOTAL line so we know the full table was extracted cleanly
         tm = RE_TOTAL_LINE.search(block)
@@ -2038,7 +2224,11 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
                 clean_block = False
                 break
             parcelas.append(_ptbr_to_scaled_int(vals[0]))
-            parcela_spans.append(_make_span(text, line_starts, cm.end() + lm.start(), cm.end() + lm.end()))
+            parcela_spans.append(
+                _make_span(
+                    text, line_starts, cm.end() + lm.start(), cm.end() + lm.end()
+                )
+            )
         if clean_block and len(parcelas) >= 2:
             total_line_end = block.find("\n", tm.end())
             if total_line_end == -1:
@@ -2052,21 +2242,32 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
                     snippet=_snippet(body_text, cm.start(), cm.end()),
                     head_span=_make_span(text, line_starts, cm.start(), cm.end()),
                     parcela_spans=parcela_spans,
-                    total_span=_make_span(text, line_starts, cm.end() + tm.start(), cm.end() + total_line_end),
-                    block_span=_make_span(text, line_starts, cm.start(), cm.end() + total_line_end),
+                    total_span=_make_span(
+                        text,
+                        line_starts,
+                        cm.end() + tm.start(),
+                        cm.end() + total_line_end,
+                    ),
+                    block_span=_make_span(
+                        text, line_starts, cm.start(), cm.end() + total_line_end
+                    ),
                 )
             )
 
     # 8b. Budget credit legality (CF/88 art. 167, V and VII; Lei 4.320/1964 art. 43)
     parsed.creditos_legais.extend(
-        _extract_creditos_adicionais_legais(text, body_text, line_starts, parsed.artigos_ordem_spans)
+        _extract_creditos_adicionais_legais(
+            text, body_text, line_starts, parsed.artigos_ordem_spans
+        )
     )
 
     # 9. Written-out numerals beside numeric currency or percentage values (preamble + enacting articles)
     found_numerais: list[tuple[int, ParsedNumeralPair]] = []
     for m in RE_CURRENCY_PARENS.finditer(articles_text):
         prefix = articles_text[max(0, m.start() - 32) : m.start()]
-        if RE_SIGNED_PREFIX.search(prefix) or _has_range_prefix(articles_text, m.start()):
+        if RE_SIGNED_PREFIX.search(prefix) or _has_range_prefix(
+            articles_text, m.start()
+        ):
             continue
         raw_currency = m.group("currency")
         dot_amount = m.group("dot_amount")
@@ -2107,7 +2308,9 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
 
     for m in RE_PCT_PARENS.finditer(articles_text):
         prefix = articles_text[max(0, m.start() - 32) : m.start()]
-        if RE_SIGNED_PREFIX.search(prefix) or _has_range_prefix(articles_text, m.start()):
+        if RE_SIGNED_PREFIX.search(prefix) or _has_range_prefix(
+            articles_text, m.start()
+        ):
             continue
         inner = m.group(2)
         if RE_BLANK_LINE.search(inner):
@@ -2134,7 +2337,9 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
 
     # 10. Minimum-wage indexation clauses (CF/88 art. 7º, IV; SV 4/STF)
     if RE_SALARIO_MINIMO.search(articles_text):
-        art_starts = [(sp.inicio, art_num) for art_num, sp in parsed.artigos_ordem_spans]
+        art_starts = [
+            (sp.inicio, art_num) for art_num, sp in parsed.artigos_ordem_spans
+        ]
         seen_sm_ranges: list[tuple[int, int]] = []
         for sm in RE_SALARIO_MINIMO.finditer(articles_text):
             win_start = max(0, sm.start() - 480)
@@ -2163,16 +2368,24 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
             for sep_rx in (r";", r"\n\s*\n", r"\.(?=\s|$)"):
                 em = re.search(sep_rx, suffix)
                 if em is not None:
-                    clause_end = min(clause_end, sm.end() + em.start() + (1 if sep_rx.startswith(r"\.") else 0))
+                    clause_end = min(
+                        clause_end,
+                        sm.end() + em.start() + (1 if sep_rx.startswith(r"\.") else 0),
+                    )
 
             # Trim leading/trailing whitespace so span satisfies strict kernel boundary check
             while clause_start < clause_end and articles_text[clause_start].isspace():
                 clause_start += 1
             while clause_end > clause_start and articles_text[clause_end - 1].isspace():
                 clause_end -= 1
-            if clause_end <= clause_start or (clause_end - clause_start) > _SM_MAX_CODEPOINTS:
+            if (
+                clause_end <= clause_start
+                or (clause_end - clause_start) > _SM_MAX_CODEPOINTS
+            ):
                 continue
-            if any(not (clause_end <= a or clause_start >= b) for a, b in seen_sm_ranges):
+            if any(
+                not (clause_end <= a or clause_start >= b) for a, b in seen_sm_ranges
+            ):
                 continue
 
             clause_text = articles_text[clause_start:clause_end]
@@ -2188,15 +2401,25 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
             # (still verified against the full clause window above) so Lean kernel reduction stays fast.
             ev_start, ev_end = clause_start, clause_end
             best_kw_start = None
-            for wm in re.finditer(r"[A-Za-zÀ-ÖØ-öø-ÿ]+", articles_text[clause_start : sm.start()]):
-                if "".join(_sm_char_ascii_lower(c) for c in wm.group(0)) in _SM_INDEXED_TERMS:
+            for wm in re.finditer(
+                r"[A-Za-zÀ-ÖØ-öø-ÿ]+", articles_text[clause_start : sm.start()]
+            ):
+                if (
+                    "".join(_sm_char_ascii_lower(c) for c in wm.group(0))
+                    in _SM_INDEXED_TERMS
+                ):
                     best_kw_start = clause_start + wm.start()
             if best_kw_start is not None:
                 cand_start, cand_end = best_kw_start, sm.end()
             else:
                 cand_start, cand_end = clause_start, clause_end
-                for wm in re.finditer(r"[A-Za-zÀ-ÖØ-öø-ÿ]+", articles_text[sm.end() : clause_end]):
-                    if "".join(_sm_char_ascii_lower(c) for c in wm.group(0)) in _SM_INDEXED_TERMS:
+                for wm in re.finditer(
+                    r"[A-Za-zÀ-ÖØ-öø-ÿ]+", articles_text[sm.end() : clause_end]
+                ):
+                    if (
+                        "".join(_sm_char_ascii_lower(c) for c in wm.group(0))
+                        in _SM_INDEXED_TERMS
+                    ):
                         cand_end = sm.end() + wm.end()
                         break
             while cand_start < cand_end and articles_text[cand_start].isspace():
@@ -2246,7 +2469,9 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
 
 _RE_SEPARATE_ANNEX_DOWNLOAD = re.compile(r"Download:\s*Anexo\b", re.IGNORECASE)
 _RE_PAGE_TRUNC_MARKER = re.compile(r"\(\s*Segue\s*/\s*F[il]s?\.?", re.IGNORECASE)
-_RE_VIGOR_ANY = re.compile(r"\b(?:entra(?:r[áa])?\s+em\s+vigor|vigora\s+a\s+partir)\b", re.IGNORECASE)
+_RE_VIGOR_ANY = re.compile(
+    r"\b(?:entra(?:r[áa])?\s+em\s+vigor|vigora\s+a\s+partir)\b", re.IGNORECASE
+)
 _RE_SIG_AUTHORITY = re.compile(
     r"\b(?:Prefeit[oa]|Presidente|Gabinete\s+do\s+Prefeito|Pa[çc]o\s+Municipal|Sala\s+das\s+Sess[õo]es)\b",
     re.IGNORECASE,
@@ -2275,13 +2500,13 @@ _RE_OTHER_LAW_IN_CLAUSE = re.compile(
     r"(?:n[º°o\.]*\s*)?\d",
     re.IGNORECASE,
 )
-from scripts.parsers.anexos import (  # noqa: E402
+from scripts.parsers.anexos import (  # noqa: E402, F401
     _RE_LEIS_ORG_FOOTER,
     _canonical_anexo_id,
     _extract_anexos_info,
     _is_inside_quoted_amendment,
 )
-from scripts.parsers.delegacao import (  # noqa: E402
+from scripts.parsers.delegacao import (  # noqa: E402, F401
     _MAX_CODEPOINTS_DELEGACAO,
     _clause_subdivision,
     _delegation_clause_bounds,

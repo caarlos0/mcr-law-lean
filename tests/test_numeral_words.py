@@ -150,7 +150,11 @@ class TestNumberWords(unittest.TestCase):
             ("CR$", "um cruzeiro real", 100),
             ("CR$", "hum cruzeiro real", 100),
             ("CR$", "novecentos mil cruzeiros reais", 90_000_000),
-            ("CR$", "dois milhões de cruzeiros reais e vinte e cinco centavos", 200_000_025),
+            (
+                "CR$",
+                "dois milhões de cruzeiros reais e vinte e cinco centavos",
+                200_000_025,
+            ),
             ("CR$", "cinquenta centavos de cruzeiro real", 50),
         ]
         for currency, text, expected in valid:
@@ -158,10 +162,19 @@ class TestNumberWords(unittest.TestCase):
                 self.assertEqual(parse_currency_words(text, currency), expected)
 
         # Centavos-abolished regime: integer accepted, centavos rejected
-        self.assertEqual(parse_currency_words("mil cruzeiros", "Cr$", allow_centavos=False), 100_000)
-        for text in ("cinquenta centavos", "cinquenta centavos de cruzeiro", "mil cruzeiros e cinquenta centavos", "mil cruzeiros e zero centavos"):
+        self.assertEqual(
+            parse_currency_words("mil cruzeiros", "Cr$", allow_centavos=False), 100_000
+        )
+        for text in (
+            "cinquenta centavos",
+            "cinquenta centavos de cruzeiro",
+            "mil cruzeiros e cinquenta centavos",
+            "mil cruzeiros e zero centavos",
+        ):
             with self.subTest(no_centavos=text):
-                self.assertIsNone(parse_currency_words(text, "Cr$", allow_centavos=False))
+                self.assertIsNone(
+                    parse_currency_words(text, "Cr$", allow_centavos=False)
+                )
 
         invalid = [
             # Cross-currency with identical magnitude
@@ -300,22 +313,79 @@ e 10% (dez por cento), além de R$ 100,00 e R$ 200,00 (duzentos reais).
             self.assertEqual(pair.numerico, pair.por_extenso, pair.par_original)
 
         achados, _ = analyze_corpus([meta], {meta.urn: parsed})
-        self.assertEqual([a for a in achados if a.categoria == "numeral_extenso_divergente"], [])
+        self.assertEqual(
+            [a for a in achados if a.categoria == "numeral_extenso_divergente"], []
+        )
 
     def test_historic_currencies_matching_mismatches_and_date_gates(self) -> None:
         equal_cases = [
-            ("1991-06-10", "Art. 1º Crédito de Cr$ 1.500.000,00 (hum milhão e quinhentos mil cruzeiros).", "Cr$", 150_000_000),
-            ("1987-05-12", "Art. 1º Crédito de Cz$ 250.000,00 (duzentos e cinquenta mil cruzados) e CZ$ 100,50 (cem cruzados e cinquenta centavos).", "Cz$", 25_000_000),
-            ("1989-08-20", "Art. 1º Repasse de NCz$ 50.000,00 (cinquenta mil cruzados novos) e NCZ$ 1,00 (um cruzado novo).", "NCz$", 5_000_000),
-            ("1968-04-15", "Art. 1º Verba de NCr$ 10.000,00 (dez mil cruzeiros novos), NCR$ 2.000,00 (dois mil cruzeiros novos) e Ncr$ 1,00 (um cruzeiro novo).", "NCr$", 1_000_000),
-            ("1993-10-01", "Art. 1º Crédito de CR$ 900.000,00 (novecentos mil cruzeiros reais).", "CR$", 90_000_000),
-            ("1966-06-15", "Art. 1º Crédito de CR$ 500.000 (quinhentos mil cruzeiros) e CR$ 100.000,00 (cem mil cruzeiros).", "Cr$", 50_000_000),
+            (
+                "1991-06-10",
+                "Art. 1º Crédito de Cr$ 1.500.000,00 (hum milhão e quinhentos mil cruzeiros).",
+                "Cr$",
+                150_000_000,
+            ),
+            (
+                "1987-05-12",
+                "Art. 1º Crédito de Cz$ 250.000,00 (duzentos e cinquenta mil cruzados) e CZ$ 100,50 (cem cruzados e cinquenta centavos).",
+                "Cz$",
+                25_000_000,
+            ),
+            (
+                "1989-08-20",
+                "Art. 1º Repasse de NCz$ 50.000,00 (cinquenta mil cruzados novos) e NCZ$ 1,00 (um cruzado novo).",
+                "NCz$",
+                5_000_000,
+            ),
+            (
+                "1968-04-15",
+                "Art. 1º Verba de NCr$ 10.000,00 (dez mil cruzeiros novos), NCR$ 2.000,00 (dois mil cruzeiros novos) e Ncr$ 1,00 (um cruzeiro novo).",
+                "NCr$",
+                1_000_000,
+            ),
+            (
+                "1993-10-01",
+                "Art. 1º Crédito de CR$ 900.000,00 (novecentos mil cruzeiros reais).",
+                "CR$",
+                90_000_000,
+            ),
+            (
+                "1966-06-15",
+                "Art. 1º Crédito de CR$ 500.000 (quinhentos mil cruzeiros) e CR$ 100.000,00 (cem mil cruzeiros).",
+                "Cr$",
+                50_000_000,
+            ),
             # Exact transition boundary checks
-            ("1993-07-31", "Art. 1º CR$ 1.000,50 (mil cruzeiros e cinquenta centavos).", "Cr$", 100_050),
-            ("1993-08-01", "Art. 1º CR$ 1.000,50 (mil cruzeiros reais e cinquenta centavos).", "CR$", 100_050),
-            ("1994-06-30", "Art. 1º CR$ 1.000,50 (mil cruzeiros reais e cinquenta centavos).", "CR$", 100_050),
-            ("1964-12-01", "Art. 1º Cr$ 100,50 (cem cruzeiros e cinquenta centavos).", "Cr$", 10_050),
-            ("1984-08-15", "Art. 1º Cr$ 100,50 (cem cruzeiros e cinquenta centavos).", "Cr$", 10_050),
+            (
+                "1993-07-31",
+                "Art. 1º CR$ 1.000,50 (mil cruzeiros e cinquenta centavos).",
+                "Cr$",
+                100_050,
+            ),
+            (
+                "1993-08-01",
+                "Art. 1º CR$ 1.000,50 (mil cruzeiros reais e cinquenta centavos).",
+                "CR$",
+                100_050,
+            ),
+            (
+                "1994-06-30",
+                "Art. 1º CR$ 1.000,50 (mil cruzeiros reais e cinquenta centavos).",
+                "CR$",
+                100_050,
+            ),
+            (
+                "1964-12-01",
+                "Art. 1º Cr$ 100,50 (cem cruzeiros e cinquenta centavos).",
+                "Cr$",
+                10_050,
+            ),
+            (
+                "1984-08-15",
+                "Art. 1º Cr$ 100,50 (cem cruzeiros e cinquenta centavos).",
+                "Cr$",
+                10_050,
+            ),
             (None, "Art. 1º Cr$ 100,00 (cem cruzeiros).", "Cr$", 10_000),
         ]
         for norma_data, text, expected_moeda, first_val in equal_cases:
@@ -353,7 +423,9 @@ e 10% (dez por cento), além de R$ 100,00 e R$ 200,00 (duzentos reais).
         ]
         for norma_data, text in rejected_cases:
             with self.subTest(rejected_date=norma_data, text=text):
-                self.assertEqual(parse_norma_text(text, norma_data=norma_data).numerais, [])
+                self.assertEqual(
+                    parse_norma_text(text, norma_data=norma_data).numerais, []
+                )
 
         # Controlled synthetic historic mismatches -> payload metadata, non-BRL detail, Nat theorem
         meta_cr = self._meta("104", data="1993-10-01")
@@ -362,7 +434,9 @@ e 10% (dez por cento), além de R$ 100,00 e R$ 200,00 (duzentos reais).
             norma_data=meta_cr.data,
         )
         achados, summary = analyze_corpus([meta_cr], {meta_cr.urn: parsed_cr})
-        num_achados = [a for a in achados if a.categoria == "numeral_extenso_divergente"]
+        num_achados = [
+            a for a in achados if a.categoria == "numeral_extenso_divergente"
+        ]
         self.assertEqual(len(num_achados), 1)
         finding = num_achados[0]
         self.assertEqual(finding.grau, "provavel")
@@ -384,7 +458,9 @@ e 10% (dez por cento), além de R$ 100,00 e R$ 200,00 (duzentos reais).
             out_dir = root / "resultados"
             write_results(achados, summary, out_dir)
             generate_lean(out_dir / "achados.json", root, module_name="Mcr")
-            lean_code = (root / "BrLaw" / "Achados" / "Mcr.lean").read_text(encoding="utf-8")
+            lean_code = (root / "BrLaw" / "Achados" / "Mcr.lean").read_text(
+                encoding="utf-8"
+            )
             self.assertIn(
                 f"theorem {finding.teorema} : BrLaw.Evidencia.NumeralExtensoDivergenteExtraidoConfere "
                 f"{finding.teorema}_evidencia (some {finding.teorema}_evidencia_data) "
@@ -404,7 +480,9 @@ Art. 3º Alíquotas de 0,5% (meio por cento) e 1,5% (um e meio por cento).
         for pair in parsed.numerais:
             self.assertEqual(pair.numerico, pair.por_extenso, pair.par_original)
         achados, _ = analyze_corpus([meta], {meta.urn: parsed})
-        self.assertEqual([a for a in achados if a.categoria == "numeral_extenso_divergente"], [])
+        self.assertEqual(
+            [a for a in achados if a.categoria == "numeral_extenso_divergente"], []
+        )
 
         mismatch_text = """
 Art. 1º Valor de R$ 30.00 (vinte reais) e alíquota de 2,5% (um e meio por cento).
@@ -413,18 +491,24 @@ Art. 1º Valor de R$ 30.00 (vinte reais) e alíquota de 2,5% (um e meio por cent
         achados_mis, _ = analyze_corpus([meta], {meta.urn: parsed_mis})
         nums = [a for a in achados_mis if a.categoria == "numeral_extenso_divergente"]
         self.assertEqual(len(nums), 2)
-        self.assertEqual(nums[0].payload, {
-            "unidade": "centavos",
-            "numerico": 3_000,
-            "por_extenso": 2_000,
-            "par_original": "R$ 30.00 (vinte reais)",
-        })
-        self.assertEqual(nums[1].payload, {
-            "unidade": "centesimos_percentuais",
-            "numerico": 250,
-            "por_extenso": 150,
-            "par_original": "2,5% (um e meio por cento)",
-        })
+        self.assertEqual(
+            nums[0].payload,
+            {
+                "unidade": "centavos",
+                "numerico": 3_000,
+                "por_extenso": 2_000,
+                "par_original": "R$ 30.00 (vinte reais)",
+            },
+        )
+        self.assertEqual(
+            nums[1].payload,
+            {
+                "unidade": "centesimos_percentuais",
+                "numerico": 250,
+                "por_extenso": 150,
+                "par_original": "2,5% (um e meio por cento)",
+            },
+        )
 
     def test_negative_controls_are_skipped(self) -> None:
         meta = self._meta("102")
@@ -447,9 +531,13 @@ ANEXO I
         parsed = parse_norma_text(text, norma_data=meta.data)
         self.assertEqual(parsed.numerais, [])
         achados, _ = analyze_corpus([meta], {meta.urn: parsed})
-        self.assertEqual([a for a in achados if a.categoria == "numeral_extenso_divergente"], [])
+        self.assertEqual(
+            [a for a in achados if a.categoria == "numeral_extenso_divergente"], []
+        )
 
-    def test_signed_after_clause_punctuation_and_alphanumeric_identifier_prefix(self) -> None:
+    def test_signed_after_clause_punctuation_and_alphanumeric_identifier_prefix(
+        self,
+    ) -> None:
         meta = self._meta("102")
         for skipped_text in (
             "Art. 1º Valor:− R$ 30.00 (vinte reais).",
@@ -472,7 +560,9 @@ ANEXO I
                 self.assertEqual(parsed.numerais[0].numerico, 3000)
                 self.assertEqual(parsed.numerais[0].por_extenso, 2000)
                 achados, _ = analyze_corpus([meta], {meta.urn: parsed})
-                num_achados = [a for a in achados if a.categoria == "numeral_extenso_divergente"]
+                num_achados = [
+                    a for a in achados if a.categoria == "numeral_extenso_divergente"
+                ]
                 self.assertEqual(len(num_achados), 1)
 
     def test_mismatches_generate_achados_lean_and_dashboard(self) -> None:
@@ -483,7 +573,9 @@ Art. 1º A alíquota será de 0,89% (vinte centésimos por cento) e a multa de 0
 """
         parsed = parse_norma_text(text)
         achados, summary = analyze_corpus([meta], {meta.urn: parsed})
-        num_achados = [a for a in achados if a.categoria == "numeral_extenso_divergente"]
+        num_achados = [
+            a for a in achados if a.categoria == "numeral_extenso_divergente"
+        ]
         self.assertEqual(len(num_achados), 3)
 
         first, second, third = num_achados
@@ -530,7 +622,9 @@ Art. 1º A alíquota será de 0,89% (vinte centésimos por cento) e a multa de 0
 
             n = generate_lean(out_dir / "achados.json", root, module_name="Mcr")
             self.assertEqual(n, len(achados))
-            lean_code = (root / "BrLaw" / "Achados" / "Mcr.lean").read_text(encoding="utf-8")
+            lean_code = (root / "BrLaw" / "Achados" / "Mcr.lean").read_text(
+                encoding="utf-8"
+            )
             self.assertIn(
                 f"theorem {first.teorema} : BrLaw.Evidencia.NumeralExtensoDivergenteExtraidoConfere "
                 f"{first.teorema}_evidencia none (.centavos .brl) 100001 100000 := by decide +kernel",
