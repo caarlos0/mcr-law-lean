@@ -3356,28 +3356,39 @@ private def contemSeqTokens (alvo texto : List String) : Bool :=
     | x :: xs => prefixo alvo (x :: xs) || go xs
   !alvo.isEmpty && go texto
 
+/-- Sufixos contíguos que vinculam diretamente o anexo/tabela referenciado à própria norma. -/
+private def sufixosAutoRefAnexo : List (List String) :=
+  [ ["desta", "lei"]
+  , ["da", "presente", "lei"]
+  , ["deste", "decreto"]
+  , ["do", "presente", "decreto"]
+  , ["desta", "resolucao"]
+  , ["da", "presente", "resolucao"]
+  , ["deste", "ato"]
+  , ["parte", "integrante", "desta", "lei"]
+  , ["parte", "integrante", "da", "presente", "lei"]
+  , ["e", "parte", "integrante", "desta", "lei"]
+  , ["e", "e", "parte", "integrante", "desta", "lei"]
+  , ["que", "faz", "parte", "integrante", "desta", "lei"]
+  , ["que", "faz", "parte", "integrante", "da", "presente", "lei"]
+  , ["integrante", "desta", "lei"]
+  , ["integrante", "da", "presente", "lei"]
+  , ["que", "integra", "esta", "lei"]
+  , ["que", "integra", "a", "presente", "lei"]
+  ]
+
 /-- Verifica se `s` referencia expressamente `anexoId` (ex.: `"ANEXO I"`, `"TABELA I"`)
-    como parte integrante da própria norma. -/
+    com vínculo direto e contíguo de auto-referência à própria norma. -/
 def ehReferenciaAnexoProprio (s : String) (anexoId : String) : Bool :=
-  let idToks := tokensAlfanumAscii anexoId
-  let idValido :=
-    match idToks with
-    | [kw, ident] => (kw == "anexo" || kw == "tabela") && !ident.isEmpty
-    | _ => false
-  if !idValido then false
-  else
-    let toks := tokensAlfanumAscii s
-    let temAutoRef :=
-      contemSeqTokens ["desta", "lei"] toks ||
-      contemSeqTokens ["da", "presente", "lei"] toks ||
-      contemSeqTokens ["esta", "lei"] toks ||
-      contemSeqTokens ["a", "presente", "lei"] toks ||
-      contemSeqTokens ["deste", "decreto"] toks ||
-      contemSeqTokens ["do", "presente", "decreto"] toks ||
-      contemSeqTokens ["desta", "resolucao"] toks ||
-      contemSeqTokens ["da", "presente", "resolucao"] toks ||
-      contemSeqTokens ["deste", "ato"] toks
-    contemSeqTokens idToks toks && temAutoRef
+  match tokensAlfanumAscii anexoId with
+  | [kw, ident] =>
+    if !(kw == "anexo" || kw == "tabela") || ident.isEmpty then false
+    else
+      let toks := tokensAlfanumAscii s
+      let idVariantes := [[kw, ident], [kw, "n", ident]]
+      idVariantes.any fun idSeq =>
+        sufixosAutoRefAnexo.any fun suf => contemSeqTokens (idSeq ++ suf) toks
+  | _ => false
 
 /-- Verifica se o trecho de fecho comprova texto completo da norma: cláusula de vigência,
     assinatura/autoridade de fechamento e ausência de marcadores de truncamento `(Segue / Fls.)`

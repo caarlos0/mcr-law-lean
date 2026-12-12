@@ -18106,6 +18106,13 @@ class TestAnexoNormativoAusente(unittest.TestCase):
                 "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n",
             ),
             (
+                "external_annex_with_desta_lei_in_clause",
+                base_meta,
+                "Art. 1º O Anexo I previsto no Decreto nº 123/2020 aplica-se à execução desta Lei.\n"
+                "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n"
+                "Gabinete do Prefeito, em 10 de maio de 2020.\nFULANO\nPrefeito\n",
+            ),
+            (
                 "sapl_separate_annex_metadata",
                 base_meta,
                 "Art. 1º Conforme o Anexo I desta Lei.\n"
@@ -18174,6 +18181,61 @@ class TestAnexoNormativoAusente(unittest.TestCase):
             with self.subTest(id=row["id"]):
                 with self.assertRaises(ValueError):
                     _validate_item_evidence(row)
+
+    def test_partial_annex_publication_reports_only_missing_sibling(self) -> None:
+        meta = _make_meta(5002, "LO", "5002", "2020-06-15", data_publicacao="2020-06-16")
+        text = (
+            "Art. 1º Os cargos constam no Anexo I desta Lei.\n"
+            "Art. 2º Os vencimentos constam no Anexo II desta Lei.\n"
+            "Art. 3º Esta Lei entra em vigor na data de sua publicação.\n"
+            "Gabinete do Prefeito do Município de Marechal Cândido Rondon, em 15 de junho de 2020.\n"
+            "FULANO DE TAL\nPrefeito\n\n"
+            "ANEXO I\nQUADRO DE CARGOS\n" + ("Cargo efetivo - 40h\n" * 40)
+        )
+        achados, _ = _run_fixture([(meta, text)])
+        matched = [a for a in achados if a.categoria == "anexo_normativo_ausente"]
+        self.assertEqual([a.payload["anexo"] for a in matched], ["ANEXO II"])
+        self.assertEqual(matched[0].extracao, "verificada_no_kernel")
+        self.assertEqual(matched[0].payload["anexos_presentes"], ["ANEXO I"])
+        self.assertEqual(matched[0].artigo, 2)
+
+    def test_gen_lean_validation_rejects_unbound_self_ref_clause(self) -> None:
+        from scripts.gen_lean import _validate_item_evidence
+
+        trecho = "O Anexo I previsto no Decreto nº 123/2020 aplica-se à execução desta Lei."
+        fecho = "Art. 2º Esta Lei entra em vigor na data de sua publicação. Prefeito"
+        row = {
+            "id": "MCR-90004",
+            "categoria": "anexo_normativo_ausente",
+            "extracao": "verificada_no_kernel",
+            "payload": {"anexo": "ANEXO I", "anexos_presentes": []},
+            "evidencias": [
+                {
+                    "papel": "anexo_ref",
+                    "tipo_fonte": "texto_extraido",
+                    "source_id": 5001,
+                    "trecho_exato": trecho,
+                    "inicio": 0,
+                    "fim": len(trecho),
+                    "linha_inicio": 1,
+                    "linha_fim": 1,
+                    "sha256": "0" * 64,
+                },
+                {
+                    "papel": "fecho_completo",
+                    "tipo_fonte": "texto_extraido",
+                    "source_id": 5001,
+                    "trecho_exato": fecho,
+                    "inicio": 100,
+                    "fim": 100 + len(fecho),
+                    "linha_inicio": 2,
+                    "linha_fim": 3,
+                    "sha256": "0" * 64,
+                },
+            ],
+        }
+        with self.assertRaises(ValueError):
+            _validate_item_evidence(row)
 
 
 if __name__ == "__main__":

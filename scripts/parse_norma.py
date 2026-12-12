@@ -3182,13 +3182,17 @@ _RE_ANEXO_HEADING = re.compile(
 )
 _RE_SELF_ANEXO_REF = re.compile(
     r"\b(Anexo|Tabela)\s+(?:n[º°o\.]*\s*)?([IVXLCDM]{1,6}|[ÚU]nico|\d{1,2})\b"
-    r"([^.;:]{0,120}?\b(?:desta\s+Lei(?:\s+Complementar)?|da\s+presente\s+Lei(?:\s+Complementar)?|"
+    r"(?:[\s,–—-]{0,4}"
+    r"(?:(?:(?:e\s+[ée]\s+|e\s+|que\s+faz\s+)?parte\s+integrante\s+|integrante\s+)?"
+    r"(?:desta\s+Lei(?:\s+Complementar)?|da\s+presente\s+Lei(?:\s+Complementar)?|"
     r"deste\s+Decreto|do\s+presente\s+Decreto|desta\s+Resolu[çc][ãa]o|da\s+presente\s+Resolu[çc][ãa]o|"
-    r"(?:que\s+integra|parte\s+integrante\s+d)(?:esta|a\s+presente)\s+Lei|deste\s+ato)\b)",
+    r"deste\s+ato)|"
+    r"que\s+integra\s+(?:esta\s+Lei(?:\s+Complementar)?|a\s+presente\s+Lei(?:\s+Complementar)?)))\b",
     re.IGNORECASE,
 )
 _RE_OTHER_LAW_IN_CLAUSE = re.compile(
-    r"\b(?:da|na|pela|do)\s+(?:Lei(?:\s+(?:Federal|Estadual|Municipal|Complementar))?|Decreto|Portaria)\s+"
+    r"\b(?:da|na|pela|do|no|pelo|das|nas|dos|nos)\s+"
+    r"(?:Lei(?:\s+(?:Federal|Estadual|Municipal|Complementar))?|Decreto|Portaria)\s+"
     r"(?:n[º°o\.]*\s*)?\d",
     re.IGNORECASE,
 )
@@ -3265,6 +3269,7 @@ def _extract_anexos_info(
     # Detect annex/table headings actually present in the published text
     presentes: list[str] = []
     presentes_seen: set[str] = set()
+    first_annex_after_sig: int | None = None
     for hm in _RE_ANEXO_HEADING.finditer(text):
         kw_raw = hm.group(1)
         ident_raw = hm.group(2)
@@ -3272,6 +3277,8 @@ def _extract_anexos_info(
         after_sig = sig_match is not None and hm.start() >= sig_match.start()
         if not (is_upper or after_sig):
             continue
+        if after_sig and first_annex_after_sig is None:
+            first_annex_after_sig = hm.start()
         if ident_raw:
             cid = _canonical_anexo_id(kw_raw, ident_raw, allow_ocr_il=True)
             if cid and cid not in presentes_seen:
@@ -3285,9 +3292,11 @@ def _extract_anexos_info(
                     presentes.append(fallback_id)
     parsed.anexos_presentes = presentes
 
-    # Check if substantial content follows the signature block (e.g. unlabelled budget tables)
+    # Check if substantial unidentified content follows the signature block (e.g. unlabelled
+    # budget tables), excluding identified annex blocks already inventoried in anexos_presentes
     if sig_match is not None:
-        after_sig = text[sig_match.start() :]
+        unidentified_end = first_annex_after_sig if first_annex_after_sig is not None else len(text)
+        after_sig = text[sig_match.start() : unidentified_end]
         non_empty_lines = [
             ln.strip()
             for ln in after_sig.splitlines()
@@ -3305,6 +3314,7 @@ def _extract_anexos_info(
         sig_match is not None
         and not parsed.has_trailing_content_after_signature
         and not parsed.has_separate_annex_download
+        and _RE_PAGE_TRUNC_MARKER.search(text[sig_match.start() :]) is None
     ):
         vig_matches = list(_RE_VIGOR_ANY.finditer(body_text, 0, sig_match.start()))
         if vig_matches:
@@ -3314,7 +3324,7 @@ def _extract_anexos_info(
                 and not _is_inside_quoted_amendment(articles_text, last_vig.start(), last_vig.end())
             ):
                 fecho_start = body_text.rfind("\n", 0, last_vig.start()) + 1
-                fecho_end = len(text)
+                fecho_end = first_annex_after_sig if first_annex_after_sig is not None else len(text)
                 while fecho_end > fecho_start and text[fecho_end - 1].isspace():
                     fecho_end -= 1
                 while fecho_start < fecho_end and text[fecho_start].isspace():

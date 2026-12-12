@@ -1440,13 +1440,21 @@ _LEAN_ASCII_LOWER_MAP = str.maketrans(
 _SELF_ANNEX_REF_SEQS: tuple[tuple[str, ...], ...] = (
     ("desta", "lei"),
     ("da", "presente", "lei"),
-    ("esta", "lei"),
-    ("a", "presente", "lei"),
     ("deste", "decreto"),
     ("do", "presente", "decreto"),
     ("desta", "resolucao"),
     ("da", "presente", "resolucao"),
     ("deste", "ato"),
+    ("parte", "integrante", "desta", "lei"),
+    ("parte", "integrante", "da", "presente", "lei"),
+    ("e", "parte", "integrante", "desta", "lei"),
+    ("e", "e", "parte", "integrante", "desta", "lei"),
+    ("que", "faz", "parte", "integrante", "desta", "lei"),
+    ("que", "faz", "parte", "integrante", "da", "presente", "lei"),
+    ("integrante", "desta", "lei"),
+    ("integrante", "da", "presente", "lei"),
+    ("que", "integra", "esta", "lei"),
+    ("que", "integra", "a", "presente", "lei"),
 )
 
 
@@ -1482,9 +1490,12 @@ def is_self_annex_reference_strict(quote: str, anexo_id: str) -> bool:
     if len(id_toks) != 2 or id_toks[0] not in ("anexo", "tabela") or not id_toks[1]:
         return False
     toks = _tokens_alfanum_ascii(quote)
-    if not _contains_token_seq(id_toks, toks):
-        return False
-    return any(_contains_token_seq(seq, toks) for seq in _SELF_ANNEX_REF_SEQS)
+    id_variants = (tuple(id_toks), (id_toks[0], "n", id_toks[1]))
+    return any(
+        _contains_token_seq(id_seq + suf, toks)
+        for id_seq in id_variants
+        for suf in _SELF_ANNEX_REF_SEQS
+    )
 
 
 def is_complete_closing_strict(quote: str) -> bool:

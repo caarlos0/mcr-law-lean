@@ -1348,4 +1348,24 @@ theorem exemplo_anexo_normativo_fonte_divergente_rejeitado :
       evAnexoRef { evAnexoFecho with sourceId := 9999 } ["ANEXO I"] [] "ANEXO I" := by
   decide +kernel
 
+/-- Negativo: referência a anexo de outro decreto seguida por "desta Lei" na cláusula. -/
+theorem ex_anexo_externo_com_desta_lei_na_clausula :
+    ¬ Evidencia.AnexoNormativoAusenteConfere
+      { evAnexoRef with
+        trechoExato := "O Anexo I previsto no Decreto nº 123/2020 aplica-se à execução desta Lei."
+        fim := 83 }
+      evAnexoFecho
+      ["ANEXO I"] [] "ANEXO I" := by
+  decide +kernel
+
+/-- Positivo: publicação parcial com ANEXO I presente ainda prova ausência de ANEXO II. -/
+theorem ex_anexo_parcial_anexo2_ausente :
+    Evidencia.AnexoNormativoAusenteConfere
+      { evAnexoRef with
+        trechoExato := "Anexo II desta Lei"
+        fim := 118 }
+      evAnexoFecho
+      ["ANEXO I", "ANEXO II"] ["ANEXO I"] "ANEXO II" := by
+  decide +kernel
+
 end BrLaw.Exemplos
