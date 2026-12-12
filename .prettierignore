@@ -1,0 +1,8 @@
+.lake/
+.venv/
+.wrangler/
+BrLaw/
+data/
+docs/
+resultados/
+uv.lock
