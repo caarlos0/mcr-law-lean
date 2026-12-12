@@ -1345,6 +1345,18 @@ theorem exemplo_anterioridade_iptu_base_e_aliquota_majoradas_confere :
       ⟨Regras.Data.mk 2024 12 20, Regras.Data.mk 2025 1 1, .iptuAliquota, true⟩ := by
   decide +kernel
 
+-- Controle positivo: nome por extenso do IPTU após 'alíquota' preserva o vínculo com 'majorada'
+theorem exemplo_anterioridade_iptu_nome_extenso_aliquota_confere :
+    Evidencia.AnterioridadeTributariaConfere
+      (mkTxt "clausula_tributaria" "urn:lo:9312" "sha_txt_9312"
+        "A alíquota do Imposto Predial e Territorial Urbano (IPTU) fica majorada para 2%." 9312 10 90)
+      (mkTxt "clausula_vigencia" "urn:lo:9312" "sha_txt_9312"
+        "Esta Lei entra em vigor em 1º de janeiro de 2025." 9312 95 144)
+      (mkCatField "data_publicacao" "urn:lo:9312" "sha_cat_9312"
+        "data_publicacao" "\"data_publicacao\":\"2024-12-20\"" 9312)
+      ⟨Regras.Data.mk 2024 12 20, Regras.Data.mk 2025 1 1, .iptuAliquota, true⟩ := by
+  decide +kernel
+
 -- 10b) credito_adicional_sem_fonte_ou_ilimitado (CF/88 art. 167, V e VII; Lei 4.320/64 art. 43)
 theorem exemplo_credito_ilimitado_sem_fonte :
     Regras.creditoIlegal

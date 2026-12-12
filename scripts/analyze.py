@@ -1708,13 +1708,32 @@ _TAX_RATE_PRESERVATION_TOKENS = frozenset(
 )
 
 
+_IPTU_NAME_PREFIXES_AFTER_RATE: tuple[list[str], ...] = (
+    ["do", "imposto", "sobre", "a", "propriedade", "predial", "e", "territorial", "urbana", "iptu"],
+    ["do", "imposto", "sobre", "a", "propriedade", "predial", "e", "territorial", "urbana"],
+    ["do", "imposto", "predial", "e", "territorial", "urbano", "iptu"],
+    ["do", "imposto", "predial", "e", "territorial", "urbano"],
+    ["do", "imposto", "predial", "iptu"],
+    ["do", "imposto", "predial"],
+    ["do", "iptu"],
+)
+
+
+def _skip_iptu_name_after_rate(after: list[str]) -> list[str]:
+    for prefix in _IPTU_NAME_PREFIXES_AFTER_RATE:
+        if after[: len(prefix)] == prefix:
+            return after[len(prefix) :]
+    return after
+
+
 def _clause_indicates_rate_burden_tokens(toks: list[str]) -> bool:
     """Match BrLaw.Evidencia.clausulaIndicaOneracaoAliquota."""
     for i, tok in enumerate(toks):
         if tok not in ("aliquota", "aliquotas"):
             continue
         pre3 = toks[max(0, i - 3) : i]
-        post3 = toks[i + 1 : i + 4]
+        after_rate = _skip_iptu_name_after_rate(toks[i + 1 :])
+        post3 = after_rate[:3]
         if any(w in _TAX_RATE_PRESERVATION_TOKENS for w in pre3) or any(
             w in _TAX_RATE_PRESERVATION_TOKENS for w in post3
         ):
@@ -1732,7 +1751,7 @@ def _clause_indicates_rate_burden_tokens(toks: list[str]) -> bool:
             and not any(w in _TAX_RATE_PRESERVATION_TOKENS for w in pre10)
         ):
             return True
-        post7 = toks[i + 1 : i + 8]
+        post7 = after_rate[:7]
         if (
             any(w in _TAX_BURDEN_TOKENS for w in post7)
             or _has_token_seq(post7, ["passa", "a", "vigorar"])

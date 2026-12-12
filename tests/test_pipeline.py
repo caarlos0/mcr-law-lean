@@ -16991,6 +16991,27 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
         self.assertEqual(hits_iptu_both[0].payload["especie"], "iptuAliquota")
         self.assertEqual(hits_iptu_both[0].payload["violacoes"], ["noventena"])
 
+        # Positive control: spelled-out full IPTU tax name in rate phrase still flags noventena
+        meta_iptu_full = _make_meta(
+            9312,
+            "LO",
+            "9312",
+            "2024-12-19",
+            data_publicacao="2024-12-20",
+            ementa="Altera a alíquota do Imposto Predial e Territorial Urbano.",
+        )
+        text_iptu_full = (
+            "Art. 1º A alíquota do Imposto Predial e Territorial Urbano (IPTU) fica majorada para 2%.\n"
+            "Art. 2º Esta Lei entra em vigor em 1º de janeiro de 2025.\n"
+        )
+        ach_iptu_full, _ = _run_fixture([(meta_iptu_full, text_iptu_full)])
+        hits_iptu_full = [
+            a for a in ach_iptu_full if a.categoria == "anterioridade_e_irretroatividade_tributaria"
+        ]
+        self.assertEqual(len(hits_iptu_full), 1)
+        self.assertEqual(hits_iptu_full[0].payload["especie"], "iptuAliquota")
+        self.assertEqual(hits_iptu_full[0].payload["violacoes"], ["noventena"])
+
         # 5. Python validation rejects forged tax clause, vigência, pub date, and source_id
         content, count = _render_module("AntTribVerified", [asdict(hits_retro[0])])
         self.assertEqual(count, 1)

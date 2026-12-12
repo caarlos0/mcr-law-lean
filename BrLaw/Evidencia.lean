@@ -4267,9 +4267,25 @@ private def tokensPreservacaoAliquota : List String :=
   , "respeitada", "respeitadas", "conforme", "sem"
   ]
 
+private def prefixosNomeIptuAposAliquota : List (List String) :=
+  [ ["do", "imposto", "sobre", "a", "propriedade", "predial", "e", "territorial", "urbana", "iptu"]
+  , ["do", "imposto", "sobre", "a", "propriedade", "predial", "e", "territorial", "urbana"]
+  , ["do", "imposto", "predial", "e", "territorial", "urbano", "iptu"]
+  , ["do", "imposto", "predial", "e", "territorial", "urbano"]
+  , ["do", "imposto", "predial", "iptu"]
+  , ["do", "imposto", "predial"]
+  , ["do", "iptu"]
+  ]
+
+private def pularNomeIptuAposAliquota (after : List String) : List String :=
+  match prefixosNomeIptuAposAliquota.find? (fun p => p.isPrefixOf after) with
+  | some p => after.drop p.length
+  | none => after
+
 private def faixaOneracaoAliquota (toks : List String) (i : Nat) : Bool :=
   let pre3 := (toks.drop (i - 3)).take (min 3 i)
-  let post3 := (toks.drop (i + 1)).take 3
+  let afterRate := pularNomeIptuAposAliquota (toks.drop (i + 1))
+  let post3 := afterRate.take 3
   let preservada :=
     tokensPreservacaoAliquota.any (fun w => pre3.contains w || post3.contains w)
   if preservada then
@@ -4285,7 +4301,7 @@ private def faixaOneracaoAliquota (toks : List String) (i : Nat) : Bool :=
          toks[i - 1]? == some "sua" || toks[i - 1]? == some "suas"))) &&
       tokensOneracaoTributaria.any (fun w => pre10.contains w) &&
       !tokensPreservacaoAliquota.any (fun w => pre10.contains w)
-    let post7 := (toks.drop (i + 1)).take 7
+    let post7 := afterRate.take 7
     let oneraLogoDepois :=
       tokensOneracaoTributaria.any (fun w => post7.contains w) ||
       contemSequenciaTokens post7 ["passa", "a", "vigorar"] ||
