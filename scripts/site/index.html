@@ -445,7 +445,45 @@
             aria-live="polite"
             hidden
           ></div>
-          <div class="findings-list" id="tbody"></div>
+          <div class="table-scroll" id="findings-results">
+            <table class="findings-table">
+              <colgroup>
+                <col class="col-finding-id" />
+                <col class="col-finding-norm" />
+                <col class="col-finding-cat" />
+                <col class="col-finding-summary" />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th scope="col">ID</th>
+                  <th scope="col" id="audit-th-norma" aria-sort="none">
+                    <button
+                      class="sort-btn"
+                      id="audit-sort-norma"
+                      type="button"
+                      data-sort-key="norma"
+                    >
+                      <span>Norma</span>
+                      <span class="sort-ind" aria-hidden="true"></span>
+                    </button>
+                  </th>
+                  <th scope="col" id="audit-th-cat" aria-sort="none">
+                    <button
+                      class="sort-btn"
+                      id="audit-sort-cat"
+                      type="button"
+                      data-sort-key="cat"
+                    >
+                      <span>Categoria</span>
+                      <span class="sort-ind" aria-hidden="true"></span>
+                    </button>
+                  </th>
+                  <th scope="col">Descrição</th>
+                </tr>
+              </thead>
+              <tbody id="tbody"></tbody>
+            </table>
+          </div>
           <div class="table-foot">
             <span class="num" id="page-info"></span>
             <div style="display: flex; gap: 8px">
