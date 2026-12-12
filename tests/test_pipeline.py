@@ -17042,6 +17042,7 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
             for mut_name, repls in (
                 ("equal_articles", [("“Art. 88.", "“Art. 122."), ("artTranscrito := 8800", "artTranscrito := 12200")]),
                 ("plural_command", [("O Art. 122", "Os Arts. 122")]),
+                ("insertion_anchor", [("O Art. 122", "Fica acrescido, após o Art. 122")]),
                 ("missing_art_prefix", [("“Art. 88.", "“Art 88.")]),
                 ("mismatched_art_transcrito", [("artTranscrito := 8800", "artTranscrito := 9900")]),
                 (
@@ -17063,6 +17064,22 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
                         0,
                         f"Tampered ComandoAlteradorDivergenteConfere ({mut_name}) unexpectedly compiled",
                     )
+
+            # Real suffix mismatch with coupled en-dash compiles cleanly under Lean kernel.
+            dash_meta = _make_meta(9204, "LC", "9204", "2025-05-12", data_publicacao="2025-05-13")
+            dash_text = (
+                "Art. 1º O art. 10-A da Lei nº 100/2020 passa a vigorar com a seguinte redação:\n"
+                "“Art. 10–B. Novo texto.”\n"
+            )
+            dash_achados, _ = _run_fixture([(dash_meta, dash_text)])
+            dash_f = next(a for a in dash_achados if a.categoria == "comando_alterador_divergente")
+            dash_f.id = "CD-00002"
+            dash_f.teorema = "cd_00002"
+            dash_content, _ = _render_module("CmdDivDashCheck", [asdict(dash_f)])
+            dash_good = Path(tmp) / "cmd_div_dash_good.lean"
+            dash_good.write_text(dash_content, encoding="utf-8")
+            dash_ok = subprocess.run([lake, "env", "lean", str(dash_good)], cwd=repo_root, capture_output=True, text=True)
+            self.assertEqual(dash_ok.returncode, 0, dash_ok.stdout + "\n" + dash_ok.stderr)
 
     def test_comando_alterador_divergente_extraction_validation_and_guards(self) -> None:
         # Positive cases: quoted, unquoted with OCR noise, coupled letter suffixes.
@@ -17088,6 +17105,13 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
                 "coupled_suffix_mismatch",
                 "Art. 1º O art. 10-A da Lei nº 100/2020 passa a vigorar com a seguinte redação:\n"
                 "“Art. 10-B. Novo texto.”\n",
+                1001,
+                1002,
+            ),
+            (
+                "coupled_suffix_en_dash_mismatch",
+                "Art. 1º O art. 10-A da Lei nº 100/2020 passa a vigorar com a seguinte redação:\n"
+                "“Art. 10–B. Novo texto.”\n",
                 1001,
                 1002,
             ),
@@ -17119,6 +17143,26 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
                 "equal_articles",
                 "Art. 1º O Art. 24 da Lei nº 100/2020 passa a vigorar com a seguinte redação:\n"
                 "“Art. 24 - A concessão será regulamentada.”\n",
+            ),
+            (
+                "same_suffix_en_dash",
+                "Art. 1º O art. 10-A da Lei nº 100/2020 passa a vigorar com a seguinte redação:\n"
+                "“Art. 10–A. Novo texto.”\n",
+            ),
+            (
+                "same_suffix_em_dash",
+                "Art. 1º O art. 10-A da Lei nº 100/2020 passa a vigorar com a seguinte redação:\n"
+                "“Art. 10—A. Novo texto.”\n",
+            ),
+            (
+                "insertion_anchor_apos",
+                "Art. 1º Fica acrescido, após o art. 10 da Lei nº 100/2020, o seguinte dispositivo, com a seguinte redação:\n"
+                "“Art. 10-A. O benefício será concedido na forma do regulamento.”\n",
+            ),
+            (
+                "insertion_anchor_antes",
+                "Art. 1º Fica inserido, antes do art. 10 da Lei nº 100/2020, novo artigo com a seguinte redação:\n"
+                "“Art. 9º-A. Novo texto.”\n",
             ),
             (
                 "plural_command",

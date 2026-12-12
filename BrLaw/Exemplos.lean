@@ -1499,4 +1499,34 @@ theorem exemplo_comando_alterador_ordem_invertida_rejeitado :
         11504 0 165)
       cmdDivLC162 := by decide +kernel
 
+theorem exemplo_comando_alterador_ancora_insercao_rejeitada :
+    ¬ Evidencia.ComandoAlteradorDivergenteConfere
+      (mkTxt "comando_alterador_divergente" "urn:lo:ins" "sha"
+        ("Art. 1º Fica acrescido, após o art. 10 da Lei nº 100/2020, o seguinte dispositivo, com a seguinte redação:\n" ++
+         "“Art. 10-A. O benefício será concedido na forma do regulamento.”")
+        9304 0 175)
+      ⟨1000, 1001,
+        "Art. 1º Fica acrescido, após o art. 10 da Lei nº 100/2020, o seguinte dispositivo, com a seguinte redação:",
+        "“Art. 10-A. O benefício será concedido na forma do regulamento.”"⟩ := by decide +kernel
+
+theorem exemplo_comando_alterador_sufixo_traco_igual_rejeitado :
+    ¬ Evidencia.ComandoAlteradorDivergenteConfere
+      (mkTxt "comando_alterador_divergente" "urn:lo:traco" "sha"
+        ("Art. 1º O art. 10-A da Lei nº 100/2020 passa a vigorar com a seguinte redação:\n" ++
+         "“Art. 10–A. Novo texto.”")
+        9305 0 103)
+      ⟨1001, 1000,
+        "Art. 1º O art. 10-A da Lei nº 100/2020 passa a vigorar com a seguinte redação:",
+        "“Art. 10–A. Novo texto.”"⟩ := by decide +kernel
+
+theorem exemplo_comando_alterador_sufixo_traco_divergente_valido :
+    Evidencia.ComandoAlteradorDivergenteConfere
+      (mkTxt "comando_alterador_divergente" "urn:lo:traco2" "sha"
+        ("Art. 1º O art. 10-A da Lei nº 100/2020 passa a vigorar com a seguinte redação:\n" ++
+         "“Art. 10–B. Novo texto.”")
+        9306 0 103)
+      ⟨1001, 1002,
+        "Art. 1º O art. 10-A da Lei nº 100/2020 passa a vigorar com a seguinte redação:",
+        "“Art. 10–B. Novo texto.”"⟩ := by decide +kernel
+
 end BrLaw.Exemplos

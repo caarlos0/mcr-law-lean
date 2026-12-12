@@ -149,33 +149,35 @@ RE_ALTERA_ARTIGO = re.compile(
 
 # Divergent amending command (LC 95/1998, art. 12, III): Art. X declared, Art. Y transcribed
 RE_CMD_DIV_AMEND_HEAD = re.compile(
-    r"(?m)^[ \t]*Art(?:igo)?\.?[ \t]+(\d{1,4})(?:\.?[ \t]*[º°])?(?:-([A-Z])(?![A-Za-zÀ-ÖØ-öø-ÿ]))?[ \t]*[.\-–—,:]?[ \t]*"
+    r"(?m)^[ \t]*Art(?:igo)?\.?[ \t]+(\d{1,4})(?:\.?[ \t]*[º°])?(?:[-–—]([A-Z])(?![A-Za-zÀ-ÖØ-öø-ÿ0-9]))?[ \t]*[.\-–—,:]?[ \t]*"
 )
 RE_CMD_DIV_END = re.compile(
     r"(?:passa\s+a\s+(?:vigorar|ter)|com)\s+(?:a\s+)?seguinte\s+(?:reda[çc][ãa]o|altera[çc][ãa]o|teor)\s*:",
     re.IGNORECASE,
 )
 RE_CMD_DIV_ART_REF = re.compile(
-    r"(?<![A-Za-zÀ-ÖØ-öø-ÿ0-9])(?:arts\.?|artigos|art(?:igo)?\.?)[ \t]*(\d{1,4})(?:\.?[ \t]*[º°])?(?:-([A-Z])(?![A-Za-zÀ-ÖØ-öø-ÿ]))?",
+    r"(?<![A-Za-zÀ-ÖØ-öø-ÿ0-9])(?:arts\.?|artigos|art(?:igo)?\.?)[ \t]*(\d{1,4})(?:\.?[ \t]*[º°])?(?:[-–—]([A-Z])(?![A-Za-zÀ-ÖØ-öø-ÿ0-9]))?",
     re.IGNORECASE,
 )
 RE_CMD_DIV_GUARD = re.compile(
-    r"\b(?:arts\.?|artigos|passam|ficam|alteram|acrescentam|dispositivos"
-    r"|cap[íi]tulo|se[çc][ãa]o|subse[çc][ãa]o|t[íi]tulo|anexo|quadro|tabela)\b",
+    r"\b(?:arts\.?|artigos|passam|ficam|alteram|acrescentam|dispositivo|dispositivos"
+    r"|cap[íi]tulo|se[çc][ãa]o|subse[çc][ãa]o|t[íi]tulo|anexo|quadro|tabela"
+    r"|ap[óo]s|antes|depois|seguida|subsequente|posterior|anterior)\b",
     re.IGNORECASE,
 )
 RE_CMD_DIV_MULTI_AFTER = re.compile(
     r"^[ \t]*(?:,[ \t]*\d{1,4}|(?:e|a|at[ée])[ \t]+\d{1,4})\b",
     re.IGNORECASE,
 )
+RE_CMD_DIV_BAD_ATTACHED_DASH = re.compile(r"^[-–—][A-Za-zÀ-ÖØ-öø-ÿ0-9\-–—]")
 RE_CMD_DIV_SENTENCE_BREAK = re.compile(
     r"(?<!\bArt)(?<!\bart)(?<!\bART)(?<!\bInc)(?<!\binc)(?<!\bPar)(?<!\bpar)(?<!\bFls)(?<!\bfls)(?<!\bn)(?<!\bN)\.[ \t\r\n]+[A-ZÁÉÍÓÚÂÊÔÃÕÇ]"
 )
 RE_CMD_DIV_TRANSCRIBED = re.compile(
-    r"""^[ \t]*(?P<q>["“«])?[ \t]*(?P<pref>Art\.|Artigo[ \t]+)[ \t]*(?P<num>\d{1,4})(?:\.?[ \t]*[º°])?(?:-(?P<suf>[A-Z])(?![A-Za-zÀ-ÖØ-öø-ÿ]))?(?P<after>.*)$"""
+    r"""^[ \t]*(?P<q>["“«])?[ \t]*(?P<pref>Art\.|Artigo[ \t]+)[ \t]*(?P<num>\d{1,4})(?:\.?[ \t]*[º°])?(?:[-–—](?P<suf>[A-Z])(?![A-Za-zÀ-ÖØ-öø-ÿ0-9]))?(?P<after>.*)$"""
 )
 RE_CMD_DIV_UNQUOTED_HEAD = re.compile(
-    r"^[ \t]*Art(?:igo)?(?:\.|[ \t]+)[ \t]*(\d{1,4})(?:\.?[ \t]*[º°])?(?:-([A-Z])(?![A-Za-zÀ-ÖØ-öø-ÿ]))?"
+    r"^[ \t]*Art(?:igo)?(?:\.|[ \t]+)[ \t]*(\d{1,4})(?:\.?[ \t]*[º°])?(?:[-–—]([A-Z])(?![A-Za-zÀ-ÖØ-öø-ÿ0-9]))?"
 )
 RE_CMD_DIV_META_ARTICLE = re.compile(
     r"\b(?:esta\s+lei|revogam-se|entra\s+em\s+vigor|fica(?:m)?\s+revogad)\b",
@@ -3482,6 +3484,8 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
             continue
         if RE_CMD_DIV_MULTI_AFTER.match(cmd_body[ref.end() :]):
             continue
+        if not ref.group(2) and RE_CMD_DIV_BAD_ATTACHED_DASH.match(cmd_body[ref.end() :]):
+            continue
         declared_num = int(ref.group(1))
         if declared_num == 0:
             continue
@@ -3502,7 +3506,12 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
                 t_num = int(lm.group("num"))
                 t_suf = lm.group("suf")
                 after = lm.group("after")
-                if t_num > 0 and RE_CMD_DIV_DELIM_AFTER.match(after) and not RE_CMD_DIV_COMMA_CIT.match(after):
+                if (
+                    t_num > 0
+                    and not (not t_suf and RE_CMD_DIV_BAD_ATTACHED_DASH.match(after))
+                    and RE_CMD_DIV_DELIM_AFTER.match(after)
+                    and not RE_CMD_DIV_COMMA_CIT.match(after)
+                ):
                     if not q:
                         if t_num == amend_num + 1 and not t_suf:
                             break

@@ -3662,9 +3662,11 @@ private def consumirCabecalhoArtigoComResto (cs : List Char) : Option (Desig × 
 
 private def ehGuardiaoPluralOuEstrutura (w : String) : Bool :=
   w == "arts" || w == "artigos" || w == "passam" || w == "ficam" ||
-  w == "alteram" || w == "acrescentam" || w == "dispositivos" ||
+  w == "alteram" || w == "acrescentam" || w == "dispositivo" || w == "dispositivos" ||
   w == "capitulo" || w == "secao" || w == "subsecao" || w == "titulo" ||
-  w == "anexo" || w == "quadro" || w == "tabela"
+  w == "anexo" || w == "quadro" || w == "tabela" ||
+  w == "apos" || w == "antes" || w == "depois" || w == "seguida" ||
+  w == "subsequente" || w == "posterior" || w == "anterior"
 
 private def terminaComComandoRedacao (ts : List Tok) : Bool :=
   match ts.reverse with

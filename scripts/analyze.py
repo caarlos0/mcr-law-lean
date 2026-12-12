@@ -1527,27 +1527,29 @@ def is_complete_closing_strict(quote: str) -> bool:
 
 _CMD_DIV_GUARD_WORDS = frozenset(
     {
-        "arts", "artigos", "passam", "ficam", "alteram", "acrescentam", "dispositivos",
+        "arts", "artigos", "passam", "ficam", "alteram", "acrescentam", "dispositivo", "dispositivos",
         "capitulo", "secao", "subsecao", "titulo", "anexo", "quadro", "tabela",
+        "apos", "antes", "depois", "seguida", "subsequente", "posterior", "anterior",
     }
 )
 _RE_CMD_DIV_HEAD_STRICT = re.compile(
-    r"^[ \t\u00a0]*(?:Artigo(?:\.|[ \t\u00a0]+)|Art(?:\.|[ \t\u00a0]+))[ \t\u00a0]*(\d{1,4})(?:\.?[ \t\u00a0]*[º°])?(?:-([A-Z])(?![A-Za-zÀ-ÖØ-öø-ÿ0-9]))?(?=[.,:; \t\u00a0\r–—-]|$)"
+    r"^[ \t\u00a0]*(?:Artigo(?:\.|[ \t\u00a0]+)|Art(?:\.|[ \t\u00a0]+))[ \t\u00a0]*(\d{1,4})(?:\.?[ \t\u00a0]*[º°])?(?:[-–—]([A-Z])(?![A-Za-zÀ-ÖØ-öø-ÿ0-9]))?(?=[.,:; \t\u00a0\r–—-]|$)"
 )
 _RE_CMD_DIV_END_STRICT = re.compile(
     r"\bseguinte\s+(?:reda[çc][ãa]o|altera[çc][ãa]o|teor)\s*:\s*$",
     re.IGNORECASE,
 )
 _RE_CMD_DIV_ART_BODY_STRICT = re.compile(
-    r"(?<![A-Za-zÀ-ÖØ-öø-ÿ0-9])(?:artigo|art)(?:\.|[ \t\r\n\u00a0]+)[ \t\u00a0]*(\d{1,4})(?:\.?[ \t\u00a0]*[º°])?(?:-([A-Z])(?![A-Za-zÀ-ÖØ-öø-ÿ0-9]))?",
+    r"(?<![A-Za-zÀ-ÖØ-öø-ÿ0-9])(?:artigo|art)(?:\.|[ \t\r\n\u00a0]+)[ \t\u00a0]*(\d{1,4})(?:\.?[ \t\u00a0]*[º°])?(?:[-–—]([A-Z])(?![A-Za-zÀ-ÖØ-öø-ÿ0-9]))?",
     re.IGNORECASE,
 )
 _RE_CMD_DIV_MULTI_CONT = re.compile(
     r"^[ \t\u00a0]*(?:,[ \t\u00a0]*\d|(?:e|a|at[ée])[ \t\r\n\u00a0]+\d)",
     re.IGNORECASE,
 )
+_RE_CMD_DIV_BAD_ATTACHED_DASH = re.compile(r"^[-–—][A-Za-zÀ-ÖØ-öø-ÿ0-9\-–—]")
 _RE_CMD_DIV_TRANS_STRICT = re.compile(
-    r"""^[ \t\u00a0]*(?P<q>["“«])?[ \t\u00a0]*(?:Art\.|Artigo[ \t\u00a0]+)[ \t\u00a0]*(?P<num>\d{1,4})(?:\.?[ \t\u00a0]*[º°])?(?:-(?P<suf>[A-Z])(?![A-Za-zÀ-ÖØ-öø-ÿ0-9]))?(?P<after>.*)$"""
+    r"""^[ \t\u00a0]*(?P<q>["“«])?[ \t\u00a0]*(?:Art\.|Artigo[ \t\u00a0]+)[ \t\u00a0]*(?P<num>\d{1,4})(?:\.?[ \t\u00a0]*[º°])?(?:[-–—](?P<suf>[A-Z])(?![A-Za-zÀ-ÖØ-öø-ÿ0-9]))?(?P<after>.*)$"""
 )
 _RE_CMD_DIV_DELIM_STRICT = re.compile(r"^[ \t\u00a0]*(?:[.,:;–—-]|[ \t\u00a0\r]|$)")
 _RE_CMD_DIV_COMMA_CIT_STRICT = re.compile(
@@ -1608,6 +1610,8 @@ def verify_comando_alterador_divergente_strict(
         rnum = int(rm.group(1))
         if rnum == 0:
             return False
+        if not rm.group(2) and _RE_CMD_DIV_BAD_ATTACHED_DASH.match(resto[rm.end() :]):
+            return False
         if _RE_CMD_DIV_MULTI_CONT.match(resto[rm.end() :]):
             return False
         refs.append(encode_artigo(rnum, rm.group(2)))
@@ -1619,7 +1623,12 @@ def verify_comando_alterador_divergente_strict(
     t_num = int(tm.group("num"))
     t_suf = tm.group("suf")
     after = tm.group("after")
-    if t_num == 0 or not _RE_CMD_DIV_DELIM_STRICT.match(after) or _RE_CMD_DIV_COMMA_CIT_STRICT.match(after):
+    if (
+        t_num == 0
+        or (not t_suf and _RE_CMD_DIV_BAD_ATTACHED_DASH.match(after))
+        or not _RE_CMD_DIV_DELIM_STRICT.match(after)
+        or _RE_CMD_DIV_COMMA_CIT_STRICT.match(after)
+    ):
         return False
     decoded_trans = encode_artigo(t_num, t_suf)
     if decoded_trans != art_transcrito:
