@@ -25,6 +25,9 @@ Fronteira explícita de verificação:
 * `ClausulaRevogacaoGenericaConfere` verifica a cláusula genérica de revogação no texto-fonte
   (`ehClausulaRevogacaoGenerica`) e o campo canônico `/data` (`decodificarDataSancao`) da mesma
   norma com `clausulaRevogacaoGenericaProibida = true` (LC 107/2001).
+* `AnexoNormativoAusenteConfere` verifica a referência expressa ao anexo da própria norma
+  (`ehReferenciaAnexoProprio`), o fecho completo com cláusula de vigência e assinatura sem
+  marcador de truncamento (`ehFechoNormaCompleto`) e `BrLaw.Regras.anexoAusente`.
 * `PublicacaoAnteriorSancaoExtraidaConfere` verifica par canônico `/data` e `/data_publicacao`
   do mesmo registro de catálogo e `publicacaoAnteriorSancao`.
 * `PrazoVencidoExtraidoConfere` verifica frase de prazo com verbo gatilho + `/data_publicacao`
@@ -3311,6 +3314,122 @@ example : decodificarCabecalhoArtigoLC95 "Artigo 41- Os recursos" = some (41, fa
 example : decodificarCabecalhoArtigoLC95 "Art. 9º-A Nove A." = some (9, true, true) := by decide
 example : decodificarCabecalhoArtigoLC95 "Art. 1o OCR." = none := by decide
 example : decodificarCabecalhoArtigoLC95 "Art 9. Bare." = none := by decide
+/-- Mesma fonte de texto extraído entre dois trechos (tipo, ponteiro vazio, URN, `sourceId`,
+    snapshot e SHA-256). -/
+def mesmoTextoExtraido (ev1 ev2 : FonteTrecho) : Bool :=
+  ev1.tipoFonte == .textoExtraido &&
+  ev2.tipoFonte == .textoExtraido &&
+  ev1.ponteiroJson == "" &&
+  ev2.ponteiroJson == "" &&
+  ev1.urn == ev2.urn &&
+  ev1.sourceId == ev2.sourceId &&
+  ev1.snapshot == ev2.snapshot &&
+  ev1.sha256 == ev2.sha256
+
+private def ehAlfanumAsciiMinuscula (c : Char) : Bool :=
+  ('a' ≤ c && c ≤ 'z') || ('0' ≤ c && c ≤ '9')
+
+/-- Tokeniza uma string em palavras alfanuméricas ASCII minúsculas sem acentos. -/
+def tokensAlfanumAscii (s : String) : List String :=
+  let rec go (cs : List Char) (cur : List Char) (acc : List String) : List String :=
+    match cs with
+    | [] =>
+      let acc := if cur.isEmpty then acc else String.ofList cur.reverse :: acc
+      acc.reverse
+    | c :: rest =>
+      let lc := charAsciiMinuscula c
+      if ehAlfanumAsciiMinuscula lc then
+        go rest (lc :: cur) acc
+      else if cur.isEmpty then
+        go rest [] acc
+      else
+        go rest [] (String.ofList cur.reverse :: acc)
+  go (BrLaw.Texto.stringToChars s) [] []
+
+private def contemSeqTokens (alvo texto : List String) : Bool :=
+  let rec prefixo : List String → List String → Bool
+    | [], _ => true
+    | a :: as, b :: bs => a == b && prefixo as bs
+    | _, [] => false
+  let rec go : List String → Bool
+    | [] => alvo.isEmpty
+    | x :: xs => prefixo alvo (x :: xs) || go xs
+  !alvo.isEmpty && go texto
+
+/-- Verifica se `s` referencia expressamente `anexoId` (ex.: `"ANEXO I"`, `"TABELA I"`)
+    como parte integrante da própria norma. -/
+def ehReferenciaAnexoProprio (s : String) (anexoId : String) : Bool :=
+  let idToks := tokensAlfanumAscii anexoId
+  let idValido :=
+    match idToks with
+    | [kw, ident] => (kw == "anexo" || kw == "tabela") && !ident.isEmpty
+    | _ => false
+  if !idValido then false
+  else
+    let toks := tokensAlfanumAscii s
+    let temAutoRef :=
+      contemSeqTokens ["desta", "lei"] toks ||
+      contemSeqTokens ["da", "presente", "lei"] toks ||
+      contemSeqTokens ["esta", "lei"] toks ||
+      contemSeqTokens ["a", "presente", "lei"] toks ||
+      contemSeqTokens ["deste", "decreto"] toks ||
+      contemSeqTokens ["do", "presente", "decreto"] toks ||
+      contemSeqTokens ["desta", "resolucao"] toks ||
+      contemSeqTokens ["da", "presente", "resolucao"] toks ||
+      contemSeqTokens ["deste", "ato"] toks
+    contemSeqTokens idToks toks && temAutoRef
+
+/-- Verifica se o trecho de fecho comprova texto completo da norma: cláusula de vigência,
+    assinatura/autoridade de fechamento e ausência de marcadores de truncamento `(Segue / Fls.)`
+    ou link de download separado de anexo. -/
+def ehFechoNormaCompleto (s : String) : Bool :=
+  let toks := tokensAlfanumAscii s
+  let temVigencia :=
+    contemSeqTokens ["entra", "em", "vigor"] toks ||
+    contemSeqTokens ["entrara", "em", "vigor"] toks ||
+    contemSeqTokens ["vigora", "a", "partir"] toks
+  let temAssinatura :=
+    contemSeqTokens ["gabinete", "do", "prefeito"] toks ||
+    contemSeqTokens ["paco", "municipal"] toks ||
+    contemSeqTokens ["sala", "das", "sessoes"] toks ||
+    toks.contains "prefeito" ||
+    toks.contains "prefeita" ||
+    toks.contains "presidente"
+  let semTruncamento :=
+    !contemSeqTokens ["segue", "fls"] toks &&
+    !contemSeqTokens ["segue", "fis"] toks &&
+    !contemSeqTokens ["segue", "fl"] toks &&
+    !contemSeqTokens ["download", "anexo"] toks
+  temVigencia && temAssinatura && semTruncamento
+
+/-- Evidência verificada pelo kernel para `anexo_normativo_ausente`:
+    `evRef` prova a referência expressa ao anexo da própria norma, `evFecho` prova o
+    fecho completo (cláusula de vigência + assinatura sem truncamento), ambos pertencem
+    ao mesmo texto extraído com `evRef.fim ≤ evFecho.fim`, e `BrLaw.Regras.anexoAusente`
+    prova que o anexo referenciado não consta em `anexosPresentes`. -/
+def AnexoNormativoAusenteConfere
+    (evRef evFecho : FonteTrecho)
+    (anexosReferenciados anexosPresentes : List String)
+    (anexo : String) : Prop :=
+  evRef.papel = "referencia_anexo" ∧
+  evFecho.papel = "fecho_norma" ∧
+  mesmoTextoExtraido evRef evFecho = true ∧
+  evRef.fim ≤ evFecho.fim ∧
+  ehReferenciaAnexoProprio evRef.trechoExato anexo = true ∧
+  ehFechoNormaCompleto evFecho.trechoExato = true ∧
+  BrLaw.Regras.anexoAusente
+    { textoCompleto := true
+      anexosReferenciados := anexosReferenciados
+      anexosPresentes := anexosPresentes }
+    anexo
+
+instance (evRef evFecho : FonteTrecho)
+    (anexosReferenciados anexosPresentes : List String)
+    (anexo : String) :
+    Decidable (AnexoNormativoAusenteConfere evRef evFecho anexosReferenciados anexosPresentes anexo) := by
+  unfold AnexoNormativoAusenteConfere
+  infer_instance
+
 example : decodificarDataSancao "\"data\":\"1998-05-28\"" = some 19980528 := by decide
 example : decodificarDataSancao "\"data\":\"2024-02-30\"" = none := by decide
 

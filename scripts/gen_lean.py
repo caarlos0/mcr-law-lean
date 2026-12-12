@@ -21,8 +21,10 @@ from scripts.analyze import (
     decode_signature_date_strict,
     decode_sm_multiplier_bps_strict,
     decode_written_date_strict,
+    is_complete_closing_strict,
     is_generic_repeal_clause_strict,
     is_sm_indexation_clause_strict,
+    is_self_annex_reference_strict,
     is_supported_credit_block_strict,
     is_supported_fine_range_strict,
     is_supported_numeral_quote_strict,
@@ -54,6 +56,7 @@ VERIFIED_CATEGORIES = frozenset(
         "formatacao_artigo_lc95",
         "clausula_revogacao_generica",
         "vinculacao_salario_minimo",
+        "anexo_normativo_ausente",
         "publicacao_anterior_sancao",
         "vigencia_anterior_sancao",
         "prazo_vencido_na_publicacao",
@@ -736,6 +739,31 @@ def _validate_item_evidence(item: dict) -> tuple[str, list[dict]]:
             raise ValueError(
                 f"Verified claim {item_id} sanction date {d_norma} precedes CF/88 cutoff {CF88_EFFECTIVE_DATE}"
             )
+    elif cat == "anexo_normativo_ausente":
+        if len(evidencias) != 2:
+            raise ValueError(f"Verified claim {item_id} expected 2 evidences, got {len(evidencias)}")
+        ev_ref = _find_unique_ev(evidencias, "referencia_anexo", item_id)
+        ev_fecho = _find_unique_ev(evidencias, "fecho_norma", item_id)
+        _check_ev_kind(ev_ref, "texto_extraido", "", item_id)
+        _check_ev_kind(ev_fecho, "texto_extraido", "", item_id)
+        _check_same_source(ev_ref, ev_fecho, True, item_id)
+        if int(ev_ref["fim"]) > int(ev_fecho["fim"]):
+            raise ValueError(f"Verified claim {item_id} annex reference follows closing span")
+        anexo = str(payload.get("anexo", ""))
+        refs = [str(x) for x in payload.get("anexos_referenciados", [])]
+        presentes = [str(x) for x in payload.get("anexos_presentes", [])]
+        if not anexo or anexo not in refs or anexo in presentes:
+            raise ValueError(
+                f"Verified claim {item_id} annex payload inconsistent: anexo={anexo!r} refs={refs!r} presentes={presentes!r}"
+            )
+        if not is_self_annex_reference_strict(str(ev_ref["trecho_exato"]), anexo):
+            raise ValueError(
+                f"Verified claim {item_id} annex reference quote does not prove self-reference to {anexo!r}"
+            )
+        if not is_complete_closing_strict(str(ev_fecho["trecho_exato"])):
+            raise ValueError(
+                f"Verified claim {item_id} closing quote does not prove complete non-truncated act"
+            )
     elif cat == "prazo_vencido_na_publicacao":
         if len(evidencias) != 2:
             raise ValueError(f"Verified claim {item_id} expected 2 evidences, got {len(evidencias)}")
@@ -1170,6 +1198,26 @@ def _render_module(
                     f"{thm}_clausula {thm}_data "
                     f"⟨{int(payload['data_norma'])}, .{payload['uso']}, {int(payload['multiplicador_bps'])}⟩ := by decide +kernel"
                 )
+            elif cat == "anexo_normativo_ausente":
+                ev_ref = _find_unique_ev(evidencias, "referencia_anexo", item["id"])
+                ev_fecho = _find_unique_ev(evidencias, "fecho_norma", item["id"])
+                refs_lit = ", ".join(
+                    f'"{_escape_lean_str(str(x))}"' for x in payload["anexos_referenciados"]
+                )
+                pres_lit = ", ".join(
+                    f'"{_escape_lean_str(str(x))}"' for x in payload["anexos_presentes"]
+                )
+                anexo_lit = _escape_lean_str(str(payload["anexo"]))
+                lines.append(
+                    f"def {thm}_ref : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(ev_ref)}"
+                )
+                lines.append(
+                    f"def {thm}_fecho : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(ev_fecho)}"
+                )
+                lines.append(
+                    f"theorem {thm} : BrLaw.Evidencia.AnexoNormativoAusenteConfere "
+                    f'{thm}_ref {thm}_fecho [{refs_lit}] [{pres_lit}] "{anexo_lit}" := by decide +kernel'
+                )
             elif cat == "palavra_repetida":
                 ev_lit = _fonte_trecho_lit(evidencias[0])
                 p1 = _escape_lean_str(str(payload["palavras"][0]))
@@ -1397,6 +1445,19 @@ def _render_module(
                 rule_prop = (
                     f"BrLaw.Regras.violaVedacaoSalarioMinimo "
                     f"⟨{int(payload['data_norma'])}, .{payload['uso']}, {int(payload['multiplicador_bps'])}⟩ = true"
+                )
+            elif cat == "anexo_normativo_ausente":
+                refs_lit = ", ".join(
+                    f'"{_escape_lean_str(str(x))}"' for x in payload["anexos_referenciados"]
+                )
+                pres_lit = ", ".join(
+                    f'"{_escape_lean_str(str(x))}"' for x in payload["anexos_presentes"]
+                )
+                anexo_lit = _escape_lean_str(str(payload["anexo"]))
+                rule_prop = (
+                    "BrLaw.Regras.anexoAusente "
+                    f"{{ textoCompleto := true, anexosReferenciados := [{refs_lit}], "
+                    f'anexosPresentes := [{pres_lit}] }} "{anexo_lit}"'
                 )
             elif cat == "formatacao_artigo_lc95":
                 pref = "true" if payload["usa_prefixo_art"] else "false"

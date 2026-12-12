@@ -1432,6 +1432,86 @@ def is_generic_repeal_clause_strict(quote: str) -> bool:
     return True
 
 
+_LEAN_ASCII_LOWER_MAP = str.maketrans(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZÁÀÂÃÄáàâãäÇçÉÈÊËéèêëÍÌÎÏíìîïÓÒÔÕÖóòôõöÚÙÛÜúùûü",
+    "abcdefghijklmnopqrstuvwxyzaaaaaaaaaacceeeeeeeeiiiiiiiioooooooooouuuuuuuu",
+)
+
+_SELF_ANNEX_REF_SEQS: tuple[tuple[str, ...], ...] = (
+    ("desta", "lei"),
+    ("da", "presente", "lei"),
+    ("esta", "lei"),
+    ("a", "presente", "lei"),
+    ("deste", "decreto"),
+    ("do", "presente", "decreto"),
+    ("desta", "resolucao"),
+    ("da", "presente", "resolucao"),
+    ("deste", "ato"),
+)
+
+
+def _tokens_alfanum_ascii(s: str) -> list[str]:
+    """Mirror BrLaw.Evidencia.tokensAlfanumAscii."""
+    tokens: list[str] = []
+    cur: list[str] = []
+    for ch in s.translate(_LEAN_ASCII_LOWER_MAP):
+        if ("a" <= ch <= "z") or ("0" <= ch <= "9"):
+            cur.append(ch)
+        elif cur:
+            tokens.append("".join(cur))
+            cur = []
+    if cur:
+        tokens.append("".join(cur))
+    return tokens
+
+
+def _contains_token_seq(target: tuple[str, ...] | list[str], tokens: list[str]) -> bool:
+    n = len(target)
+    if n == 0 or n > len(tokens):
+        return False
+    target_list = list(target)
+    for idx in range(len(tokens) - n + 1):
+        if tokens[idx : idx + n] == target_list:
+            return True
+    return False
+
+
+def is_self_annex_reference_strict(quote: str, anexo_id: str) -> bool:
+    """Mirror BrLaw.Evidencia.ehReferenciaAnexoProprio."""
+    id_toks = _tokens_alfanum_ascii(anexo_id)
+    if len(id_toks) != 2 or id_toks[0] not in ("anexo", "tabela") or not id_toks[1]:
+        return False
+    toks = _tokens_alfanum_ascii(quote)
+    if not _contains_token_seq(id_toks, toks):
+        return False
+    return any(_contains_token_seq(seq, toks) for seq in _SELF_ANNEX_REF_SEQS)
+
+
+def is_complete_closing_strict(quote: str) -> bool:
+    """Mirror BrLaw.Evidencia.ehFechoNormaCompleto."""
+    toks = _tokens_alfanum_ascii(quote)
+    has_vigencia = (
+        _contains_token_seq(("entra", "em", "vigor"), toks)
+        or _contains_token_seq(("entrara", "em", "vigor"), toks)
+        or _contains_token_seq(("vigora", "a", "partir"), toks)
+    )
+    has_assinatura = (
+        _contains_token_seq(("gabinete", "do", "prefeito"), toks)
+        or _contains_token_seq(("paco", "municipal"), toks)
+        or _contains_token_seq(("sala", "das", "sessoes"), toks)
+        or "prefeito" in toks
+        or "prefeita" in toks
+        or "presidente" in toks
+    )
+    sem_truncamento = (
+        not _contains_token_seq(("segue", "fls"), toks)
+        and not _contains_token_seq(("segue", "fis"), toks)
+        and not _contains_token_seq(("segue", "fl"), toks)
+        and not _contains_token_seq(("download", "anexo"), toks)
+    )
+    return has_vigencia and has_assinatura and sem_truncamento
+
+
 def decode_catalog_date_field_strict(field_name: str, quote: str) -> int | None:
     """Decode exact canonical JSON date fragment `"field":"YYYY-MM-DD"` matching Lean."""
     prefix = f'"{field_name}":"'
@@ -2917,6 +2997,61 @@ def analyze_corpus(
                         },
                         evidencias=evidencias,
                         extracao="verificada_no_kernel" if vinc_verified else "nao_verificada",
+                    )
+                )
+
+        # 1d2. Missing essential annex/table referenced as part of this act
+        has_sapl_anexos = bool(getattr(meta, "anexos", None))
+        if (
+            parsed.fecho_completo_span is not None
+            and parsed.anexos_referenciados
+            and not parsed.has_separate_annex_download
+            and not parsed.has_trailing_content_after_signature
+            and not parsed.has_duplicate_scan
+            and not has_sapl_anexos
+        ):
+            presentes_set = set(parsed.anexos_presentes)
+            all_ref_ids = [ref.anexo_id for ref in parsed.anexos_referenciados]
+            fecho_ev = text_span_evidence(meta, parsed, parsed.fecho_completo_span, "fecho_norma")
+            for ref in parsed.anexos_referenciados:
+                if ref.anexo_id in presentes_set:
+                    continue
+                aid, thm = next_id("anexo_aus")
+                ref_ev = text_span_evidence(meta, parsed, ref.span, "referencia_anexo")
+                evidencias = [ref_ev, fecho_ev]
+                anexo_verified = (
+                    ref_ev.fim <= fecho_ev.fim
+                    and is_self_annex_reference_strict(ref_ev.trecho_exato, ref.anexo_id)
+                    and is_complete_closing_strict(fecho_ev.trecho_exato)
+                )
+                achados.append(
+                    Achado(
+                        id=aid,
+                        categoria="anexo_normativo_ausente",
+                        grau="certo",
+                        urn_origem=meta.urn,
+                        norma_origem=label_origem,
+                        url_origem=meta.url_norma,
+                        urn_alvo=meta.urn,
+                        norma_alvo=label_origem,
+                        url_alvo=meta.url_norma,
+                        artigo=ref.artigo,
+                        paragrafo=0,
+                        detalhe=(
+                            f"{ref.anexo_id} referenciado como parte integrante do ato não consta no texto "
+                            f"publicado (CF/88 art. 37, caput; LINDB art. 1º; LC 95/1998 art. 3º). "
+                            f"Pode indicar omissão na publicação oficial ou arquivamento separado do anexo "
+                            f"fora do PDF principal no portal SAPL."
+                        ),
+                        trecho=ref.snippet,
+                        teorema=thm,
+                        payload={
+                            "anexo": ref.anexo_id,
+                            "anexos_referenciados": all_ref_ids,
+                            "anexos_presentes": list(parsed.anexos_presentes),
+                        },
+                        evidencias=evidencias,
+                        extracao="verificada_no_kernel" if anexo_verified else "nao_verificada",
                     )
                 )
 
