@@ -72,6 +72,16 @@ CATEGORY_META = {
         "high",
         "Lei de hierarquia menor tenta alterar ou revogar norma superior (como Lei Ordinária alterando Lei Complementar).",
     ),
+    "colisao_normativa_simultanea": (
+        "Colisão normativa simultânea",
+        "high",
+        "Duas normas que entram em vigor na mesma data alteram o mesmo dispositivo sem revogação expressa entre si (LINDB art. 2º, § 1º), ou o mesmo ato simultaneamente altera e revoga o mesmo dispositivo (LC 95/1998 arts. 9º e 12).",
+    ),
+    "vinculacao_salario_minimo": (
+        "Vinculação ao salário mínimo",
+        "high",
+        "Vinculação de remuneração, bolsa, auxílio, subsídio ou taxa ao salário mínimo (vedada pela CF/88, art. 7º, IV, e Súmula Vinculante nº 4/STF; excluídas multas administrativas, STF Tema 1.244).",
+    ),
     "quorum_insuficiente": (
         "Quórum insuficiente",
         "high",

@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 from scripts.analyze import (
+    CF88_EFFECTIVE_DATE,
     LC95_EFFECTIVE_DATE,
     VALID_TAX_SPECIES,
     decode_article_header_strict,
@@ -18,9 +19,11 @@ from scripts.analyze import (
     decode_repeated_word_pair_strict,
     decode_sanction_date_strict,
     decode_signature_date_strict,
+    decode_sm_multiplier_bps_strict,
     decode_vigencia_tributaria_strict,
     decode_written_date_strict,
     is_generic_repeal_clause_strict,
+    is_sm_indexation_clause_strict,
     is_supported_credit_block_strict,
     is_supported_fine_range_strict,
     is_supported_numeral_quote_strict,
@@ -53,6 +56,7 @@ VERIFIED_CATEGORIES = frozenset(
         "formatacao_artigo_lc95",
         "clausula_revogacao_generica",
         "anterioridade_e_irretroatividade_tributaria",
+        "vinculacao_salario_minimo",
         "publicacao_anterior_sancao",
         "vigencia_anterior_sancao",
         "prazo_vencido_na_publicacao",
@@ -751,6 +755,37 @@ def _validate_item_evidence(item: dict) -> tuple[str, list[dict]]:
             raise ValueError(
                 f"Verified claim {item_id} does not violate CF/88 art. 150, III"
             )
+    elif cat == "vinculacao_salario_minimo":
+        if len(evidencias) != 2:
+            raise ValueError(f"Verified claim {item_id} expected 2 evidences, got {len(evidencias)}")
+        ev_clausula = _find_unique_ev(evidencias, "clausula_vinculacao_salario_minimo", item_id)
+        ev_data = _find_unique_ev(evidencias, "data_norma", item_id)
+        _check_ev_kind(ev_clausula, "texto_extraido", "", item_id)
+        _check_ev_kind(ev_data, "catalogo_sapl", "/data", item_id)
+        _check_same_source(ev_clausula, ev_data, False, item_id)
+        clausula_quote = str(ev_clausula["trecho_exato"])
+        if not is_sm_indexation_clause_strict(clausula_quote):
+            raise ValueError(
+                f"Verified claim {item_id} clause quote {clausula_quote!r} is not a strict SM indexation clause"
+            )
+        bps = decode_sm_multiplier_bps_strict(clausula_quote)
+        expected_bps = payload.get("multiplicador_bps")
+        if type(expected_bps) is not int or expected_bps <= 0 or bps != expected_bps:
+            raise ValueError(
+                f"Verified claim {item_id} multiplier bps {bps} does not match payload {expected_bps!r}"
+            )
+        if payload.get("uso") != "indexadorAuxilioBolsaTaxa":
+            raise ValueError(f"Verified claim {item_id} invalid uso {payload.get('uso')!r}")
+        d_norma = decode_sanction_date_strict(str(ev_data["trecho_exato"]))
+        expected_data = payload.get("data_norma")
+        if type(expected_data) is not int or d_norma != expected_data:
+            raise ValueError(
+                f"Verified claim {item_id} sanction date {d_norma} does not match payload {expected_data!r}"
+            )
+        if d_norma < CF88_EFFECTIVE_DATE:
+            raise ValueError(
+                f"Verified claim {item_id} sanction date {d_norma} precedes CF/88 cutoff {CF88_EFFECTIVE_DATE}"
+            )
     elif cat == "prazo_vencido_na_publicacao":
         if len(evidencias) != 2:
             raise ValueError(f"Verified claim {item_id} expected 2 evidences, got {len(evidencias)}")
@@ -1128,6 +1163,20 @@ def _render_module(
                     f"⟨BrLaw.Regras.Data.mk {py} {pm} {pd}, BrLaw.Regras.Data.mk {ey} {em} {ed}, "
                     f".{especie}, {onera}⟩ := by decide +kernel"
                 )
+            elif cat == "vinculacao_salario_minimo":
+                ev_clausula = _find_unique_ev(evidencias, "clausula_vinculacao_salario_minimo", item["id"])
+                ev_data = _find_unique_ev(evidencias, "data_norma", item["id"])
+                lines.append(
+                    f"def {thm}_clausula : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(ev_clausula)}"
+                )
+                lines.append(
+                    f"def {thm}_data : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(ev_data)}"
+                )
+                lines.append(
+                    f"theorem {thm} : BrLaw.Evidencia.VinculacaoSalarioMinimoConfere "
+                    f"{thm}_clausula {thm}_data "
+                    f"⟨{int(payload['data_norma'])}, .{payload['uso']}, {int(payload['multiplicador_bps'])}⟩ := by decide +kernel"
+                )
             elif cat == "palavra_repetida":
                 ev_lit = _fonte_trecho_lit(evidencias[0])
                 p1 = _escape_lean_str(str(payload["palavras"][0]))
@@ -1323,6 +1372,11 @@ def _render_module(
                     f"⟨BrLaw.Regras.Data.mk {py} {pm} {pd}, BrLaw.Regras.Data.mk {ey} {em} {ed}, "
                     f".{especie}, {onera}⟩"
                 )
+            elif cat == "vinculacao_salario_minimo":
+                rule_prop = (
+                    f"BrLaw.Regras.violaVedacaoSalarioMinimo "
+                    f"⟨{int(payload['data_norma'])}, .{payload['uso']}, {int(payload['multiplicador_bps'])}⟩ = true"
+                )
             elif cat == "formatacao_artigo_lc95":
                 pref = "true" if payload["usa_prefixo_art"] else "false"
                 ordi = "true" if payload["usa_ordinal"] else "false"
@@ -1366,6 +1420,27 @@ def _render_module(
                     f"BrLaw.Regras.faixasCompativeis "
                     f"{payload['lo1']} {payload['hi1']} {payload['lo2']} {payload['hi2']} = false"
                 )
+            elif cat == "colisao_normativa_simultanea":
+                a = payload["a"]
+                b = payload["b"]
+                a_rev = "true" if a["revoga_outra"] else "false"
+                b_rev = "true" if b["revoga_outra"] else "false"
+                a_disp = _escape_lean_str(str(a["dispositivo"]))
+                b_disp = _escape_lean_str(str(b["dispositivo"]))
+                a_lit = (
+                    f'⟨{int(a["norma_id"])}, {int(a["data_vigencia"])}, {int(a["alvo_id"])}, '
+                    f'"{a_disp}", .{a["op"]}, {a_rev}⟩'
+                )
+                b_lit = (
+                    f'⟨{int(b["norma_id"])}, {int(b["data_vigencia"])}, {int(b["alvo_id"])}, '
+                    f'"{b_disp}", .{b["op"]}, {b_rev}⟩'
+                )
+                pred = (
+                    "BrLaw.Regras.autocontradicaoMesmoAto"
+                    if payload.get("modo") == "mesmo_ato"
+                    else "BrLaw.Regras.colisaoMesmaData"
+                )
+                rule_prop = f"{pred} {a_lit} {b_lit} = true"
             else:
                 raise ValueError(
                     f"Categoria desconhecida para geração Lean: {cat!r} (achado {item.get('id', '?')})"

@@ -95,6 +95,34 @@ def inicioVedacaoRevogacaoGenerica : Dia := 20010427
 def clausulaRevogacaoGenericaProibida (dataNorma : Dia) : Bool :=
   dataNorma ≥ inicioVedacaoRevogacaoGenerica
 
+/-- Data de promulgação da Constituição Federal de 1988 (05/10/1988), que vedou a vinculação
+    do salário mínimo para qualquer fim (CF/88, art. 7º, IV, parte final; Súmula Vinculante nº 4/STF). -/
+def inicioVedacaoSalarioMinimo : Dia := 19881005
+
+/-- Finalidade do emprego do salário mínimo em dispositivo normativo. -/
+inductive UsoSalarioMinimo where
+  | pisoRemuneratorioConstitucional
+  | criterioRendaAssistencial
+  | multaAdministrativa
+  | indexadorAuxilioBolsaTaxa
+deriving Repr, DecidableEq
+
+/-- Fatos estruturados de uma norma que referencia o salário mínimo. -/
+structure NormaIndexacaoSM where
+  dataNorma : Dia
+  uso : UsoSalarioMinimo
+  multiplicadorBps : Nat
+deriving Repr, DecidableEq
+
+/-- CF/88, art. 7º, IV (parte final) e Súmula Vinculante nº 4/STF (excluída a multa administrativa
+    em múltiplos do salário mínimo, admitida pelo STF no Tema 1.244 / ARE 1409059):
+    norma editada a partir de 05/10/1988 não pode usar o salário mínimo como indexador de
+    remuneração, bolsa, auxílio, subsídio ou taxa (`multiplicadorBps > 0`). -/
+def violaVedacaoSalarioMinimo (n : NormaIndexacaoSM) : Bool :=
+  n.dataNorma ≥ inicioVedacaoSalarioMinimo &&
+  n.uso == .indexadorAuxilioBolsaTaxa &&
+  n.multiplicadorBps > 0
+
 /-- Faixa de multa ordenada (valores em inteiros escalados com 2 casas decimais): `minVal ≤ maxVal`. -/
 def faixaOrdenada (minVal maxVal : Nat) : Bool :=
   minVal ≤ maxVal
@@ -236,6 +264,55 @@ instance (n : NormaTributaria) : Decidable (violaAnterioridadeOuIrretroatividade
   unfold violaAnterioridadeOuIrretroatividade
   infer_instance
 
+/-- Operação normativa sobre um dispositivo específico de uma norma-alvo. -/
+inductive OpNormativa where
+  | altera
+  | revoga
+deriving Repr, DecidableEq
+
+/-- Ação normativa sobre um dispositivo específico (`dispositivo` normalizado no mesmo nível estrutural),
+    com sua data efetiva de entrada em vigor (`dataVigencia`). -/
+structure AcaoDispositivo where
+  normaId : Nat
+  dataVigencia : Dia
+  alvoId : Nat
+  dispositivo : String
+  op : OpNormativa
+  revogaOutra : Bool
+deriving Repr, DecidableEq
+
+/-- LINDB art. 2º, § 1º; LC 95/1998 arts. 9º e 12: duas normas distintas que entram em vigor na mesma
+    data atuam sobre o mesmo dispositivo da mesma norma-alvo (com ao menos uma alteração) sem que uma
+    revogue expressamente a outra. -/
+def colisaoMesmaData (a b : AcaoDispositivo) : Bool :=
+  a.normaId != 0 &&
+  b.normaId != 0 &&
+  a.normaId != b.normaId &&
+  a.dataVigencia != 0 &&
+  a.dataVigencia == b.dataVigencia &&
+  a.alvoId != 0 &&
+  a.alvoId == b.alvoId &&
+  !a.dispositivo.isEmpty &&
+  a.dispositivo == b.dispositivo &&
+  (a.op == .altera || b.op == .altera) &&
+  !a.revogaOutra &&
+  !b.revogaOutra
+
+/-- LC 95/1998 arts. 9º e 12: o mesmo ato normativo simultaneamente altera e revoga o mesmo dispositivo
+    no mesmo nível estrutural da mesma norma-alvo. -/
+def autocontradicaoMesmoAto (a b : AcaoDispositivo) : Bool :=
+  a.normaId != 0 &&
+  a.normaId == b.normaId &&
+  a.alvoId != 0 &&
+  a.alvoId == b.alvoId &&
+  !a.dispositivo.isEmpty &&
+  a.dispositivo == b.dispositivo &&
+  a.op != b.op
+
+/-- Colisão normativa simultânea: colisão na mesma data entre atos distintos ou autocontradição no mesmo ato. -/
+def colisaoNormativaSimultanea (a b : AcaoDispositivo) : Bool :=
+  colisaoMesmaData a b || autocontradicaoMesmoAto a b
+
 example : podeAlterar .leiOrdinaria .leiComplementar = false := by decide
 example : podeAlterar .leiComplementar .leiOrdinaria = true := by decide
 example : conflitoParagrafoUnico [1, 100, 200] = true := by decide
@@ -261,12 +338,40 @@ example : vigenciaAnteriorSancao ⟨20160218, 20160218, 20160218, false⟩ = fal
 example : vigenciaAnteriorSancao ⟨20160230, 20160318, 20160318, false⟩ = false := by decide
 example : clausulaRevogacaoGenericaProibida 20050101 = true := by decide
 example : clausulaRevogacaoGenericaProibida 19950101 = false := by decide
+example : violaVedacaoSalarioMinimo ⟨20230316, .indexadorAuxilioBolsaTaxa, 1000⟩ = true := by decide
+example : violaVedacaoSalarioMinimo ⟨19881005, .indexadorAuxilioBolsaTaxa, 10000⟩ = true := by decide
+example : violaVedacaoSalarioMinimo ⟨19881004, .indexadorAuxilioBolsaTaxa, 10000⟩ = false := by decide
+example : violaVedacaoSalarioMinimo ⟨20230316, .pisoRemuneratorioConstitucional, 10000⟩ = false := by decide
+example : violaVedacaoSalarioMinimo ⟨20230316, .criterioRendaAssistencial, 30000⟩ = false := by decide
+example : violaVedacaoSalarioMinimo ⟨20230316, .multaAdministrativa, 50000⟩ = false := by decide
+example : violaVedacaoSalarioMinimo ⟨20230316, .indexadorAuxilioBolsaTaxa, 0⟩ = false := by decide
 example : faixaOrdenada 10000 50000 = true := by decide
 example : faixaOrdenada 25000 25000 = true := by decide
 example : faixaOrdenada 50000 10000 = false := by decide
 example : faixasCompativeis 10000 50000 30000 80000 = true := by decide
 example : faixasCompativeis 10000 50000 50000 80000 = true := by decide
 example : faixasCompativeis 10000 50000 60000 80000 = false := by decide
+example : colisaoMesmaData
+    ⟨10352, 20210629, 42, "livro.2:titulo.II:capitulo.III", .altera, false⟩
+    ⟨10353, 20210629, 42, "livro.2:titulo.II:capitulo.III", .altera, false⟩ = true := by decide
+example : colisaoMesmaData
+    ⟨10352, 20210629, 42, "art.10", .altera, false⟩
+    ⟨10353, 20210629, 42, "art.11", .altera, false⟩ = false := by decide
+example : colisaoMesmaData
+    ⟨10352, 20210629, 42, "art.10", .altera, false⟩
+    ⟨10353, 20210629, 42, "art.10", .altera, true⟩ = false := by decide
+example : colisaoMesmaData
+    ⟨10352, 20210629, 42, "art.10", .altera, false⟩
+    ⟨10353, 20210630, 42, "art.10", .altera, false⟩ = false := by decide
+example : autocontradicaoMesmoAto
+    ⟨500, 20210629, 42, "art.10", .altera, false⟩
+    ⟨500, 20210629, 42, "art.10", .revoga, false⟩ = true := by decide
+example : autocontradicaoMesmoAto
+    ⟨500, 20210629, 42, "art.10:caput", .altera, false⟩
+    ⟨500, 20210629, 42, "art.10:inc.III", .revoga, false⟩ = false := by decide
+example : colisaoNormativaSimultanea
+    ⟨10352, 20210629, 42, "art.10", .altera, false⟩
+    ⟨10353, 20210629, 42, "art.10", .revoga, false⟩ = true := by decide
 
 -- Anterioridade e irretroatividade tributária (CF/88 art. 150, III, a/b/c e § 1º)
 example : diasEntre (Data.mk 2003 12 22) (Data.mk 2004 1 1) = 10 := by decide
