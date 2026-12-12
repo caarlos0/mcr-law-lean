@@ -92,6 +92,11 @@ CATEGORY_META = {
         "high",
         "Total declarado de crédito adicional não bate com a soma das dotações listadas na lei.",
     ),
+    "credito_adicional_sem_fonte_ou_ilimitado": (
+        "Crédito adicional sem limite de valor, sem fonte legal ou com cobertura insuficiente",
+        "high",
+        "Autoriza crédito adicional suplementar ou especial sem teto monetário (CF/88, art. 167, VII), sem fonte legal do art. 43 da Lei 4.320/1964 ou delegando a escolha a Decreto (CF/88, art. 167, V), ou com cobertura inferior ao crédito autorizado.",
+    ),
     "numeral_extenso_divergente": (
         "Numeral por extenso",
         "high",

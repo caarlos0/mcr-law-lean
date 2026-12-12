@@ -27,6 +27,7 @@ from scripts.legislaturas import compute_legislature_aggregates
 from scripts.parse_norma import (
     ParsedArtigo,
     ParsedNorma,
+    RE_LOA_OR_BUDGET_LAW,
     TextSpan,
     decode_delegation_clause_strict,
     decode_sm_multiplier_bps_strict,
@@ -3147,6 +3148,49 @@ def analyze_corpus(
                         payload={"declarado": cred.declarado, "parcelas": cred.parcelas},
                         evidencias=evidencias,
                         extracao="verificada_no_kernel" if cred_verified else "nao_verificada",
+                    )
+                )
+
+        # 1g-bis. Budget credit legality (CF/88 art. 167, V and VII; Lei 4.320/1964 art. 43, § 1º)
+        if meta.tipo_sigla != "LOM" and not RE_LOA_OR_BUDGET_LAW.search(meta.ementa or ""):
+            for cleg in parsed.creditos_legais:
+                aid, thm = next_id("cred_legal")
+                evidencias = []
+                if cleg.auth_span is not None:
+                    evidencias.append(text_span_evidence(meta, parsed, cleg.auth_span, "credito_autorizacao"))
+                if cleg.fonte_span is not None:
+                    evidencias.append(text_span_evidence(meta, parsed, cleg.fonte_span, "credito_fonte"))
+                detalhe = cleg.motivo
+                if cleg.fonte == "art43Especificada" and cleg.teto_centavos is not None and cleg.cobertura_centavos is not None:
+                    detalhe = (
+                        f"Cobertura declarada no art. 43 ({_fmt_brl(cleg.cobertura_centavos)}) é inferior "
+                        f"ao crédito autorizado ({_fmt_brl(cleg.teto_centavos)})"
+                    )
+                achados.append(
+                    Achado(
+                        id=aid,
+                        categoria="credito_adicional_sem_fonte_ou_ilimitado",
+                        grau="certo",
+                        urn_origem=meta.urn,
+                        norma_origem=label_origem,
+                        url_origem=meta.url_norma,
+                        urn_alvo=meta.urn,
+                        norma_alvo=label_origem,
+                        url_alvo=meta.url_norma,
+                        artigo=cleg.artigo,
+                        paragrafo=0,
+                        detalhe=detalhe,
+                        trecho=cleg.snippet,
+                        teorema=thm,
+                        payload={
+                            "eh_loa": cleg.eh_loa,
+                            "eh_extraordinario": cleg.eh_extraordinario,
+                            "teto_centavos": cleg.teto_centavos,
+                            "fonte": cleg.fonte,
+                            "cobertura_centavos": cleg.cobertura_centavos,
+                        },
+                        evidencias=evidencias,
+                        extracao="nao_verificada",
                     )
                 )
 
