@@ -5317,9 +5317,9 @@ const plain = v => JSON.parse(JSON.stringify(v));
                 r"\.home-pipeline-svg-mobile\s*\{[^}]*display:\s*none",
             )
             self.assertNotIn(".pl-bypass-label", css)
+            self.assertNotIn(".pl-bg", css)
+            self.assertNotIn(".pl-frame", css)
             for pl_selector, expected_vars in (
-                (r"\.pl-bg", ("var(--bg)",)),
-                (r"\.pl-frame", ("var(--border)",)),
                 (r"\.pl-divider", ("var(--border)",)),
                 (r"\.pl-kicker", ("var(--text-muted)",)),
                 (r"\.pl-headline", ("var(--text)",)),
@@ -5453,6 +5453,18 @@ const plain = v => JSON.parse(JSON.stringify(v));
             root_el.findall(".//svg:text[@class='pl-bypass-label']", svg_ns),
             [],
         )
+        self.assertEqual(
+            root_el.findall(".//svg:rect[@class='pl-bg']", svg_ns),
+            [],
+        )
+        self.assertEqual(
+            root_el.findall(".//svg:rect[@class='pl-frame']", svg_ns),
+            [],
+        )
+        self.assertEqual(
+            len(root_el.findall(".//svg:line[@class='pl-divider']", svg_ns)),
+            1,
+        )
         kickers = [
             "".join(el.itertext()).strip()
             for el in root_el.findall(".//svg:text[@class='pl-kicker']", svg_ns)
@@ -5532,10 +5544,12 @@ const plain = v => JSON.parse(JSON.stringify(v));
         repo_root = Path(__file__).resolve().parents[1]
         svg_path = repo_root / "docs" / "pipeline-infographic.svg"
         png_path = repo_root / "docs" / "pipeline-infographic.png"
+        dark_png_path = repo_root / "docs" / "pipeline-infographic-dark.png"
         readme_path = repo_root / "README.md"
 
         self.assertTrue(svg_path.is_file(), f"Missing {svg_path}")
         self.assertTrue(png_path.is_file(), f"Missing {png_path}")
+        self.assertTrue(dark_png_path.is_file(), f"Missing {dark_png_path}")
 
         svg_ns = {"svg": "http://www.w3.org/2000/svg"}
         svg_text = svg_path.read_text(encoding="utf-8")
@@ -5543,7 +5557,12 @@ const plain = v => JSON.parse(JSON.stringify(v));
         svg_root = ET.fromstring(svg_text)
         style_el = svg_root.find("svg:style", svg_ns)
         self.assertIsNotNone(style_el)
-        self.assertIn("#FCF9F3", style_el.text or "")
+        style_text = style_el.text or ""
+        self.assertNotIn(".pl-bg", style_text)
+        self.assertNotIn(".pl-frame", style_text)
+        self.assertIn("@media (prefers-color-scheme: dark)", style_text)
+        self.assertIn("#191815", style_text)
+        self.assertIn("#F0AF95", style_text)
         self._assert_pipeline_svg_graph(svg_root, layout="desktop")
 
         from scripts.gen_site import _load_pipeline_desktop_svg, _render_pipeline_mobile_svg
@@ -5560,14 +5579,30 @@ const plain = v => JSON.parse(JSON.stringify(v));
         mobile_ids = self._assert_pipeline_svg_graph(mobile_svg, layout="mobile")
         self.assertTrue(desktop_ids.isdisjoint(mobile_ids))
 
-        png_bytes = png_path.read_bytes()
-        self.assertEqual(png_bytes[:8], b"\x89PNG\r\n\x1a\n")
-        self.assertEqual(png_bytes[12:16], b"IHDR")
-        width, height = struct.unpack(">II", png_bytes[16:24])
-        self.assertEqual((width, height), (1920, 712))
+        for asset_path in (png_path, dark_png_path):
+            png_bytes = asset_path.read_bytes()
+            self.assertEqual(png_bytes[:8], b"\x89PNG\r\n\x1a\n")
+            self.assertEqual(png_bytes[12:16], b"IHDR")
+            width, height = struct.unpack(">II", png_bytes[16:24])
+            self.assertEqual((width, height), (1920, 712))
+            self.assertEqual(png_bytes[25], 6, f"{asset_path.name} must be RGBA (color type 6)")
 
         readme = readme_path.read_text(encoding="utf-8")
-        img_match = re.search(r"!\[([^\]]+)\]\((docs/pipeline-infographic\.png)\)", readme)
+        picture_match = re.search(r"<picture>(.*?)</picture>", readme, re.S)
+        self.assertIsNotNone(picture_match)
+        picture_html = picture_match.group(1)
+        self.assertIn(
+            'media="(prefers-color-scheme: dark)" srcset="docs/pipeline-infographic-dark.png"',
+            picture_html,
+        )
+        self.assertIn(
+            'media="(prefers-color-scheme: light)" srcset="docs/pipeline-infographic.png"',
+            picture_html,
+        )
+        img_match = re.search(
+            r'<img\s+alt="([^"]+)"\s+src="(docs/pipeline-infographic\.png)"\s*/?>',
+            picture_html,
+        )
         self.assertIsNotNone(img_match)
         alt_text = img_match.group(1).strip()
         self.assertGreaterEqual(len(alt_text), 30)

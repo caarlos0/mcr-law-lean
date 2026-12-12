@@ -8,14 +8,6 @@
   <title id="pipeline-desktop-title">Pipeline em sete etapas do SAPL ao painel público</title>
   <desc id="pipeline-desktop-desc">Fluxo em sete etapas: SAPL, PDF, Texto, Parser, Regras, Lean 4 e Painel. Os metadados do SAPL seguem por um caminho tracejado até Regras, sem passar pelo PDF. Nas execuções verificadas, o kernel do Lean 4 (decide +kernel) checa proposições em todas as categorias, decodificando o trecho citado quando aplicável e checando a regra sobre valores extraídos pelo analisador nos demais casos, sem certificar a fidelidade do PDF, do OCR ou dos metadados do SAPL.</desc>
   <style>
-    .pl-bg {
-      fill: #FCF9F3;
-    }
-    .pl-frame {
-      fill: none;
-      stroke: #D8CABA;
-      stroke-width: 1;
-    }
     .pl-divider {
       fill: none;
       stroke: #D8CABA;
@@ -118,6 +110,64 @@
     .pl-arrow {
       fill: #853F2E;
     }
+    @media (prefers-color-scheme: dark) {
+      .pl-divider {
+        stroke: #443A31;
+      }
+      .pl-kicker {
+        fill: #BDAF9F;
+      }
+      .pl-headline {
+        fill: #F9F2E8;
+      }
+      .pl-legend-text {
+        fill: #DED2C4;
+      }
+      .pl-card {
+        fill: #191815;
+        stroke: #A19383;
+      }
+      .pl-card-kernel {
+        fill: #392821;
+        stroke: #F0AF95;
+      }
+      .pl-card-meta {
+        fill: #25211C;
+      }
+      .pl-chip {
+        fill: #392821;
+      }
+      .pl-chip-num {
+        fill: #F0AF95;
+      }
+      .pl-tag {
+        fill: #BDAF9F;
+      }
+      .pl-tag-kernel {
+        fill: #F0AF95;
+      }
+      .pl-kernel-rule {
+        stroke: #F0AF95;
+      }
+      .pl-title {
+        fill: #F9F2E8;
+      }
+      .pl-detail {
+        fill: #DED2C4;
+      }
+      .pl-meta-title {
+        fill: #F9F2E8;
+      }
+      .pl-meta-detail {
+        fill: #DED2C4;
+      }
+      .pl-edge {
+        stroke: #F0AF95;
+      }
+      .pl-arrow {
+        fill: #F0AF95;
+      }
+    }
   </style>
   <defs>
     <marker id="pl-desktop-arrow" viewBox="0 0 8 8" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse">
@@ -126,8 +176,6 @@
   </defs>
 
   <g data-layer="background">
-    <rect class="pl-bg" x="0" y="0" width="960" height="356" />
-    <rect class="pl-frame" x="8" y="8" width="944" height="340" rx="12" />
     <line class="pl-divider" x1="24" y1="68" x2="936" y2="68" />
     <line class="pl-edge" x1="704" y1="42" x2="726" y2="42" />
     <line class="pl-edge pl-edge-bypass" x1="806" y1="42" x2="828" y2="42" />
