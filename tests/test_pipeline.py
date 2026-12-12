@@ -16109,6 +16109,15 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
                 _make_meta(9317, "LO", "9317", "2023-11-01", data_publicacao="2023-11-02"),
                 "Art. 1º A atualização da Tabela de Valores do IPTU por Decreto, sobre a base de R$ 1.000,00, fica limitada à variação do IPCA.\n",
             ),
+            # Cross-article subdivision (§ 1º do art. 1º) must NOT leak into same-article § 1º range matching
+            (
+                _make_meta(9318, "LO", "9318", "2023-11-01", data_publicacao="2023-11-02"),
+                "Art. 1º São infrações administrativas.\n"
+                "§ 1º Fraudar licença.\n"
+                "Art. 2º Infrações e multas.\n"
+                "§ 1º Obstruir via pública, com multa de 10 a 100 UFM.\n"
+                "§ 2º O valor da multa por fraude de licença prevista no § 1º do art. 1º será fixado por Decreto.\n",
+            ),
             # Guardrail: IPTU update tied to official INPC index
             (
                 _make_meta(9305, "LO", "9305", "2023-11-01", data_publicacao="2023-11-02"),
@@ -16117,7 +16126,7 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
         ]
         achados, _ = _run_fixture(entries)
         delegs = [a for a in achados if a.categoria == "delegacao_decreto_reserva_legal"]
-        self.assertEqual(len(delegs), 7, f"Expected 7 delegation findings, got {delegs}")
+        self.assertEqual(len(delegs), 8, f"Expected 8 delegation findings, got {delegs}")
         self.assertEqual(
             {a.norma_origem for a in delegs},
             {
@@ -16128,6 +16137,7 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
                 "LO 9309/2023",
                 "LO 9312/2023",
                 "LO 9314/2023",
+                "LO 9318/2023",
             },
         )
         self.assertEqual(

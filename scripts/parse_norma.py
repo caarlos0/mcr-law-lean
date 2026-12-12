@@ -2297,33 +2297,40 @@ def _extract_cross_article_refs(
     quote: str,
     art_desig: int,
     artigo_ocorrencias: list[ParsedArtigoOccurrence],
-) -> list[tuple[int, int, int]]:
-    """Extract `(artigo, paragrafo, inciso)` tuples for cross-article references in `quote`."""
+) -> tuple[list[tuple[int, int, int]], list[tuple[int, int]]]:
+    """Extract `(artigo, paragrafo, inciso)` tuples for cross-article references in `quote`
+    and the `(start, end)` spans of subdivision tokens bound to those cross-article references.
+    """
     refs: list[tuple[int, int, int]] = []
+    consumed_spans: list[tuple[int, int]] = []
     head_m = _RE_CLAUSE_LEADING_HEAD.match(quote)
     body_start = head_m.end() if head_m else 0
 
-    def _parse_subdiv(window: str) -> tuple[int, int]:
+    def _parse_subdiv(window: str, base_offset: int) -> tuple[int, int, list[tuple[int, int]]]:
         par = 0
         inc = 0
+        spans: list[tuple[int, int]] = []
         # Use the closest paragraph/inciso mention in the attached window.
         pm_list = list(_RE_REF_PAR_DELEG.finditer(window))
         if pm_list:
             pm = pm_list[-1]
             par = encode_paragrafo(unico=True) if pm.group(1) is None else encode_paragrafo(int(pm.group(1)), pm.group(2))
+            spans.append((base_offset + pm.start(), base_offset + pm.end()))
         im_list = list(_RE_REF_INC_DELEG.finditer(window))
         if im_list:
             im = im_list[-1]
             enc = encode_inciso(im.group(1).upper(), im.group(2))
             if enc is not None:
                 inc = enc
-        return par, inc
+                spans.append((base_offset + im.start(), base_offset + im.end()))
+        return par, inc, spans
 
     def _subdiv_for_match(m_start: int, m_end: int) -> tuple[int, int]:
         # Check prefix ("§ 2º do art. 1º", "inciso II do § 1º do art. 1º") first,
         # excluding the clause's own leading heading, then suffix ("art. 1º, § 2º, inciso II").
-        pre_window = quote[max(body_start, m_start - 48) : m_start]
-        par, inc = _parse_subdiv(pre_window)
+        pre_start = max(body_start, m_start - 48)
+        pre_window = quote[pre_start:m_start]
+        par, inc, spans = _parse_subdiv(pre_window, pre_start)
         if par == 0 and inc == 0:
             post_window = quote[m_end : min(len(quote), m_end + 40)]
             # Only inspect suffix immediately following the article ref (comma/space separated, before a verb/clause break)
@@ -2333,7 +2340,8 @@ def _extract_cross_article_refs(
                 maxsplit=1,
                 flags=re.IGNORECASE,
             )[0]
-            par, inc = _parse_subdiv(post_head)
+            par, inc, spans = _parse_subdiv(post_head, m_end)
+        consumed_spans.extend(spans)
         return par, inc
 
     for m in _RE_REF_ARTIGO_DELEG.finditer(quote):
@@ -2356,7 +2364,7 @@ def _extract_cross_article_refs(
             par, inc = _subdiv_for_match(m.start(), m.end())
             refs.append((prev_desig, par, inc))
 
-    return refs
+    return refs, consumed_spans
 
 
 def _has_linked_fine_range(
@@ -2371,16 +2379,26 @@ def _has_linked_fine_range(
     if not active_ranges:
         return False
 
+    # Bind cross-article subdivisions first so they do not leak into same-article lookups.
+    cross_refs, consumed_spans = _extract_cross_article_refs(quote, art_desig, artigo_ocorrencias)
+    head_m = _RE_CLAUSE_LEADING_HEAD.match(quote)
+    body_start = head_m.end() if head_m else 0
+
+    def _is_consumed(s: int, e: int) -> bool:
+        return any(cs < e and s < ce for cs, ce in consumed_spans)
+
     ref_pars: set[int] = set()
-    for pm in _RE_REF_PAR_DELEG.finditer(quote):
-        if pm.start() == 0:
+    for pm in _RE_REF_PAR_DELEG.finditer(quote, body_start):
+        if _is_consumed(pm.start(), pm.end()):
             continue
         if pm.group(1) is None:
             ref_pars.add(encode_paragrafo(unico=True))
         else:
             ref_pars.add(encode_paragrafo(int(pm.group(1)), pm.group(2)))
     ref_incs: set[int] = set()
-    for im in _RE_REF_INC_DELEG.finditer(quote):
+    for im in _RE_REF_INC_DELEG.finditer(quote, body_start):
+        if _is_consumed(im.start(), im.end()):
+            continue
         enc = encode_inciso(im.group(1).upper(), im.group(2))
         if enc is not None:
             ref_incs.add(enc)
@@ -2401,7 +2419,6 @@ def _has_linked_fine_range(
                     return True
 
     # 2. Explicit cross-article reference matched as a full (artigo, paragrafo, inciso) tuple.
-    cross_refs = _extract_cross_article_refs(quote, art_desig, artigo_ocorrencias)
     for ref_art, ref_par, ref_inc in cross_refs:
         for fr in active_ranges:
             if fr.artigo != ref_art:
