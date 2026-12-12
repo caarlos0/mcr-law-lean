@@ -16855,6 +16855,58 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
             any(a.categoria == "anterioridade_e_irretroatividade_tributaria" for a in ach_eff)
         )
 
+        # 4d. Negative control: December IPTU tax-base increase without PGV naming, effective Jan 1 next year
+        # (CF/88 art. 150 § 1º exempts base de cálculo do IPTU from noventena)
+        meta_iptu_base = _make_meta(
+            9308,
+            "LO",
+            "9308",
+            "2024-12-19",
+            data_publicacao="2024-12-20",
+            ementa="Altera a base de cálculo do IPTU.",
+        )
+        text_iptu_base = (
+            "Art. 1º Fica majorada a base de cálculo do IPTU.\n"
+            "Art. 2º Esta Lei entra em vigor em 1º de janeiro de 2025.\n"
+        )
+        ach_iptu_base, _ = _run_fixture([(meta_iptu_base, text_iptu_base)])
+        self.assertFalse(
+            any(a.categoria == "anterioridade_e_irretroatividade_tributaria" for a in ach_iptu_base)
+        )
+        # Same-year immediate IPTU base increase (no PGV) still flags annual anteriority as iptuBaseCalculo
+        text_iptu_base_imm = (
+            "Art. 1º Fica majorada a base de cálculo do IPTU.\n"
+            "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n"
+        )
+        ach_iptu_base_imm, _ = _run_fixture([(meta_iptu_base, text_iptu_base_imm)])
+        hits_iptu_base_imm = [
+            a for a in ach_iptu_base_imm if a.categoria == "anterioridade_e_irretroatividade_tributaria"
+        ]
+        self.assertEqual(len(hits_iptu_base_imm), 1)
+        self.assertEqual(hits_iptu_base_imm[0].payload["especie"], "iptuBaseCalculo")
+        self.assertEqual(hits_iptu_base_imm[0].payload["violacoes"], ["anterioridade_anual"])
+
+        # Explicit IPTU rate increase in December effective Jan 1 next year flags noventena as iptuAliquota
+        meta_iptu_aliq = _make_meta(
+            9309,
+            "LO",
+            "9309",
+            "2024-12-19",
+            data_publicacao="2024-12-20",
+            ementa="Altera a alíquota do IPTU.",
+        )
+        text_iptu_aliq = (
+            "Art. 1º Fica majorada a alíquota do IPTU para 2%.\n"
+            "Art. 2º Esta Lei entra em vigor em 1º de janeiro de 2025.\n"
+        )
+        ach_iptu_aliq, _ = _run_fixture([(meta_iptu_aliq, text_iptu_aliq)])
+        hits_iptu_aliq = [
+            a for a in ach_iptu_aliq if a.categoria == "anterioridade_e_irretroatividade_tributaria"
+        ]
+        self.assertEqual(len(hits_iptu_aliq), 1)
+        self.assertEqual(hits_iptu_aliq[0].payload["especie"], "iptuAliquota")
+        self.assertEqual(hits_iptu_aliq[0].payload["violacoes"], ["noventena"])
+
         # 5. Python validation rejects forged tax clause, vigência, pub date, and source_id
         content, count = _render_module("AntTribVerified", [asdict(hits_retro[0])])
         self.assertEqual(count, 1)

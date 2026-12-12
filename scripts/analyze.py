@@ -1690,14 +1690,20 @@ def tax_clause_matches_species_strict(quote: str, especie: str) -> bool:
     toks = _tokenize_ascii_words(quote)
     if especie == "iptuBaseCalculo":
         return (
-            "iptu" in toks
-            or _has_token_seq(toks, ["planta", "generica", "de", "valores"])
+            _has_token_seq(toks, ["planta", "generica", "de", "valores"])
             or _has_token_seq(toks, ["planta", "genenca", "de", "valores"])
             or _has_token_seq(toks, ["planta", "de", "valores"])
             or _has_token_seq(toks, ["valor", "venal"])
+            or (
+                ("iptu" in toks or _has_token_seq(toks, ["imposto", "predial"]))
+                and _has_token_seq(toks, ["base", "de", "calculo"])
+            )
         )
     if especie == "iptuAliquota":
-        return "iptu" in toks or _has_token_seq(toks, ["imposto", "predial"])
+        return (
+            ("iptu" in toks or _has_token_seq(toks, ["imposto", "predial"]))
+            and ("aliquota" in toks or "aliquotas" in toks)
+        )
     if especie == "issqn":
         return (
             "issqn" in toks
@@ -1855,6 +1861,11 @@ def _detect_anterioridade_tributaria(meta: NormaMeta, parsed: ParsedNorma) -> di
         re.search(r"\b(planta\s+gen[eê]r?i?ca|planta\s+genenca|planta\s+de\s+valores)\b", combined_norm)
     )
     has_iptu = bool(re.search(r"\b(iptu|imposto\s+predial)\b", combined_norm))
+    has_iptu_base = has_pgv or bool(
+        re.search(r"\bvalor\s+venal\b", combined_norm)
+        or (has_iptu and re.search(r"\bbase\s+de\s+calculo\b", combined_norm))
+    )
+    has_iptu_aliquota = has_iptu and bool(re.search(r"\baliquotas?\b", combined_norm))
     has_issqn = bool(
         re.search(r"\b(issqn|iss|imposto\s+sobre\s+servicos|servicos\s+de\s+qualquer\s+natureza)\b", combined_norm)
     )
@@ -1873,11 +1884,11 @@ def _detect_anterioridade_tributaria(meta: NormaMeta, parsed: ParsedNorma) -> di
             combined_norm,
         )
     )
-    if not (has_pgv or has_iptu or has_issqn or has_itbi or has_cosip or has_taxa):
+    if not (has_iptu_base or has_iptu_aliquota or has_issqn or has_itbi or has_cosip or has_taxa):
         return None
 
     species_candidates: list[str] = []
-    if has_pgv:
+    if has_iptu_base:
         species_candidates.append("iptuBaseCalculo")
     if has_issqn:
         species_candidates.append("issqn")
@@ -1887,7 +1898,7 @@ def _detect_anterioridade_tributaria(meta: NormaMeta, parsed: ParsedNorma) -> di
         species_candidates.append("taxa")
     if has_cosip:
         species_candidates.append("contribuicao")
-    if has_iptu and not has_pgv:
+    if has_iptu_aliquota:
         species_candidates.append("iptuAliquota")
 
     chunk_spans: list[tuple[int, int, str]] = []
@@ -1908,6 +1919,8 @@ def _detect_anterioridade_tributaria(meta: NormaMeta, parsed: ParsedNorma) -> di
 
     best_match: tuple[str, int, int, str] | None = None
     for especie in species_candidates:
+        if not tax_violation_kinds(pub_date, eff_date, especie, onera=True):
+            continue
         for s0, e0, txt in chunk_spans:
             if not tax_clause_matches_species_strict(txt, especie):
                 continue

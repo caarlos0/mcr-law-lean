@@ -1295,6 +1295,32 @@ theorem exemplo_anterioridade_efeitos_posteriores_conforme_rejeitada :
       ⟨Regras.Data.mk 2024 11 20, Regras.Data.mk 2024 12 1, .issqn, true⟩ := by
   decide +kernel
 
+-- Controle negativo: majoração expressa da base de cálculo do IPTU sem PGV não casa com iptuAliquota
+-- e satisfaz a anterioridade anual em 01/01 do ano seguinte (CF/88 art. 150, § 1º)
+private def evTribIptuBaseSemPgv : Evidencia.FonteTrecho :=
+  mkTxt "clausula_tributaria" "urn:lo:9308" "sha_txt_9308"
+    "Fica majorada a base de cálculo do IPTU." 9308 10 50
+
+private def evVigIptuBaseSemPgv : Evidencia.FonteTrecho :=
+  mkTxt "clausula_vigencia" "urn:lo:9308" "sha_txt_9308"
+    "Esta Lei entra em vigor em 1º de janeiro de 2025." 9308 60 109
+
+private def evPubIptuBaseSemPgv : Evidencia.FonteTrecho :=
+  mkCatField "data_publicacao" "urn:lo:9308" "sha_cat_9308"
+    "data_publicacao" "\"data_publicacao\":\"2024-12-20\"" 9308
+
+theorem exemplo_anterioridade_iptu_base_sem_pgv_nao_eh_aliquota :
+    ¬ Evidencia.AnterioridadeTributariaConfere
+      evTribIptuBaseSemPgv evVigIptuBaseSemPgv evPubIptuBaseSemPgv
+      ⟨Regras.Data.mk 2024 12 20, Regras.Data.mk 2025 1 1, .iptuAliquota, true⟩ := by
+  decide +kernel
+
+theorem exemplo_anterioridade_iptu_base_sem_pgv_excecao_rejeitada :
+    ¬ Evidencia.AnterioridadeTributariaConfere
+      evTribIptuBaseSemPgv evVigIptuBaseSemPgv evPubIptuBaseSemPgv
+      ⟨Regras.Data.mk 2024 12 20, Regras.Data.mk 2025 1 1, .iptuBaseCalculo, true⟩ := by
+  decide +kernel
+
 -- 10b) credito_adicional_sem_fonte_ou_ilimitado (CF/88 art. 167, V e VII; Lei 4.320/64 art. 43)
 theorem exemplo_credito_ilimitado_sem_fonte :
     Regras.creditoIlegal

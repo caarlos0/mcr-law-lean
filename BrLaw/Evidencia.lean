@@ -3987,14 +3987,15 @@ def clausulaTributariaConfereEspecie (trecho : String) (especie : BrLaw.Regras.E
   let toks := tokenizarPalavrasAscii trecho
   match especie with
   | .iptuBaseCalculo =>
-    toks.contains "iptu" ||
     contemSequenciaTokens toks ["planta", "generica", "de", "valores"] ||
     contemSequenciaTokens toks ["planta", "genenca", "de", "valores"] ||
     contemSequenciaTokens toks ["planta", "de", "valores"] ||
-    contemSequenciaTokens toks ["valor", "venal"]
+    contemSequenciaTokens toks ["valor", "venal"] ||
+    ((toks.contains "iptu" || contemSequenciaTokens toks ["imposto", "predial"]) &&
+     contemSequenciaTokens toks ["base", "de", "calculo"])
   | .iptuAliquota =>
-    toks.contains "iptu" ||
-    contemSequenciaTokens toks ["imposto", "predial"]
+    (toks.contains "iptu" || contemSequenciaTokens toks ["imposto", "predial"]) &&
+    (toks.contains "aliquota" || toks.contains "aliquotas")
   | .issqn =>
     toks.contains "issqn" ||
     toks.contains "iss" ||
