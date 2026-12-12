@@ -154,19 +154,19 @@ inductive ModoDecimal where
   | opcional1ou2
 deriving Repr, DecidableEq
 
-private def ehEspaco (c : Char) : Bool :=
-  c == ' ' || c == '\t' || c == '\n' || c == '\r'
+def ehEspaco (c : Char) : Bool :=
+  c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == Char.ofNat 0xA0
 
 private def ehEspacoHoriz (c : Char) : Bool :=
   c == ' ' || c == '\t'
 
-private def ehDigitoAscii (c : Char) : Bool :=
+def ehDigitoAscii (c : Char) : Bool :=
   '0' ≤ c && c ≤ '9'
 
 private def ehLetraAsciiMin (c : Char) : Bool :=
   'a' ≤ c && c ≤ 'z'
 
-private def digitoNat (c : Char) : Option Nat :=
+def digitoNat (c : Char) : Option Nat :=
   if ehDigitoAscii c then some (c.toNat - '0'.toNat) else none
 
 private def decodificarNatDigitosChars (cs : List Char) (minLen maxLen : Nat) : Option Nat :=
@@ -181,8 +181,36 @@ private def decodificarNatDigitosChars (cs : List Char) (minLen maxLen : Nat) : 
         | some d => go rest (acc * 10 + d)
     go cs 0
 
-private def decodificarNatDigitos (s : String) (minLen maxLen : Nat) : Option Nat :=
+def decodificarNatDigitos (s : String) (minLen maxLen : Nat) : Option Nat :=
   decodificarNatDigitosChars (stringToChars s) minLen maxLen
+
+/-- Converte letra ASCII/portuguesa para minúscula sem acento (mantendo demais caracteres). -/
+def charAsciiMinuscula (c : Char) : Char :=
+  match c with
+  | 'A' | 'Á' | 'À' | 'Â' | 'Ã' | 'Ä' | 'á' | 'à' | 'â' | 'ã' | 'ä' => 'a'
+  | 'B' => 'b'
+  | 'C' | 'Ç' | 'ç' => 'c'
+  | 'D' => 'd'
+  | 'E' | 'É' | 'È' | 'Ê' | 'Ë' | 'é' | 'è' | 'ê' | 'ë' => 'e'
+  | 'F' => 'f' | 'G' => 'g' | 'H' => 'h'
+  | 'I' | 'Í' | 'Ì' | 'Î' | 'Ï' | 'í' | 'ì' | 'î' | 'ï' => 'i'
+  | 'J' => 'j' | 'K' => 'k' | 'L' => 'l' | 'M' => 'm' | 'N' => 'n'
+  | 'O' | 'Ó' | 'Ò' | 'Ô' | 'Õ' | 'Ö' | 'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o'
+  | 'P' => 'p' | 'Q' => 'q' | 'R' => 'r' | 'S' => 's' | 'T' => 't'
+  | 'U' | 'Ú' | 'Ù' | 'Û' | 'Ü' | 'ú' | 'ù' | 'û' | 'ü' => 'u'
+  | 'V' => 'v' | 'W' => 'w' | 'X' => 'x' | 'Y' => 'y' | 'Z' => 'z'
+  | _ => c
+
+/-- Converte letra latina (`minusculaLatina`) para minúscula sem acento, incluindo `å`, `ñ`, `ý`/`ÿ`. -/
+def minusculaSemAcento (c : Char) : Char :=
+  match minusculaLatina c with
+  | 'å' => 'a'
+  | 'ñ' => 'n'
+  | 'ý' | 'ÿ' => 'y'
+  | other => charAsciiMinuscula other
+
+def normalizarAscii (s : String) : String :=
+  String.ofList ((stringToChars s).map charAsciiMinuscula)
 
 private def minusculaPtEstrita (c : Char) : Char :=
   match c with
@@ -242,7 +270,7 @@ private def normalizarTokenTexto (s : String) : String :=
     | some f => f
     | none => c)
 
-private def dividirTokensEspaco (s : String) : List String :=
+def dividirTokens (s : String) : List String :=
   let rec go (cs : List Char) (cur : List Char) (acc : List String) : List String :=
     match cs with
     | [] =>
@@ -374,7 +402,7 @@ private def decodificarDiaComOrdinalOpcional (s : String) : Option Nat :=
 
 /-- Decodifica estritamente uma data por extenso em português (`<dia>[º|°] de <mês> de <ano>`). -/
 def decodificarDataExtenso (s : String) : Option (Nat × Nat × Nat) :=
-  match dividirTokensEspaco s with
+  match dividirTokens s with
   | [diaTok, de1, mesTok, de2, anoTok] =>
     if normalizarPalavraEstrita de1 != "de" || normalizarPalavraEstrita de2 != "de" then
       none
@@ -444,7 +472,7 @@ private def prefixoPrazoGatilho (toks : List String) : Option (List String) :=
 
 /-- Decodifica um trecho de prazo com verbo gatilho + `até` + `[o dia]` + data válida para `aaaammdd`. -/
 def decodificarPrazoExtenso (s : String) : Option Nat :=
-  let rawToks := dividirTokensEspaco s
+  let rawToks := dividirTokens s
   let rec consumirGatilho : List String → Option (List String)
     | [] => none
     | t1 :: t2 :: rest =>
@@ -574,7 +602,7 @@ private def consumirDataExtensoPrefixo (toks : List String) : Option (Nat × Lis
 /-- Decodifica uma cláusula de vigência com data fixa (`Esta Lei entra(rá) em vigor em|a partir de|no dia <data>`),
     retornando `(dataVigencia, declaraRetroatividade)`. -/
 def decodificarClausulaVigenciaFixa (s : String) : Option (Nat × Bool) :=
-  let rawToks := dividirTokensEspaco s
+  let rawToks := dividirTokens s
   match consumirSujeitoVigencia rawToks with
   | none => none
   | some (v1 :: v2 :: v3 :: aposVigor) =>
@@ -622,7 +650,7 @@ private def ehAncoraAssinatura (tok : String) : Bool :=
 
 /-- Decodifica a data de assinatura interna no fecho da norma (`Gabinete do ... [em] <data por extenso>[.]`). -/
 def decodificarDataAssinaturaTexto (s : String) : Option Nat :=
-  let rawToks := dividirTokensEspaco s
+  let rawToks := dividirTokens s
   match rawToks with
   | [] => none
   | first :: _ =>
