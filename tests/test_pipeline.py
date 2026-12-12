@@ -30,6 +30,7 @@ from scripts.analyze import (
     canonical_catalog_record,
     catalog_record_evidence,
     decode_repeated_word_pair_strict,
+    is_generic_repeal_clause_strict,
     resolve_catalog_evidence,
     resolve_quorum_config_evidence,
     resolve_vote_evidence,
@@ -511,7 +512,7 @@ Art. 4º Revogam-se as disposições em contrário.
             self.assertIn("BrLaw.Evidencia.RemissaoFuturaConfere", lean_code)
             self.assertIn("BrLaw.Evidencia.CreditoAdicionalSomaIncorretaExtraidaConfere", lean_code)
             self.assertIn("BrLaw.Evidencia.PublicacaoAnteriorSancaoExtraidaConfere", lean_code)
-            self.assertIn("BrLaw.Regras.clausulaRevogacaoGenericaProibida", lean_code)
+            self.assertIn("BrLaw.Evidencia.ClausulaRevogacaoGenericaConfere", lean_code)
 
     def test_audit_false_positive_guards(self) -> None:
         # Attached Estatuto after Gabinete do Prefeito, hyphenated wrap, OCR table, "Art. 18 - O",
@@ -7317,7 +7318,7 @@ def _build_negative_control_cases() -> list[dict]:
         {
             "name": "clausula_revogacao_generica",
             "categoria": "clausula_revogacao_generica",
-            "lean_token": "BrLaw.Regras.clausulaRevogacaoGenericaProibida",
+            "lean_token": "BrLaw.Evidencia.ClausulaRevogacaoGenericaConfere",
             "bad": [
                 (
                     _make_meta(101, "LO", "101", "2001-04-27", data_publicacao="2001-04-28"),
@@ -14985,6 +14986,196 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
                     bad_file.write_text(negated, encoding="utf-8")
                     neg_ok = subprocess.run([lake, "env", "lean", str(bad_file)], cwd=repo_root, capture_output=True, text=True)
                     self.assertEqual(neg_ok.returncode, 0, f"Expected kernel to prove ¬(tampered {name}):\n{neg_ok.stdout}\n{neg_ok.stderr}")
+
+    def test_fallback_duplicates_prove_all_designators_and_reject_empty(self) -> None:
+        base_ev = {
+            "papel": "recorte_estrutural",
+            "tipo_fonte": "texto_extraido",
+            "urn": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2024-06-15;9001",
+            "source_id": 9001,
+            "snapshot": "txt/9001.txt",
+            "sha256": "0" * 64,
+            "trecho_exato": "Art. 1º A.",
+            "inicio": 0,
+            "fim": 10,
+            "linha_inicio": 1,
+            "linha_fim": 1,
+            "ponteiro_json": "",
+        }
+        cases = [
+            ("numeracao_duplicada", "artigos_ordem", [100, 200, 100, 300, 200], [100, 200]),
+            ("paragrafo_duplicado", "sequencia", [100, 200, 100, 200], [100, 200]),
+            ("inciso_duplicado", "sequencia", [400, 500, 400, 600, 500], [400, 500]),
+            ("alinea_duplicada", "sequencia", [100, 200, 300, 100, 200], [100, 200]),
+        ]
+        for cat, seq_key, seq, dups in cases:
+            with self.subTest(categoria=cat):
+                item = {
+                    "id": f"FB-{cat}",
+                    "categoria": cat,
+                    "grau": "certo",
+                    "norma_origem": "LO 9001/2024",
+                    "detalhe": "Duplicidade sintética",
+                    "teorema": f"fb_{cat}",
+                    "payload": {seq_key: seq, "duplicados": dups},
+                    "evidencias": [base_ev],
+                    "extracao": "nao_verificada",
+                }
+                content, count = _render_module("FallbackDups", [item])
+                self.assertEqual(count, 1)
+                seq_str = ", ".join(str(x) for x in seq)
+                dups_str = ", ".join(str(x) for x in dups)
+                self.assertIn(f"BrLaw.todosDuplicados [{seq_str}] [{dups_str}] = true", content)
+                self.assertNotIn("BrLaw.duplicados", content)
+
+                empty_item = dict(item, payload={seq_key: seq, "duplicados": []})
+                with self.assertRaises(ValueError):
+                    _render_module("FallbackDupsEmpty", [empty_item])
+
+    def test_clausula_revogacao_generica_verified_extraction_and_validation(self) -> None:
+        for phrase in (
+            "Revogam-se as disposições em contrário",
+            "revogadas as\ndisposições em\ncontrário",
+            "revogada as disposicoes em contrario",
+            "Revogam-se    as Disposições em contrário",
+        ):
+            with self.subTest(valid_phrase=phrase):
+                self.assertTrue(is_generic_repeal_clause_strict(phrase))
+
+        for bad_phrase in (
+            "",
+            "Esta Lei entra em vigor na data",
+            " Revogam-se as disposições em contrário",
+            "Revogam-se as disposições em contrário ",
+            "Revogam-se as disposições em contrário, especialmente a Lei 1/2000",
+            "Revogam as disposições em contrário",
+        ):
+            with self.subTest(invalid_phrase=bad_phrase):
+                self.assertFalse(is_generic_repeal_clause_strict(bad_phrase))
+
+        meta = _make_meta(9201, "LO", "9201", "2001-04-27", data_publicacao="2001-04-28")
+        text = "Art. 1º Disposição.\nArt. 2º Esta Lei entra em vigor, revogadas as\ndisposicoes em contrario.\n"
+        achados, _ = _run_fixture([(meta, text)])
+        rev_gen = [a for a in achados if a.categoria == "clausula_revogacao_generica"]
+        self.assertEqual(len(rev_gen), 1)
+        self.assertEqual(rev_gen[0].extracao, "verificada_no_kernel")
+        content, count = _render_module("RevGenVerified", [asdict(rev_gen[0])])
+        self.assertEqual(count, 1)
+        self.assertIn("BrLaw.Evidencia.ClausulaRevogacaoGenericaConfere", content)
+        self.assertNotIn("BrLaw.Evidencia.RegraSobreDadosExtraidos", content)
+
+        # Python validation rejects forged clause quote, pre-cutoff date, and mismatched source_id.
+        base_dict = asdict(rev_gen[0])
+        forged_phrase = json.loads(json.dumps(base_dict))
+        forged_phrase["evidencias"][0]["trecho_exato"] = "Esta Lei entra em vigor na data"
+        forged_phrase["evidencias"][0]["fim"] = (
+            forged_phrase["evidencias"][0]["inicio"] + len(forged_phrase["evidencias"][0]["trecho_exato"])
+        )
+        with self.assertRaises(ValueError):
+            _render_module("RevGenBadPhrase", [forged_phrase])
+
+        forged_cutoff = json.loads(json.dumps(base_dict))
+        forged_cutoff["evidencias"][1]["trecho_exato"] = '"data":"2001-04-26"'
+        forged_cutoff["payload"]["data_norma"] = 20010426
+        with self.assertRaises(ValueError):
+            _render_module("RevGenBadCutoff", [forged_cutoff])
+
+        forged_source = json.loads(json.dumps(base_dict))
+        forged_source["evidencias"][1]["source_id"] = 99999
+        with self.assertRaises(ValueError):
+            _render_module("RevGenBadSource", [forged_source])
+
+    def test_duplicates_and_generic_repeal_tampering_under_lean(self) -> None:
+        lake = _require_lean_fixture_lake(self, "verify Lean kernel tampering for fallback duplicates and generic repeal")
+        repo_root = Path(__file__).resolve().parent.parent
+        base_ev = {
+            "papel": "recorte_estrutural",
+            "tipo_fonte": "texto_extraido",
+            "urn": "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2024-06-15;9002",
+            "source_id": 9002,
+            "snapshot": "txt/9002.txt",
+            "sha256": "0" * 64,
+            "trecho_exato": "Art. 1º A.",
+            "inicio": 0,
+            "fim": 10,
+            "linha_inicio": 1,
+            "linha_fim": 1,
+            "ponteiro_json": "",
+        }
+        dup_cases = [
+            ("numeracao_duplicada", "artigos_ordem", [100, 200, 100, 300, 200], [100, 200]),
+            ("paragrafo_duplicado", "sequencia", [100, 200, 100, 300, 200], [100, 200]),
+            ("inciso_duplicado", "sequencia", [100, 200, 100, 300, 200], [100, 200]),
+            ("alinea_duplicada", "sequencia", [100, 200, 100, 300, 200], [100, 200]),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            for cat, seq_key, seq, dups in dup_cases:
+                with self.subTest(fallback_dup=cat):
+                    item = {
+                        "id": f"FB-{cat}",
+                        "categoria": cat,
+                        "grau": "certo",
+                        "norma_origem": "LO 9002/2024",
+                        "detalhe": "Duplicidade sintética",
+                        "teorema": f"fb_{cat}",
+                        "payload": {seq_key: seq, "duplicados": dups},
+                        "evidencias": [base_ev],
+                        "extracao": "nao_verificada",
+                    }
+                    content, _ = _render_module("FallbackDupCheck", [item])
+                    good_file = Path(tmp) / f"{cat}_good.lean"
+                    good_file.write_text(content, encoding="utf-8")
+                    ok = subprocess.run([lake, "env", "lean", str(good_file)], cwd=repo_root, capture_output=True, text=True)
+                    self.assertEqual(ok.returncode, 0, ok.stdout + "\n" + ok.stderr)
+
+                    # Tamper with non-first designator (200 -> 300, which appears only once) and empty list.
+                    for mut_name, old_tok, new_tok in (
+                        ("non_first", "[100, 200] = true", "[100, 300] = true"),
+                        ("empty", "[100, 200] = true", "[] = true"),
+                    ):
+                        tampered = content.replace(old_tok, new_tok, 1)
+                        self.assertNotEqual(tampered, content)
+                        bad_file = Path(tmp) / f"{cat}_{mut_name}.lean"
+                        bad_file.write_text(tampered, encoding="utf-8")
+                        bad = subprocess.run([lake, "env", "lean", str(bad_file)], cwd=repo_root, capture_output=True, text=True)
+                        self.assertNotEqual(
+                            bad.returncode,
+                            0,
+                            f"Tampered fallback duplicate ({cat}/{mut_name}) unexpectedly compiled",
+                        )
+
+            # Generic repeal clause positive + negative tampering controls under Lean kernel.
+            meta = _make_meta(9202, "LO", "9202", "2001-04-27", data_publicacao="2001-04-28")
+            text = "Art. 1º Disposição.\nArt. 2º Revogam-se as disposições em contrário.\n"
+            achados, _ = _run_fixture([(meta, text)])
+            rev_gen = next(a for a in achados if a.categoria == "clausula_revogacao_generica")
+            rev_gen.id = "RG-00001"
+            rev_gen.teorema = "rg_00001"
+            rg_content, _ = _render_module("RevGenCheck", [asdict(rev_gen)])
+            rg_good = Path(tmp) / "rev_gen_good.lean"
+            rg_good.write_text(rg_content, encoding="utf-8")
+            rg_ok = subprocess.run([lake, "env", "lean", str(rg_good)], cwd=repo_root, capture_output=True, text=True)
+            self.assertEqual(rg_ok.returncode, 0, rg_ok.stdout + "\n" + rg_ok.stderr)
+
+            for mut_name, repls in (
+                ("unrelated_phrase", [("Revogam-se as disposições em contrário", "Esta Lei entra em vigor na data")]),
+                ("pre_cutoff_date", [('\\"data\\":\\"2001-04-27\\"', '\\"data\\":\\"2001-04-26\\"'), (" 20010427 :=", " 20010426 :=")]),
+                ("mismatched_source", [("sourceId := 9202", "sourceId := 9999")]),
+            ):
+                with self.subTest(generic_repeal_mutation=mut_name):
+                    mut_code = rg_content
+                    for old_tok, new_tok in repls:
+                        updated = mut_code.replace(old_tok, new_tok, 1)
+                        self.assertNotEqual(updated, mut_code, f"Token {old_tok!r} not found")
+                        mut_code = updated
+                    mut_file = Path(tmp) / f"rev_gen_{mut_name}.lean"
+                    mut_file.write_text(mut_code, encoding="utf-8")
+                    mut_res = subprocess.run([lake, "env", "lean", str(mut_file)], cwd=repo_root, capture_output=True, text=True)
+                    self.assertNotEqual(
+                        mut_res.returncode,
+                        0,
+                        f"Tampered ClausulaRevogacaoGenericaConfere ({mut_name}) unexpectedly compiled",
+                    )
 
 
 class TestSiteStaticAssetSplit(unittest.TestCase):
