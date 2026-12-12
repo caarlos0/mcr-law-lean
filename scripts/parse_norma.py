@@ -3177,9 +3177,9 @@ _RE_TRAILING_ANNEX_BLOCK = re.compile(
     r"ESTATUTO\b|REGIMENTO\b|PLANILHA\b|OR[ÇC]AMENTO\b)"
 )
 _RE_ANEXO_HEADING = re.compile(
-    r"(?im)^[ \t]*(ANEXO|TABELA)(?:[ \t]+(?:N[º°o\.]*[ \t]*)?([IVXLCDM]{1,6}|Il|[ÚU]NICO|\d{1,2}))?"
-    r"(?=[ \t]*(?:[-–—:\.\n]|$))"
+    r"(?im)^[ \t]*(ANEXO|TABELA)(?:[ \t]+(?:N[º°o\.]*[ \t]*)?([IVXLCDM]{1,6}|Il|[ÚU]NICO|\d{1,2})\b)?([^\n]*)$"
 )
+_RE_ANEXO_LINE_START = re.compile(r"(?im)^[ \t]*(?:ANEXO|TABELA)\b")
 _RE_SELF_ANEXO_REF = re.compile(
     r"\b(Anexo|Tabela)\s+(?:n[º°o\.]*\s*)?([IVXLCDM]{1,6}|[ÚU]nico|\d{1,2})\b"
     r"(?:[\s,–—-]{0,4}"
@@ -3270,30 +3270,45 @@ def _extract_anexos_info(
     presentes: list[str] = []
     presentes_seen: set[str] = set()
     first_annex_after_sig: int | None = None
+    recognized_after_sig_lines: set[int] = set()
     for hm in _RE_ANEXO_HEADING.finditer(text):
         kw_raw = hm.group(1)
         ident_raw = hm.group(2)
+        rest = (hm.group(3) or "").strip()
         is_upper = kw_raw.isupper()
         after_sig = sig_match is not None and hm.start() >= sig_match.start()
         if not (is_upper or after_sig):
             continue
-        if after_sig and first_annex_after_sig is None:
-            first_annex_after_sig = hm.start()
+        is_heading_rest = (
+            not rest
+            or rest[0] in "-–—:.("
+            or (after_sig and rest[0].isupper())
+        )
+        if not is_heading_rest:
+            continue
         if ident_raw:
             cid = _canonical_anexo_id(kw_raw, ident_raw, allow_ocr_il=True)
-            if cid and cid not in presentes_seen:
+            if not cid:
+                continue
+            if cid not in presentes_seen:
                 presentes_seen.add(cid)
                 presentes.append(cid)
         else:
+            if rest and rest[0] not in "-–—:.(":
+                continue
             kw = _strip_accents(kw_raw).upper()
             for fallback_id in (f"{kw} UNICO", f"{kw} I"):
                 if fallback_id not in presentes_seen:
                     presentes_seen.add(fallback_id)
                     presentes.append(fallback_id)
+        if after_sig:
+            recognized_after_sig_lines.add(hm.start())
+            if first_annex_after_sig is None:
+                first_annex_after_sig = hm.start()
     parsed.anexos_presentes = presentes
 
     # Check if substantial unidentified content follows the signature block (e.g. unlabelled
-    # budget tables), excluding identified annex blocks already inventoried in anexos_presentes
+    # budget tables) or if any post-signature annex/table heading failed inventory parsing
     if sig_match is not None:
         unidentified_end = first_annex_after_sig if first_annex_after_sig is not None else len(text)
         after_sig = text[sig_match.start() : unidentified_end]
@@ -3302,8 +3317,13 @@ def _extract_anexos_info(
             for ln in after_sig.splitlines()
             if ln.strip() and not _RE_LEIS_ORG_FOOTER.match(ln.strip())
         ]
+        has_unrecognized_tail_annex = any(
+            m.start() not in recognized_after_sig_lines
+            for m in _RE_ANEXO_LINE_START.finditer(text, sig_match.start())
+        )
         if (
-            len(after_sig) > 1500
+            has_unrecognized_tail_annex
+            or len(after_sig) > 1500
             or len(non_empty_lines) > 25
             or _RE_TRAILING_ANNEX_BLOCK.search(after_sig) is not None
         ):

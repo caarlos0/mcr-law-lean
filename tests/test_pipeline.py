@@ -18199,6 +18199,21 @@ class TestAnexoNormativoAusente(unittest.TestCase):
         self.assertEqual(matched[0].payload["anexos_presentes"], ["ANEXO I"])
         self.assertEqual(matched[0].artigo, 2)
 
+    def test_both_annexes_present_with_inline_title_heading_emits_no_finding(self) -> None:
+        meta = _make_meta(5003, "LO", "5003", "2020-06-15", data_publicacao="2020-06-16")
+        text = (
+            "Art. 1º Os cargos constam no Anexo I desta Lei.\n"
+            "Art. 2º Os vencimentos constam no Anexo II desta Lei.\n"
+            "Art. 3º Esta Lei entra em vigor na data de sua publicação.\n"
+            "Gabinete do Prefeito do Município de Marechal Cândido Rondon, em 15 de junho de 2020.\n"
+            "FULANO DE TAL\nPrefeito\n\n"
+            "ANEXO I\nQUADRO DE CARGOS\n" + ("Cargo efetivo - 40h\n" * 40)
+            + "\nANEXO II QUADRO DE VENCIMENTOS\nProfessor R$ 4.000,00\n"
+        )
+        achados, _ = _run_fixture([(meta, text)])
+        matched = [a for a in achados if a.categoria == "anexo_normativo_ausente"]
+        self.assertEqual(matched, [])
+
     def test_gen_lean_validation_rejects_unbound_self_ref_clause(self) -> None:
         from scripts.gen_lean import _validate_item_evidence
 
