@@ -16088,6 +16088,27 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
                 "Art. 1º A infração sujeita o infrator à multa de 10 a 100 UFM. (Revogado)\n"
                 "Art. 2º O valor da multa prevista no art. 1º será fixado por Decreto.\n",
             ),
+            # Guardrail: enclosing paragraph heading (§ 2º) must not shadow attached suffix ref (art. 1º, § 1º)
+            (
+                _make_meta(9315, "LO", "9315", "2023-11-01", data_publicacao="2023-11-02"),
+                "Art. 1º São infrações administrativas.\n"
+                "§ 1º Obstruir via pública, com multa de 10 a 100 UFM.\n"
+                "Art. 2º Disposições gerais.\n"
+                "§ 2º A multa do art. 1º, § 1º, terá seu valor fixado por Decreto.\n",
+            ),
+            # Guardrail: enclosing paragraph heading (§ 2º) with prefix ref (§ 1º do art. 1º) also suppresses
+            (
+                _make_meta(9316, "LO", "9316", "2023-11-01", data_publicacao="2023-11-02"),
+                "Art. 1º São infrações administrativas.\n"
+                "§ 1º Obstruir via pública, com multa de 10 a 100 UFM.\n"
+                "Art. 2º Disposições gerais.\n"
+                "§ 2º A multa do § 1º do art. 1º terá seu valor fixado por Decreto.\n",
+            ),
+            # Guardrail: IPTU update with grouped thousands amount (R$ 1.000,00) keeps IPCA limit in clause
+            (
+                _make_meta(9317, "LO", "9317", "2023-11-01", data_publicacao="2023-11-02"),
+                "Art. 1º A atualização da Tabela de Valores do IPTU por Decreto, sobre a base de R$ 1.000,00, fica limitada à variação do IPCA.\n",
+            ),
             # Guardrail: IPTU update tied to official INPC index
             (
                 _make_meta(9305, "LO", "9305", "2023-11-01", data_publicacao="2023-11-02"),

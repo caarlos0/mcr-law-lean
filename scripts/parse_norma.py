@@ -2219,7 +2219,11 @@ def _delegation_clause_bounds(text: str, match_start: int, match_end: int, floor
                 end = k
                 break
         elif ch in ".;":
-            if ch == ";" or not _RE_ABBREV_DOT.search(text[max(start, k - 10) : k + 1]):
+            if ch == ";":
+                end = k + 1
+                break
+            is_digit_dot = k > 0 and k + 1 < len(text) and text[k - 1].isdigit() and text[k + 1].isdigit()
+            if not is_digit_dot and not _RE_ABBREV_DOT.search(text[max(start, k - 10) : k + 1]):
                 end = k + 1
                 break
         k += 1
@@ -2278,6 +2282,17 @@ def _clause_subdivision(
     return par_desig, inc_desig
 
 
+_RE_CLAUSE_LEADING_HEAD = re.compile(
+    r"^\s*(?:"
+    r"Art\.?\s*\d{1,4}\s*[º°o]?(?:\s*-\s*[A-Za-z])?\.?\s+"
+    r"|Par[áa]grafo\s+[úu]nico\.?\s+"
+    r"|§\s*\d{1,3}\s*[º°o]?(?:\s*-\s*[A-Za-z])?\.?\s+"
+    r"|[IVXLCDM]{1,8}(?:\s*-\s*[A-Za-z])?\s*[-–—.)]\s+"
+    r")",
+    re.IGNORECASE,
+)
+
+
 def _extract_cross_article_refs(
     quote: str,
     art_desig: int,
@@ -2285,6 +2300,8 @@ def _extract_cross_article_refs(
 ) -> list[tuple[int, int, int]]:
     """Extract `(artigo, paragrafo, inciso)` tuples for cross-article references in `quote`."""
     refs: list[tuple[int, int, int]] = []
+    head_m = _RE_CLAUSE_LEADING_HEAD.match(quote)
+    body_start = head_m.end() if head_m else 0
 
     def _parse_subdiv(window: str) -> tuple[int, int]:
         par = 0
@@ -2304,13 +2321,18 @@ def _extract_cross_article_refs(
 
     def _subdiv_for_match(m_start: int, m_end: int) -> tuple[int, int]:
         # Check prefix ("§ 2º do art. 1º", "inciso II do § 1º do art. 1º") first,
-        # then suffix ("art. 1º, § 2º, inciso II").
-        pre_window = quote[max(0, m_start - 48) : m_start]
+        # excluding the clause's own leading heading, then suffix ("art. 1º, § 2º, inciso II").
+        pre_window = quote[max(body_start, m_start - 48) : m_start]
         par, inc = _parse_subdiv(pre_window)
         if par == 0 and inc == 0:
             post_window = quote[m_end : min(len(quote), m_end + 40)]
             # Only inspect suffix immediately following the article ref (comma/space separated, before a verb/clause break)
-            post_head = re.split(r"[.;:]|\b(?:sera|serao|fica|podera|devera|desta|deste)\b", post_window, maxsplit=1, flags=re.IGNORECASE)[0]
+            post_head = re.split(
+                r"[.;:]|\b(?:ser[áa]|ser[ãa]o|ter[áa]|ter[ãa]o|fica|poder[áa]|dever[áa]|desta|deste)\b",
+                post_window,
+                maxsplit=1,
+                flags=re.IGNORECASE,
+            )[0]
             par, inc = _parse_subdiv(post_head)
         return par, inc
 
