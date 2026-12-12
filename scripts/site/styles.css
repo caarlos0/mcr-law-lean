@@ -1786,7 +1786,6 @@ dialog.law-modal::backdrop {
   display: block;
   width: 100%;
   height: auto;
-  border-radius: var(--radius-control);
 }
 .home-pipeline-svg-desktop {
   display: none;
@@ -1803,14 +1802,6 @@ dialog.law-modal::backdrop {
   .home-pipeline-svg-mobile {
     display: none;
   }
-}
-.pl-bg {
-  fill: var(--bg);
-}
-.pl-frame {
-  fill: none;
-  stroke: var(--border);
-  stroke-width: 1;
 }
 .pl-divider {
   fill: none;

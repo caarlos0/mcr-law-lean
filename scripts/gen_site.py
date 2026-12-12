@@ -1110,8 +1110,6 @@ def _render_pipeline_mobile_svg() -> str:
         "    </marker>\n"
         "  </defs>\n"
         '  <g data-layer="background">\n'
-        '    <rect class="pl-bg" x="0" y="0" width="360" height="742" />\n'
-        '    <rect class="pl-frame" x="6" y="8" width="348" height="726" rx="12" />\n'
         '    <line class="pl-divider" x1="16" y1="60" x2="344" y2="60" />\n'
         "  </g>\n"
         '  <g data-layer="connectors">\n'
