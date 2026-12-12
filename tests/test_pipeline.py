@@ -30,13 +30,16 @@ from scripts.analyze import (
     analyze_corpus,
     canonical_catalog_record,
     catalog_record_evidence,
+    decode_brl_value_strict,
     decode_delegation_clause_strict,
     decode_device_citation_strict,
     decode_fixed_vigencia_clause_strict,
     decode_repeated_word_pair_strict,
     decode_signature_date_strict,
     decode_sm_multiplier_bps_strict,
+    decode_written_date_dia_strict,
     is_generic_repeal_clause_strict,
+    is_sanction_formula_strict,
     is_sm_indexation_clause_strict,
     resolve_catalog_evidence,
     resolve_quorum_config_evidence,
@@ -45,6 +48,7 @@ from scripts.analyze import (
     verify_duplicado_recorte_strict,
     verify_paragrafo_unico_numerado_strict,
     verify_salto_recorte_strict,
+    violates_lrf_art21,
     write_results,
 )
 from scripts.categorize import categorize_law
@@ -7474,6 +7478,7 @@ EXPECTED_CATEGORIES = {
     "remissao_norma_revogada",
     "remissao_artigo_inexistente",
     "remissao_artigo_revogado",
+    "despesa_pessoal_periodo_eleitoral_lrf",
     "remissao_dispositivo_duplicado",
     "vinculacao_salario_minimo",
     "anexo_normativo_ausente",
@@ -8618,6 +8623,68 @@ def _build_negative_control_cases() -> list[dict]:
             "expect": {
                 "norma_origem": "LC 952/2024",
                 "payload_subset": {"regra": "maioriaAbsoluta", "membros": 13, "sim": 6, "nao": 5, "abstencoes": 1},
+            },
+        },
+        {
+            "name": "despesa_pessoal_periodo_eleitoral_lrf",
+            "categoria": "despesa_pessoal_periodo_eleitoral_lrf",
+            "lean_token": "BrLaw.Evidencia.DespesaPessoalPeriodoEleitoralLrfConfere",
+            "bad": [
+                (
+                    _make_meta(953, "LO", "953", "2016-07-15", ementa="Fixa subsídios do Prefeito."),
+                    "A Câmara aprovou e eu, Prefeito, sanciono a seguinte LEI:\n"
+                    "Art. 1º O subsídio do Prefeito Municipal fica fixado em R$ 26.000,00.\n"
+                    "Gabinete, em 15 de julho de 2016.\n",
+                ),
+                (
+                    _make_meta(954, "LO", "954", "2020-10-08", ementa="Define os subsídios do Prefeito."),
+                    "A Câmara aprovou e eu, Prefeito, sanciono a seguinte LEI:\n"
+                    "Art. 1º O subsídio do Prefeito Municipal fica fixado em R$ 26.535,60.\n"
+                    "Art. 2º Esta Lei produz efeitos a partir de 1º de janeiro de 2021.\n"
+                    "Gabinete, em 08 de outubro de 2020.\n",
+                ),
+            ],
+            "clean": [
+                [
+                    (
+                        _make_meta(953, "LO", "953", "2016-07-15", ementa="Fixa subsídios do Prefeito."),
+                        "A Câmara aprovou e eu, Prefeito, sanciono a seguinte LEI:\n"
+                        "Art. 1º O subsídio do Prefeito Municipal fica fixado em R$ 26.000,00.\n"
+                        "Gabinete, em 15 de julho de 2016.\n",
+                    ),
+                    (
+                        _make_meta(954, "LO", "954", "2020-10-08", ementa="Define os subsídios do Prefeito."),
+                        "A Câmara aprovou e eu, Prefeito, sanciono a seguinte LEI:\n"
+                        "Art. 1º O subsídio do Prefeito Municipal fica fixado em R$ 25.000,00.\n"
+                        "Art. 2º Esta Lei produz efeitos a partir de 1º de janeiro de 2021.\n"
+                        "Gabinete, em 08 de outubro de 2020.\n",
+                    ),
+                ],
+                [
+                    (
+                        _make_meta(953, "LO", "953", "2016-07-15", ementa="Fixa subsídios do Prefeito."),
+                        "A Câmara aprovou e eu, Prefeito, sanciono a seguinte LEI:\n"
+                        "Art. 1º O subsídio do Prefeito Municipal fica fixado em R$ 26.000,00.\n"
+                        "Gabinete, em 15 de julho de 2016.\n",
+                    ),
+                    (
+                        _make_meta(954, "LO", "954", "2020-10-08", ementa="Define os subsídios do Prefeito."),
+                        "PROJETO DE LEI nº 101/2020.\n"
+                        "Art. 1º O subsídio do Prefeito Municipal fica fixado em R$ 26.535,60.\n",
+                    ),
+                ],
+            ],
+            "expect": {
+                "norma_origem": "LO 954/2020",
+                "norma_alvo": "LO 953/2016",
+                "payload_subset": {
+                    "cargo": "prefeito",
+                    "data_sancao": 20201008,
+                    "data_eficacia": 20210101,
+                    "valor_anterior": 2600000,
+                    "valor_novo": 2653560,
+                    "regime": "pos_lc173",
+                },
             },
         },
         {
@@ -16761,6 +16828,241 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
                         mut_res.returncode,
                         0,
                         f"Tampered VinculacaoSalarioMinimoConfere ({mut_name}) unexpectedly compiled",
+                    )
+
+    def test_despesa_pessoal_periodo_eleitoral_lrf_extraction_and_guardrails(self) -> None:
+        for formula in (
+            "sanciono a seguinte LEI",
+            "sanciono seguinte LEI",
+            "promulgo a seguinte Lei",
+            "sanciono e promulgo a seguinte lei",
+        ):
+            with self.subTest(valid_formula=formula):
+                self.assertTrue(is_sanction_formula_strict(formula))
+        for bad_formula in ("", "aprovou a seguinte LEI", "PROJETO DE LEI", "sanciono esta lei"):
+            with self.subTest(invalid_formula=bad_formula):
+                self.assertFalse(is_sanction_formula_strict(bad_formula))
+
+        self.assertEqual(decode_brl_value_strict("R$ 26.535,60"), 2653560)
+        self.assertEqual(decode_brl_value_strict("R$\n7.654,50"), 765450)
+        self.assertEqual(decode_brl_value_strict("R$900,00"), 90000)
+        self.assertIsNone(decode_brl_value_strict("R$ 1234,00"))
+        self.assertIsNone(decode_brl_value_strict("26.535,60"))
+
+        self.assertEqual(decode_written_date_dia_strict("1º de janeiro de 2021"), 20210101)
+        self.assertEqual(decode_written_date_dia_strict("1 ° de janeiro de 2021"), 20210101)
+        self.assertIsNone(decode_written_date_dia_strict("31 de fevereiro de 2021"))
+
+        # Boundary checks matching BrLaw.Regras.violaLrfArt21.
+        self.assertEqual(violates_lrf_art21(20000504, 20010101, 100000, 200000), (False, False))
+        self.assertEqual(violates_lrf_art21(20040704, 20050101, 100000, 200000), (False, False))
+        self.assertEqual(violates_lrf_art21(20040705, 20050101, 100000, 200000), (True, False))
+        self.assertEqual(violates_lrf_art21(20201008, 20210101, 2600000, 2653560), (True, True))
+        self.assertEqual(violates_lrf_art21(20240603, 20250101, 2653560, 3211500), (False, True))
+        self.assertEqual(violates_lrf_art21(20201008, 20210101, 2600000, 2600000), (False, False))
+        self.assertEqual(violates_lrf_art21(20210801, 20220101, 2600000, 2800000), (False, False))
+
+        # Synthetic multi-legislature corpus with positive cases and negative controls.
+        fixtures = [
+            # 1998 pre-LRF baseline
+            (
+                _make_meta(9301, "LO", "9301", "1998-09-01", ementa="Fixa subsídios do Prefeito."),
+                "A Câmara aprovou e eu, Prefeito, sanciono a seguinte LEI:\n"
+                "Art. 1º O subsídio do Prefeito Municipal fica fixado em R$ 9.550,00.\n"
+                "Gabinete, em 01 de setembro de 1998.\n",
+            ),
+            # 2000 reduction (NOT a violation: 9.000,00 < 9.550,00)
+            (
+                _make_meta(9302, "LO", "9302", "2000-09-26", ementa="Fixa subsídios do Prefeito."),
+                "A Câmara aprovou e eu, Prefeito, sanciono a seguinte LEI:\n"
+                "Art. 1º O subsídio do Prefeito Municipal fica fixado em R$ 9.000,00.\n"
+                "Art. 2º Esta Lei produz efeitos a partir de 1º de janeiro de 2001.\n"
+                "Gabinete, em 26 de setembro de 2000.\n",
+            ),
+            # 2004 pre-LC 173 violation (LRF art. 21, II)
+            (
+                _make_meta(9303, "LO", "9303", "2004-08-25", ementa="Fixa subsídios do Prefeito."),
+                "A Câmara aprovou e eu, Prefeito, sanciono a seguinte LEI:\n"
+                "Art. 1º O subsídio do Prefeito Municipal fica fixado em R$ 14.777,40.\n"
+                "Art. 2º Esta Lei produz efeitos a partir de 1º de janeiro de 2005.\n"
+                "Gabinete, em 25 de agosto de 2004.\n",
+            ),
+            # 2012 draft bill without sanction formula (NOT a violation)
+            (
+                _make_meta(9304, "LO", "9304", "2012-09-10", ementa="Fixa subsídios do Prefeito."),
+                "PROJETO DE LEI nº 101/2012.\n"
+                "Art. 1º O subsídio do Prefeito Municipal fica fixado em R$ 19.000,00.\n",
+            ),
+            # 2012 internal signature date mismatch vs SAPL /data (NOT a violation)
+            (
+                _make_meta(9305, "LO", "9305", "2012-07-10", ementa="Fixa subsídios do Prefeito."),
+                "A Câmara aprovou e eu, Prefeito, sanciono a seguinte LEI:\n"
+                "Art. 1º O subsídio do Prefeito Municipal fica fixado em R$ 20.000,00.\n"
+                "Gabinete, em 27 de junho de 2012.\n",
+            ),
+            # 2020 post-LC 173 violation (LRF art. 21, II, III e IV) with OCR-glitched year Q020
+            (
+                _make_meta(9306, "LO", "9306", "2020-10-08", ementa="Define os subsídios do Prefeito."),
+                "A Câmara aprovou e eu, Prefeito, sanciono seguinte LEI:\n"
+                "Art. 1º O subsídio do Prefeito Municipal fica fixado em R$ 26.535,60.\n"
+                "Art. 2º Esta Lei produz efeitos a partir de 1 ° de janeiro de 2021.\n"
+                "Gabinete, em 08 de outubro de Q020.\n",
+            ),
+            # 2024 post-LC 173 pre-July-5 violation (LRF art. 21, III e IV only)
+            (
+                _make_meta(9307, "LO", "9307", "2024-06-03", ementa="Define os subsídios do Prefeito."),
+                "A Câmara aprovou e eu, Prefeito, sanciono a seguinte LEI:\n"
+                "Art. 1º O subsídio do Prefeito Municipal fica fixado em R$ 32.115,00.\n"
+                "Art. 2º Esta Lei produz efeitos a partir de 1º de janeiro de 2025.\n"
+                "Gabinete, em 03 de junho de 2024.\n",
+            ),
+            # 2024 RGA subsidy-fixing increase inside final 180 days (LRF art. 21, II violation)
+            (
+                _make_meta(9308, "LO", "9308", "2024-08-10", ementa="Fixa os subsídios do Prefeito por revisão geral anual."),
+                "A Câmara aprovou e eu, Prefeito, sanciono a seguinte LEI:\n"
+                "Art. 1º O subsídio do Prefeito Municipal fica fixado em R$ 34.000,00.\n"
+                "Gabinete, em 10 de agosto de 2024.\n",
+            ),
+        ]
+
+        achados, _ = _run_fixture(fixtures)
+        lrf = [a for a in achados if a.categoria == "despesa_pessoal_periodo_eleitoral_lrf"]
+        self.assertEqual([a.norma_origem for a in lrf], ["LO 9303/2004", "LO 9306/2020", "LO 9307/2024", "LO 9308/2024"])
+        self.assertTrue(all(a.extracao == "verificada_no_kernel" for a in lrf))
+        self.assertEqual(lrf[0].payload["regime"], "pre_lc173")
+        self.assertTrue(lrf[0].payload["viola_inciso_ii"])
+        self.assertFalse(lrf[0].payload["viola_incisos_iii_iv"])
+        self.assertEqual(lrf[1].payload["regime"], "pos_lc173")
+        self.assertTrue(lrf[1].payload["viola_inciso_ii"])
+        self.assertTrue(lrf[1].payload["viola_incisos_iii_iv"])
+        self.assertEqual(lrf[2].payload["regime"], "pos_lc173")
+        self.assertFalse(lrf[2].payload["viola_inciso_ii"])
+        self.assertTrue(lrf[2].payload["viola_incisos_iii_iv"])
+        self.assertEqual(lrf[3].payload["regime"], "pos_lc173")
+        self.assertTrue(lrf[3].payload["viola_inciso_ii"])
+        self.assertFalse(lrf[3].payload["viola_incisos_iii_iv"])
+
+        # Paired LC 173/2020 publication-date boundary (DOU 2020-05-28, art. 11):
+        # 2020-05-27 with post-mandate effective date 2021-01-01 is NOT a violation;
+        # 2020-05-28 with the same post-mandate effective date IS an incisos III/IV violation.
+        base_2016 = (
+            _make_meta(9320, "LO", "9320", "2016-06-10", ementa="Fixa subsídios do Prefeito."),
+            "A Câmara aprovou e eu, Prefeito, sanciono a seguinte LEI:\n"
+            "Art. 1º O subsídio do Prefeito Municipal fica fixado em R$ 26.000,00.\n"
+            "Gabinete, em 10 de junho de 2016.\n",
+        )
+        may27_achados, _ = _run_fixture(
+            [
+                base_2016,
+                (
+                    _make_meta(9321, "LO", "9321", "2020-05-27", ementa="Fixa subsídios do Prefeito."),
+                    "A Câmara aprovou e eu, Prefeito, sanciono a seguinte LEI:\n"
+                    "Art. 1º O subsídio do Prefeito Municipal fica fixado em R$ 26.535,60.\n"
+                    "Art. 2º Esta Lei produz efeitos a partir de 1º de janeiro de 2021.\n"
+                    "Gabinete, em 27 de maio de 2020.\n",
+                ),
+            ]
+        )
+        self.assertEqual(
+            [a for a in may27_achados if a.categoria == "despesa_pessoal_periodo_eleitoral_lrf"],
+            [],
+        )
+        may28_achados, _ = _run_fixture(
+            [
+                base_2016,
+                (
+                    _make_meta(9322, "LO", "9322", "2020-05-28", ementa="Fixa subsídios do Prefeito."),
+                    "A Câmara aprovou e eu, Prefeito, sanciono a seguinte LEI:\n"
+                    "Art. 1º O subsídio do Prefeito Municipal fica fixado em R$ 26.535,60.\n"
+                    "Art. 2º Esta Lei produz efeitos a partir de 1º de janeiro de 2021.\n"
+                    "Gabinete, em 28 de maio de 2020.\n",
+                ),
+            ]
+        )
+        may28_lrf = [a for a in may28_achados if a.categoria == "despesa_pessoal_periodo_eleitoral_lrf"]
+        self.assertEqual([a.norma_origem for a in may28_lrf], ["LO 9322/2020"])
+        self.assertEqual(may28_lrf[0].payload["regime"], "pos_lc173")
+        self.assertFalse(may28_lrf[0].payload["viola_inciso_ii"])
+        self.assertTrue(may28_lrf[0].payload["viola_incisos_iii_iv"])
+
+        content, count = _render_module("LrfVerified", [asdict(a) for a in lrf])
+        self.assertEqual(count, 4)
+        self.assertIn("BrLaw.Evidencia.DespesaPessoalPeriodoEleitoralLrfConfere", content)
+        self.assertNotIn("BrLaw.Evidencia.RegraSobreDadosExtraidos", content)
+
+        # Python validation rejects forged sanction formula, reduction, and same-URN baseline.
+        base_dict = asdict(lrf[1])
+        forged_formula = json.loads(json.dumps(base_dict))
+        forged_formula["evidencias"][0]["trecho_exato"] = "aprovou a seguinte LEI"
+        forged_formula["evidencias"][0]["fim"] = (
+            forged_formula["evidencias"][0]["inicio"] + len(forged_formula["evidencias"][0]["trecho_exato"])
+        )
+        with self.assertRaises(ValueError):
+            _render_module("LrfBadFormula", [forged_formula])
+
+        forged_reduction = json.loads(json.dumps(base_dict))
+        forged_reduction["evidencias"][2]["trecho_exato"] = "R$ 10.000,00"
+        forged_reduction["evidencias"][2]["fim"] = (
+            forged_reduction["evidencias"][2]["inicio"] + len("R$ 10.000,00")
+        )
+        forged_reduction["payload"]["valor_novo"] = 1000000
+        with self.assertRaises(ValueError):
+            _render_module("LrfBadReduction", [forged_reduction])
+
+        forged_same_urn = json.loads(json.dumps(base_dict))
+        forged_same_urn["evidencias"][3]["urn"] = forged_same_urn["evidencias"][2]["urn"]
+        with self.assertRaises(ValueError):
+            _render_module("LrfBadSameUrn", [forged_same_urn])
+
+    def test_despesa_pessoal_periodo_eleitoral_lrf_tampering_under_lean(self) -> None:
+        lake = _require_lean_fixture_lake(self, "verify Lean kernel tampering for LRF art. 21")
+        repo_root = Path(__file__).resolve().parent.parent
+        fixtures = [
+            (
+                _make_meta(9311, "LO", "9311", "2016-07-15", ementa="Fixa subsídios do Prefeito."),
+                "A Câmara aprovou e eu, Prefeito, sanciono a seguinte LEI:\n"
+                "Art. 1º O subsídio do Prefeito Municipal fica fixado em R$ 26.000,00.\n"
+                "Gabinete, em 15 de julho de 2016.\n",
+            ),
+            (
+                _make_meta(9312, "LO", "9312", "2020-10-08", ementa="Define os subsídios do Prefeito."),
+                "A Câmara aprovou e eu, Prefeito, sanciono a seguinte LEI:\n"
+                "Art. 1º O subsídio do Prefeito Municipal fica fixado em R$ 26.535,60.\n"
+                "Art. 2º Esta Lei produz efeitos a partir de 1º de janeiro de 2021.\n"
+                "Gabinete, em 08 de outubro de 2020.\n",
+            ),
+        ]
+        achados, _ = _run_fixture(fixtures)
+        lrf = next(a for a in achados if a.categoria == "despesa_pessoal_periodo_eleitoral_lrf")
+        lrf.id = "LRF-00001"
+        lrf.teorema = "lrf_00001"
+        lrf_content, _ = _render_module("LrfKernelCheck", [asdict(lrf)])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            good_file = Path(tmp) / "lrf_good.lean"
+            good_file.write_text(lrf_content, encoding="utf-8")
+            ok = subprocess.run([lake, "env", "lean", str(good_file)], cwd=repo_root, capture_output=True, text=True)
+            self.assertEqual(ok.returncode, 0, ok.stdout + "\n" + ok.stderr)
+
+            for mut_name, repls in (
+                ("forged_formula", [("sanciono a seguinte LEI", "aprovou a seguinte LEI")]),
+                ("reduction_not_increase", [("R$ 26.535,60", "R$ 25.000,00"), (" 2653560 :=", " 2500000 :=")]),
+                ("non_earlier_baseline", [('\\"data\\":\\"2016-07-15\\"', '\\"data\\":\\"2020-10-08\\"'), (" 20160715 ", " 20201008 ")]),
+                ("mismatched_source", [("sourceId := 9312", "sourceId := 9999")]),
+            ):
+                with self.subTest(lrf_mutation=mut_name):
+                    mut_code = lrf_content
+                    for old_tok, new_tok in repls:
+                        updated = mut_code.replace(old_tok, new_tok, 1)
+                        self.assertNotEqual(updated, mut_code, f"Token {old_tok!r} not found")
+                        mut_code = updated
+                    mut_file = Path(tmp) / f"lrf_{mut_name}.lean"
+                    mut_file.write_text(mut_code, encoding="utf-8")
+                    mut_res = subprocess.run([lake, "env", "lean", str(mut_file)], cwd=repo_root, capture_output=True, text=True)
+                    self.assertNotEqual(
+                        mut_res.returncode,
+                        0,
+                        f"Tampered DespesaPessoalPeriodoEleitoralLrfConfere ({mut_name}) unexpectedly compiled",
                     )
 
     def test_delegacao_decreto_reserva_legal_verified_extraction_and_guardrails(self) -> None:

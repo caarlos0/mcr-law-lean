@@ -5,6 +5,7 @@ import BrLaw.Regras.Valores
 import BrLaw.Regras.Salario
 import BrLaw.Regras.Anexos
 import BrLaw.Regras.Delegacao
+import BrLaw.Regras.Lrf
 
 /-!
 # BrLaw.Regras: verificações formais de hierarquia, técnica legislativa, grafo e orçamento
@@ -62,6 +63,25 @@ example : faixaOrdenada 50000 10000 = false := by decide
 example : faixasCompativeis 10000 50000 30000 80000 = true := by decide
 example : faixasCompativeis 10000 50000 50000 80000 = true := by decide
 example : faixasCompativeis 10000 50000 60000 80000 = false := by decide
+example : ehAnoEleitoralMunicipal 2000 = true := by decide
+example : ehAnoEleitoralMunicipal 2020 = true := by decide
+example : ehAnoEleitoralMunicipal 2021 = false := by decide
+example : ehAnoEleitoralMunicipal 1996 = false := by decide
+example : fimMandatoMunicipal 2020 = 20201231 := by decide
+example : fimMandatoMunicipal 2021 = 20241231 := by decide
+example : fimMandatoMunicipal 2024 = 20241231 := by decide
+example : dentroUltimos180DiasMandato 20200704 = false := by decide
+example : dentroUltimos180DiasMandato 20200705 = true := by decide
+example : dentroUltimos180DiasMandato 20201008 = true := by decide
+example : dentroUltimos180DiasMandato 20201231 = true := by decide
+example : dentroUltimos180DiasMandato 20120627 = false := by decide
+example : violaLrfArt21 { dataSancao := 20201008, dataEficacia := 20210101, valorAnteriorCentavos := 2600000, valorNovoCentavos := 2653560 } = true := by decide
+example : violaLrfArt21 { dataSancao := 20201008, dataEficacia := 20210101, valorAnteriorCentavos := 2600000, valorNovoCentavos := 2600000 } = false := by decide
+example : violaLrfArt21 { dataSancao := 20000926, dataEficacia := 20010101, valorAnteriorCentavos := 955000, valorNovoCentavos := 900000 } = false := by decide
+example : violaLrfArt21 { dataSancao := 20200527, dataEficacia := 20210101, valorAnteriorCentavos := 2600000, valorNovoCentavos := 2653560 } = false := by decide
+example : violaLrfArt21 { dataSancao := 20200528, dataEficacia := 20210101, valorAnteriorCentavos := 2600000, valorNovoCentavos := 2653560 } = true := by decide
+example : violaLrfArt21 { dataSancao := 20240603, dataEficacia := 20250101, valorAnteriorCentavos := 2653560, valorNovoCentavos := 3211500 } = true := by decide
+example : violaLrfArt21 { dataSancao := 20160603, dataEficacia := 20170101, valorAnteriorCentavos := 1477740, valorNovoCentavos := 2600000 } = false := by decide
 example : colisaoMesmaData
     ⟨10352, 20210629, 42, "livro.2:titulo.II:capitulo.III", .altera, false⟩
     ⟨10353, 20210629, 42, "livro.2:titulo.II:capitulo.III", .altera, false⟩ = true := by decide

@@ -1620,6 +1620,7 @@ const CAT_DONUT_COLOR_BY_ID = {
   delegacao_decreto_reserva_legal: "var(--cat-32)",
   anexo_normativo_ausente: "var(--cat-33)",
   comando_alterador_divergente: "var(--cat-34)",
+  despesa_pessoal_periodo_eleitoral_lrf: "var(--cat-35)",
 };
 
 function categoryColor(cat) {

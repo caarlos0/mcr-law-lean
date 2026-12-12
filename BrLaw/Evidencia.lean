@@ -6,6 +6,7 @@ import BrLaw.Evidencia.Salario
 import BrLaw.Evidencia.Valores
 import BrLaw.Evidencia.Remissoes
 import BrLaw.Evidencia.Anexos
+import BrLaw.Evidencia.Lrf
 import BrLaw.Regras
 
 /-!
@@ -156,5 +157,17 @@ example : decodificarCabecalhoArtigoLC95 "Art 9. Bare." = none := by decide
 
 example : decodificarDataSancao "\"data\":\"1998-05-28\"" = some 19980528 := by decide
 example : decodificarDataSancao "\"data\":\"2024-02-30\"" = none := by decide
+
+example : ehFormulaSancao "sanciono a seguinte LEI" = true := by decide
+example : ehFormulaSancao "sanciono seguinte LEI" = true := by decide
+example : ehFormulaSancao "promulgo a seguinte LEI" = true := by decide
+example : ehFormulaSancao "aprovou a seguinte LEI" = false := by decide
+example : decodificarValorBrl "R$ 26.535,60" = some 2653560 := by decide
+example : decodificarValorBrl "R$\n26.000,00" = some 2600000 := by decide
+example : decodificarValorBrl "R$7.654,50" = some 765450 := by decide
+example : decodificarValorBrl "26.535,60" = none := by decide
+example : decodificarDataExtensoDia "1º de janeiro de 2021" = some 20210101 := by decide
+example : decodificarDataExtensoDia "1 ° de janeiro de 2021" = some 20210101 := by decide
+example : decodificarDataExtensoDia "31 de fevereiro de 2021" = none := by decide
 
 end BrLaw.Evidencia
