@@ -4256,9 +4256,9 @@ function fireHash(nextHash) {{
   for (const fn of winListeners.get("hashchange") || []) fn();
 }}
 
-// 1. Achados table renders compact full-row links (no inline 'Ver trecho na norma' in the list)
+// 1. Achados table renders semantic <tr> rows with modal links (no inline 'Ver trecho na norma' in the list)
 const tbodyHtml = getEl("tbody").innerHTML;
-assert.match(tbodyHtml, /<li class="finding-row"><a class="finding-row-link"[^>]*data-open-id="101" data-finding-id="MCR-00001"/);
+assert.match(tbodyHtml, /<tr class="finding-row"[^>]*data-open-id="101" data-finding-id="MCR-00001"[\s\S]*?<a class="finding-row-link finding-norm num"[^>]*data-open-id="101" data-finding-id="MCR-00001"/);
 assert.doesNotMatch(tbodyHtml, /Ver trecho na norma/);
 assert.doesNotMatch(tbodyHtml, /data-evidence-key="MCR-00001:4"/);
 
@@ -4416,36 +4416,36 @@ assert.doesNotMatch(cardsHtml, /[↗→]/);
 // Metadata-only cataloged finding (11401): native hash href, no target=_blank
 assert.match(
   cardsHtml,
-  /<a class="finding-row-link" href="#achados\\?norma=11401&amp;achado=MCR-00060" data-open-id="11401" data-finding-id="MCR-00060" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11401">/
+  /<a class="finding-row-link finding-norm num" href="#achados\\?norma=11401&amp;achado=MCR-00060" data-open-id="11401" data-finding-id="MCR-00060" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11401"/
 );
 // Cross-law finding with cataloged origin (101)
 assert.match(
   cardsHtml,
-  /<a class="finding-row-link" href="#achados\\?norma=101&amp;achado=MCR-00061" data-open-id="101" data-finding-id="MCR-00061" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101">/
+  /<a class="finding-row-link finding-norm num" href="#achados\\?norma=101&amp;achado=MCR-00061" data-open-id="101" data-finding-id="MCR-00061" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101"/
 );
 // Same label but distinct catalog IDs (origin 11401)
 assert.match(
   cardsHtml,
-  /<a class="finding-row-link" href="#achados\\?norma=11401&amp;achado=MCR-00062" data-open-id="11401" data-finding-id="MCR-00062" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11401">/
+  /<a class="finding-row-link finding-norm num" href="#achados\\?norma=11401&amp;achado=MCR-00062" data-open-id="11401" data-finding-id="MCR-00062" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11401"/
 );
 // Cataloged origin with external/plain targets still opens origin modal from row
 assert.match(
   cardsHtml,
-  /<a class="finding-row-link" href="#achados\\?norma=101&amp;achado=MCR-00063" data-open-id="101" data-finding-id="MCR-00063" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101">/
+  /<a class="finding-row-link finding-norm num" href="#achados\\?norma=101&amp;achado=MCR-00063" data-open-id="101" data-finding-id="MCR-00063" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101"/
 );
 assert.match(
   cardsHtml,
-  /<a class="finding-row-link" href="#achados\\?norma=101&amp;achado=MCR-00064" data-open-id="101" data-finding-id="MCR-00064" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101">/
+  /<a class="finding-row-link finding-norm num" href="#achados\\?norma=101&amp;achado=MCR-00064" data-open-id="101" data-finding-id="MCR-00064" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101"/
 );
 // Exact-URL fallback resolves origin (11401) modal link
 assert.match(
   cardsHtml,
-  /<a class="finding-row-link" href="#achados\\?norma=11401&amp;achado=MCR-00065" data-open-id="11401" data-finding-id="MCR-00065" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11401">/
+  /<a class="finding-row-link finding-norm num" href="#achados\\?norma=11401&amp;achado=MCR-00065" data-open-id="11401" data-finding-id="MCR-00065" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/11401"/
 );
 // Ambiguous URN and shared catalog URL (no resolved catalog law ID) render a finding-only fallback button
 assert.match(
   cardsHtml,
-  /<button type="button" class="finding-row-link" data-finding-only="MCR-00066" data-row-index="\\d+">/
+  /<button type="button" class="finding-row-link finding-norm num" data-finding-only="MCR-00066" data-row-index="\\d+"/
 );
 
 // 10. Plain click, in-place open preserving filters/page & #tbody, user close stripping norma/achado, Back, same-hash reopen, modified clicks, cold load, invalid IDs
@@ -5206,12 +5206,14 @@ const plain = v => JSON.parse(JSON.stringify(v));
             self.assertNotRegex(css, r"\.nav-link\.active\s*\{[^}]*text-decoration:\s*underline;")
             self.assertNotRegex(css, r"\.home-hero\s+h1\s*\{[^}]*max-width:")
             self.assertNotRegex(css, r"\.home-lead\s*\{[^}]*max-width:")
-            self.assertIn('<div class="findings-list" id="tbody"></div>', html)
+            self.assertIn('<table class="findings-table">', html)
+            self.assertIn('<tbody id="tbody"></tbody>', html)
             self.assertRegex(
                 css,
-                r"\.finding-row-link\s*\{[^}]*display:\s*grid;",
+                r"table\s*\{[^}]*table-layout:\s*fixed;",
             )
-            self.assertRegex(css, r"\.finding-summary\s*\{[^}]*min-width:\s*0;")
+            self.assertRegex(css, r"\.finding-id\s*\{[^}]*font-family:\s*var\(--mono\);")
+            self.assertRegex(css, r"\.finding-summary\s*\{[^}]*display:\s*block;")
             self.assertRegex(css, r"\.modal-layout\.has-sidebar\s*\{[^}]*grid-template-columns:")
             self.assertIn('<tr class="law-row" data-open-id=', site["app_js"])
 
@@ -6256,7 +6258,7 @@ function runApp(opts = {{}}) {{
   const anoSel = app.getEl("audit-ano");
   const renderedFindingIds = () =>
     Array.from(
-      app.getEl("tbody").innerHTML.matchAll(/<span class="finding-id num">([^<]+)<\\/span>/g),
+      app.getEl("tbody").innerHTML.matchAll(/<span class="finding-id num"[^>]*>([^<]+)<\\/span>/g),
       m => m[1]
     );
   const allAuditIds = Array.from(app.evalExpr("filteredRows().map(r => r.id)"));
@@ -7338,14 +7340,13 @@ const ctx = vm.createContext(sandbox);
 vm.runInContext({json.dumps(site["data_js"])}, ctx);
 vm.runInContext({json.dumps(site["app_js"])}, ctx);
 
-// 1. Audit compact row has no → and uses a single full-width modal hash link for cataloged origin
+// 1. Audit table row has no → and uses a modal hash link in the Norma cell for cataloged origin
 const auditHtml = getEl("tbody").innerHTML;
 assert.doesNotMatch(auditHtml, /→/);
 assert.match(
   auditHtml,
-  /<li class="finding-row"><a class="finding-row-link" href="#achados\\?norma=101&amp;achado=MCR-00001" data-open-id="101" data-finding-id="MCR-00001" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101">/
+  /<tr class="finding-row" data-open-id="101" data-finding-id="MCR-00001" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101">[\s\S]*?<a class="finding-row-link finding-norm num" href="#achados\\?norma=101&amp;achado=MCR-00001" data-open-id="101" data-finding-id="MCR-00001" data-sapl-url="https:\\/\\/example\\.org\\/norma\\/101" title="LO 100\\/2020">LO 100\\/2020<\\/a>/
 );
-assert.match(auditHtml, /<span class="finding-norm" title="LO 100\\/2020">LO 100\\/2020<\\/span>/);
 
 // 2. Catálogo renders NORMA anchor with catalog-law-link class
 vm.runInContext("setView('catalog')", ctx);
@@ -9395,8 +9396,8 @@ const ctx = vm.createContext(sandbox);
 vm.runInContext({json.dumps(site["data_js"])}, ctx);
 vm.runInContext({json.dumps(site["app_js"])}, ctx);
 const rowsHtml = getEl("tbody").innerHTML;
-const rowItems = [...rowsHtml.matchAll(/<li class="finding-row">([\\s\\S]*?)<\\/li>/g)].map(m => m[1]);
-const byRowId = Object.fromEntries(rowItems.map(c => [c.match(/finding-id num">([^<]+)</)[1], c]));
+const rowItems = [...rowsHtml.matchAll(/<tr class="finding-row"[^>]*>([\\s\\S]*?)<\\/tr>/g)].map(m => m[1]);
+const byRowId = Object.fromEntries(rowItems.map(c => [c.match(/finding-id num"[^>]*>([^<]+)</)[1], c]));
 
 // All persisted evidencia/extracao combinations render as compact single-line rows without Lean verification badges or removed strings
 for (const id of ["MCR-00001", "MCR-00002", "MCR-00003", "MCR-00004", "MCR-00005", "MCR-00006", "MCR-00007", "MCR-00008", "MCR-00009"]) {{
@@ -14708,12 +14709,12 @@ assert.equal("11401" in (embeddedData.low_quality_sources || {{}}), false);
 assert.equal("13663" in (embeddedData.low_quality_sources || {{}}), true);
 
 function rowById(html, id) {{
-  const found = html.split('<li class="finding-row">').slice(1).find(c => c.includes(id));
+  const found = html.split('<tr class="finding-row"').slice(1).find(c => c.includes(id));
   assert.ok(found, `missing finding row ${{id}}`);
   return found;
 }}
 const auditHtml = getEl("tbody").innerHTML;
-assert.equal(auditHtml.split('<li class="finding-row">').slice(1).length, 4);
+assert.equal(auditHtml.split('<tr class="finding-row"').slice(1).length, 4);
 assert.ok(rowById(auditHtml, "MCR-01620"));
 assert.ok(rowById(auditHtml, "MCR-00060"));
 assert.ok(rowById(auditHtml, "MCR-00099"));
@@ -15036,7 +15037,8 @@ assert.match(modalQualityEmpty.innerHTML, /Sem texto/);
                 r'<main class="content" id="view-findings"[\s\S]*?</main>', html
             )
             self.assertIsNotNone(findings_section_match)
-            self.assertNotIn("aria-sort", findings_section_match.group(0))
+            self.assertIn('id="audit-th-norma" aria-sort="none"', findings_section_match.group(0))
+            self.assertIn('id="audit-th-cat" aria-sort="none"', findings_section_match.group(0))
             self.assertNotIn("↗", html)
             self.assertNotIn("→", html)
 
@@ -15235,9 +15237,9 @@ function makeDom(initialHash = "#achados") {{
 
   function renderedKeys() {{
     const htmlStr = getEl("tbody").innerHTML;
-    const rows = [...htmlStr.matchAll(/<li class="finding-row">([\s\S]*?)<\/li>/g)];
+    const rows = [...htmlStr.matchAll(/<tr class="finding-row"[^>]*>([\s\S]*?)<\/tr>/g)];
     return rows.map(m => {{
-      const id = (m[1].match(/<span class="finding-id num">([^<]+)<\/span>/) || [])[1] || "";
+      const id = (m[1].match(/<span class="finding-id num"[^>]*>([^<]+)<\/span>/) || [])[1] || "";
       const det = (m[1].match(/<span class="finding-summary"[^>]*>([^<]+)<\/span>/) || [])[1] || "";
       return id === "MCR-DUP" ? `${{id}}:${{det.includes("primeiro") ? "1" : "2"}}` : id;
     }});
@@ -15636,14 +15638,14 @@ assert.equal(vm.runInContext("catState.sort + ':' + catState.dir", ov.ctx), "nor
             out_html = root / "docs" / "index.html"
             generate_site(out_dir, out_html, data_dir=data_dir)
             site = _load_generated_site(out_html)
-            # Mobile <= 760px must keep Achados rows on a single track without multi-track grid-column spans
-            m_760 = re.search(r"@media\s*\(max-width:\s*760px\)\s*\{(?P<body>.*?)@media\s*\(max-width:\s*640px\)", site["styles_css"], re.S)
-            self.assertIsNotNone(m_760)
-            body_760 = m_760.group("body")
-            self.assertIn("grid-template-columns: auto minmax(64px, 110px) minmax(0, 1fr);", body_760)
-            self.assertIn(".finding-summary", body_760)
-            self.assertIn("display: none;", body_760)
-            self.assertNotIn("grid-column: 1 / -1", body_760)
+            # Achados uses a semantic <table> wrapped in .table-scroll with fixed column sizing
+            self.assertIn('<div class="table-scroll" id="findings-results">', site["html"])
+            self.assertIn('<table class="findings-table">', site["html"])
+            self.assertIn('<th scope="col">ID</th>', site["html"])
+            self.assertIn('id="audit-th-norma"', site["html"])
+            self.assertIn('id="audit-th-cat"', site["html"])
+            self.assertIn('<th scope="col">Descrição</th>', site["html"])
+            self.assertIn('<tbody id="tbody"></tbody>', site["html"])
             self.assertRegex(site["styles_css"], r"\.tag\.finding-cat\s*\{[^}]*white-space:\s*nowrap;")
             laws_json = (root / "docs" / "laws.json").read_text(encoding="utf-8")
             txt_2020 = (root / "docs" / "txt" / "2020.json").read_text(encoding="utf-8")
@@ -15801,11 +15803,11 @@ const REMOVED = [
   "Extração verificada no kernel",
 ];
 
-// 1. Compact single-line rows: 2 cataloged <a> rows + 1 finding-only <button> row; none of the 3 removed strings
+// 1. Semantic table rows: 2 cataloged <a> rows + 1 finding-only <button> row; none of the 3 removed strings
 const tbodyHtml = getEl("tbody").innerHTML;
 for (const s of REMOVED) assert.equal(tbodyHtml.includes(s), false, `tbody must not contain ${{s}}`);
-assert.match(tbodyHtml, /<a class="finding-row-link"[^>]*data-open-id="101" data-finding-id="MCR-00001"/);
-assert.match(tbodyHtml, /<button type="button" class="finding-row-link" data-finding-only="MCR-00003" data-row-index="2">/);
+assert.match(tbodyHtml, /<tr class="finding-row"[^>]*data-open-id="101" data-finding-id="MCR-00001"[\s\S]*?<a class="finding-row-link finding-norm num"[^>]*data-open-id="101" data-finding-id="MCR-00001"/);
+assert.match(tbodyHtml, /<tr class="finding-row" data-finding-only="MCR-00003" data-row-index="2"[\s\S]*?<button type="button" class="finding-row-link finding-norm num" data-finding-only="MCR-00003" data-row-index="2"/);
 
 // 2. Modified click on cataloged row does not intercept; plain click opens modal and focus returns on close
 const catalogRow = makeNode("A");
@@ -15923,6 +15925,50 @@ assert.match(getEl("modal-jump-list").textContent, /cafebabe/);
 for (const s of REMOVED) assert.equal(getEl("modal-jump-list").textContent.includes(s), false);
 getEl("law-modal").close();
 assert.equal(fallbackBtn.focusCalls, 1);
+
+// 5. Clicking a non-interactive cell in a cataloged <tr class="finding-row"> navigates to the row's modal link
+const catTr = makeNode("TR");
+catTr.className = "finding-row";
+catTr.querySelector = sel => (sel === "a[data-open-id]" ? catalogRow : null);
+const summaryCell = makeNode("TD");
+summaryCell.closest = sel => (sel === "tr.finding-row" ? catTr : null);
+getEl("tbody").dispatchEvent("click", {{
+  button: 0, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, defaultPrevented: false,
+  target: summaryCell, preventDefault() {{}},
+}});
+assert.equal(locationObj.hash, "#achados?norma=101&achado=MCR-00001");
+for (const fn of winListeners.get("hashchange") || []) fn();
+await new Promise(r => setTimeout(r, 25));
+assert.equal(getEl("law-modal").open, true);
+getEl("law-modal").close();
+
+// 6. Clicking a non-interactive cell in an uncataloged <tr class="finding-row"> opens the finding-only modal
+const uncatTr = makeNode("TR");
+uncatTr.className = "finding-row";
+uncatTr.querySelector = sel => (sel === "button[data-finding-only]" ? fallbackBtn : null);
+const uncatCell = makeNode("TD");
+uncatCell.closest = sel => (sel === "tr.finding-row" ? uncatTr : null);
+getEl("tbody").dispatchEvent("click", {{
+  button: 0, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, defaultPrevented: false,
+  target: uncatCell, preventDefault() {{}},
+}});
+assert.equal(getEl("law-modal").open, true);
+assert.equal(getEl("modal-title").textContent, "MCR-00003 · LO 999/1999");
+getEl("law-modal").close();
+
+// 7. Sortable column header buttons toggle sort order and update aria-sort
+assert.equal(getEl("audit-th-norma").getAttribute("aria-sort"), "none");
+getEl("audit-sort-norma").dispatchEvent("click", {{}});
+for (const fn of winListeners.get("hashchange") || []) fn();
+assert.equal(getEl("audit-th-norma").getAttribute("aria-sort"), "ascending");
+assert.equal(getEl("audit-th-cat").getAttribute("aria-sort"), "none");
+getEl("audit-sort-norma").dispatchEvent("click", {{}});
+for (const fn of winListeners.get("hashchange") || []) fn();
+assert.equal(getEl("audit-th-norma").getAttribute("aria-sort"), "descending");
+getEl("audit-sort-cat").dispatchEvent("click", {{}});
+for (const fn of winListeners.get("hashchange") || []) fn();
+assert.equal(getEl("audit-th-cat").getAttribute("aria-sort"), "ascending");
+assert.equal(getEl("audit-th-norma").getAttribute("aria-sort"), "none");
 """,
                 encoding="utf-8",
             )
