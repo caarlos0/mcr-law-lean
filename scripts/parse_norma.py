@@ -1957,7 +1957,7 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
         articles_text=articles_text,
         line_starts=line_starts,
         artigo_ocorrencias=parsed.artigo_ocorrencias,
-        has_fine_ranges=bool(parsed.faixas_multa),
+        faixas_multa=parsed.faixas_multa,
     )
 
     return parsed
@@ -2087,6 +2087,41 @@ def _has_fine_range_tokens(toks: list[str]) -> bool:
     return False
 
 
+_DELEGACAO_PROHIBITION_WORDS = frozenset({
+    "vedado", "vedada", "vedados", "vedadas",
+    "proibido", "proibida", "proibidos", "proibidas",
+    "defeso", "defesa",
+})
+_DELEGACAO_NEGATED_VERBS = frozenset({
+    "podera", "poderao", "pode", "podem",
+    "sera", "serao", "fica", "ficam", "cabe", "cabera",
+    "autorizado", "autorizada", "permitido", "permitida", "admitido", "admitida",
+    "fixar", "definir", "estabelecer", "conceder", "atualizar", "reajustar", "fara",
+})
+_RE_REF_ARTIGO_DELEG = re.compile(
+    r"\bart(?:igo)?s?\.?\s*(\d{1,4})(?:\s*[º°o])?(?:\s*-\s*([A-Za-z]))?\b",
+    re.IGNORECASE,
+)
+_RE_ARTIGO_ANTERIOR_DELEG = re.compile(
+    r"\bartigo\s+(?:anterior|precedente)\b",
+    re.IGNORECASE,
+)
+
+
+def _has_prohibition_delegacao(toks: list[str]) -> bool:
+    n = len(toks)
+    for i, t in enumerate(toks):
+        if t in _DELEGACAO_PROHIBITION_WORDS:
+            return True
+        if t == "nao" and i + 1 < n:
+            nxt = toks[i + 1]
+            if nxt in _DELEGACAO_NEGATED_VERBS:
+                return True
+            if nxt in ("e", "se") and i + 2 < n and toks[i + 2] in _DELEGACAO_NEGATED_VERBS:
+                return True
+    return False
+
+
 def decode_delegation_clause_strict(quote: str) -> tuple[str, str, bool] | None:
     """Strict Python mirror of Lean `BrLaw.Evidencia.decodificarClausulaDelegacao`.
 
@@ -2097,7 +2132,7 @@ def decode_delegation_clause_strict(quote: str) -> tuple[str, str, bool] | None:
     if quote[0] in " \t\n\r\u00a0" or quote[-1] in " \t\n\r\u00a0":
         return None
     toks = _tokenize_delegacao(quote)
-    if not _has_delegation_decreto(toks):
+    if not _has_delegation_decreto(toks) or _has_prohibition_delegacao(toks):
         return None
     tok_set = set(toks)
     tem_multa = bool(tok_set & {"multa", "multas"})
@@ -2188,13 +2223,39 @@ def _delegation_clause_bounds(text: str, match_start: int, match_end: int, floor
     return start, end
 
 
+def _has_linked_fine_range(
+    quote: str,
+    art_desig: int,
+    faixas_multa: list[ParsedFineRange],
+    artigo_ocorrencias: list[ParsedArtigoOccurrence],
+) -> bool:
+    if not faixas_multa:
+        return False
+    range_articles = {fr.artigo for fr in faixas_multa if fr.artigo}
+    if art_desig and art_desig in range_articles:
+        return True
+    for m in _RE_REF_ARTIGO_DELEG.finditer(quote):
+        ref_desig = encode_artigo(int(m.group(1)), m.group(2))
+        if ref_desig in range_articles:
+            return True
+    if _RE_ARTIGO_ANTERIOR_DELEG.search(quote) and art_desig:
+        prev_desig = 0
+        for occ in artigo_ocorrencias:
+            if occ.desig == art_desig:
+                break
+            prev_desig = occ.desig
+        if prev_desig and prev_desig in range_articles:
+            return True
+    return False
+
+
 def _extract_delegacoes_decreto(
     *,
     full_text: str,
     articles_text: str,
     line_starts: list[int],
     artigo_ocorrencias: list[ParsedArtigoOccurrence],
-    has_fine_ranges: bool,
+    faixas_multa: list[ParsedFineRange],
 ) -> list[ParsedDelegacaoDecreto]:
     floor_start = artigo_ocorrencias[0].span.inicio if artigo_ocorrencias and artigo_ocorrencias[0].span else 0
     results: list[ParsedDelegacaoDecreto] = []
@@ -2214,15 +2275,17 @@ def _extract_delegacoes_decreto(
         materia, instrumento, possui_limite = decoded
         if instrumento != "decreto" or possui_limite:
             continue
-        if materia == "fixacaoMultaSemFaixa" and has_fine_ranges:
-            continue
-        seen_spans.append((c_start, c_end))
         art_desig = 0
         for occ in artigo_ocorrencias:
             if occ.span and occ.span.inicio <= c_start:
                 art_desig = occ.desig
             else:
                 break
+        if materia == "fixacaoMultaSemFaixa" and _has_linked_fine_range(
+            quote, art_desig, faixas_multa, artigo_ocorrencias
+        ):
+            continue
+        seen_spans.append((c_start, c_end))
         results.append(
             ParsedDelegacaoDecreto(
                 materia=materia,

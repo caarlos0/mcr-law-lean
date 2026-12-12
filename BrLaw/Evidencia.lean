@@ -1422,6 +1422,61 @@ private def temDelegacaoDecreto : List (List Char) → Bool
   | [['d', 'e', 'c', 'r', 'e', 't', 'o']] => true
   | _ :: rest => temDelegacaoDecreto rest
 
+private def ehPalavraProibicao : List Char → Bool
+  | ['v', 'e', 'd', 'a', 'd', 'o']
+  | ['v', 'e', 'd', 'a', 'd', 'a']
+  | ['v', 'e', 'd', 'a', 'd', 'o', 's']
+  | ['v', 'e', 'd', 'a', 'd', 'a', 's']
+  | ['p', 'r', 'o', 'i', 'b', 'i', 'd', 'o']
+  | ['p', 'r', 'o', 'i', 'b', 'i', 'd', 'a']
+  | ['p', 'r', 'o', 'i', 'b', 'i', 'd', 'o', 's']
+  | ['p', 'r', 'o', 'i', 'b', 'i', 'd', 'a', 's']
+  | ['d', 'e', 'f', 'e', 's', 'o']
+  | ['d', 'e', 'f', 'e', 's', 'a'] => true
+  | _ => false
+
+private def ehVerboNegado : List Char → Bool
+  | ['p', 'o', 'd', 'e', 'r', 'a']
+  | ['p', 'o', 'd', 'e', 'r', 'a', 'o']
+  | ['p', 'o', 'd', 'e']
+  | ['p', 'o', 'd', 'e', 'm']
+  | ['s', 'e', 'r', 'a']
+  | ['s', 'e', 'r', 'a', 'o']
+  | ['f', 'i', 'c', 'a']
+  | ['f', 'i', 'c', 'a', 'm']
+  | ['c', 'a', 'b', 'e']
+  | ['c', 'a', 'b', 'e', 'r', 'a']
+  | ['a', 'u', 't', 'o', 'r', 'i', 'z', 'a', 'd', 'o']
+  | ['a', 'u', 't', 'o', 'r', 'i', 'z', 'a', 'd', 'a']
+  | ['p', 'e', 'r', 'm', 'i', 't', 'i', 'd', 'o']
+  | ['p', 'e', 'r', 'm', 'i', 't', 'i', 'd', 'a']
+  | ['a', 'd', 'm', 'i', 't', 'i', 'd', 'o']
+  | ['a', 'd', 'm', 'i', 't', 'i', 'd', 'a']
+  | ['f', 'i', 'x', 'a', 'r']
+  | ['d', 'e', 'f', 'i', 'n', 'i', 'r']
+  | ['e', 's', 't', 'a', 'b', 'e', 'l', 'e', 'c', 'e', 'r']
+  | ['c', 'o', 'n', 'c', 'e', 'd', 'e', 'r']
+  | ['a', 't', 'u', 'a', 'l', 'i', 'z', 'a', 'r']
+  | ['r', 'e', 'a', 'j', 'u', 's', 't', 'a', 'r']
+  | ['f', 'a', 'r', 'a'] => true
+  | _ => false
+
+private def temProibicaoDelegacao : List (List Char) → Bool
+  | [] => false
+  | t :: rest =>
+    if ehPalavraProibicao t then true
+    else
+      match t, rest with
+      | ['n', 'a', 'o'], next :: tail =>
+        if ehVerboNegado next then true
+        else if next == ['e'] || next == ['s', 'e'] then
+          match tail with
+          | next2 :: _ => if ehVerboNegado next2 then true else temProibicaoDelegacao rest
+          | [] => false
+        else
+          temProibicaoDelegacao rest
+      | _, _ => temProibicaoDelegacao rest
+
 private def ehIndiceSimples : List Char → Bool
   | ['i', 'n', 'p', 'c']
   | ['i', 'p', 'c', 'a']
@@ -1603,7 +1658,7 @@ def decodificarClausulaDelegacao (s : String) : Option BrLaw.Regras.ClausulaDele
   else if ehEspaco (cs.headD ' ') || ehEspaco (cs.getLastD ' ') then none
   else
     let toks := tokenizarDelegacao cs
-    if !temDelegacaoDecreto toks then none
+    if !temDelegacaoDecreto toks || temProibicaoDelegacao toks then none
     else if toks.any ehMulta && toks.any ehValor && toks.any ehVerboFixacao then
       some {
         materia := .fixacaoMultaSemFaixa,
@@ -2840,6 +2895,10 @@ example : decodificarClausulaDelegacao
     some { materia := .fixacaoMultaSemFaixa, instrumento := .decreto, possuiLimiteInflacaoOuFaixaLegal := true } := by decide +kernel
 example : decodificarClausulaDelegacao
     "Art. 4º Fica o Poder Executivo autorizado a regulamentar esta Lei por Decreto no prazo de 90 dias." = none := by decide +kernel
+example : decodificarClausulaDelegacao
+    "Art. 1º É vedado ao Poder Executivo fixar por Decreto o valor da multa." = none := by decide +kernel
+example : decodificarClausulaDelegacao
+    "Art. 1º O Poder Executivo não poderá fixar por Decreto o valor da multa." = none := by decide +kernel
 example : DelegacaoDecretoReservaLegalConfere
     { papel := "clausula_delegacao_decreto", tipoFonte := .textoExtraido, urn := "", sourceId := 10992,
       snapshot := "txt/10992.txt", sha256 := "", inicio := 0, fim := 150, linhaInicio := 1, linhaFim := 2,

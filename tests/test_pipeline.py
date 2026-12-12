@@ -15957,6 +15957,10 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
                 "Art. 20 A atualização do Anexo 11 e Anexo 111 - Tabela de Valores por m2 se fará através de Decreto do Executivo Municipal.",
                 ("atualizacaoTabelaIptuSemIndice", "decreto", False),
             ),
+            (
+                "Art. 1º O Poder Executivo poderá fixar por Decreto o valor da multa.",
+                ("fixacaoMultaSemFaixa", "decreto", False),
+            ),
         ]
         for clause, expected in positive_cases:
             with self.subTest(positive_clause=clause):
@@ -15995,6 +15999,10 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
             "Art. 3º Fica o Executivo autorizado a promover, por Decreto, a redução de dotações orçamentárias.",
             "I - 50% de desconto sobre a Taxa de Licença para microempresas definidas pelo Decreto nº 613.",
             "Art. 26. O Executivo editará Decreto atualizando o descritivo do anexo da Planta Genérica de Valores.",
+            "Art. 1º É vedado ao Poder Executivo fixar por Decreto o valor da multa.",
+            "Art. 1º É proibida a fixação por Decreto do valor da multa.",
+            "Art. 1º O Poder Executivo não poderá fixar por Decreto o valor da multa.",
+            "Art. 1º Não será concedida redução sobre o ISSQN por Decreto.",
         ]
         for clause in non_matches:
             with self.subTest(non_match=clause):
@@ -16015,11 +16023,28 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
                 "Art. 1º Inclui imóveis na Planta Genérica de Valores.\n"
                 "Art. 2º A atualização da Tabela de Valores por m² se fará através de Decreto do Executivo.\n",
             ),
-            # Guardrail: fine law that already fixes a legal range in another article
+            # Guardrail: fine law that fixes a legal range in the same article
             (
                 _make_meta(9304, "LO", "9304", "2023-11-01", data_publicacao="2023-11-02"),
                 "Art. 1º A infração sujeita o infrator à multa de 10 a 100 UFM.\n"
-                "Art. 2º O valor da multa será definido em Decreto conforme a gravidade.\n",
+                "§ 1º O valor da multa será definido em Decreto conforme a gravidade.\n",
+            ),
+            # Guardrail: fine law that explicitly links to the article defining the legal range
+            (
+                _make_meta(9306, "LO", "9306", "2023-11-01", data_publicacao="2023-11-02"),
+                "Art. 1º A infração sujeita o infrator à multa de 10 a 100 UFM.\n"
+                "Art. 2º O valor da multa prevista no art. 1º será definido em Decreto conforme a gravidade.\n",
+            ),
+            # Guardrail: explicit prohibition of delegation must NOT emit a violation
+            (
+                _make_meta(9307, "LO", "9307", "2023-11-01", data_publicacao="2023-11-02"),
+                "Art. 1º É vedado ao Poder Executivo fixar por Decreto o valor da multa.\n",
+            ),
+            # Mixed-offense positive case: unrelated fine range in Art. 1º must NOT suppress delegation in Art. 2º
+            (
+                _make_meta(9308, "LO", "9308", "2023-11-01", data_publicacao="2023-11-02"),
+                "Art. 1º A obstrução de via pública sujeita o infrator à multa de 10 a 100 UFM.\n"
+                "Art. 2º O Poder Executivo poderá fixar por Decreto o valor da multa por fraude.\n",
             ),
             # Guardrail: IPTU update tied to official INPC index
             (
@@ -16029,7 +16054,11 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
         ]
         achados, _ = _run_fixture(entries)
         delegs = [a for a in achados if a.categoria == "delegacao_decreto_reserva_legal"]
-        self.assertEqual(len(delegs), 3, f"Expected 3 delegation findings, got {delegs}")
+        self.assertEqual(len(delegs), 4, f"Expected 4 delegation findings, got {delegs}")
+        self.assertEqual(
+            {a.norma_origem for a in delegs},
+            {"LO 9301/2023", "LC 9302/2019", "LO 9303/2020", "LO 9308/2023"},
+        )
         self.assertEqual(
             {a.payload["materia"] for a in delegs},
             {"fixacaoMultaSemFaixa", "reducaoTributaria", "atualizacaoTabelaIptuSemIndice"},
@@ -16083,6 +16112,13 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
                     [(
                         "Art. 2º A fixação do valor da multa será definida pelo Poder Executivo através de Decreto.",
                         "Art. 2º O Poder Executivo regulamentará esta Lei por Decreto no prazo de 90 dias.",
+                    )],
+                ),
+                (
+                    "prohibited_delegation",
+                    [(
+                        "Art. 2º A fixação do valor da multa será definida pelo Poder Executivo através de Decreto.",
+                        "Art. 2º É vedado ao Poder Executivo fixar por Decreto o valor da multa.",
                     )],
                 ),
                 (
