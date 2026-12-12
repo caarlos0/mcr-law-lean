@@ -22,7 +22,13 @@ from scripts.desig import (
     encode_paragrafo,
 )
 from scripts.legislaturas import compute_legislature_aggregates
-from scripts.parse_norma import ParsedArtigo, ParsedNorma, TextSpan
+from scripts.parse_norma import (
+    ParsedArtigo,
+    ParsedNorma,
+    TextSpan,
+    decode_sm_multiplier_bps_strict,
+    is_sm_indexation_clause_strict,
+)
 from scripts.quorum import (
     RULE_LABELS,
     QuorumConfig,
@@ -33,6 +39,7 @@ from scripts.quorum import (
 from scripts.sources.sapl import NormaMeta
 
 LC95_EFFECTIVE_DATE = 19980528
+CF88_EFFECTIVE_DATE = 19881005
 
 Evidencia = Literal["source_extracted", "structurally_checked", "kernel_verified"]
 EVIDENCIA_VALUES: tuple[Evidencia, ...] = (
@@ -2585,6 +2592,51 @@ def analyze_corpus(
                     extracao="verificada_no_kernel" if rev_gen_verified else "nao_verificada",
                 )
             )
+
+        # 1d-bis. Minimum-wage indexation post-CF/88 (1988-10-05; CF/88 art. 7º, IV; SV 4/STF)
+        if parsed.vinculacoes_salario_minimo and data_sancao_int and data_sancao_int >= CF88_EFFECTIVE_DATE:
+            for vinc in parsed.vinculacoes_salario_minimo:
+                aid, thm = next_id("vinc_sm")
+                evidencias = [
+                    text_span_evidence(meta, parsed, vinc.span, "clausula_vinculacao_salario_minimo"),
+                    catalog_field_evidence(meta, "data", "data_norma"),
+                ]
+                vinc_verified = (
+                    is_sm_indexation_clause_strict(evidencias[0].trecho_exato)
+                    and decode_sm_multiplier_bps_strict(evidencias[0].trecho_exato) == vinc.multiplicador_bps
+                    and decode_sanction_date_strict(evidencias[1].trecho_exato) == data_sancao_int
+                    and vinc.multiplicador_bps > 0
+                )
+                pct = vinc.multiplicador_bps / 100
+                pct_str = f"{pct:g}%".replace(".", ",")
+                achados.append(
+                    Achado(
+                        id=aid,
+                        categoria="vinculacao_salario_minimo",
+                        grau="certo",
+                        urn_origem=meta.urn,
+                        norma_origem=label_origem,
+                        url_origem=meta.url_norma,
+                        urn_alvo=meta.urn,
+                        norma_alvo=label_origem,
+                        url_alvo=meta.url_norma,
+                        artigo=vinc.artigo,
+                        paragrafo=vinc.paragrafo,
+                        detalhe=(
+                            f"Vinculação ao salário mínimo ({pct_str} do SM) vedada pela CF/88 art. 7º, IV "
+                            f"e Súmula Vinculante 4/STF ({data_sancao_int})"
+                        ),
+                        trecho=vinc.snippet,
+                        teorema=thm,
+                        payload={
+                            "data_norma": data_sancao_int,
+                            "uso": "indexadorAuxilioBolsaMultaTaxa",
+                            "multiplicador_bps": vinc.multiplicador_bps,
+                        },
+                        evidencias=evidencias,
+                        extracao="verificada_no_kernel" if vinc_verified else "nao_verificada",
+                    )
+                )
 
         # 1e. Norm hierarchy violation: Lei Ordinária repealing or amending Lei Complementar / Lei Orgânica
         h_orig = _hierarquia_lean(meta.tipo_sigla)

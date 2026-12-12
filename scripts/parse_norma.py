@@ -343,6 +343,249 @@ RE_ASSINATURA_INTERNA = re.compile(
     r"(?:,\s*(?:em\s+)?|\s+em\s+)(\d{1,2})\s*[º°]?\s+de\s+([A-Za-zÀ-ÖØ-öø-ÿ]+)\s+de\s+(\d{4})\.?)",
 )
 
+# Minimum-wage indexation reference (CF/88 art. 7º, IV; Súmula Vinculante 4/STF)
+RE_SALARIO_MINIMO = re.compile(r"\bsal[aá]rios?[-\s]+m[ií]nimos?\b", re.IGNORECASE)
+RE_SM_CLAUSE_HEAD = re.compile(
+    r"(?m)^[ \t\f]*(?:"
+    r"Art\.?\s*\d+|"
+    r"§\s*\d+|"
+    r"Par[aá]grafo\s+[uú]nico\b|"
+    r"(?:[IVXLCDM]+|\d+)\s*[-–—?.\)]\s+|"
+    r"[a-z]\)\s+"
+    r")",
+    re.IGNORECASE,
+)
+RE_SM_REVOGADO = re.compile(r"\(\s*(?:revogad[oa]|vetad[oa]|suprimid[oa])\b", re.IGNORECASE)
+
+_SM_WS = " \t\n\r\xa0"
+_SM_MAX_CODEPOINTS = 1024
+_SM_CHAR_MAP = {
+    "Á": "a", "À": "a", "Â": "a", "Ã": "a", "Ä": "a",
+    "á": "a", "à": "a", "â": "a", "ã": "a", "ä": "a",
+    "Ç": "c", "ç": "c",
+    "É": "e", "È": "e", "Ê": "e", "Ë": "e",
+    "é": "e", "è": "e", "ê": "e", "ë": "e",
+    "Í": "i", "Ì": "i", "Î": "i", "Ï": "i",
+    "í": "i", "ì": "i", "î": "i", "ï": "i",
+    "Ó": "o", "Ò": "o", "Ô": "o", "Õ": "o", "Ö": "o",
+    "ó": "o", "ò": "o", "ô": "o", "õ": "o", "ö": "o",
+    "Ú": "u", "Ù": "u", "Û": "u", "Ü": "u",
+    "ú": "u", "ù": "u", "û": "u", "ü": "u",
+}
+_SM_INDEXED_TERMS = frozenset({
+    "bolsa", "bolsas", "estagio", "estagiario", "estagiarios",
+    "auxilio", "auxilios", "subsidio", "subsidios",
+    "subvencao", "subvencoes", "multa", "multas",
+    "taxa", "taxas", "tarifa", "tarifas",
+    "adicional", "adicionais", "insalubridade", "periculosidade",
+    "jeton", "jetons", "jetom", "gratificacao", "gratificacoes",
+    "diaria", "diarias", "abono", "abonos",
+    "indenizacao", "remuneracao", "vencimento", "vencimentos",
+    "labore",
+})
+_SM_EXCLUSION_SINGLE = frozenset({
+    "percapita", "hipossuficiencia", "equiparacao",
+    "rpv", "precatorio", "precatorios", "bpc", "loas",
+})
+_SM_RENDA_FOLLOWERS = frozenset({
+    "familiar", "per", "mensal", "bruta", "liquida",
+    "nao", "igual", "inferior", "superior", "de", "entre",
+})
+_SM_CARDINAL_BPS = {
+    "meio": 5000, "meia": 5000, "½": 5000, "1/2": 5000,
+    "⅓": 3333, "1/3": 3333,
+    "¼": 2500, "1/4": 2500,
+    "um": 10000, "uma": 10000,
+    "dois": 20000, "duas": 20000,
+    "tres": 30000, "quatro": 40000, "cinco": 50000,
+    "seis": 60000, "sete": 70000, "oito": 80000,
+    "nove": 90000, "dez": 100000,
+}
+
+
+def _sm_char_ascii_lower(ch: str) -> str:
+    if "A" <= ch <= "Z":
+        return chr(ord(ch) + 32)
+    return _SM_CHAR_MAP.get(ch, ch)
+
+
+def _tokenize_sm_clause_strict(quote: str) -> list[str] | None:
+    """Exact Python mirror of BrLaw.Evidencia.tokenizarClausulaSM."""
+    if not quote or len(quote) > _SM_MAX_CODEPOINTS:
+        return None
+    if quote[0] in _SM_WS or quote[-1] in _SM_WS:
+        return None
+    tokens: list[str] = []
+    cur: list[str] = []
+    n = len(quote)
+    for i, raw in enumerate(quote):
+        c = _sm_char_ascii_lower(raw)
+        if c in ("(", ")", "½", "⅓", "¼"):
+            if cur:
+                tokens.append("".join(cur))
+                cur = []
+            tokens.append(c)
+        elif ("a" <= c <= "z") or ("0" <= c <= "9"):
+            cur.append(c)
+        elif c in (",", "/"):
+            if cur and "0" <= cur[-1] <= "9" and i + 1 < n and "0" <= _sm_char_ascii_lower(quote[i + 1]) <= "9":
+                cur.append(c)
+            else:
+                if cur:
+                    tokens.append("".join(cur))
+                    cur = []
+        elif c == "%":
+            if cur and "0" <= cur[-1] <= "9":
+                cur.append("%")
+                tokens.append("".join(cur))
+                cur = []
+            else:
+                if cur:
+                    tokens.append("".join(cur))
+                    cur = []
+        else:
+            if cur:
+                tokens.append("".join(cur))
+                cur = []
+    if cur:
+        tokens.append("".join(cur))
+    return tokens
+
+
+def _is_sm_pair(a: str, b: str) -> bool:
+    return (a == "salario" and b == "minimo") or (a == "salarios" and b == "minimos")
+
+
+def _has_sm_exclusion(tokens: list[str]) -> bool:
+    sem_par = [t for t in tokens if t not in ("(", ")")]
+    n = len(sem_par)
+    for i, t1 in enumerate(sem_par):
+        if t1 in _SM_EXCLUSION_SINGLE:
+            return True
+        if i + 1 < n:
+            t2 = sem_par[i + 1]
+            if (
+                (t1 == "renda" and t2 in _SM_RENDA_FOLLOWERS)
+                or (t1 in ("possuir", "comprovar", "com") and t2 == "renda")
+                or (t1 == "recebem" and t2 == "mensalmente")
+                or (t1 in ("minimo", "minimos") and t2 == "per")
+                or (t1 in ("nunca", "nao") and t2 == "inferior")
+                or (t1 == "piso" and t2 == "salarial")
+                or (t1 in ("nenhum", "nenhuma") and t2 in ("servidor", "servidora"))
+                or (t1 == "debitos" and t2 == "judiciais")
+                or (t1 == "pequeno" and t2 == "valor")
+                or (t1 == "prestacao" and t2 == "continuada")
+            ):
+                return True
+        if i + 2 < n:
+            t2, t3 = sem_par[i + 1], sem_par[i + 2]
+            if (
+                (t1 == "abaixo" and t2 == "do" and t3 in ("salario", "salarios"))
+                or (t1 == "inferior" and t2 == "ao" and t3 in ("salario", "salarios"))
+            ):
+                return True
+    return False
+
+
+def _decode_decimal_scaled(s: str, scale: int) -> int | None:
+    if s.count(",") > 1:
+        return None
+    if "," in s:
+        int_s, frac_s = s.split(",", 1)
+    else:
+        int_s, frac_s = s, ""
+    if not int_s or len(int_s) > 5 or len(frac_s) > 4:
+        return None
+    if not int_s.isascii() or not int_s.isdigit():
+        return None
+    if frac_s and (not frac_s.isascii() or not frac_s.isdigit()):
+        return None
+    int_val = int(int_s)
+    if not frac_s:
+        return int_val * scale
+    denom = 10 ** len(frac_s)
+    return int_val * scale + (int(frac_s) * scale) // denom
+
+
+def _decode_sm_multiplier_token(tok: str) -> int | None:
+    if tok.endswith("%"):
+        num = tok[:-1]
+        if not num:
+            return None
+        return _decode_decimal_scaled(num, 100)
+    if tok in _SM_CARDINAL_BPS:
+        return _SM_CARDINAL_BPS[tok]
+    return _decode_decimal_scaled(tok, 10000)
+
+
+def is_sm_indexation_clause_strict(quote: str) -> bool:
+    """Exact Python mirror of BrLaw.Evidencia.ehClausulaVinculacaoSalarioMinimo."""
+    tokens = _tokenize_sm_clause_strict(quote)
+    if tokens is None:
+        return False
+    has_sm = any(_is_sm_pair(tokens[i], tokens[i + 1]) for i in range(len(tokens) - 1))
+    if not has_sm:
+        return False
+    if not any(t in _SM_INDEXED_TERMS for t in tokens):
+        return False
+    return not _has_sm_exclusion(tokens)
+
+
+def decode_sm_multiplier_bps_strict(quote: str) -> int | None:
+    """Exact Python mirror of BrLaw.Evidencia.decodificarMultiplicadorBpsSM."""
+    tokens = _tokenize_sm_clause_strict(quote)
+    if tokens is None:
+        return None
+    sm_idx: int | None = None
+    for i in range(len(tokens) - 1):
+        if _is_sm_pair(tokens[i], tokens[i + 1]):
+            sm_idx = i
+            break
+    if sm_idx is None:
+        return None
+    pref_rev = list(reversed(tokens[:sm_idx]))
+
+    def _skip_connectors(xs: list[str]) -> tuple[list[str], bool]:
+        idx = 0
+        saw_direct = False
+        while idx < len(xs):
+            t = xs[idx]
+            if t in ("do", "ao", "no", "o"):
+                saw_direct = True
+                idx += 1
+            elif t in ("da", "de", "a", "sobre", "vezes"):
+                idx += 1
+            else:
+                break
+        return xs[idx:], saw_direct
+
+    def _skip_paren_rev(xs: list[str]) -> list[str]:
+        if not xs or xs[0] != ")":
+            return xs
+        depth = 0
+        for idx in range(1, len(xs)):
+            if xs[idx] == ")":
+                depth += 1
+            elif xs[idx] == "(":
+                if depth == 0:
+                    return xs[idx + 1 :]
+                depth -= 1
+        return []
+
+    sem_con1, viu1 = _skip_connectors(pref_rev)
+    sem_par = _skip_paren_rev(sem_con1)
+    sem_con2, viu2 = _skip_connectors(sem_par)
+    viu_direto = viu1 or viu2
+    if len(sem_con2) >= 3 and sem_con2[0] == "cento" and sem_con2[1] == "por":
+        v = _decode_decimal_scaled(sem_con2[2], 100)
+        return v if v and v > 0 else None
+    if sem_con2:
+        v = _decode_sm_multiplier_token(sem_con2[0])
+        if v is not None:
+            return v if v > 0 else None
+        return 10000 if viu_direto else None
+    return 10000 if viu_direto else None
+
 # Budget credit opening (Lei 4.320/1964, art. 43)
 RE_CREDITO_HEAD = re.compile(
     r"cr[ée]dito\s+adicional\s+(?:suplementar|especial)[^.;\n]{0,120}?"
@@ -773,6 +1016,15 @@ class ParsedVigenciaFixa:
 
 
 @dataclass
+class ParsedVinculacaoSalarioMinimo:
+    artigo: int
+    paragrafo: int
+    multiplicador_bps: int
+    snippet: str
+    span: TextSpan
+
+
+@dataclass
 class ParsedNorma:
     artigos: list[ParsedArtigo] = field(default_factory=list)
     artigos_ordem: list[int] = field(default_factory=list)
@@ -790,6 +1042,7 @@ class ParsedNorma:
     creditos_orcamentarios: list[ParsedCredito] = field(default_factory=list)
     numerais: list[ParsedNumeralPair] = field(default_factory=list)
     faixas_multa: list[ParsedFineRange] = field(default_factory=list)
+    vinculacoes_salario_minimo: list[ParsedVinculacaoSalarioMinimo] = field(default_factory=list)
     clausula_revogacao_generica: str | None = None
     clausula_revogacao_generica_span: TextSpan | None = None
     vigencia_fixa: ParsedVigenciaFixa | None = None
@@ -2467,5 +2720,102 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
 
     found_numerais.sort(key=lambda pair: pair[0])
     parsed.numerais = [pair for _, pair in found_numerais]
+
+    # 10. Minimum-wage indexation clauses (CF/88 art. 7º, IV; SV 4/STF)
+    if RE_SALARIO_MINIMO.search(articles_text):
+        art_starts = [(sp.inicio, art_num) for art_num, sp in parsed.artigos_ordem_spans]
+        seen_sm_ranges: list[tuple[int, int]] = []
+        for sm in RE_SALARIO_MINIMO.finditer(articles_text):
+            win_start = max(0, sm.start() - 480)
+            prefix = articles_text[win_start : sm.start()]
+            # Prefer nearest clause heading on a line start before the match
+            clause_start = win_start
+            last_head = None
+            for hm in RE_SM_CLAUSE_HEAD.finditer(prefix):
+                last_head = hm
+            if last_head is not None:
+                clause_start = win_start + last_head.start()
+            else:
+                # Fallback to nearest paragraph break or semicolon
+                for sep in ("\n\n", ";"):
+                    idx = prefix.rfind(sep)
+                    if idx != -1:
+                        clause_start = max(clause_start, win_start + idx + len(sep))
+
+            win_end = min(len(articles_text), sm.end() + 220)
+            suffix = articles_text[sm.end() : win_end]
+            clause_end = win_end
+            # Stop at next clause heading, semicolon, double newline, or sentence period
+            next_head = RE_SM_CLAUSE_HEAD.search(suffix)
+            if next_head is not None:
+                clause_end = min(clause_end, sm.end() + next_head.start())
+            for sep_rx in (r";", r"\n\s*\n", r"\.(?=\s|$)"):
+                em = re.search(sep_rx, suffix)
+                if em is not None:
+                    clause_end = min(clause_end, sm.end() + em.start() + (1 if sep_rx.startswith(r"\.") else 0))
+
+            # Trim leading/trailing whitespace so span satisfies strict kernel boundary check
+            while clause_start < clause_end and articles_text[clause_start].isspace():
+                clause_start += 1
+            while clause_end > clause_start and articles_text[clause_end - 1].isspace():
+                clause_end -= 1
+            if clause_end <= clause_start or (clause_end - clause_start) > _SM_MAX_CODEPOINTS:
+                continue
+            if any(not (clause_end <= a or clause_start >= b) for a, b in seen_sm_ranges):
+                continue
+
+            clause_text = articles_text[clause_start:clause_end]
+            if RE_SM_REVOGADO.search(clause_text):
+                continue
+            if not is_sm_indexation_clause_strict(clause_text):
+                continue
+            bps = decode_sm_multiplier_bps_strict(clause_text)
+            if bps is None or bps <= 0:
+                continue
+
+            # Tighten the verbatim evidence span to [nearest subject keyword .. salario minimo]
+            # (still verified against the full clause window above) so Lean kernel reduction stays fast.
+            ev_start, ev_end = clause_start, clause_end
+            best_kw_start = None
+            for wm in re.finditer(r"[A-Za-zÀ-ÖØ-öø-ÿ]+", articles_text[clause_start : sm.start()]):
+                if "".join(_sm_char_ascii_lower(c) for c in wm.group(0)) in _SM_INDEXED_TERMS:
+                    best_kw_start = clause_start + wm.start()
+            if best_kw_start is not None:
+                cand_start, cand_end = best_kw_start, sm.end()
+            else:
+                cand_start, cand_end = clause_start, clause_end
+                for wm in re.finditer(r"[A-Za-zÀ-ÖØ-öø-ÿ]+", articles_text[sm.end() : clause_end]):
+                    if "".join(_sm_char_ascii_lower(c) for c in wm.group(0)) in _SM_INDEXED_TERMS:
+                        cand_end = sm.end() + wm.end()
+                        break
+            while cand_start < cand_end and articles_text[cand_start].isspace():
+                cand_start += 1
+            while cand_end > cand_start and articles_text[cand_end - 1].isspace():
+                cand_end -= 1
+            cand_text = articles_text[cand_start:cand_end]
+            if (
+                cand_end > cand_start
+                and is_sm_indexation_clause_strict(cand_text)
+                and decode_sm_multiplier_bps_strict(cand_text) == bps
+            ):
+                ev_start, ev_end = cand_start, cand_end
+
+            enclosing_art = 0
+            for a_start, a_num in art_starts:
+                if a_start <= ev_start:
+                    enclosing_art = a_num
+                else:
+                    break
+
+            seen_sm_ranges.append((clause_start, clause_end))
+            parsed.vinculacoes_salario_minimo.append(
+                ParsedVinculacaoSalarioMinimo(
+                    artigo=enclosing_art,
+                    paragrafo=0,
+                    multiplicador_bps=bps,
+                    snippet=_snippet(articles_text, ev_start, ev_end),
+                    span=_make_span(text, line_starts, ev_start, ev_end),
+                )
+            )
 
     return parsed

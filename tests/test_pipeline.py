@@ -33,7 +33,9 @@ from scripts.analyze import (
     decode_fixed_vigencia_clause_strict,
     decode_repeated_word_pair_strict,
     decode_signature_date_strict,
+    decode_sm_multiplier_bps_strict,
     is_generic_repeal_clause_strict,
+    is_sm_indexation_clause_strict,
     resolve_catalog_evidence,
     resolve_quorum_config_evidence,
     resolve_vote_evidence,
@@ -4607,7 +4609,7 @@ for (const badHash of [
             light_panel = re.search(r"--surface:\s*(#[0-9A-Fa-f]{6})", light_css).group(1)
             dark_bg = re.search(r"--surface-subtle:\s*(#[0-9A-Fa-f]{6})", dark_css).group(1)
             dark_panel = re.search(r"--surface:\s*(#[0-9A-Fa-f]{6})", dark_css).group(1)
-            for idx in range(1, 30):
+            for idx in range(1, 31):
                 lm = re.search(rf"--cat-{idx}:\s*(#[0-9A-Fa-f]{{6}})", light_css)
                 dm = re.search(rf"--cat-{idx}:\s*(#[0-9A-Fa-f]{{6}})", dark_css)
                 self.assertIsNotNone(lm, f"missing light --cat-{idx}")
@@ -7423,6 +7425,7 @@ EXPECTED_CATEGORIES = {
     "remissao_norma_revogada",
     "remissao_artigo_inexistente",
     "remissao_artigo_revogado",
+    "vinculacao_salario_minimo",
 }
 
 _TIPO_INFO = {
@@ -8498,6 +8501,63 @@ def _build_negative_control_cases() -> list[dict]:
             "expect": {
                 "norma_origem": "LC 952/2024",
                 "payload_subset": {"regra": "maioriaAbsoluta", "membros": 13, "sim": 6, "nao": 5, "abstencoes": 1},
+            },
+        },
+        {
+            "name": "vinculacao_salario_minimo",
+            "categoria": "vinculacao_salario_minimo",
+            "lean_token": "BrLaw.Evidencia.VinculacaoSalarioMinimoConfere",
+            "bad": [
+                (
+                    _make_meta(953, "LO", "953", "2023-03-16", data_publicacao="2023-03-17"),
+                    "Art. 1º Fica instituída bolsa de estágio estipulada em valor equivalente a 85% (oitenta e cinco por cento) do salário mínimo nacional vigente.\n",
+                )
+            ],
+            "clean": [
+                # Pre-CF/88 law (1988-10-04) is excluded from post-CF/88 prohibition
+                [
+                    (
+                        _make_meta(953, "LO", "953", "1988-10-04", data_publicacao="1988-10-05"),
+                        "Art. 1º Fica instituída bolsa de estágio no valor de 85% do salário mínimo vigente.\n",
+                    )
+                ],
+                # Constitutional income / poverty eligibility criterion
+                [
+                    (
+                        _make_meta(953, "LO", "953", "2023-03-16", data_publicacao="2023-03-17"),
+                        "Art. 1º Terão direito à isenção de taxa as famílias com renda familiar mensal de até 3 (três) salários mínimos.\n",
+                    )
+                ],
+                # Constitutional minimum-wage salary floor guarantee
+                [
+                    (
+                        _make_meta(953, "LO", "953", "2023-03-16", data_publicacao="2023-03-17"),
+                        "Art. 1º Nenhum servidor municipal perceberá vencimento inferior ao salário mínimo nacional.\n",
+                    )
+                ],
+                # Constitutional RPV ceiling (ADCT art. 87)
+                [
+                    (
+                        _make_meta(953, "LO", "953", "2023-03-16", data_publicacao="2023-03-17"),
+                        "Art. 1º Os débitos judiciais de até 10 (dez) salários mínimos serão pagos mediante Requisição de Pequeno Valor (RPV).\n",
+                    )
+                ],
+                # Valid non-SM municipal index (UFM)
+                [
+                    (
+                        _make_meta(953, "LO", "953", "2023-03-16", data_publicacao="2023-03-17"),
+                        "Art. 1º A infração sujeita o infrator a multa de 10 (dez) UFM.\n",
+                    )
+                ],
+            ],
+            "expect": {
+                "norma_origem": "LO 953/2023",
+                "artigo": 100,
+                "payload": {
+                    "data_norma": 20230316,
+                    "uso": "indexadorAuxilioBolsaMultaTaxa",
+                    "multiplicador_bps": 8500,
+                },
             },
         },
     ]
@@ -16178,6 +16238,89 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
         with self.assertRaises(ValueError):
             _render_module("VigAntBadSha", [forged_sha])
 
+    def test_vinculacao_salario_minimo_verified_extraction_and_validation(self) -> None:
+        valid_cases = (
+            ("bolsa de estágio equivalente a 85% (oitenta e cinco por cento) do salário mínimo", 8500),
+            ("auxílio-transporte no valor equivalente a 10% (dez por cento) do salário mínimo", 1000),
+            ("bolsa de estágio equivalente a 1,25 (um vírgula vinte e cinco) salário mínimo", 12500),
+            ("subsídio financeiro acrescido de ½ salário mínimo", 5000),
+            ("multa de 5 (cinco) salários mínimos", 50000),
+            ("adicional de insalubridade de 20% sobre o salário mínimo", 2000),
+            ("auxílio financeiro em importância não superior ao salário mínimo", 10000),
+            ("subvenção financeira de até três salários mínimos", 30000),
+        )
+        for phrase, expected_bps in valid_cases:
+            with self.subTest(valid_sm=phrase):
+                self.assertTrue(is_sm_indexation_clause_strict(phrase))
+                self.assertEqual(decode_sm_multiplier_bps_strict(phrase), expected_bps)
+
+        rejected_cases = (
+            "",
+            " bolsa de 85% do salário mínimo",
+            "bolsa de 85% do salário mínimo ",
+            "isenção de taxa para renda familiar de até 3 salários mínimos",
+            "benefício assistencial para renda per capita inferior a ½ salário mínimo",
+            "nenhum servidor receberá vencimento abaixo do salário mínimo",
+            "fica assegurado o piso salarial nunca inferior ao salário mínimo",
+            "débitos judiciais de até 10 salários mínimos serão pagos por RPV",
+            "benefício de prestação continuada (BPC/LOAS) de 1 salário mínimo",
+            "menciona o salário mínimo em exposição de motivos sem indexação",
+        )
+        for bad_phrase in rejected_cases:
+            with self.subTest(rejected_sm=bad_phrase):
+                self.assertFalse(is_sm_indexation_clause_strict(bad_phrase))
+
+        # Exact CF/88 boundary: 1988-10-05 emits finding, 1988-10-04 does not.
+        meta_on = _make_meta(9301, "LO", "9301", "1988-10-05", data_publicacao="1988-10-06")
+        meta_pre = _make_meta(9302, "LO", "9302", "1988-10-04", data_publicacao="1988-10-05")
+        text = "Art. 1º A infração sujeita o infrator a multa de 2 (dois) salários mínimos.\n"
+        ach_on, _ = _run_fixture([(meta_on, text)])
+        ach_pre, _ = _run_fixture([(meta_pre, text)])
+        vsm_on = [a for a in ach_on if a.categoria == "vinculacao_salario_minimo"]
+        vsm_pre = [a for a in ach_pre if a.categoria == "vinculacao_salario_minimo"]
+        self.assertEqual(len(vsm_on), 1)
+        self.assertEqual(len(vsm_pre), 0)
+        self.assertEqual(vsm_on[0].extracao, "verificada_no_kernel")
+        self.assertEqual(
+            vsm_on[0].payload,
+            {
+                "data_norma": 19881005,
+                "uso": "indexadorAuxilioBolsaMultaTaxa",
+                "multiplicador_bps": 20000,
+            },
+        )
+
+        content, count = _render_module("VincSMVerified", [asdict(vsm_on[0])])
+        self.assertEqual(count, 1)
+        self.assertIn("BrLaw.Evidencia.VinculacaoSalarioMinimoConfere", content)
+        self.assertNotIn("BrLaw.Evidencia.RegraSobreDadosExtraidos", content)
+
+        # Python validation rejects forged clause, forged multiplier, pre-CF/88 cutoff, and mismatched source_id.
+        base_dict = asdict(vsm_on[0])
+        forged_phrase = json.loads(json.dumps(base_dict))
+        forged_phrase["evidencias"][0]["trecho_exato"] = "renda familiar de até 2 salários mínimos"
+        forged_phrase["evidencias"][0]["fim"] = (
+            forged_phrase["evidencias"][0]["inicio"] + len(forged_phrase["evidencias"][0]["trecho_exato"])
+        )
+        with self.assertRaises(ValueError):
+            _render_module("VincSMBadPhrase", [forged_phrase])
+
+        forged_bps = json.loads(json.dumps(base_dict))
+        forged_bps["payload"]["multiplicador_bps"] = 30000
+        with self.assertRaises(ValueError):
+            _render_module("VincSMBadBps", [forged_bps])
+
+        forged_cutoff = json.loads(json.dumps(base_dict))
+        forged_cutoff["evidencias"][1]["trecho_exato"] = '"data":"1988-10-04"'
+        forged_cutoff["payload"]["data_norma"] = 19881004
+        with self.assertRaises(ValueError):
+            _render_module("VincSMBadCutoff", [forged_cutoff])
+
+        forged_source = json.loads(json.dumps(base_dict))
+        forged_source["evidencias"][1]["source_id"] = 99999
+        with self.assertRaises(ValueError):
+            _render_module("VincSMBadSource", [forged_source])
+
     def test_duplicates_and_generic_repeal_tampering_under_lean(self) -> None:
         lake = _require_lean_fixture_lake(self, "verify Lean kernel tampering for fallback duplicates and generic repeal")
         repo_root = Path(__file__).resolve().parent.parent
@@ -16268,6 +16411,40 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
                         mut_res.returncode,
                         0,
                         f"Tampered ClausulaRevogacaoGenericaConfere ({mut_name}) unexpectedly compiled",
+                    )
+
+            # Minimum-wage indexation positive + negative tampering controls under Lean kernel.
+            sm_meta = _make_meta(9303, "LO", "9303", "2023-03-16", data_publicacao="2023-03-17")
+            sm_text = "Art. 1º Fica instituída multa de 5 (cinco) salários mínimos vigentes.\n"
+            sm_achados, _ = _run_fixture([(sm_meta, sm_text)])
+            vsm = next(a for a in sm_achados if a.categoria == "vinculacao_salario_minimo")
+            vsm.id = "SM-00001"
+            vsm.teorema = "sm_00001"
+            sm_content, _ = _render_module("VincSMCheck", [asdict(vsm)])
+            sm_good = Path(tmp) / "vsm_good.lean"
+            sm_good.write_text(sm_content, encoding="utf-8")
+            sm_ok = subprocess.run([lake, "env", "lean", str(sm_good)], cwd=repo_root, capture_output=True, text=True)
+            self.assertEqual(sm_ok.returncode, 0, sm_ok.stdout + "\n" + sm_ok.stderr)
+
+            for mut_name, repls in (
+                ("income_criterion", [("multa de 5 (cinco) salários mínimos", "renda familiar de 5 (cinco) salários mínimos")]),
+                ("tampered_bps", [("50000⟩ :=", "60000⟩ :=")]),
+                ("pre_cf88_date", [('\\"data\\":\\"2023-03-16\\"', '\\"data\\":\\"1988-10-04\\"'), ("⟨20230316,", "⟨19881004,")]),
+                ("mismatched_source", [("sourceId := 9303", "sourceId := 9999")]),
+            ):
+                with self.subTest(vinculacao_sm_mutation=mut_name):
+                    mut_code = sm_content
+                    for old_tok, new_tok in repls:
+                        updated = mut_code.replace(old_tok, new_tok, 1)
+                        self.assertNotEqual(updated, mut_code, f"Token {old_tok!r} not found")
+                        mut_code = updated
+                    mut_file = Path(tmp) / f"vsm_{mut_name}.lean"
+                    mut_file.write_text(mut_code, encoding="utf-8")
+                    mut_res = subprocess.run([lake, "env", "lean", str(mut_file)], cwd=repo_root, capture_output=True, text=True)
+                    self.assertNotEqual(
+                        mut_res.returncode,
+                        0,
+                        f"Tampered VinculacaoSalarioMinimoConfere ({mut_name}) unexpectedly compiled",
                     )
 
 
