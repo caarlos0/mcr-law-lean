@@ -18,7 +18,7 @@ from scripts.analyze import analyze_corpus, write_results
 from scripts.gen_lean import _render_module, generate_lean
 from scripts.parse_norma import parse_norma_text
 from scripts.sources.sapl import NormaMeta, save_catalog
-from tests.test_pipeline import (
+from tests._fixtures import (
     _build_negative_control_cases,
     _load_generated_site,
     _make_meta,
