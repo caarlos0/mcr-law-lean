@@ -83,6 +83,7 @@ from scripts.gen_site import (
     _evidence_snapshot_fingerprint,
     _extract_theme_bg_colors,
     _fnv1a32,
+    _index_lean_theorems,
     _resolve_origin_law_ids,
     generate_catalog_assets,
     generate_site,
@@ -2039,6 +2040,53 @@ III - terceiro.
                 self.assertLess(ev.inicio, ev.fim)
                 self.assertEqual(text[ev.inicio : ev.fim], ev.trecho_exato)
 
+    def test_inserting_a_rule_preserves_other_proof_shards_and_links(self) -> None:
+        entries = [
+            (_make_meta(i, "LO", str(i), "2024-06-15"), "Art. 1º Prazo: 31 de abril de 2024.\n")
+            for i in range(1, 5)
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out = root / "resultados"
+            shards = root / "BrLaw" / "Achados"
+
+            def generate(rows):
+                findings, summary = _run_fixture(rows)
+                write_results(findings, summary, out)
+                generate_lean(out / "achados.json", root, shard_size=2)
+                return {a.id: a.teorema for a in findings}
+
+            generate(entries[:2])
+            single = shards / "Mcr.lean"
+            content = single.read_bytes()
+            generate(entries[1::-1])
+            self.assertEqual(single.read_bytes(), content)
+
+            original = generate(entries)
+            self.assertFalse(single.exists())
+            self.assertEqual(len(original), 4)
+            before = {p: p.read_bytes() for p in shards.glob("*.lean")}
+            self.assertGreaterEqual(len(before), 2)
+            for path in before:
+                os.utime(path, (1, 1))
+            extra = (_make_meta(5, "LO", "5", "2024-06-15"), "Art. 1º Um.\nArt. 3º Três.\n")
+            updated = generate([extra, *reversed(entries)])
+            self.assertGreater(len(updated), len(original))
+            self.assertLessEqual(original.items(), updated.items())
+            for path, content in before.items():
+                self.assertEqual(path.read_bytes(), content)
+                self.assertEqual(path.stat().st_mtime, 1)
+                self.assertNotIn(b"import BrLaw.Evidencia.Estrutura", content)
+            links = _index_lean_theorems(root)
+            self.assertEqual(set(links), set(updated.values()))
+            for theorem, url in links.items():
+                filename, line = url.rsplit("/", 1)[1].split("#L")
+                code = (shards / filename).read_text(encoding="utf-8").splitlines()
+                self.assertTrue(code[int(line) - 1].startswith(f"theorem {theorem} :"), url)
+
+            self.assertEqual(generate(entries), original)
+            self.assertEqual(set(shards.glob("*.lean")), set(before))
+
     def test_tampered_or_missing_verified_evidence_fails_generation(self) -> None:
         meta = NormaMeta(
             urn="urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2024-06-15;7001",
@@ -2107,8 +2155,7 @@ III - terceiro.
             two_valid_path = out_dir / "two_valid.json"
             two_valid_path.write_text(json.dumps(two_valid), encoding="utf-8")
             self.assertEqual(generate_lean(two_valid_path, root, module_name="Shard", shard_size=1), 2)
-            shard1 = root / "BrLaw" / "Achados" / "Shard001.lean"
-            shard2 = root / "BrLaw" / "Achados" / "Shard002.lean"
+            shard1, shard2 = sorted((root / "BrLaw" / "Achados").glob("Shard*.lean"))
             prior_shard1 = shard1.read_text(encoding="utf-8")
             prior_shard2 = shard2.read_text(encoding="utf-8")
             prior_root = valid_root.read_text(encoding="utf-8")
@@ -9717,11 +9764,10 @@ for (const id of ["MCR-00001", "MCR-00002", "MCR-00003", "MCR-00004", "MCR-00005
             root = Path(tmp)
             for name in ("lakefile.toml", "lean-toolchain", "BrLaw.lean"):
                 shutil.copy2(repo_root / name, root / name)
-            brlaw_dir = root / "BrLaw"
-            brlaw_dir.mkdir(parents=True, exist_ok=True)
-            for src in (repo_root / "BrLaw").glob("*.lean"):
-                if src.name != "Achados.lean":
-                    shutil.copy2(src, brlaw_dir / src.name)
+            shutil.copytree(
+                repo_root / "BrLaw", root / "BrLaw",
+                ignore=shutil.ignore_patterns("Achados", "Achados.lean"),
+            )
 
             data_dir = root / "data" / "mcr"
             txt_dir = data_dir / "txt"
@@ -19305,6 +19351,29 @@ class TestAnexoNormativoAusente(unittest.TestCase):
             lean_src = (root / "BrLaw" / "Achados" / "Mcr.lean").read_text(encoding="utf-8")
             self.assertIn("AnexoNormativoAusenteConfere", lean_src)
             self.assertIn("decide +kernel", lean_src)
+
+    def test_long_closings_split_proofs_below_the_finding_limit(self) -> None:
+        text = (
+            "Art. 1º Os cargos constam no Anexo I desta Lei.\n"
+            "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n"
+            "Gabinete do Prefeito, em 15 de junho de 2020.\n"
+            "FULANO DE TAL\nPrefeito\n" + "Secretaria Municipal de Administração\n" * 10
+        )
+        findings, _ = _run_fixture([
+            (_make_meta(i, "LO", str(i), "2020-06-15"), text) for i in range(1, 17)
+        ])
+        rows = [asdict(a) for a in findings if a.categoria == "anexo_normativo_ausente"]
+        self.assertEqual(len(rows), 16)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "achados.json"
+            path.write_text(json.dumps(rows), encoding="utf-8")
+            self.assertEqual(generate_lean(path, root), len(rows))
+            shards = list((root / "BrLaw" / "Achados").glob("*.lean"))
+            self.assertGreater(len(shards), 1)
+            for shard in shards:
+                self.assertIn("trechoPartes := [", shard.read_text(encoding="utf-8"))
+            self.assertEqual(set(_index_lean_theorems(root)), {row["teorema"] for row in rows})
 
     def test_guardrails_reject_non_violations(self) -> None:
         base_meta = _make_meta(5001, "LO", "5001", "2020-05-10", data_publicacao="2020-05-11")

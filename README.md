@@ -86,6 +86,10 @@ The pipeline writes:
 - `BrLaw/Achados/Mcr*.lean`: sharded `decide +kernel` proposition files (one theorem per finding)
 - `docs/index.html` and `docs/assets/`: static data dashboard bundle (`styles.css`, `data.js`, `app.js`, plus versioned `laws.json`, `search/`, and `txt/` shards)
 
+Finding IDs now use a hash of the claim and its source evidence. Adding or reordering unrelated findings keeps existing IDs and theorem names intact. Replace saved dashboard links that use sequential `MCR-…` IDs with links from the new results.
+
+For large runs, the generator groups proofs by category and splits large groups by theorem hash. Each shard imports the rule families it needs, so Lake can reuse unrelated proofs when you change a rule.
+
 ## Evidence states and trust boundary
 
 Each finding records an `evidencia` status describing the stage of the encoded claim, not trust in the official source:

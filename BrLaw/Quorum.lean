@@ -1,4 +1,4 @@
-import BrLaw.Evidencia
+import BrLaw.Evidencia.Remissoes
 
 /-!
 # BrLaw.Quorum: regras formais de quórum legislativo
