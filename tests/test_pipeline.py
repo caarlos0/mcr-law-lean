@@ -17666,8 +17666,26 @@ class TestCreditoAdicionalLegalidade(unittest.TestCase):
         )
         self.assertEqual(self._analyze_one(joint_coverage, numero="9028"), [])
 
+        # Two authorization articles followed by separate, explicitly referenced funding articles
+        deferred_funding = (
+            "Art. 1º Fica o Poder Executivo autorizado a abrir crédito adicional especial "
+            "no valor de R$ 100.000,00.\n"
+            "Art. 2º Fica o Poder Executivo autorizado a abrir crédito adicional suplementar "
+            "no valor de R$ 10.000,00.\n"
+            "Art. 3º Servirá de recurso para a cobertura do crédito de que trata o art. 1º "
+            "o superávit financeiro de R$ 80.000,00.\n"
+            "Art. 4º Servirá de recurso para a cobertura do crédito de que trata o art. 2º "
+            "o excesso de arrecadação de R$ 10.000,00.\n"
+        )
+        hits = self._analyze_one(deferred_funding, numero="9032")
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0].artigo, 100)
+        self.assertEqual(hits[0].payload["fonte"], "art43Especificada")
+        self.assertEqual(hits[0].payload["teto_centavos"], 10000000)
+        self.assertEqual(hits[0].payload["cobertura_centavos"], 8000000)
+
     def test_whole_real_cap_not_treated_as_unlimited(self) -> None:
-        for idx, cap in enumerate(("R$ 100.000", "R$ 100.000,00", "R$ 100.50"), start=9029):
+        for idx, cap in enumerate(("R$ 100.000", "R$ 100.000,00", "RS 100.000", "R$ 100.50"), start=9029):
             text = (
                 f"Art. 1º Fica o Executivo autorizado a abrir crédito especial até {cap}.\n"
                 "Art. 2º Servirá de recurso para a cobertura do crédito o superávit financeiro "
@@ -17675,6 +17693,17 @@ class TestCreditoAdicionalLegalidade(unittest.TestCase):
                 "Art. 3º Esta Lei entra em vigor na data de sua publicação.\n"
             )
             self.assertEqual(self._analyze_one(text, numero=str(idx)), [], f"unexpected hit for {cap}")
+
+    def test_deadline_not_parsed_as_whole_real_cap(self) -> None:
+        text = (
+            "Art. 1º Fica o Executivo autorizado a abrir créditos suplementares até o dia "
+            "31 de dezembro, com recursos de superávit financeiro.\n"
+            "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n"
+        )
+        hits = self._analyze_one(text, numero="9033")
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0].payload["fonte"], "art43Especificada")
+        self.assertIsNone(hits[0].payload["teto_centavos"])
 
     def test_gen_lean_renders_all_four_fonte_variants(self) -> None:
         cases = [

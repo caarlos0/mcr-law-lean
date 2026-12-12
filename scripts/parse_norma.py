@@ -748,11 +748,11 @@ RE_CREDITO_LOA_LIMIT_CTX = re.compile(
     re.IGNORECASE,
 )
 RE_CREDITO_CURRENCY_VAL = re.compile(
-    r"(?:R\$|Cr\$|Cz\$|NCz\$|NCr\$|CR\$)\s*((?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{2})?)(?![\d,]|\.\d)",
-    re.IGNORECASE,
+    r"(?:(?i:R\$|Cr\$|Cz\$|NCz\$|NCr\$|CR\$)|R\$B|\b(?:RE|RB|RÉ|RD|RS)\b)\s*"
+    r"((?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{2})?)(?![\d,]|\.\d)"
 )
 RE_CREDITO_OCR_TETO_VAL = re.compile(
-    r"(?:at[ée]|valor\s+de|limite\s+de|import[âa]ncia\s+de)\s+(?:[^\d\n]{1,8})\s*((?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{2})?)(?![\d,]|\.\d)",
+    r"(?:at[ée]|valor\s+de|limite\s+de|import[âa]ncia\s+de)\s+(?:[^\d\n]{1,8})\s*(\d{1,3}(?:\.\d{3})*,\d{2})",
     re.IGNORECASE,
 )
 RE_CREDITO_VALUE_REF = re.compile(
@@ -2228,6 +2228,20 @@ def _extract_creditos_adicionais_legais(
 
         local_after = body_text[m.start() : next_auth_art_start]
         after_text = body_text[m.start() :]
+        attributed = _find_attributed_coverage(
+            body_text, m.start(), next_auth_art_start, artigo, auth_articles
+        )
+        source_chunks: list[tuple[int, str]] = [(m.start(), local_after)]
+        if attributed is not None and attributed[0] >= next_auth_art_start:
+            source_chunks.append((attributed[0], attributed[2]))
+        has_source_dotacao = any(RE_DOTACAO_CODE_ANY.search(chunk) for _, chunk in source_chunks)
+
+        def _search_source(pat: re.Pattern[str]) -> tuple[int, re.Match[str]] | None:
+            for base_off, chunk in source_chunks:
+                hit = pat.search(chunk)
+                if hit is not None:
+                    return base_off, hit
+            return None
 
         fonte: str | None = None
         cobertura_centavos: int | None = None
@@ -2235,23 +2249,21 @@ def _extract_creditos_adicionais_legais(
         motivo = ""
 
         # 1) Delegation of dotação reduction choice to Decreto
-        del_m = RE_CREDITO_DELEGADA_DECRETO.search(local_after)
-        if del_m and not RE_DOTACAO_CODE_ANY.search(local_after):
+        del_hit = _search_source(RE_CREDITO_DELEGADA_DECRETO)
+        if del_hit is not None and not has_source_dotacao:
+            del_base, del_m = del_hit
             fonte = "delegadaDecreto"
             fonte_span = _make_span(
-                text, line_starts, m.start() + del_m.start(), m.start() + del_m.end()
+                text, line_starts, del_base + del_m.start(), del_base + del_m.end()
             )
             motivo = (
                 "Delega integralmente a Decreto a indicação da dotação orçamentária a reduzir "
                 "(viola CF/88, art. 167, V e Lei Federal nº 4.320/1964, art. 43, § 1º)"
             )
         # 2) Valid art. 43 modality (check for insufficient declared coverage)
-        elif RE_CREDITO_ART43_MODALIDADE.search(local_after) or RE_DOTACAO_CODE_ANY.search(local_after):
+        elif _search_source(RE_CREDITO_ART43_MODALIDADE) is not None or has_source_dotacao:
             fonte = "art43Especificada"
             if teto_centavos is not None:
-                attributed = _find_attributed_coverage(
-                    body_text, m.start(), next_auth_art_start, artigo, auth_articles
-                )
                 if attributed is not None:
                     cov_abs_start, cov_abs_end, cov_block = attributed
                     cov_val = _extract_clean_coverage_centavos(cov_block)
@@ -2271,10 +2283,11 @@ def _extract_creditos_adicionais_legais(
                     "(crédito ilimitado, viola CF/88, art. 167, VII)"
                 )
         # 3) Generic dotação ("dotações da secretaria ...") without art. 43 modality or dotação code
-        elif (gen_m := RE_CREDITO_DOTACAO_GENERICA.search(local_after)) is not None:
+        elif (gen_hit := _search_source(RE_CREDITO_DOTACAO_GENERICA)) is not None:
+            gen_base, gen_m = gen_hit
             fonte = "dotacaoGenerica"
             fonte_span = _make_span(
-                text, line_starts, m.start() + gen_m.start(), m.start() + gen_m.end()
+                text, line_starts, gen_base + gen_m.start(), gen_base + gen_m.end()
             )
             if teto_centavos is None and not has_bound_ref:
                 motivo = (
