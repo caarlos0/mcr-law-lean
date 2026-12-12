@@ -16456,6 +16456,61 @@ class TestSiteGenerationCache(unittest.TestCase):
 
             self.assertEqual(self._snapshot_tree(docs_a), self._snapshot_tree(docs_b))
 
+            # Edit law 101, rebuild docs_a (updates shared laws cache), then rebuild docs_b.
+            # docs_b must refresh its search shards even though laws rows are already clean.
+            txt_101 = data_dir / "txt" / "101.txt"
+            txt_101.write_text(
+                "Art. 1º Fica instituído o programa beta5678 municipal.\n" * 6,
+                encoding="utf-8",
+            )
+            os.utime(txt_101, (old_ts + 5, old_ts + 5))
+
+            generate_site(res_dir, docs_a / "index.html", data_dir=data_dir)
+            generate_site(res_dir, docs_b / "index.html", data_dir=data_dir)
+
+            docs_ref = root / "docs_ref"
+            generate_site(res_dir, docs_ref / "index.html", data_dir=data_dir, use_cache=False)
+
+            ref_tree = self._snapshot_tree(docs_ref)
+            self.assertEqual(self._snapshot_tree(docs_a), ref_tree)
+            self.assertEqual(self._snapshot_tree(docs_b), ref_tree)
+
+            b_search_blob = b"".join(
+                (docs_b / "search" / f"{i:02x}.json").read_bytes()
+                for i in range(gen_site_mod.SEARCH_SHARDS)
+            )
+            self.assertIn(b"beta5678", b_search_blob)
+            self.assertNotIn(b"alfa1234", b_search_blob)
+
+    def test_locked_cache_falls_back_without_replacing_db_file(self) -> None:
+        import sqlite3
+        import scripts.gen_site as gen_site_mod
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            res_dir, data_dir = self._write_fixture(root)
+            docs_dir = root / "docs"
+            generate_site(res_dir, docs_dir / "index.html", data_dir=data_dir)
+
+            cache_path = data_dir / gen_site_mod.CACHE_FILENAME
+            orig_ino = cache_path.stat().st_ino
+
+            docs_ref = root / "docs_ref"
+            generate_site(res_dir, docs_ref / "index.html", data_dir=data_dir, use_cache=False)
+            expected = self._snapshot_tree(docs_ref)
+
+            blocker = sqlite3.connect(str(cache_path), isolation_level=None)
+            try:
+                blocker.execute("BEGIN EXCLUSIVE")
+                with mock.patch.object(gen_site_mod, "_CACHE_CONNECT_TIMEOUT", 0.05):
+                    docs_locked = root / "docs_locked"
+                    generate_site(res_dir, docs_locked / "index.html", data_dir=data_dir)
+                self.assertEqual(self._snapshot_tree(docs_locked), expected)
+                self.assertEqual(cache_path.stat().st_ino, orig_ino)
+            finally:
+                blocker.execute("ROLLBACK")
+                blocker.close()
+
     def test_cli_no_cache_flag_passes_use_cache_false(self) -> None:
         import scripts.gen_site as gen_site_mod
 

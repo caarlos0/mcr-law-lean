@@ -4,6 +4,10 @@ from __future__ import annotations
 
 import argparse
 from datetime import date
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-POSIX
+    fcntl = None  # type: ignore[assignment]
 import hashlib
 from html import escape as html_escape
 import json
@@ -280,6 +284,8 @@ def _resolve_norm_link_ids(
 CACHE_FILENAME = ".gen_site_cache.sqlite3"
 CACHE_SCHEMA_VERSION = 1
 _RACY_CLEAN_NS = 1_000_000_000
+_CACHE_CONNECT_TIMEOUT = 5.0
+_SEARCH_MANIFEST_REL_PATH = "search/.manifest"
 _CACHE_CODE_FILES = (
     Path(__file__).resolve(),
     Path(__file__).resolve().parent / "text_quality.py",
@@ -330,6 +336,19 @@ def _compute_cache_code_sig() -> str:
     return h.hexdigest()
 
 
+def _is_sqlite_corrupt_error(exc: sqlite3.DatabaseError) -> bool:
+    code = getattr(exc, "sqlite_errorcode", None)
+    if isinstance(code, int):
+        return (code & 0xFF) in (11, 26)
+    msg = str(exc).lower()
+    return (
+        "file is not a database" in msg
+        or "database disk image is malformed" in msg
+        or "malformed" in msg
+        or "corrupt" in msg
+    )
+
+
 def _unlink_cache_files(cache_path: Path) -> None:
     for suffix in ("", "-wal", "-shm", "-journal"):
         p = Path(f"{cache_path}{suffix}")
@@ -339,11 +358,26 @@ def _unlink_cache_files(cache_path: Path) -> None:
             pass
 
 
+def _try_unlink_corrupt_cache(cache_path: Path) -> bool:
+    if not cache_path.exists():
+        return True
+    if fcntl is None:
+        _unlink_cache_files(cache_path)
+        return True
+    try:
+        with cache_path.open("r+b") as fh:
+            fcntl.lockf(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            _unlink_cache_files(cache_path)
+            return True
+    except (BlockingIOError, OSError):
+        return False
+
+
 def _open_site_cache(cache_path: Path, code_sig: str) -> sqlite3.Connection | None:
     for attempt in range(2):
         conn: sqlite3.Connection | None = None
         try:
-            conn = sqlite3.connect(cache_path)
+            conn = sqlite3.connect(cache_path, timeout=_CACHE_CONNECT_TIMEOUT)
             conn.execute("PRAGMA synchronous = NORMAL")
             conn.executescript(_CACHE_SCHEMA_SQL)
             row = conn.execute("SELECT value FROM meta WHERE key = 'code_sig'").fetchone()
@@ -356,16 +390,15 @@ def _open_site_cache(cache_path: Path, code_sig: str) -> sqlite3.Connection | No
                 )
                 conn.commit()
             return conn
-        except sqlite3.DatabaseError:
+        except sqlite3.DatabaseError as exc:
             if conn is not None:
                 try:
                     conn.close()
                 except sqlite3.Error:
                     pass
-            if attempt == 0:
-                _unlink_cache_files(cache_path)
-            else:
-                return None
+            if attempt == 0 and _is_sqlite_corrupt_error(exc) and _try_unlink_corrupt_cache(cache_path):
+                continue
+            return None
     return None
 
 
@@ -505,10 +538,11 @@ def generate_catalog_assets(
                     (docs_key,),
                 ):
                     cached_outputs[row[0]] = (row[1], row[2], int(row[3]), int(row[4]))
-            except sqlite3.DatabaseError:
+            except sqlite3.DatabaseError as exc:
                 conn.close()
-                _unlink_cache_files(cache_path)
-                conn = _open_site_cache(cache_path, _compute_cache_code_sig())
+                conn = None
+                if _is_sqlite_corrupt_error(exc) and _try_unlink_corrupt_cache(cache_path):
+                    conn = _open_site_cache(cache_path, _compute_cache_code_sig())
                 cached_laws.clear()
                 cached_outputs.clear()
 
@@ -519,6 +553,7 @@ def generate_catalog_assets(
         usable_sids_by_year: dict[int, list[int]] = {}
         raw_by_sid: dict[int, str] = {}
         txt_sha_by_sid: dict[int, str] = {}
+        meta_sig_by_sid: dict[int, str] = {}
         recomputed_tokens: dict[int, set[str]] = {}
         dirty_token_sids: set[int] = set()
         dirty_years: set[int] = set()
@@ -558,6 +593,7 @@ def generate_catalog_assets(
                 topic = categorize_law(ementa, text)
             else:
                 meta_sig = hashlib.sha256(f"{numero}\0{ementa}".encode("utf-8")).hexdigest()
+                meta_sig_by_sid[sid] = meta_sig
                 cached = cached_laws.get(sid)
                 stat_info = txt_stats.get(sid)
                 raw = None
@@ -780,7 +816,24 @@ def generate_catalog_assets(
         out_search_dir.mkdir(parents=True, exist_ok=True)
         search_urls: dict[str, str] = {}
 
-        all_shards_clean = conn is not None and not dirty_token_sids
+        search_input_sig = ""
+        if conn is not None:
+            search_sig_h = hashlib.sha256()
+            for sid_key in sorted(current_sids):
+                search_sig_h.update(
+                    f"{sid_key}:{meta_sig_by_sid.get(sid_key, '')}:{txt_sha_by_sid.get(sid_key, '')}\n".encode(
+                        "ascii"
+                    )
+                )
+            search_input_sig = search_sig_h.hexdigest()
+
+        cached_search_manifest = cached_outputs.get(_SEARCH_MANIFEST_REL_PATH)
+        all_shards_clean = (
+            conn is not None
+            and not dirty_token_sids
+            and cached_search_manifest is not None
+            and cached_search_manifest[0] == search_input_sig
+        )
         if all_shards_clean:
             for i in range(SEARCH_SHARDS):
                 hex_key = f"{i:02x}"
@@ -802,12 +855,39 @@ def generate_catalog_assets(
                 for tok in tokens:
                     postings.setdefault(tok, []).append(sid)
             if conn is not None:
-                for row_sid, blob in conn.execute("SELECT sid, tokens_blob FROM laws"):
-                    sid_int = int(row_sid)
-                    if sid_int in recomputed_tokens or sid_int not in current_sids:
-                        continue
-                    if blob:
-                        for tok in blob.decode("ascii").split("\n"):
+                loaded_sids: set[int] = set(recomputed_tokens)
+                try:
+                    for row_sid, blob in conn.execute("SELECT sid, tokens_blob FROM laws"):
+                        sid_int = int(row_sid)
+                        if sid_int in loaded_sids or sid_int not in current_sids:
+                            continue
+                        loaded_sids.add(sid_int)
+                        if blob:
+                            for tok in blob.decode("ascii").split("\n"):
+                                postings.setdefault(tok, []).append(sid_int)
+                except sqlite3.DatabaseError as exc:
+                    conn.close()
+                    conn = None
+                    if _is_sqlite_corrupt_error(exc):
+                        _try_unlink_corrupt_cache(cache_path)
+                    for entry in catalog:
+                        sid_int = int(entry["source_id"])
+                        if sid_int in loaded_sids:
+                            continue
+                        loaded_sids.add(sid_int)
+                        numero = str(entry.get("numero") or "")
+                        ementa = (entry.get("ementa") or "").strip()
+                        tokens = _tokenize(f"{numero} {ementa}")
+                        raw_text = raw_by_sid.get(sid_int)
+                        if raw_text is None:
+                            txt_path = txt_dir / f"{sid_int}.txt"
+                            if txt_path.exists():
+                                raw_text = txt_path.read_text(encoding="utf-8", errors="replace")
+                        if raw_text:
+                            trimmed = raw_text.strip()
+                            if trimmed and not is_placeholder_text(trimmed):
+                                tokens.update(_tokenize(trimmed))
+                        for tok in tokens:
                             postings.setdefault(tok, []).append(sid_int)
             shards = _build_search_shards(postings)
             for i, bucket in enumerate(shards):
@@ -833,6 +913,10 @@ def generate_catalog_assets(
                         (docs_key, rel_path, shard_sha, shard_hash, st.st_size, st.st_mtime_ns)
                     )
                 search_urls[hex_key] = f"./search/{hex_key}.json?v={shard_hash}"
+            if conn is not None:
+                output_upserts.append(
+                    (docs_key, _SEARCH_MANIFEST_REL_PATH, search_input_sig, "", 0, 0)
+                )
 
         if conn is not None and (
             law_upserts
@@ -873,10 +957,11 @@ def generate_catalog_assets(
                         [(docs_key, rp) for rp in output_deletes],
                     )
                 conn.commit()
-            except sqlite3.DatabaseError:
+            except sqlite3.DatabaseError as exc:
                 conn.close()
                 conn = None
-                _unlink_cache_files(cache_path)
+                if _is_sqlite_corrupt_error(exc):
+                    _try_unlink_corrupt_cache(cache_path)
 
         if asset_urls_out is not None:
             asset_urls_out.clear()
