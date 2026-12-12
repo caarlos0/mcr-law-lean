@@ -2774,8 +2774,8 @@
       if (link && e.currentTarget.contains(link)) {
         const rawHref = link.getAttribute("href") || "";
         const evidenceKey = (link.dataset && link.dataset.evidenceKey) || (typeof link.getAttribute === "function" ? link.getAttribute("data-evidence-key") : "") || "";
-        if (!fromCatalog) pendingModalOpener = link;
-        if (!fromCatalog && !evidenceKey && (rawHref.startsWith("#achados?") || rawHref.startsWith("#auditoria?"))) {
+        if (!fromCatalog && e.currentTarget.id !== "modal-sidebar") pendingModalOpener = link;
+        if (!fromCatalog && (rawHref.startsWith("#achados?") || rawHref.startsWith("#auditoria?"))) {
           if (location.hash === rawHref) {
             e.preventDefault();
             applyHashRoute(rawHref);

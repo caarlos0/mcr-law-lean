@@ -14774,6 +14774,15 @@ assert.equal(vm.runInContext("catState.sort + ':' + catState.dir", ov.ctx), "nor
             out_html = root / "docs" / "index.html"
             generate_site(out_dir, out_html, data_dir=data_dir)
             site = _load_generated_site(out_html)
+            # Mobile <= 760px must keep Achados rows on a single track without multi-track grid-column spans
+            m_760 = re.search(r"@media\s*\(max-width:\s*760px\)\s*\{(?P<body>.*?)@media\s*\(max-width:\s*640px\)", site["styles_css"], re.S)
+            self.assertIsNotNone(m_760)
+            body_760 = m_760.group("body")
+            self.assertIn("grid-template-columns: auto minmax(64px, 110px) minmax(0, 1fr);", body_760)
+            self.assertIn(".finding-summary", body_760)
+            self.assertIn("display: none;", body_760)
+            self.assertNotIn("grid-column: 1 / -1", body_760)
+            self.assertRegex(site["styles_css"], r"\.tag\.finding-cat\s*\{[^}]*white-space:\s*nowrap;")
             laws_json = (root / "docs" / "laws.json").read_text(encoding="utf-8")
             txt_2020 = (root / "docs" / "txt" / "2020.json").read_text(encoding="utf-8")
             txt_2010 = (root / "docs" / "txt" / "2010.json").read_text(encoding="utf-8")
@@ -14975,6 +14984,43 @@ assert.match(sidebarText, /Publicada antes da sanção no catálogo/);
 assert.match(sidebarText, /achado_MCR_00001/);
 assert.match(sidebarText, /Baixa qualidade do texto \\(\\d+\\/100\\)/);
 assert.doesNotMatch(getEl("modal-quality").innerHTML, /Conferir no PDF oficial|Abrir registro no SAPL/);
+
+// 2b. Activating "Ver trecho na outra norma" routes through its revisioned href so URL stays in sync and Back returns to law 101
+function findNodes(root, pred, out = []) {{
+  if (pred(root)) out.push(root);
+  for (const c of root.children || []) findNodes(c, pred, out);
+  return out;
+}}
+const crossLinks = findNodes(
+  getEl("modal-jump-list"),
+  n => n.tagName === "A" && n.getAttribute("data-open-id") === "102" && n.getAttribute("data-evidence-key") === "MCR-00001:1"
+);
+assert.equal(crossLinks.length, 1);
+const crossLink = crossLinks[0];
+const crossHref = crossLink.getAttribute("href") || "";
+assert.match(crossHref, /^#achados\\?trecho=MCR-00001(?:%3A|:)1&rev=[0-9a-f]+$/);
+crossLink.closest = sel => (sel.includes("a[data-open-id]") ? crossLink : null);
+let crossPrevented = false;
+getEl("modal-sidebar").dispatchEvent("click", {{
+  button: 0, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, defaultPrevented: false,
+  target: crossLink, preventDefault() {{ crossPrevented = true; }},
+}});
+assert.equal(crossPrevented, false, "cross-law excerpt link must use native hash navigation");
+const prevHash = locationObj.hash;
+assert.equal(prevHash, "#achados?norma=101&achado=MCR-00001");
+locationObj.hash = crossHref;
+for (const fn of winListeners.get("hashchange") || []) fn();
+await new Promise(r => setTimeout(r, 25));
+assert.equal(getEl("law-modal").open, true);
+assert.equal(locationObj.hash, crossHref);
+assert.equal(getEl("modal-body").textContent, {json.dumps(text_102)});
+// Browser Back returns to law 101
+locationObj.hash = prevHash;
+for (const fn of winListeners.get("hashchange") || []) fn();
+await new Promise(r => setTimeout(r, 25));
+assert.equal(getEl("law-modal").open, true);
+assert.equal(locationObj.hash, "#achados?norma=101&achado=MCR-00001");
+assert.equal(getEl("modal-body").textContent, {json.dumps(text_101)});
 
 getEl("law-modal").close();
 assert.equal(getEl("law-modal").open, false);

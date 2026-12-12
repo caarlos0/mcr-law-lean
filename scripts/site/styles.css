@@ -1185,11 +1185,12 @@
       overflow: hidden;
       text-overflow: ellipsis;
     }
-    .finding-cat {
+    .tag.finding-cat {
       min-width: 0;
       max-width: 100%;
       white-space: nowrap;
       overflow: hidden;
+      overflow-wrap: normal;
     }
     .finding-cat-name {
       min-width: 0;
@@ -1233,7 +1234,7 @@
     .sev-high { background: var(--neg); }
     .sev-med { background: var(--accent); }
     .sev-low { background: var(--text-muted); }
-    .sev-label { font-weight: 600; }
+    .sev-label { font-weight: 600; flex-shrink: 0; white-space: nowrap; }
     .sev-text-high { color: var(--neg); }
     .sev-text-med { color: var(--accent); }
     .sev-text-low { color: var(--text-secondary); }
@@ -2064,12 +2065,12 @@
         grid-template-columns: minmax(0, 1fr);
       }
       .finding-row-link {
-        grid-template-columns: auto minmax(0, 1fr);
-        gap: 4px 8px;
+        grid-template-columns: auto minmax(64px, 110px) minmax(0, 1fr);
+        gap: 6px;
+        padding: 9px 10px;
       }
-      .finding-cat,
       .finding-summary {
-        grid-column: 1 / -1;
+        display: none;
       }
     }
     @media (max-width: 640px) {
