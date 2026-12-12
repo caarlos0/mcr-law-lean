@@ -67,6 +67,11 @@ CATEGORY_META = {
         "high",
         "Lei de hierarquia menor tenta alterar ou revogar norma superior (como Lei Ordinária alterando Lei Complementar).",
     ),
+    "colisao_normativa_simultanea": (
+        "Colisão normativa simultânea",
+        "high",
+        "Duas normas que entram em vigor na mesma data alteram o mesmo dispositivo sem revogação expressa entre si (LINDB art. 2º, § 1º), ou o mesmo ato simultaneamente altera e revoga o mesmo dispositivo (LC 95/1998 arts. 9º e 12).",
+    ),
     "delegacao_decreto_reserva_legal": (
         "Delegação a Decreto em matéria sob reserva legal estrita (multas e tributos)",
         "high",
@@ -106,6 +111,11 @@ CATEGORY_META = {
         "Publicação < sanção",
         "high",
         "Catálogo oficial registra data de publicação anterior à data de assinatura (sanção).",
+    ),
+    "vigencia_anterior_sancao": (
+        "Vigência < sanção",
+        "high",
+        "Cláusula de vigência com data fixa anterior à sanção/publicação sem retroatividade expressa (LINDB art. 1º; LC 95/1998 art. 8º; CF/88 art. 5º, XXXVI).",
     ),
     "multa_faixa_invertida": (
         "Multa com faixa invertida",
@@ -1115,8 +1125,6 @@ def _render_pipeline_mobile_svg() -> str:
         "    </marker>\n"
         "  </defs>\n"
         '  <g data-layer="background">\n'
-        '    <rect class="pl-bg" x="0" y="0" width="360" height="742" />\n'
-        '    <rect class="pl-frame" x="6" y="8" width="348" height="726" rx="12" />\n'
         '    <line class="pl-divider" x1="16" y1="60" x2="344" y2="60" />\n'
         "  </g>\n"
         '  <g data-layer="connectors">\n'

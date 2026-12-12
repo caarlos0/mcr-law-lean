@@ -12,10 +12,12 @@ from scripts.analyze import (
     decode_citation_strict,
     decode_deadline_strict,
     decode_delegation_clause_strict,
+    decode_fixed_vigencia_clause_strict,
     decode_lc95_article_heading_strict,
     decode_repeal_clause_strict,
     decode_repeated_word_pair_strict,
     decode_sanction_date_strict,
+    decode_signature_date_strict,
     decode_written_date_strict,
     is_generic_repeal_clause_strict,
     is_supported_credit_block_strict,
@@ -49,6 +51,7 @@ VERIFIED_CATEGORIES = frozenset(
         "clausula_revogacao_generica",
         "delegacao_decreto_reserva_legal",
         "publicacao_anterior_sancao",
+        "vigencia_anterior_sancao",
         "prazo_vencido_na_publicacao",
         "numeral_extenso_divergente",
         "credito_adicional_soma_incorreta",
@@ -635,6 +638,40 @@ def _validate_item_evidence(item: dict) -> tuple[str, list[dict]]:
             raise ValueError(
                 f"Verified claim {item_id} catalog dates ({d_sancao}, {d_pub}) do not match payload"
             )
+    elif cat == "vigencia_anterior_sancao":
+        if len(evidencias) != 3:
+            raise ValueError(f"Verified claim {item_id} expected 3 evidences, got {len(evidencias)}")
+        ev_vig = _find_unique_ev(evidencias, "clausula_vigencia", item_id)
+        ev_ass = _find_unique_ev(evidencias, "data_assinatura_texto", item_id)
+        ev_san = _find_unique_ev(evidencias, "data_sancao_catalogo", item_id)
+        _check_ev_kind(ev_vig, "texto_extraido", "", item_id)
+        _check_ev_kind(ev_ass, "texto_extraido", "", item_id)
+        _check_ev_kind(ev_san, "catalogo_sapl", "/data", item_id)
+        _check_same_source(ev_vig, ev_ass, True, item_id)
+        _check_same_source(ev_vig, ev_san, False, item_id)
+        decoded_vig = decode_fixed_vigencia_clause_strict(str(ev_vig["trecho_exato"]))
+        d_ass = decode_signature_date_strict(str(ev_ass["trecho_exato"]))
+        d_san = decode_catalog_date_field_strict("data", str(ev_san["trecho_exato"]))
+        expected_vig = payload.get("data_vigencia")
+        expected_san = payload.get("data_sancao_catalogo")
+        expected_ass = payload.get("data_assinatura_texto")
+        expected_retro = payload.get("declara_retroatividade")
+        if (
+            type(expected_vig) is not int
+            or type(expected_san) is not int
+            or type(expected_ass) is not int
+            or type(expected_retro) is not bool
+            or decoded_vig != (expected_vig, expected_retro)
+            or d_ass != expected_ass
+            or d_san != expected_san
+        ):
+            raise ValueError(
+                f"Verified claim {item_id} vigência/assinatura/sanção ({decoded_vig}, {d_ass}, {d_san}) do not match payload"
+            )
+        if expected_retro or not (expected_vig < expected_san and expected_vig < expected_ass):
+            raise ValueError(
+                f"Verified claim {item_id} does not satisfy vigenciaAnteriorSancao"
+            )
     elif cat == "clausula_revogacao_generica":
         if len(evidencias) != 2:
             raise ValueError(f"Verified claim {item_id} expected 2 evidences, got {len(evidencias)}")
@@ -930,6 +967,26 @@ def _render_module(
                     f"{thm}_evidencia_sancao {thm}_evidencia_publicacao "
                     f"{payload['data_sancao']} {payload['data_publicacao']} := by decide +kernel"
                 )
+            elif cat == "vigencia_anterior_sancao":
+                ev_vig = _find_unique_ev(evidencias, "clausula_vigencia", item["id"])
+                ev_ass = _find_unique_ev(evidencias, "data_assinatura_texto", item["id"])
+                ev_san = _find_unique_ev(evidencias, "data_sancao_catalogo", item["id"])
+                retro = "true" if payload["declara_retroatividade"] else "false"
+                lines.append(
+                    f"def {thm}_evidencia_vigencia : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(ev_vig)}"
+                )
+                lines.append(
+                    f"def {thm}_evidencia_assinatura : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(ev_ass)}"
+                )
+                lines.append(
+                    f"def {thm}_evidencia_sancao : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(ev_san)}"
+                )
+                lines.append(
+                    f"theorem {thm} : BrLaw.Evidencia.VigenciaAnteriorSancaoExtraidaConfere "
+                    f"{thm}_evidencia_vigencia {thm}_evidencia_assinatura {thm}_evidencia_sancao "
+                    f"⟨{payload['data_vigencia']}, {payload['data_sancao_catalogo']}, "
+                    f"{payload['data_assinatura_texto']}, {retro}⟩ := by decide +kernel"
+                )
             elif cat == "prazo_vencido_na_publicacao":
                 ev_prazo = _find_unique_ev(evidencias, "prazo_citado", item["id"])
                 ev_pub = _find_unique_ev(evidencias, "data_publicacao", item["id"])
@@ -1201,6 +1258,13 @@ def _render_module(
                     f"BrLaw.Regras.publicacaoAnteriorSancao "
                     f"{payload['data_sancao']} {payload['data_publicacao']} = true"
                 )
+            elif cat == "vigencia_anterior_sancao":
+                retro = "true" if payload["declara_retroatividade"] else "false"
+                rule_prop = (
+                    f"BrLaw.Regras.vigenciaAnteriorSancao "
+                    f"⟨{payload['data_vigencia']}, {payload['data_sancao_catalogo']}, "
+                    f"{payload['data_assinatura_texto']}, {retro}⟩ = true"
+                )
             elif cat == "clausula_revogacao_generica":
                 rule_prop = f"BrLaw.Regras.clausulaRevogacaoGenericaProibida {payload['data_norma']} = true"
             elif cat == "delegacao_decreto_reserva_legal":
@@ -1254,6 +1318,27 @@ def _render_module(
                     f"BrLaw.Regras.faixasCompativeis "
                     f"{payload['lo1']} {payload['hi1']} {payload['lo2']} {payload['hi2']} = false"
                 )
+            elif cat == "colisao_normativa_simultanea":
+                a = payload["a"]
+                b = payload["b"]
+                a_rev = "true" if a["revoga_outra"] else "false"
+                b_rev = "true" if b["revoga_outra"] else "false"
+                a_disp = _escape_lean_str(str(a["dispositivo"]))
+                b_disp = _escape_lean_str(str(b["dispositivo"]))
+                a_lit = (
+                    f'⟨{int(a["norma_id"])}, {int(a["data_vigencia"])}, {int(a["alvo_id"])}, '
+                    f'"{a_disp}", .{a["op"]}, {a_rev}⟩'
+                )
+                b_lit = (
+                    f'⟨{int(b["norma_id"])}, {int(b["data_vigencia"])}, {int(b["alvo_id"])}, '
+                    f'"{b_disp}", .{b["op"]}, {b_rev}⟩'
+                )
+                pred = (
+                    "BrLaw.Regras.autocontradicaoMesmoAto"
+                    if payload.get("modo") == "mesmo_ato"
+                    else "BrLaw.Regras.colisaoMesmaData"
+                )
+                rule_prop = f"{pred} {a_lit} {b_lit} = true"
             else:
                 raise ValueError(
                     f"Categoria desconhecida para geração Lean: {cat!r} (achado {item.get('id', '?')})"

@@ -207,6 +207,15 @@ def mesmoCatalogo (ev1 ev2 : FonteTrecho) : Bool :=
   ev1.snapshot == ev2.snapshot &&
   ev1.sha256 == ev2.sha256
 
+/-- Mesmo documento de texto extraído entre dois recortes (tipo, URN, `sourceId`, snapshot e SHA-256). -/
+def mesmoTexto (ev1 ev2 : FonteTrecho) : Bool :=
+  ev1.tipoFonte == .textoExtraido &&
+  ev2.tipoFonte == .textoExtraido &&
+  ev1.urn == ev2.urn &&
+  ev1.sourceId == ev2.sourceId &&
+  ev1.snapshot == ev2.snapshot &&
+  ev1.sha256 == ev2.sha256
+
 /-- Evidência verificada pelo kernel: o trecho citado decodifica exatamente para
     `(dia, mes, ano)` na gramática estrita e a data não existe no calendário. -/
 def DataExtraidaConfere (ev : FonteTrecho) (dia mes ano : Nat) : Prop :=
@@ -1763,6 +1772,39 @@ instance (evPrazo evPublicacao : FonteTrecho) (prazo publicacao : Nat) :
       BrLaw.Texto.decodificarPrazoExtenso evPrazo.trechoExato = some prazo ∧
       BrLaw.Texto.decodificarCampoDataCatalogo "data_publicacao" evPublicacao.trechoExato = some publicacao ∧
       BrLaw.Texto.prazoVencidoNaPublicacao prazo publicacao = true))
+
+/-- Evidência verificada pelo kernel para `vigencia_anterior_sancao`:
+    a cláusula de vigência no texto extraído decodifica para `(v.dataVigencia, v.declaraRetroatividade)`,
+    a data de assinatura interna no mesmo texto decodifica para `v.dataAssinaturaTexto`,
+    o campo canônico `/data` do catálogo SAPL da mesma norma decodifica para `v.dataSancaoCatalogo`,
+    e `BrLaw.Regras.vigenciaAnteriorSancao v = true`. -/
+def VigenciaAnteriorSancaoExtraidaConfere
+    (evVigencia evAssinatura evSancao : FonteTrecho)
+    (v : BrLaw.Regras.ClausulaVigenciaFixa) : Prop :=
+  evVigencia.papel = "clausula_vigencia" ∧
+  evVigencia.tipoFonte = .textoExtraido ∧
+  evVigencia.ponteiroJson = "" ∧
+  evAssinatura.papel = "data_assinatura_texto" ∧
+  evAssinatura.tipoFonte = .textoExtraido ∧
+  evAssinatura.ponteiroJson = "" ∧
+  evSancao.papel = "data_sancao_catalogo" ∧
+  evSancao.tipoFonte = .catalogoSapl ∧
+  evSancao.ponteiroJson = "/data" ∧
+  mesmoTexto evVigencia evAssinatura = true ∧
+  mesmaFonteTextoCatalogo evVigencia evSancao = true ∧
+  BrLaw.Texto.decodificarClausulaVigenciaFixa evVigencia.trechoExato =
+    some (v.dataVigencia, v.declaraRetroatividade) ∧
+  BrLaw.Texto.decodificarDataAssinaturaTexto evAssinatura.trechoExato =
+    some v.dataAssinaturaTexto ∧
+  BrLaw.Texto.decodificarCampoDataCatalogo "data" evSancao.trechoExato =
+    some v.dataSancaoCatalogo ∧
+  BrLaw.Regras.vigenciaAnteriorSancao v = true
+
+instance (evVigencia evAssinatura evSancao : FonteTrecho)
+    (v : BrLaw.Regras.ClausulaVigenciaFixa) :
+    Decidable (VigenciaAnteriorSancaoExtraidaConfere evVigencia evAssinatura evSancao v) := by
+  unfold VigenciaAnteriorSancaoExtraidaConfere
+  infer_instance
 
 /-- Decodifica par numeral/extenso com evidência opcional de `/data` da mesma norma. -/
 def decodificarParNumeralEvidencia

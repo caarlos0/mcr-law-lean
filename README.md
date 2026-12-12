@@ -6,7 +6,11 @@ Adapts the approach of [`dg996/dvns-law`](https://github.com/dg996/dvns-law) and
 
 ## From PDFs to auditable findings
 
-![Seven stages from SAPL through PDF, text, parsing, rules, and the Lean 4 kernel to the public dashboard. SAPL metadata takes a dashed path directly to the rules. Lean 4 kernel checks span all categories on verified runs.](docs/pipeline-infographic.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/pipeline-infographic-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/pipeline-infographic.png">
+  <img alt="Seven stages from SAPL through PDF, text, parsing, rules, and the Lean 4 kernel to the public dashboard. SAPL metadata takes a dashed path directly to the rules. Lean 4 kernel checks span all categories on verified runs." src="docs/pipeline-infographic.png">
+</picture>
 
 [Editable SVG](docs/pipeline-infographic.svg)
 

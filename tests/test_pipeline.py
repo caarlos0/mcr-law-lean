@@ -31,7 +31,9 @@ from scripts.analyze import (
     canonical_catalog_record,
     catalog_record_evidence,
     decode_delegation_clause_strict,
+    decode_fixed_vigencia_clause_strict,
     decode_repeated_word_pair_strict,
+    decode_signature_date_strict,
     is_generic_repeal_clause_strict,
     resolve_catalog_evidence,
     resolve_quorum_config_evidence,
@@ -4580,7 +4582,7 @@ for (const badHash of [
             self.assertIn("align-items: start;", grid_css.group(1))
             self.assertNotIn("align-items: stretch;", grid_css.group(1))
 
-            # All 27 category tokens exist in light and dark themes with >= 3:1 contrast
+            # All 28 category tokens exist in light and dark themes with >= 3:1 contrast
             def hex_lum(h: str) -> float:
                 h = h.lstrip("#")
                 rgb = [int(h[i : i + 2], 16) / 255.0 for i in (0, 2, 4)]
@@ -4606,7 +4608,7 @@ for (const badHash of [
             light_panel = re.search(r"--surface:\s*(#[0-9A-Fa-f]{6})", light_css).group(1)
             dark_bg = re.search(r"--surface-subtle:\s*(#[0-9A-Fa-f]{6})", dark_css).group(1)
             dark_panel = re.search(r"--surface:\s*(#[0-9A-Fa-f]{6})", dark_css).group(1)
-            for idx in range(1, 28):
+            for idx in range(1, 30):
                 lm = re.search(rf"--cat-{idx}:\s*(#[0-9A-Fa-f]{{6}})", light_css)
                 dm = re.search(rf"--cat-{idx}:\s*(#[0-9A-Fa-f]{{6}})", dark_css)
                 self.assertIsNotNone(lm, f"missing light --cat-{idx}")
@@ -5318,9 +5320,9 @@ const plain = v => JSON.parse(JSON.stringify(v));
                 r"\.home-pipeline-svg-mobile\s*\{[^}]*display:\s*none",
             )
             self.assertNotIn(".pl-bypass-label", css)
+            self.assertNotIn(".pl-bg", css)
+            self.assertNotIn(".pl-frame", css)
             for pl_selector, expected_vars in (
-                (r"\.pl-bg", ("var(--bg)",)),
-                (r"\.pl-frame", ("var(--border)",)),
                 (r"\.pl-divider", ("var(--border)",)),
                 (r"\.pl-kicker", ("var(--text-muted)",)),
                 (r"\.pl-headline", ("var(--text)",)),
@@ -5454,6 +5456,18 @@ const plain = v => JSON.parse(JSON.stringify(v));
             root_el.findall(".//svg:text[@class='pl-bypass-label']", svg_ns),
             [],
         )
+        self.assertEqual(
+            root_el.findall(".//svg:rect[@class='pl-bg']", svg_ns),
+            [],
+        )
+        self.assertEqual(
+            root_el.findall(".//svg:rect[@class='pl-frame']", svg_ns),
+            [],
+        )
+        self.assertEqual(
+            len(root_el.findall(".//svg:line[@class='pl-divider']", svg_ns)),
+            1,
+        )
         kickers = [
             "".join(el.itertext()).strip()
             for el in root_el.findall(".//svg:text[@class='pl-kicker']", svg_ns)
@@ -5533,10 +5547,12 @@ const plain = v => JSON.parse(JSON.stringify(v));
         repo_root = Path(__file__).resolve().parents[1]
         svg_path = repo_root / "docs" / "pipeline-infographic.svg"
         png_path = repo_root / "docs" / "pipeline-infographic.png"
+        dark_png_path = repo_root / "docs" / "pipeline-infographic-dark.png"
         readme_path = repo_root / "README.md"
 
         self.assertTrue(svg_path.is_file(), f"Missing {svg_path}")
         self.assertTrue(png_path.is_file(), f"Missing {png_path}")
+        self.assertTrue(dark_png_path.is_file(), f"Missing {dark_png_path}")
 
         svg_ns = {"svg": "http://www.w3.org/2000/svg"}
         svg_text = svg_path.read_text(encoding="utf-8")
@@ -5544,7 +5560,12 @@ const plain = v => JSON.parse(JSON.stringify(v));
         svg_root = ET.fromstring(svg_text)
         style_el = svg_root.find("svg:style", svg_ns)
         self.assertIsNotNone(style_el)
-        self.assertIn("#FCF9F3", style_el.text or "")
+        style_text = style_el.text or ""
+        self.assertNotIn(".pl-bg", style_text)
+        self.assertNotIn(".pl-frame", style_text)
+        self.assertIn("@media (prefers-color-scheme: dark)", style_text)
+        self.assertIn("#191815", style_text)
+        self.assertIn("#F0AF95", style_text)
         self._assert_pipeline_svg_graph(svg_root, layout="desktop")
 
         from scripts.gen_site import _load_pipeline_desktop_svg, _render_pipeline_mobile_svg
@@ -5561,14 +5582,30 @@ const plain = v => JSON.parse(JSON.stringify(v));
         mobile_ids = self._assert_pipeline_svg_graph(mobile_svg, layout="mobile")
         self.assertTrue(desktop_ids.isdisjoint(mobile_ids))
 
-        png_bytes = png_path.read_bytes()
-        self.assertEqual(png_bytes[:8], b"\x89PNG\r\n\x1a\n")
-        self.assertEqual(png_bytes[12:16], b"IHDR")
-        width, height = struct.unpack(">II", png_bytes[16:24])
-        self.assertEqual((width, height), (1920, 712))
+        for asset_path in (png_path, dark_png_path):
+            png_bytes = asset_path.read_bytes()
+            self.assertEqual(png_bytes[:8], b"\x89PNG\r\n\x1a\n")
+            self.assertEqual(png_bytes[12:16], b"IHDR")
+            width, height = struct.unpack(">II", png_bytes[16:24])
+            self.assertEqual((width, height), (1920, 712))
+            self.assertEqual(png_bytes[25], 6, f"{asset_path.name} must be RGBA (color type 6)")
 
         readme = readme_path.read_text(encoding="utf-8")
-        img_match = re.search(r"!\[([^\]]+)\]\((docs/pipeline-infographic\.png)\)", readme)
+        picture_match = re.search(r"<picture>(.*?)</picture>", readme, re.S)
+        self.assertIsNotNone(picture_match)
+        picture_html = picture_match.group(1)
+        self.assertIn(
+            'media="(prefers-color-scheme: dark)" srcset="docs/pipeline-infographic-dark.png"',
+            picture_html,
+        )
+        self.assertIn(
+            'media="(prefers-color-scheme: light)" srcset="docs/pipeline-infographic.png"',
+            picture_html,
+        )
+        img_match = re.search(
+            r'<img\s+alt="([^"]+)"\s+src="(docs/pipeline-infographic\.png)"\s*/?>',
+            picture_html,
+        )
         self.assertIsNotNone(img_match)
         alt_text = img_match.group(1).strip()
         self.assertGreaterEqual(len(alt_text), 30)
@@ -7360,9 +7397,11 @@ assert.equal(getEl("modal-title").textContent, titleFromAnchor);
 EXPECTED_CATEGORIES = {
     "revogacao_duplicada",
     "publicacao_anterior_sancao",
+    "vigencia_anterior_sancao",
     "clausula_revogacao_generica",
     "delegacao_decreto_reserva_legal",
     "hierarquia_normativa",
+    "colisao_normativa_simultanea",
     "quorum_insuficiente",
     "paragrafo_unico_com_numerado",
     "credito_adicional_soma_incorreta",
@@ -7523,6 +7562,64 @@ def _build_negative_control_cases() -> list[dict]:
             "expect": {
                 "norma_origem": "LO 100/2018",
                 "payload": {"data_sancao": 20180615, "data_publicacao": 20180610},
+            },
+        },
+        {
+            "name": "vigencia_anterior_sancao",
+            "categoria": "vigencia_anterior_sancao",
+            "lean_token": "BrLaw.Evidencia.VigenciaAnteriorSancaoExtraidaConfere",
+            "bad": [
+                (
+                    _make_meta(105, "LO", "105", "2016-02-18", data_publicacao=None),
+                    (
+                        "Art. 1º Regra.\n"
+                        "Art. 2º Esta Lei entrará em vigor em 1º de fevereiro de 2016.\n"
+                        "Gabinete do Prefeito, em 18 de fevereiro de 2016.\n"
+                    ),
+                )
+            ],
+            "clean": [
+                [
+                    (
+                        _make_meta(105, "LO", "105", "2013-05-11", data_publicacao=None),
+                        (
+                            "Art. 1º Regra.\n"
+                            "Art. 2º Esta Lei entra em vigor no dia 1º de maio de 2013.\n"
+                            "Gabinete do Prefeito, em 22 de abril de 2013.\n"
+                        ),
+                    )
+                ],
+                [
+                    (
+                        _make_meta(105, "LO", "105", "2016-02-18", data_publicacao=None),
+                        (
+                            "Art. 1º Regra.\n"
+                            "Art. 2º Esta Lei entra em vigor na data de sua publicação, "
+                            "retroagindo seus efeitos a 1º de fevereiro de 2016.\n"
+                            "Gabinete do Prefeito, em 18 de fevereiro de 2016.\n"
+                        ),
+                    )
+                ],
+                [
+                    (
+                        _make_meta(105, "LO", "105", "2016-02-18", data_publicacao=None),
+                        (
+                            "Art. 1º Regra.\n"
+                            "Art. 2º Esta Lei entrará em vigor em 1º de fevereiro de 2016, "
+                            "com efeitos retroativos.\n"
+                            "Gabinete do Prefeito, em 18 de fevereiro de 2016.\n"
+                        ),
+                    )
+                ],
+            ],
+            "expect": {
+                "norma_origem": "LO 105/2016",
+                "payload": {
+                    "data_vigencia": 20160201,
+                    "data_sancao_catalogo": 20160218,
+                    "data_assinatura_texto": 20160218,
+                    "declara_retroatividade": False,
+                },
             },
         },
         {
@@ -8244,6 +8341,117 @@ def _build_negative_control_cases() -> list[dict]:
             "expect": {
                 "norma_origem": "LC 950/2020",
                 "payload_subset": {"lo1": 1000, "hi1": 2000, "lo2": 3000, "hi2": 6000},
+            },
+        },
+        {
+            "name": "colisao_normativa_simultanea_mesma_data",
+            "categoria": "colisao_normativa_simultanea",
+            "lean_token": "BrLaw.Regras.colisaoMesmaData",
+            "bad": [
+                (lc_target, "Art. 10. Dispositivo original.\n"),
+                (
+                    _make_meta(960, "LO", "5251", "2021-06-29", data_publicacao="2021-06-29"),
+                    "Art. 1º Fica alterado o art. 10 da Lei Complementar nº 10/2010.\n"
+                    "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n",
+                ),
+                (
+                    _make_meta(961, "LC", "129", "2021-06-29", data_publicacao="2021-06-29"),
+                    "Art. 1º Fica alterado o art. 10 da Lei Complementar nº 10/2010.\n"
+                    "Art. 2º Esta Lei Complementar entra em vigor na data de sua publicação.\n",
+                ),
+            ],
+            "clean": [
+                # Same effective date, different articles -> no collision
+                [
+                    (lc_target, "Art. 10. Original.\nArt. 11. Original.\n"),
+                    (
+                        _make_meta(960, "LC", "128", "2021-06-29", data_publicacao="2021-06-29"),
+                        "Art. 1º Fica alterado o art. 10 da Lei Complementar nº 10/2010.\n"
+                        "Art. 2º Esta Lei Complementar entra em vigor na data de sua publicação.\n",
+                    ),
+                    (
+                        _make_meta(961, "LC", "129", "2021-06-29", data_publicacao="2021-06-29"),
+                        "Art. 1º Fica alterado o art. 11 da Lei Complementar nº 10/2010.\n"
+                        "Art. 2º Esta Lei Complementar entra em vigor na data de sua publicação.\n",
+                    ),
+                ],
+                # Same sanction date, different publication/effective dates -> chronological succession (LINDB)
+                [
+                    (lc_target, "Art. 10. Original.\n"),
+                    (
+                        _make_meta(960, "LC", "128", "2021-06-29", data_publicacao="2021-06-29"),
+                        "Art. 1º Fica alterado o art. 10 da Lei Complementar nº 10/2010.\n"
+                        "Art. 2º Esta Lei Complementar entra em vigor na data de sua publicação.\n",
+                    ),
+                    (
+                        _make_meta(961, "LC", "129", "2021-06-29", data_publicacao="2021-06-30"),
+                        "Art. 1º Fica alterado o art. 10 da Lei Complementar nº 10/2010.\n"
+                        "Art. 2º Esta Lei Complementar entra em vigor na data de sua publicação.\n",
+                    ),
+                ],
+                # Same effective date, same article, but second norm expressly repeals the first
+                [
+                    (lc_target, "Art. 10. Original.\n"),
+                    (
+                        _make_meta(960, "LC", "128", "2021-06-29", data_publicacao="2021-06-29"),
+                        "Art. 1º Fica alterado o art. 10 da Lei Complementar nº 10/2010.\n"
+                        "Art. 2º Esta Lei Complementar entra em vigor na data de sua publicação.\n",
+                    ),
+                    (
+                        _make_meta(961, "LC", "129", "2021-06-29", data_publicacao="2021-06-29"),
+                        "Art. 1º Fica alterado o art. 10 da Lei Complementar nº 10/2010.\n"
+                        "Art. 2º Fica revogada a Lei Complementar nº 128/2021.\n"
+                        "Art. 3º Esta Lei Complementar entra em vigor na data de sua publicação.\n",
+                    ),
+                ],
+                # Same effective date, disjoint plural alíneas under the same inciso -> no collision
+                [
+                    (lc_target, "Art. 10. Original.\n"),
+                    (
+                        _make_meta(960, "LC", "128", "2021-06-29", data_publicacao="2021-06-29"),
+                        "Art. 1º Ficam alteradas as alíneas a e b do inciso III do art. 10 da Lei Complementar nº 10/2010.\n"
+                        "Art. 2º Esta Lei Complementar entra em vigor na data de sua publicação.\n",
+                    ),
+                    (
+                        _make_meta(961, "LC", "129", "2021-06-29", data_publicacao="2021-06-29"),
+                        "Art. 1º Ficam alteradas as alíneas c e d do inciso III do art. 10 da Lei Complementar nº 10/2010.\n"
+                        "Art. 2º Esta Lei Complementar entra em vigor na data de sua publicação.\n",
+                    ),
+                ],
+            ],
+            "expect": {
+                "norma_origem": "LO 5251/2021",
+                "norma_alvo": "LC 10/2010",
+                "payload_subset": {"modo": "mesma_data"},
+            },
+        },
+        {
+            "name": "colisao_normativa_simultanea_mesmo_ato",
+            "categoria": "colisao_normativa_simultanea",
+            "lean_token": "BrLaw.Regras.autocontradicaoMesmoAto",
+            "bad": [
+                (lc_target, "Art. 10. Dispositivo original.\n"),
+                (
+                    _make_meta(962, "LC", "130", "2021-07-01", data_publicacao="2021-07-02"),
+                    "Art. 1º Fica alterado o art. 10 da Lei Complementar nº 10/2010.\n"
+                    "Art. 2º Fica revogado o art. 10 da Lei Complementar nº 10/2010.\n",
+                ),
+            ],
+            "clean": [
+                # Alter caput of art. 10 and repeal inciso III of art. 10 -> distinct structural levels
+                [
+                    (lc_target, "Art. 10. Dispositivo original.\n"),
+                    (
+                        _make_meta(962, "LC", "130", "2021-07-01", data_publicacao="2021-07-02"),
+                        "Art. 1º Fica alterado o caput do art. 10 da Lei Complementar nº 10/2010.\n"
+                        "Art. 2º Fica revogado o inciso III do art. 10 da Lei Complementar nº 10/2010.\n",
+                    ),
+                ]
+            ],
+            "expect": {
+                "norma_origem": "LC 130/2021",
+                "norma_alvo": "LC 10/2010",
+                "payload_subset": {"modo": "mesmo_ato"},
             },
         },
         {
@@ -15847,6 +16055,166 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
         with self.assertRaises(ValueError):
             _render_module("RevGenBadSource", [forged_source])
 
+    def test_vigencia_anterior_sancao_verified_extraction_and_guardrails(self) -> None:
+        self.assertEqual(
+            decode_fixed_vigencia_clause_strict(
+                "Esta LEl entrará em vigor em 1° de fevereiro de 2016."
+            ),
+            (20160201, False),
+        )
+        self.assertEqual(
+            decode_fixed_vigencia_clause_strict(
+                "Esta Lei entrará em vigor a partir de 1° de janeiro de 2000,\nrevogadas as disposições em contrário."
+            ),
+            (20000101, False),
+        )
+        self.assertEqual(
+            decode_fixed_vigencia_clause_strict(
+                "Esta Lei entra em vigor em 1º de fevereiro de 2016, com efeitos retroativos."
+            ),
+            (20160201, True),
+        )
+        self.assertIsNone(
+            decode_fixed_vigencia_clause_strict(
+                "Esta Lei entra em vigor na data de sua publicação, retroagindo seus efeitos a 1º de fevereiro de 2016."
+            )
+        )
+        self.assertEqual(
+            decode_signature_date_strict(
+                "Gabinete do Prefeito do Município de Marechal Cândido Rondon, Estado do\nParaná, em 18 de fevereiro de 2016."
+            ),
+            20160218,
+        )
+        self.assertEqual(
+            decode_signature_date_strict("GABINETE DO PRESIDENTE, 10 de março de 2000"),
+            20000310,
+        )
+        self.assertIsNone(decode_signature_date_strict("Art. 1º 10 de março de 2000"))
+
+        # True violation: both SAPL catalog date and internal signature strictly after fixed vigência
+        meta_bad = _make_meta(9210, "LO", "9210", "2016-02-18", data_publicacao=None)
+        text_bad = (
+            "Art. 1º Regra.\n"
+            "Art. 4º Esta LEl entrará em vigor em 1° de fevereiro de 2016.\n"
+            "Gabinete do Prefeito do Município de Marechal Cândido Rondon, Estado do\n"
+            "Paraná, em 18 de fevereiro de 2016.\n"
+        )
+        achados, _ = _run_fixture([(meta_bad, text_bad)])
+        vig_hits = [a for a in achados if a.categoria == "vigencia_anterior_sancao"]
+        self.assertEqual(len(vig_hits), 1)
+        self.assertEqual(vig_hits[0].extracao, "verificada_no_kernel")
+        self.assertEqual(
+            [ev.papel for ev in vig_hits[0].evidencias],
+            ["clausula_vigencia", "data_assinatura_texto", "data_sancao_catalogo"],
+        )
+        content, count = _render_module("VigAntVerified", [asdict(vig_hits[0])])
+        self.assertEqual(count, 1)
+        self.assertIn("BrLaw.Evidencia.VigenciaAnteriorSancaoExtraidaConfere", content)
+        self.assertNotIn("BrLaw.Evidencia.RegraSobreDadosExtraidos", content)
+
+        # True violation with preceding article deadline mentioning Câmara Municipal
+        meta_deadline = _make_meta(9220, "LO", "9220", "2016-02-18", data_publicacao=None)
+        text_deadline = (
+            "Art. 1º A proposta será elaborada pela Câmara Municipal e encaminhada ao Executivo "
+            "até a data de 15 de março de 2016.\n"
+            "Art. 2º Esta Lei entra em vigor em 1º de fevereiro de 2016.\n"
+            "Gabinete do Prefeito, em 18 de fevereiro de 2016.\n"
+        )
+        achados_dl, _ = _run_fixture([(meta_deadline, text_deadline)])
+        dl_hits = [a for a in achados_dl if a.categoria == "vigencia_anterior_sancao"]
+        self.assertEqual(len(dl_hits), 1)
+        self.assertEqual(dl_hits[0].extracao, "verificada_no_kernel")
+        self.assertEqual(dl_hits[0].payload["data_vigencia"], 20160201)
+        self.assertEqual(dl_hits[0].payload["data_assinatura_texto"], 20160218)
+
+        # Guardrail 1: SAPL catalog error (signature <= vigência) must not fire
+        meta_sapl_err = _make_meta(9211, "LO", "9211", "2013-05-11", data_publicacao=None)
+        text_sapl_err = (
+            "Art. 1º Regra.\n"
+            "Art. 2º Esta Lei entra em vigor no dia 1° de maio de 2013.\n"
+            "Gabinete do Prefeito, em 22 de abril de 2013.\n"
+        )
+        achados_err, _ = _run_fixture([(meta_sapl_err, text_sapl_err)])
+        self.assertEqual([a for a in achados_err if a.categoria == "vigencia_anterior_sancao"], [])
+
+        # Guardrail 2: proper retroactivity technique must not fire
+        text_retro_ok = (
+            "Art. 1º Regra.\n"
+            "Art. 2º Esta Lei entra em vigor na data de sua publicação, "
+            "retroagindo seus efeitos a 1º de fevereiro de 2016.\n"
+            "Gabinete do Prefeito, em 18 de fevereiro de 2016.\n"
+        )
+        achados_retro_ok, _ = _run_fixture([(meta_bad, text_retro_ok)])
+        self.assertEqual([a for a in achados_retro_ok if a.categoria == "vigencia_anterior_sancao"], [])
+
+        # Distinction from publicacao_anterior_sancao
+        meta_pub_ant = _make_meta(9212, "LO", "9212", "2020-05-10", data_publicacao="2020-05-01")
+        text_pub_ant = (
+            "Art. 1º Regra.\n"
+            "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n"
+            "Gabinete do Prefeito, em 10 de maio de 2020.\n"
+        )
+        achados_pub, _ = _run_fixture([(meta_pub_ant, text_pub_ant)])
+        self.assertEqual(len([a for a in achados_pub if a.categoria == "publicacao_anterior_sancao"]), 1)
+        self.assertEqual([a for a in achados_pub if a.categoria == "vigencia_anterior_sancao"], [])
+
+        # Negative 4: express effects-date phrase without retroag-/retroativ- word
+        self.assertEqual(
+            decode_fixed_vigencia_clause_strict(
+                "Esta Lei entra em vigor em 1º de fevereiro de 2016, com efeitos a contar de 1º de fevereiro de 2016."
+            ),
+            (20160201, True),
+        )
+        meta_effects = _make_meta(9216, "LO", "9216", "2016-02-18", data_publicacao=None)
+        text_effects = (
+            "LEI Nº 9216, DE 18 DE FEVEREIRO DE 2016.\n"
+            "Art. 1º Fica autorizada a revisao.\n"
+            "Art. 2º Esta Lei entra em vigor em 1º de fevereiro de 2016, "
+            "com efeitos a contar de 1º de fevereiro de 2016.\n"
+            "Gabinete do Prefeito, em 18 de fevereiro de 2016.\n"
+        )
+        achados_eff, _ = _run_fixture([(meta_effects, text_effects)])
+        self.assertEqual([a for a in achados_eff if a.categoria == "vigencia_anterior_sancao"], [])
+
+        # Negative 5: host law closes normally, followed by attached protocol without ANEXO heading
+        for idx, (host_closing, proto_closing) in enumerate((
+            ("Gabinete do Prefeito, em 18 de fevereiro de 2016.", "Gabinete do Presidente, 20 de fevereiro de 2016."),
+            ("Câmara Municipal de Marechal Cândido Rondon, em 18 de fevereiro de 2016.", "Prefeitura Municipal, em 20 de fevereiro de 2016."),
+            ("Prefeitura Municipal de Marechal Cândido Rondon, em 18 de fevereiro de 2016.", "Câmara Municipal, em 20 de fevereiro de 2016."),
+        )):
+            sid = 9217 + idx
+            meta_attached = _make_meta(sid, "LO", str(sid), "2016-02-18", data_publicacao=None)
+            text_attached = (
+                f"LEI Nº {sid}, DE 18 DE FEVEREIRO DE 2016.\n"
+                "Art. 1º Fica ratificado o protocolo anexo.\n"
+                "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n"
+                f"{host_closing}\n"
+                "PROTOCOLO DE INTENÇÕES\n"
+                "Cláusula 10ª Esta Lei entra em vigor em 1º de fevereiro de 2016.\n"
+                f"{proto_closing}\n"
+            )
+            achados_att, _ = _run_fixture([(meta_attached, text_attached)])
+            self.assertEqual([a for a in achados_att if a.categoria == "vigencia_anterior_sancao"], [])
+
+        # Validation rejects tampered evidence
+        base_dict = asdict(vig_hits[0])
+        for forged_text in (
+            "Esta Lei entra em vigor em 1° de fevereiro de 2016, com efeitos retroativos.",
+            "Esta Lei entra em vigor em 1º de fevereiro de 2016, com efeitos a contar de 1º de fevereiro de 2016.",
+        ):
+            forged_retro = json.loads(json.dumps(base_dict))
+            forged_retro["evidencias"][0]["trecho_exato"] = forged_text
+            forged_retro["evidencias"][0]["fim"] = (
+                forged_retro["evidencias"][0]["inicio"] + len(forged_text)
+            )
+            with self.assertRaises(ValueError):
+                _render_module("VigAntBadRetro", [forged_retro])
+
+        forged_sha = json.loads(json.dumps(base_dict))
+        forged_sha["evidencias"][1]["sha256"] = "f" * 64
+        with self.assertRaises(ValueError):
+            _render_module("VigAntBadSha", [forged_sha])
+
     def test_duplicates_and_generic_repeal_tampering_under_lean(self) -> None:
         lake = _require_lean_fixture_lake(self, "verify Lean kernel tampering for fallback duplicates and generic repeal")
         repo_root = Path(__file__).resolve().parent.parent
@@ -17132,6 +17500,165 @@ class TestSiteGenerationCache(unittest.TestCase):
             gen_site_mod.main([])
             self.assertEqual(mocked.call_count, 1)
             self.assertIs(mocked.call_args.kwargs["use_cache"], True)
+
+
+class TestColisaoNormativaSimultanea(unittest.TestCase):
+    def test_mcr_chapter_collision_out_of_catalog_and_ocr_normalization(self) -> None:
+        m_lo = _make_meta(10352, "LO", "5251", "2021-06-29", data_publicacao="2021-06-29")
+        m_lc = _make_meta(10353, "LC", "129", "2021-06-29", data_publicacao="2021-06-29")
+        txt_lo = (
+            "LEI nº 5.251, DE 29 DE JUNHO DE 2021\n"
+            "Art. 1º Fica alterado o Livro Segundo, Título Il, Capítulo Ill, da Lei\n"
+            "Complementar nº 026/2002, que passa a vigorar com a seguinte redação:\n"
+            "Art. 2º Fica acrescido o inciso V, ao art. 117, da Lei Complementar\n"
+            "Municipal nº 026/2002, com a seguinte redação:\n"
+            "Art. 3º Esta Lei entra em vigor na data de sua publicação.\n"
+        )
+        txt_lc = (
+            "LEI COMPLEMENTAR nº 129, DE 29 DE JUNHO DE 2021\n"
+            "Art. 1º Fica alterado o Livro Segundo, Título II, Capítulo III, da Lei\n"
+            "Complementar nº 026/2002, que passa a vigorar com a seguinte redação:\n"
+            "Art. 2º Fica acrescido o inciso V, ao art. 117, da Lei Complementar\n"
+            "Municipal nº 026/2002, com a seguinte redação:\n"
+            "Art. 3º Esta Lei Complementar entra em vigor na data de sua publicação.\n"
+        )
+        achados, _ = _run_fixture([(m_lo, txt_lo), (m_lc, txt_lc)])
+        hits = [a for a in achados if a.categoria == "colisao_normativa_simultanea"]
+        self.assertEqual(len(hits), 1)
+        hit = hits[0]
+        self.assertEqual(hit.norma_origem, "LO 5251/2021")
+        self.assertEqual(hit.norma_alvo, "LC 26/2002")
+        self.assertEqual(hit.payload["modo"], "mesma_data")
+        self.assertEqual(hit.payload["a"]["data_vigencia"], 20210629)
+        self.assertEqual(hit.payload["b"]["data_vigencia"], 20210629)
+        self.assertEqual(hit.payload["a"]["dispositivo"], "livro.2:titulo.II:capitulo.III")
+        self.assertIn("art.117:inc.V", hit.detalhe)
+
+    def test_same_sanction_different_publication_dates_is_sequential_not_collision(self) -> None:
+        base = _make_meta(10, "LC", "10", "2010-01-01", data_publicacao="2010-01-02")
+        m_a = _make_meta(10352, "LO", "5251", "2021-06-29", data_publicacao="2021-06-29")
+        m_b = _make_meta(10353, "LC", "129", "2021-06-29", data_publicacao="2021-06-30")
+        txt_a = (
+            "Art. 1º Fica alterado o art. 10 da Lei Complementar nº 10/2010.\n"
+            "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n"
+        )
+        txt_b = (
+            "Art. 1º Fica alterado o art. 10 da Lei Complementar nº 10/2010.\n"
+            "Art. 2º Esta Lei Complementar entra em vigor na data de sua publicação.\n"
+        )
+        achados, _ = _run_fixture([(base, "Art. 10. Base.\n"), (m_a, txt_a), (m_b, txt_b)])
+        hits = [a for a in achados if a.categoria == "colisao_normativa_simultanea"]
+        self.assertEqual(hits, [])
+
+    def test_unestablished_commencement_is_skipped(self) -> None:
+        base = _make_meta(10, "LC", "10", "2010-01-01", data_publicacao="2010-01-02")
+        m_a = _make_meta(200, "LC", "200", "2021-06-29", data_publicacao="2021-06-29")
+        m_b = _make_meta(201, "LC", "201", "2021-06-29", data_publicacao="2021-06-29")
+        # No commencement clause -> cannot establish effective date -> must skip
+        txt = "Art. 1º Fica alterado o art. 10 da Lei Complementar nº 10/2010.\n"
+        achados, _ = _run_fixture([(base, "Art. 10. Base.\n"), (m_a, txt), (m_b, txt)])
+        hits = [a for a in achados if a.categoria == "colisao_normativa_simultanea"]
+        self.assertEqual(hits, [])
+
+    def test_semicolon_exception_in_commencement_clause_is_rejected(self) -> None:
+        base = _make_meta(10, "LC", "10", "2010-01-01", data_publicacao="2010-01-02")
+        m_a = _make_meta(210, "LC", "210", "2021-06-29", data_publicacao="2021-06-29")
+        m_b = _make_meta(211, "LC", "211", "2021-06-29", data_publicacao="2021-06-29")
+        txt_a = (
+            "Art. 1º Fica alterado o art. 10 da Lei Complementar nº 10/2010.\n"
+            "Art. 2º Esta Lei entra em vigor na data de sua publicação; "
+            "exceto o art. 1º, que entra em vigor em 1º de julho de 2021.\n"
+        )
+        txt_b = (
+            "Art. 1º Fica alterado o art. 10 da Lei Complementar nº 10/2010.\n"
+            "Art. 2º Esta Lei Complementar entra em vigor na data de sua publicação.\n"
+        )
+        achados, _ = _run_fixture([(base, "Art. 10. Base.\n"), (m_a, txt_a), (m_b, txt_b)])
+        hits = [a for a in achados if a.categoria == "colisao_normativa_simultanea"]
+        self.assertEqual(hits, [])
+
+    def test_disjoint_plural_child_lists_do_not_collapse_to_parent(self) -> None:
+        base = _make_meta(10, "LC", "10", "2010-01-01", data_publicacao="2010-01-02")
+        m_a = _make_meta(300, "LC", "300", "2021-06-29", data_publicacao="2021-06-29")
+        m_b = _make_meta(301, "LC", "301", "2021-06-29", data_publicacao="2021-06-29")
+        txt_a = (
+            "Art. 1º Ficam alteradas as alíneas a e b do inciso III do art. 10 da Lei Complementar nº 10/2010.\n"
+            "Art. 2º Ficam alterados os incisos I e II do § 1º do art. 10 da Lei Complementar nº 10/2010.\n"
+            "Art. 3º Esta Lei Complementar entra em vigor na data de sua publicação.\n"
+        )
+        txt_b = (
+            "Art. 1º Ficam alteradas as alíneas c e d do inciso III do art. 10 da Lei Complementar nº 10/2010.\n"
+            "Art. 2º Ficam alterados os incisos III e IV do § 1º do art. 10 da Lei Complementar nº 10/2010.\n"
+            "Art. 3º Esta Lei Complementar entra em vigor na data de sua publicação.\n"
+        )
+        achados, _ = _run_fixture([(base, "Art. 10. Base.\n"), (m_a, txt_a), (m_b, txt_b)])
+        hits = [a for a in achados if a.categoria == "colisao_normativa_simultanea"]
+        self.assertEqual(hits, [])
+
+    def test_guardrails_passive_notes_generic_clauses_and_distinct_levels(self) -> None:
+        base = _make_meta(10, "LC", "10", "2010-01-01", data_publicacao="2010-01-02")
+        m1 = _make_meta(100, "LO", "100", "2021-06-29", data_publicacao="2021-06-29")
+        m2 = _make_meta(101, "LO", "101", "2021-06-29", data_publicacao="2021-06-29")
+        txt1 = (
+            "Art. 1º Conforme redação alterada pela Lei Complementar nº 10/2010.\n"
+            "Art. 2º Fica autorizado a alterar, no que couber, a Lei Complementar nº 10/2010.\n"
+            "Art. 3º Fica alterado o caput do art. 10 da Lei Complementar nº 10/2010.\n"
+            "Art. 4º Fica revogado o inciso III do art. 10 da Lei Complementar nº 10/2010.\n"
+            "Art. 5º Esta Lei entra em vigor na data de sua publicação.\n"
+        )
+        txt2 = (
+            "Art. 1º Conforme redação alterada pela Lei Complementar nº 10/2010.\n"
+            "Art. 2º Fica autorizado a alterar, no que couber, a Lei Complementar nº 10/2010.\n"
+            "Art. 3º Fica alterado o art. 11 da Lei Complementar nº 10/2010.\n"
+            "Art. 4º Esta Lei entra em vigor na data de sua publicação.\n"
+        )
+        achados, _ = _run_fixture([(base, "Art. 10. Base.\nArt. 11. Base.\n"), (m1, txt1), (m2, txt2)])
+        hits = [a for a in achados if a.categoria == "colisao_normativa_simultanea"]
+        self.assertEqual(hits, [])
+
+    def test_colisao_normativa_simultanea_lean_kernel_check(self) -> None:
+        lake = _require_lean_fixture_lake(self, "verify colisao_normativa_simultanea under Lean")
+        base = _make_meta(42, "LC", "26", "2002-12-19", data_publicacao="2002-12-20")
+        m_lo = _make_meta(10352, "LO", "5251", "2021-06-29", data_publicacao="2021-06-29")
+        m_lc = _make_meta(10353, "LC", "129", "2021-06-29", data_publicacao="2021-06-29")
+        m_self = _make_meta(10354, "LC", "130", "2021-07-05", data_publicacao="2021-07-06")
+        achados, _ = _run_fixture([
+            (base, "Art. 10. Base.\n"),
+            (
+                m_lo,
+                "Art. 1º Fica alterado o Capítulo III da Lei Complementar nº 26/2002.\n"
+                "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n",
+            ),
+            (
+                m_lc,
+                "Art. 1º Fica alterado o Capítulo III da Lei Complementar nº 26/2002.\n"
+                "Art. 2º Esta Lei Complementar entra em vigor na data de sua publicação.\n",
+            ),
+            (
+                m_self,
+                "Art. 1º Fica alterado o art. 10 da Lei Complementar nº 26/2002.\n"
+                "Art. 2º Fica revogado o art. 10 da Lei Complementar nº 26/2002.\n",
+            ),
+        ])
+        hits = [a for a in achados if a.categoria == "colisao_normativa_simultanea"]
+        self.assertEqual(len(hits), 2)
+        items = [asdict(h) for h in hits]
+        content, count = _render_module("ColisaoFixture", items)
+        self.assertEqual(count, 2)
+        self.assertIn("BrLaw.Regras.colisaoMesmaData", content)
+        self.assertIn("BrLaw.Regras.autocontradicaoMesmoAto", content)
+
+        repo_root = Path(__file__).resolve().parent.parent
+        with tempfile.TemporaryDirectory() as tmp:
+            shard = Path(tmp) / "ColisaoFixture.lean"
+            shard.write_text(content, encoding="utf-8")
+            res = subprocess.run(
+                [lake, "env", "lean", str(shard)],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(res.returncode, 0, res.stdout + "\n" + res.stderr)
 
 
 if __name__ == "__main__":

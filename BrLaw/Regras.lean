@@ -70,6 +70,24 @@ def somaConfere (declarado : Nat) (parcelas : List Nat) : Bool :=
 def publicacaoAnteriorSancao (dataSancao dataPublicacao : Dia) : Bool :=
   dataSancao != 0 && dataPublicacao != 0 && dataPublicacao < dataSancao
 
+/-- Cláusula de vigência com data fixa comparada à sanção no catálogo e à assinatura interna no texto. -/
+structure ClausulaVigenciaFixa where
+  dataVigencia : Dia
+  dataSancaoCatalogo : Dia
+  dataAssinaturaTexto : Dia
+  declaraRetroatividade : Bool
+deriving Repr, DecidableEq
+
+/-- Vigência com data fixa estritamente anterior à sanção no catálogo e à assinatura interna,
+    sem declaração expressa de efeitos retroativos (LINDB art. 1º; LC 95/1998 art. 8º; CF/88 art. 5º, XXXVI). -/
+def vigenciaAnteriorSancao (v : ClausulaVigenciaFixa) : Bool :=
+  !v.declaraRetroatividade &&
+  dataValidaDia v.dataVigencia &&
+  dataValidaDia v.dataSancaoCatalogo &&
+  dataValidaDia v.dataAssinaturaTexto &&
+  v.dataVigencia < v.dataSancaoCatalogo &&
+  v.dataVigencia < v.dataAssinaturaTexto
+
 /-- Data de entrada em vigor da LC 107/2001 (27/04/2001), que vedou cláusula genérica (LC 95/1998, art. 9º). -/
 def inicioVedacaoRevogacaoGenerica : Dia := 20010427
 
@@ -85,6 +103,55 @@ def faixaOrdenada (minVal maxVal : Nat) : Bool :=
     (`max lo1 lo2 ≤ min hi1 hi2`). -/
 def faixasCompativeis (lo1 hi1 lo2 hi2 : Nat) : Bool :=
   faixaOrdenada lo1 hi1 && faixaOrdenada lo2 hi2 && max lo1 lo2 ≤ min hi1 hi2
+
+/-- Operação normativa sobre um dispositivo específico de uma norma-alvo. -/
+inductive OpNormativa where
+  | altera
+  | revoga
+deriving Repr, DecidableEq
+
+/-- Ação normativa sobre um dispositivo específico (`dispositivo` normalizado no mesmo nível estrutural),
+    com sua data efetiva de entrada em vigor (`dataVigencia`). -/
+structure AcaoDispositivo where
+  normaId : Nat
+  dataVigencia : Dia
+  alvoId : Nat
+  dispositivo : String
+  op : OpNormativa
+  revogaOutra : Bool
+deriving Repr, DecidableEq
+
+/-- LINDB art. 2º, § 1º; LC 95/1998 arts. 9º e 12: duas normas distintas que entram em vigor na mesma
+    data atuam sobre o mesmo dispositivo da mesma norma-alvo (com ao menos uma alteração) sem que uma
+    revogue expressamente a outra. -/
+def colisaoMesmaData (a b : AcaoDispositivo) : Bool :=
+  a.normaId != 0 &&
+  b.normaId != 0 &&
+  a.normaId != b.normaId &&
+  a.dataVigencia != 0 &&
+  a.dataVigencia == b.dataVigencia &&
+  a.alvoId != 0 &&
+  a.alvoId == b.alvoId &&
+  !a.dispositivo.isEmpty &&
+  a.dispositivo == b.dispositivo &&
+  (a.op == .altera || b.op == .altera) &&
+  !a.revogaOutra &&
+  !b.revogaOutra
+
+/-- LC 95/1998 arts. 9º e 12: o mesmo ato normativo simultaneamente altera e revoga o mesmo dispositivo
+    no mesmo nível estrutural da mesma norma-alvo. -/
+def autocontradicaoMesmoAto (a b : AcaoDispositivo) : Bool :=
+  a.normaId != 0 &&
+  a.normaId == b.normaId &&
+  a.alvoId != 0 &&
+  a.alvoId == b.alvoId &&
+  !a.dispositivo.isEmpty &&
+  a.dispositivo == b.dispositivo &&
+  a.op != b.op
+
+/-- Colisão normativa simultânea: colisão na mesma data entre atos distintos ou autocontradição no mesmo ato. -/
+def colisaoNormativaSimultanea (a b : AcaoDispositivo) : Bool :=
+  colisaoMesmaData a b || autocontradicaoMesmoAto a b
 
 /-- Espécie normativa empregada para veicular a norma delegada. -/
 inductive EspecieNormativa where
@@ -136,6 +203,11 @@ example : remissaoFutura 20100510 20150801 = true := by decide
 example : somaConfere 100000 [40000, 50000] = false := by decide
 example : somaConfere 100000 [40000, 60000] = true := by decide
 example : publicacaoAnteriorSancao 20200510 20200501 = true := by decide
+example : vigenciaAnteriorSancao ⟨20160201, 20160218, 20160218, false⟩ = true := by decide
+example : vigenciaAnteriorSancao ⟨20160201, 20160218, 20160218, true⟩ = false := by decide
+example : vigenciaAnteriorSancao ⟨20130501, 20130511, 20130422, false⟩ = false := by decide
+example : vigenciaAnteriorSancao ⟨20160218, 20160218, 20160218, false⟩ = false := by decide
+example : vigenciaAnteriorSancao ⟨20160230, 20160318, 20160318, false⟩ = false := by decide
 example : clausulaRevogacaoGenericaProibida 20050101 = true := by decide
 example : clausulaRevogacaoGenericaProibida 19950101 = false := by decide
 example : faixaOrdenada 10000 50000 = true := by decide
@@ -144,6 +216,27 @@ example : faixaOrdenada 50000 10000 = false := by decide
 example : faixasCompativeis 10000 50000 30000 80000 = true := by decide
 example : faixasCompativeis 10000 50000 50000 80000 = true := by decide
 example : faixasCompativeis 10000 50000 60000 80000 = false := by decide
+example : colisaoMesmaData
+    ⟨10352, 20210629, 42, "livro.2:titulo.II:capitulo.III", .altera, false⟩
+    ⟨10353, 20210629, 42, "livro.2:titulo.II:capitulo.III", .altera, false⟩ = true := by decide
+example : colisaoMesmaData
+    ⟨10352, 20210629, 42, "art.10", .altera, false⟩
+    ⟨10353, 20210629, 42, "art.11", .altera, false⟩ = false := by decide
+example : colisaoMesmaData
+    ⟨10352, 20210629, 42, "art.10", .altera, false⟩
+    ⟨10353, 20210629, 42, "art.10", .altera, true⟩ = false := by decide
+example : colisaoMesmaData
+    ⟨10352, 20210629, 42, "art.10", .altera, false⟩
+    ⟨10353, 20210630, 42, "art.10", .altera, false⟩ = false := by decide
+example : autocontradicaoMesmoAto
+    ⟨500, 20210629, 42, "art.10", .altera, false⟩
+    ⟨500, 20210629, 42, "art.10", .revoga, false⟩ = true := by decide
+example : autocontradicaoMesmoAto
+    ⟨500, 20210629, 42, "art.10:caput", .altera, false⟩
+    ⟨500, 20210629, 42, "art.10:inc.III", .revoga, false⟩ = false := by decide
+example : colisaoNormativaSimultanea
+    ⟨10352, 20210629, 42, "art.10", .altera, false⟩
+    ⟨10353, 20210629, 42, "art.10", .revoga, false⟩ = true := by decide
 example : violaReservaLegal { materia := .fixacaoMultaSemFaixa, instrumento := .decreto, possuiLimiteInflacaoOuFaixaLegal := false } := by decide
 example : violaReservaLegal { materia := .reducaoTributaria, instrumento := .decreto, possuiLimiteInflacaoOuFaixaLegal := false } := by decide
 example : violaReservaLegal { materia := .atualizacaoTabelaIptuSemIndice, instrumento := .decreto, possuiLimiteInflacaoOuFaixaLegal := false } := by decide
