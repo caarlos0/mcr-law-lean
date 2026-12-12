@@ -1157,7 +1157,48 @@ theorem exemplo_vigencia_anterior_sancao_sha_texto_divergente_rejeitada :
       evVigAntSancao
       ⟨20160201, 20160218, 20160218, false⟩ := by decide +kernel
 
--- 10) vinculacao_salario_minimo (CF/88 art. 7º, IV; SV 4/STF — positivos + controles negativos)
+-- 10) credito_adicional_sem_fonte_ou_ilimitado (CF/88 art. 167, V e VII; Lei 4.320/64 art. 43)
+theorem exemplo_credito_ilimitado_sem_fonte :
+    Regras.creditoIlegal
+      { ehLoa := false, ehExtraordinario := false, tetoCentavos := none, fonte := .ausente } := by
+  decide +kernel
+
+theorem exemplo_credito_ilimitado_dotacao_generica :
+    Regras.creditoIlegal
+      { ehLoa := false, ehExtraordinario := false, tetoCentavos := none, fonte := .dotacaoGenerica } := by
+  decide +kernel
+
+theorem exemplo_credito_fonte_delegada_decreto :
+    Regras.creditoIlegal
+      { ehLoa := false, ehExtraordinario := false, tetoCentavos := some 6000000, fonte := .delegadaDecreto } := by
+  decide +kernel
+
+theorem exemplo_credito_cobertura_insuficiente :
+    Regras.creditoIlegal
+      { ehLoa := false, ehExtraordinario := false, tetoCentavos := some 10000000, fonte := .art43Especificada 8000000 } := by
+  decide +kernel
+
+theorem exemplo_credito_loa_excluida :
+    ¬ Regras.creditoIlegal
+      { ehLoa := true, ehExtraordinario := false, tetoCentavos := none, fonte := .ausente } := by
+  decide +kernel
+
+theorem exemplo_credito_extraordinario_excluido :
+    ¬ Regras.creditoIlegal
+      { ehLoa := false, ehExtraordinario := true, tetoCentavos := none, fonte := .ausente } := by
+  decide +kernel
+
+theorem exemplo_credito_cobertura_exata_valida :
+    ¬ Regras.creditoIlegal
+      { ehLoa := false, ehExtraordinario := false, tetoCentavos := some 10000000, fonte := .art43Especificada 10000000 } := by
+  decide +kernel
+
+theorem exemplo_credito_cobertura_superior_valida :
+    ¬ Regras.creditoIlegal
+      { ehLoa := false, ehExtraordinario := false, tetoCentavos := some 10000000, fonte := .art43Especificada 12000000 } := by
+  decide +kernel
+
+-- 11) vinculacao_salario_minimo (CF/88 art. 7º, IV; SV 4/STF — positivos + controles negativos)
 private def evVincSMClausula : Evidencia.FonteTrecho :=
   mkTxt "clausula_vinculacao_salario_minimo" "urn:lo:5401" "sha_txt_5401"
     "IV - auxílio-transporte, em pecúnia, no valor equivalente a 10% (dez por cento) do salário mínimo nacional vigente"

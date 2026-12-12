@@ -214,6 +214,50 @@ def remissaoDispositivoDuplicadoValida
     (caminhoCitado : CaminhoDispositivo) (alvo : TestemunhaDuplicidadeAlvo) : Bool :=
   caminhoCitado.valido && caminhoCitado == alvo.caminho && alvo.pos1 < alvo.pos2
 
+/-- Modalidade de indicação de fonte de recursos para abertura de crédito adicional
+    (CF/88, art. 167, V e VII; Lei Federal nº 4.320/1964, art. 43, § 1º). -/
+inductive FonteCredito where
+  | ausente
+  | delegadaDecreto
+  | dotacaoGenerica
+  | art43Especificada (valorCoberturaCentavos : Nat)
+deriving Repr, DecidableEq
+
+/-- Autorização legal de crédito adicional (suplementar ou especial).
+    Exclui LOAs (CF/88, art. 165, § 8º) e créditos extraordinários de calamidade/guerra
+    (CF/88, art. 167, § 3º). -/
+structure CreditoAdicionalLegal where
+  ehLoa : Bool
+  ehExtraordinario : Bool := false
+  tetoCentavos : Option Nat
+  fonte : FonteCredito
+deriving Repr, DecidableEq
+
+/-- Nulidade orçamentária de crédito adicional (CF/88, art. 167, V e VII; Lei 4.320/1964, art. 43, § 1º):
+    não sendo LOA nem crédito extraordinário, é ilegal se (i) sem teto monetário (`tetoCentavos = none`),
+    (ii) sem fonte legal do art. 43 (ausente, delegada a decreto ou dotação genérica), ou
+    (iii) cobertura declarada inferior ao teto autorizado (`cob < teto`). -/
+def creditoIlegal (c : CreditoAdicionalLegal) : Prop :=
+  c.ehLoa = false ∧ c.ehExtraordinario = false ∧
+  (c.tetoCentavos = none ∨
+    match c.fonte with
+    | .ausente | .delegadaDecreto | .dotacaoGenerica => True
+    | .art43Especificada cob =>
+      match c.tetoCentavos with
+      | some teto => cob < teto
+      | none => True)
+
+instance (c : CreditoAdicionalLegal) : Decidable (creditoIlegal c) := by
+  unfold creditoIlegal
+  cases h : c.fonte with
+  | ausente => dsimp; infer_instance
+  | delegadaDecreto => dsimp; infer_instance
+  | dotacaoGenerica => dsimp; infer_instance
+  | art43Especificada cob =>
+    cases ht : c.tetoCentavos with
+    | none => dsimp; infer_instance
+    | some teto => dsimp; infer_instance
+
 example : podeAlterar .leiOrdinaria .leiComplementar = false := by decide
 example : podeAlterar .leiComplementar .leiOrdinaria = true := by decide
 example : conflitoParagrafoUnico [1, 100, 200] = true := by decide
@@ -283,5 +327,13 @@ example : remissaoDispositivoDuplicadoValida
 example : remissaoDispositivoDuplicadoValida
     { artigo := 100, paragrafo := 0, inciso := 200, alinea := 0 }
     { caminho := { artigo := 100, paragrafo := 0, inciso := 200, alinea := 0 }, pos1 := 4, pos2 := 4 } = false := by decide
+example : creditoIlegal { ehLoa := false, tetoCentavos := none, fonte := .ausente } := by decide
+example : creditoIlegal { ehLoa := false, tetoCentavos := none, fonte := .dotacaoGenerica } := by decide
+example : creditoIlegal { ehLoa := false, tetoCentavos := some 6000000, fonte := .delegadaDecreto } := by decide
+example : creditoIlegal { ehLoa := false, tetoCentavos := some 10000000, fonte := .art43Especificada 8000000 } := by decide
+example : ¬ creditoIlegal { ehLoa := true, tetoCentavos := none, fonte := .ausente } := by decide
+example : ¬ creditoIlegal { ehLoa := false, ehExtraordinario := true, tetoCentavos := none, fonte := .ausente } := by decide
+example : ¬ creditoIlegal { ehLoa := false, tetoCentavos := some 10000000, fonte := .art43Especificada 10000000 } := by decide
+example : ¬ creditoIlegal { ehLoa := false, tetoCentavos := some 10000000, fonte := .art43Especificada 12000000 } := by decide
 
 end BrLaw.Regras

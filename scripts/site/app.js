@@ -1616,6 +1616,7 @@ const CAT_DONUT_COLOR_BY_ID = {
   vigencia_anterior_sancao: "var(--cat-28)",
   colisao_normativa_simultanea: "var(--cat-29)",
   vinculacao_salario_minimo: "var(--cat-30)",
+  credito_adicional_sem_fonte_ou_ilimitado: "var(--cat-31)",
 };
 
 function categoryColor(cat) {
