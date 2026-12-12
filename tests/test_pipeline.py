@@ -16405,6 +16405,19 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
                 self.assertIn('href="../catalogo"', route_html)
                 self.assertNotIn("<script>", route_html)
 
+            fallback_404_path = docs_dir / "404.html"
+            self.assertTrue(fallback_404_path.exists(), f"missing fallback {fallback_404_path}")
+            fallback_404_html = fallback_404_path.read_text(encoding="utf-8")
+            self.assertNotIn("<script src=", fallback_404_html)
+            self.assertNotIn("<link ", fallback_404_html)
+            fallback_script_match = re.search(
+                r"<script>([\s\S]*?)</script>",
+                fallback_404_html,
+            )
+            self.assertIsNotNone(fallback_script_match)
+            assert fallback_script_match is not None
+            fallback_404_script = fallback_script_match.group(1)
+
             data_js = (docs_dir / "assets" / "data.js").read_text(encoding="utf-8")
             app_js = (docs_dir / "assets" / "app.js").read_text(encoding="utf-8")
             laws_json = (docs_dir / "laws.json").read_text(encoding="utf-8")
@@ -16425,6 +16438,7 @@ import vm from "node:vm";
 
 const dataJs = {json.dumps(data_js)};
 const appJs = {json.dumps(app_js)};
+const fallback404Script = {json.dumps(fallback_404_script)};
 const lawsJson = {json.dumps(laws_json)};
 const siteAssetsJson = {json.dumps(site_assets_json)};
 const lawsRelUrl = {json.dumps(laws_rel_url)};
@@ -16682,6 +16696,48 @@ for (const [legacy, expected] of [
 ]) {{
   const migrated = makeApp({{ initialUrl: legacy }});
   assert.equal(migrated.curUrl(), expected, `legacy ${{legacy}} should migrate to ${{expected}}`);
+}}
+
+// 6. Tracked Audit path URLs stay on Audit and preserve query params; legacy #auditoria?... under subpath still redirects to Findings.
+const trackedAuditSub = makeApp({{
+  initialUrl: "/mcr-law-lean/auditoria/?utm_source=email",
+  scriptSrc: "https://example.github.io/mcr-law-lean/assets/app.js?v=deadbeef",
+}});
+assert.equal(trackedAuditSub.curUrl(), "/mcr-law-lean/auditoria?utm_source=email");
+assert.equal(trackedAuditSub.getEl("view-audit").style.display, "");
+assert.equal(trackedAuditSub.getEl("view-findings").style.display, "none");
+
+const trackedAuditRoot = makeApp({{ initialUrl: "/auditoria?utm_source=email" }});
+assert.equal(trackedAuditRoot.curUrl(), "/auditoria?utm_source=email");
+assert.equal(trackedAuditRoot.getEl("view-audit").style.display, "");
+assert.equal(trackedAuditRoot.getEl("view-findings").style.display, "none");
+
+const legacyAuditSub = makeApp({{
+  initialUrl: "/mcr-law-lean/#auditoria?sev=high",
+  scriptSrc: "https://example.github.io/mcr-law-lean/assets/app.js?v=deadbeef",
+}});
+assert.equal(legacyAuditSub.curUrl(), "/mcr-law-lean/achados?sev=high");
+assert.equal(legacyAuditSub.getEl("view-findings").style.display, "");
+assert.equal(legacyAuditSub.getEl("view-audit").style.display, "none");
+
+// 7. GitHub Pages 404.html fallback redirects unmatched paths to the project prefix or root without relative asset loads.
+for (const [hostname, pathname, expectedTarget] of [
+  ["caarlos0.github.io", "/mcr-law-lean/achados/12952", "/mcr-law-lean/"],
+  ["caarlos0.github.io", "/mcr-law-lean/unmatched/deep/path", "/mcr-law-lean/"],
+  ["mcr-law.example.com", "/achados/12952", "/"],
+  ["mcr-law.example.com", "/unmatched/deep/path", "/"],
+  ["caarlos0.github.io", "/mcr-law-lean/", null],
+]) {{
+  let replaced = null;
+  const ctx404 = vm.createContext({{
+    location: {{
+      hostname,
+      pathname,
+      replace(target) {{ replaced = target; }},
+    }},
+  }});
+  vm.runInContext(fallback404Script, ctx404);
+  assert.equal(replaced, expectedTarget, `404 fallback for ${{hostname}}${{pathname}}`);
 }}
 """,
                 encoding="utf-8",

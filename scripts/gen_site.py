@@ -1185,6 +1185,44 @@ def _render_pipeline_mobile_svg() -> str:
 SITE_ROUTE_ENTRYPOINTS = ("inicio", "auditoria", "achados", "catalogo")
 
 
+def _render_404_fallback(site_title: str) -> str:
+    escaped_title = html_escape(site_title, quote=True)
+    return (
+        "<!doctype html>\n"
+        '<html lang="pt-BR">\n'
+        "  <head>\n"
+        '    <meta charset="utf-8" />\n'
+        '    <meta name="viewport" content="width=device-width, initial-scale=1" />\n'
+        f"    <title>{escaped_title}</title>\n"
+        "    <script>\n"
+        "      (function () {\n"
+        '        var pathname = (typeof location !== "undefined" && location.pathname) || "/";\n'
+        '        var hostname = (typeof location !== "undefined" && location.hostname) || "";\n'
+        '        var segments = pathname.split("/").filter(Boolean);\n'
+        "        var known = { inicio: 1, auditoria: 1, achados: 1, catalogo: 1 };\n"
+        '        var basePath = "/";\n'
+        "        for (var i = 0; i < segments.length; i++) {\n"
+        "          if (known[segments[i]]) {\n"
+        '            basePath = i > 0 ? "/" + segments.slice(0, i).join("/") + "/" : "/";\n'
+        "            break;\n"
+        "          }\n"
+        "        }\n"
+        '        if (basePath === "/" && /\\.github\\.io$/i.test(hostname) && segments.length > 0) {\n'
+        '          basePath = "/" + segments[0] + "/";\n'
+        "        }\n"
+        '        if (typeof location !== "undefined" && typeof location.replace === "function" && pathname !== basePath) {\n'
+        "          location.replace(basePath);\n"
+        "        }\n"
+        "      })();\n"
+        "    </script>\n"
+        "  </head>\n"
+        "  <body>\n"
+        '    <noscript><p><a href="/">Voltar ao início</a></p></noscript>\n'
+        "  </body>\n"
+        "</html>\n"
+    )
+
+
 def _pipeline_example_audit_href(rows: list[dict], root_prefix: str = "./") -> str:
     for row in rows:
         if row.get("categoria") != "data_impossivel":
@@ -1539,6 +1577,7 @@ def generate_site(
         route_path = out_path.parent / route_name / "index.html"
         route_path.parent.mkdir(parents=True, exist_ok=True)
         route_path.write_text(route_shell_html, encoding="utf-8")
+    (out_path.parent / "404.html").write_text(_render_404_fallback(SITE_TITLE), encoding="utf-8")
     return len(rows)
 
 

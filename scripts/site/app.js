@@ -838,17 +838,18 @@ function parseRoute(target) {
     };
   }
   if (base === "auditoria") {
-    if (!queryStr) {
+    if (fromHash && queryStr) {
       return {
-        view: "audit",
-        hasTrailingQuery,
-        needsNormalize: fromHash || hasTrailingSlash || hasTrailingQuery,
+        view: "findings",
+        legacyRedirect: true,
+        ...parseFindingsParams(queryStr),
       };
     }
     return {
-      view: "findings",
-      legacyRedirect: true,
-      ...parseFindingsParams(queryStr),
+      view: "audit",
+      rawQuery: queryStr,
+      hasTrailingQuery,
+      needsNormalize: fromHash || hasTrailingSlash || hasTrailingQuery,
     };
   }
   if (base === "achados") {
@@ -5044,7 +5045,7 @@ function applyRoute(target) {
   }
   if (route.view === "audit") {
     if (route.needsNormalize) {
-      replaceRouteUrl(buildRouteUrl("auditoria"));
+      replaceRouteUrl(buildRouteUrl("auditoria", route.rawQuery || ""));
     }
     setView("audit");
     return;
