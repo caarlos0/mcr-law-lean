@@ -307,6 +307,47 @@ RE_REMISSAO = re.compile(
     re.IGNORECASE,
 )
 
+# Fully qualified singular device citation (up to 4 levels: alínea -> inciso -> caput/§ -> art.)
+# targeting either explicit self ("desta/da presente/da mesma Lei") or a named municipal law.
+RE_REMISSAO_DISPOSITIVO = re.compile(
+    r"(?:"
+    # Leaf-to-root optional alínea + inciso + (caput | § | parágrafo único)
+    r"(?:al[íi]nea\s+[\"'“‘]?([a-z])(?:\s*-\s*([A-Z]))?[\"'”’]?\)?\s*,?\s*d[oa]\s+)?"
+    r"(?:inciso\s+([IVXLCDM]+)(?:\s*-\s*([A-Z]))?\s*,?\s*d[oa]\s+)?"
+    r"(?:(caput)\s*,?\s*d[oa]\s+|(?:§\s*(\d{1,3})(?:\s*[º°o])?(?:\s*-\s*([A-Z]))?|(par[áa]grafo\s+[úu]nico))\s*,?\s*d[oa]\s+)?"
+    r"art(?:igo)?\.?\s*(\d{1,4})(?:\s*[º°o])?(?:\s*-\s*([A-Z]))?\s*,?\s*"
+    r"(?:(?:§\s*(\d{1,3})(?:\s*[º°o])?(?:\s*-\s*([A-Z]))?|(par[áa]grafo\s+[úu]nico))\s*,?\s*)?"
+    r")"
+    r"(?:"
+    r"((?:desta|da\s+presente)\s+Lei(?:\s+(?:Complementar|Municipal|Ordin[áa]ria))?)"
+    r"|"
+    r"d[oa]\s+(Lei\s+Complementar|Lei\s+Municipal|Lei\s+Ordin[áa]ria|Lei)\s+"
+    r"(?:n[º°o\.]*\s*)?(\d{1,5}(?:\.\d{3})?)"
+    r"(?:\s*/\s*(\d{2,4})|\s*,?\s*de\s+\d{1,2}\s*[º°o]?\s+de\s+[a-zçáéíóúâêôãõ]+\s+de\s+(\d{4}))"
+    r")",
+    re.IGNORECASE,
+)
+
+_RE_REM_DISP_PREFIX_SELECTOR = re.compile(
+    r"(?:"
+    r"(?:\bal[íi]neas?\b|\bincisos?\b|\bpar[áa]grafos?\b|§|\bcaput\b|\bitens?\b|\bitem\b"
+    r"|\bsubitens?\b|\bsubitem\b|\banexos?\b|\btabelas?\b|\bquadros?\b|\bartigos?\b"
+    r"|\barts?\.?|\bletras?\b)"
+    r"(?:\s+[0-9IVXLCDMivxlcdmº°o\-a-z\"'“”]{1,12})?\s*(?:,?\s*d[oa]s?|\be|\bou|\ba)"
+    r"|\b(?:primeir[oa]|segund[oa]|terceir[oa]|quart[oa]|quint[oa]|[úu]ltim[oa]|pen[úu]ltim[oa]|anterior|seguinte)\b"
+    r")\s*$",
+    re.IGNORECASE,
+)
+
+_RE_REM_DISP_CLAUSE_EXCL = re.compile(
+    r"\b(?:[rfk]evo[gcçq][a-zçãõ\-]{1,}|disposi[çc][õo]es\s+em\s+contr[áa]rio"
+    r"|altera(?:m|d[oa]s?)?|acrescenta(?:m|d[oa]s?)?|acrescid[oa]s?"
+    r"|inclu[íi]d[oa]s?|inclui(?:m)?|suprimid[oa]s?|suprime(?:m)?|vetad[oa]s?"
+    r"|passa(?:m)?\s+a\s+(?:vigorar|ter)|d[áa]\s+nova\s+reda[çc][ãa]o"
+    r"|seguinte\s+(?:reda[çc][ãa]o|altera[çc][ãa]o)|modifica(?:m|d[oa]s?)?|renumerad[oa]s?)\b",
+    re.IGNORECASE,
+)
+
 # Explicit active amendment clause targeting a Lei Complementar (for hierarchy checking)
 RE_ALTERA_NORMA = re.compile(
     r"\b(?:altera(?:m)?|d[áa]\s+nova\s+reda[çc][ãa]o|acrescenta(?:m)?|modifica(?:m)?)\b"
@@ -672,6 +713,99 @@ RE_TOTAL_LINE = re.compile(
     r"(?im)^\s*T\s*O\s*T\s*A\s*L\b[^\n]*R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2})"
 )
 
+# Budget credit legality (CF/88 art. 167, V and VII; Lei 4.320/1964 art. 43)
+RE_LOA_OR_BUDGET_LAW = re.compile(
+    r"estima\s+a\s+receita\s+e\s+fixa\s+a\s+despesa"
+    r"|lei\s+or[çc]ament[áa]ria\s+anual"
+    r"|diretrizes\s+or[çc]ament[áa]rias"
+    r"|plano\s+plurianual"
+    r"|or[çc]amento\s+(?:geral\s+do\s+munic[íi]pio|programa\s+para\s+o\s+exerc[íi]cio|do\s+munic[íi]pio\s+para\s+o\s+exerc[íi]cio)",
+    re.IGNORECASE,
+)
+RE_CREDITO_LEGAL_AUTH = re.compile(
+    r"(?:auto(?:-\s*\n\s*|\s*\n\s*)?rizad[oa]s?|autoriza(?:-\s*\n\s*|\s*\n\s*)?d[oa]s?)"
+    r"[^.;]{0,60}?"
+    r"\babrir\b"
+    r"[^.;]{0,80}?"
+    r"\b(?:cr|er|or)[ée]ditos?\s+"
+    r"(?:adiciona(?:l|is)\s+)?"
+    r"(suplementar(?:es)?|especia(?:l|is)|extraordin[áa]ri[oa]s?)\b",
+    re.IGNORECASE,
+)
+RE_CREDITO_PROIBICAO_CTX = re.compile(
+    r"\b(?:vedad[oa]s?|proibid[oa]s?|n[ãa]o\s+poder[áa]|somente\s+poder[áa]|depende\s+de\s+pr[ée]via\s+autoriza[çc][ãa]o)\b",
+    re.IGNORECASE,
+)
+RE_CREDITO_EXTRAORDINARIO_CTX = re.compile(
+    r"\b(?:extraordin[áa]ri[oa]s?|calamidade\s+p[uú]blica|estado\s+de\s+calamidade|guerra|como[cç][ãa]o\s+interna)\b"
+    r"|art\.?\s*167\s*,?\s*§\s*3",
+    re.IGNORECASE,
+)
+RE_CREDITO_LOA_LIMIT_CTX = re.compile(
+    r"at[ée]\s+o\s+limite\s+(?:autorizado|fixado|estabelecido|determinado|previsto|constante)\s+na\s+lei\s+or[çc]ament[áa]ria"
+    r"|limite\s+da\s+loa\b"
+    r"|\b\d+(?:,\d+)?\s*%",
+    re.IGNORECASE,
+)
+RE_CREDITO_CURRENCY_VAL = re.compile(
+    r"(?:(?i:R\$|Cr\$|Cz\$|NCz\$|NCr\$|CR\$)|R\$B|\b(?:RE|RB|RÉ|RD|RS)\b)\s*"
+    r"((?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{2})?)(?![\d,]|\.\d)"
+)
+RE_CREDITO_OCR_TETO_VAL = re.compile(
+    r"(?:at[ée]|valor\s+de|limite\s+de|import[âa]ncia\s+de)\s+(?:[^\d\n]{1,8})\s*(\d{1,3}(?:\.\d{3})*,\d{2})",
+    re.IGNORECASE,
+)
+RE_CREDITO_VALUE_REF = re.compile(
+    r"\b(?:(?:no\s+|equivalente\s+ao\s+)?valor\s+(?:acima|mencionado|referido|constante|previsto|do\s+art|estipulado|equivalente|correspondente|de\s+que\s+trata|de\s+que\s+se\s+refere)"
+    r"|na\s+import[âa]ncia\s+(?:acima|mencionada|referida)"
+    r"|de\s+igual\s+valor"
+    r"|conforme\s+anexo|constante\s+do\s+anexo"
+    r"|cruzeiros?(?:\s+novos?)?|cruzados?(?:\s+novos?)?|reais|centavos)\b"
+    r"|\b\d{1,3}(?:[.,]\d{3})*,\s*[0-9OCo]{2}\b"
+    r"|(?:R\$|Cr\$|Cz\$|NCz\$|NCr\$|CR\$)\s*\d",
+    re.IGNORECASE,
+)
+RE_CREDITO_DELEGADA_DECRETO = re.compile(
+    r"(?:in(?:-\s*\n\s*|\s*\n\s*|\s*\|?\s*)?dic[aá]r[aá]?|definir[aá]?|especificar[aá]?|indique)"
+    r"[^.;]{0,50}?"
+    r"(?:atra\s*v[eéó]s\s+de|por|mediante)\s+decreto"
+    r"[^.;]{0,50}?"
+    r"(?:redu[çc][ãa]o|anula[çc][ãa]o)\s+de\s+dota[çcg][õoãa](?:es|o)\b",
+    re.IGNORECASE,
+)
+RE_CREDITO_ART43_MODALIDADE = re.compile(
+    r"\bart(?:igo)?\.?\s*43\b"
+    r"|\bsuper[áa]vit\s+financeiro\b"
+    r"|\bexcesso\s+de\s+arrecada[çc][ãa]o\b"
+    r"|\bopera[çc][õo]es?\s+de\s+cr[ée]dito\b"
+    r"|\banula[çc][ãa]o\s+(?:parcial\s+ou\s+total|total\s+ou\s+parcial|parcial|total)\s+de\s+dota[çc][õo]es?\b"
+    r"|\bredu[çc][ãa]o\s+(?:parcial\s+)?da(?:s)?\s+(?:seguinte(?:s)?\s+)?dota[çc][õo]es?\b"
+    r"|\brecursos?\s+(?:provenientes?|oriundos?)\s+de\s+(?:conv[êe]nio|transfer[êe]ncia|fundo|minist[ée]rio|estado|uni[ãa]o)\b",
+    re.IGNORECASE,
+)
+RE_CREDITO_DOTACAO_GENERICA = re.compile(
+    r"(?:recursos?\s+para\s+(?:a\s+)?cobertura|servir[áa]o?\s+de\s+recurso|cobert[oa]\s+com\s+recursos?)"
+    r"[^.;]{0,140}?"
+    r"\bdota[çc][õo]es?\s+(?:da|do|de|pr[óo]prias?|or[çc]ament[áa]rias?)\b",
+    re.IGNORECASE,
+)
+RE_CREDITO_ANY_SOURCE_WORD = re.compile(
+    r"\b(?:cobertura|recurso|recursos|super[áa]vit|excesso|anula[çc][ãa]o|redu[çc][ãa]o"
+    r"|dota[çc][ãa]o|dota[çc][õo]es|4\.320"
+    r"|fazer\s+frente|para\s+cobrir\s+as\s+despesas|para\s+ocorrer\s+[àa]s\s+despesas"
+    r"|correr[áaã]o?\s+[àa]\s+conta|verba(?:s)?\s+or[çc]ament)\b",
+    re.IGNORECASE,
+)
+RE_COBERTURA_HEAD = re.compile(
+    r"(?:servir[áa]o?\s+de\s+recurso|para\s+(?:a\s+)?cobertura\s+do\s+cr[ée]dito"
+    r"|os\s+recursos\s+para\s+(?:a\s+)?cobertura|ser[áa]\s+coberto\s+com\s+recursos?)",
+    re.IGNORECASE,
+)
+RE_OCR_CORRUPT_BRL = re.compile(
+    r"(?:\b(?:RE|RB|RÉ|RD|RS|R\$B|R\$[A-Za-z])\s*\d|\bR\$\s*[A-Za-z]|\bR[EÉBD]\s+[A-Z0-9]{2,}[.,]\d{2})"
+)
+RE_DOTACAO_CODE_ANY = re.compile(r"\b[34]\.\d\.\d{2}\.")
+
 # Standalone currency or percentage amount immediately followed by one flat parenthetical
 # (horizontal whitespace and at most one soft newline between amount and '(')
 RE_CURRENCY_PARENS = re.compile(
@@ -970,6 +1104,22 @@ class ParsedRemissao:
 
 
 @dataclass
+class ParsedRemissaoDispositivo:
+    modo: str  # "interna_explicita" | "nomeada"
+    artigo: int
+    paragrafo: int = 0  # 0 = none/caput, 1 = parágrafo único
+    inciso: int = 0
+    alinea: int = 0
+    target_tipo: str = ""
+    target_numero: str = ""
+    target_ano: int = 0
+    snippet: str = ""
+    span: TextSpan | None = None
+    clause_start: int = 0
+    clause_end: int = 0
+
+
+@dataclass
 class ParsedRevogacao:
     target_tipo: str
     target_numero: str
@@ -1016,6 +1166,20 @@ class ParsedCredito:
     parcela_spans: list[TextSpan] = field(default_factory=list)
     total_span: TextSpan | None = None
     block_span: TextSpan | None = None
+
+
+@dataclass
+class ParsedCreditoLegal:
+    artigo: int
+    eh_loa: bool
+    eh_extraordinario: bool
+    teto_centavos: int | None
+    fonte: str  # "ausente" | "delegadaDecreto" | "dotacaoGenerica" | "art43Especificada"
+    cobertura_centavos: int | None
+    motivo: str
+    snippet: str
+    auth_span: TextSpan | None = None
+    fonte_span: TextSpan | None = None
 
 
 @dataclass
@@ -1097,12 +1261,30 @@ class ParsedVinculacaoSalarioMinimo:
 
 
 @dataclass
+class ParsedAnexoRef:
+    anexo_id: str
+    span: TextSpan
+    snippet: str
+    artigo: int = 0
+
+
+@dataclass
+class ParsedDelegacaoDecreto:
+    materia: str
+    artigo: int
+    paragrafo: int
+    snippet: str
+    span: TextSpan | None = None
+
+
+@dataclass
 class ParsedNorma:
     artigos: list[ParsedArtigo] = field(default_factory=list)
     artigos_ordem: list[int] = field(default_factory=list)
     artigo_ocorrencias: list[ParsedArtigoOccurrence] = field(default_factory=list)
     artigos_ordem_spans: list[tuple[int, TextSpan]] = field(default_factory=list)
     remissoes: list[ParsedRemissao] = field(default_factory=list)
+    remissoes_dispositivo: list[ParsedRemissaoDispositivo] = field(default_factory=list)
     revogacoes: list[ParsedRevogacao] = field(default_factory=list)
     alteracoes: list[ParsedAlteracao] = field(default_factory=list)
     artigos_alterados: list[ParsedArtigoAlterado] = field(default_factory=list)
@@ -1112,14 +1294,21 @@ class ParsedNorma:
     vigencia_dias: int | None = None
     vigencia_span: TextSpan | None = None
     creditos_orcamentarios: list[ParsedCredito] = field(default_factory=list)
+    creditos_legais: list[ParsedCreditoLegal] = field(default_factory=list)
     numerais: list[ParsedNumeralPair] = field(default_factory=list)
     faixas_multa: list[ParsedFineRange] = field(default_factory=list)
     vinculacoes_salario_minimo: list[ParsedVinculacaoSalarioMinimo] = field(default_factory=list)
+    delegacoes_decreto: list[ParsedDelegacaoDecreto] = field(default_factory=list)
     clausula_revogacao_generica: str | None = None
     clausula_revogacao_generica_span: TextSpan | None = None
     vigencia_fixa: ParsedVigenciaFixa | None = None
     datas: list[ParsedData] = field(default_factory=list)
     repeticoes: list[ParsedRepeticao] = field(default_factory=list)
+    anexos_referenciados: list[ParsedAnexoRef] = field(default_factory=list)
+    anexos_presentes: list[str] = field(default_factory=list)
+    fecho_completo_span: TextSpan | None = None
+    has_separate_annex_download: bool = False
+    has_trailing_content_after_signature: bool = False
     anexos_opacos: bool = False
     self_revogada: bool = False
     self_revogada_span: TextSpan | None = None
@@ -1654,6 +1843,150 @@ def _extend_operative_clause_end(text: str, match_end: int, max_scan: int = 400)
     return pos
 
 
+def _article_at_offset(artigos_ordem_spans: list[tuple[int, TextSpan]], offset: int) -> int:
+    artigo = 0
+    for desig, sp in artigos_ordem_spans:
+        if sp.inicio <= offset:
+            artigo = desig
+        else:
+            break
+    return artigo
+
+
+def _extract_clean_coverage_centavos(cov_block: str) -> int | None:
+    """Return verified coverage total in centavos from an Art. 3º coverage block, or None if
+    OCR corruption or unparsed resource modalities make the sum unreliable."""
+    if RE_OCR_CORRUPT_BRL.search(cov_block):
+        return None
+    # Reject OCR-broken decimal spaces ("R$ 585.269, 97") or comma thousands ("R$ 51,338,00")
+    if re.search(r"R\$\s*\d[\d.]*,\s+\d|R\$\s*\d+(?:,\d{3})+,\d{2}", cov_block):
+        return None
+    has_dotacao_code = bool(RE_DOTACAO_CODE_ANY.search(cov_block))
+    if has_dotacao_code:
+        # Reject blocks that also cite non-table art. 43 modalities (superávit/excesso/operação)
+        # alongside a reduction table so we never compare only a partial source against the ceiling.
+        if re.search(
+            r"\b(?:super[áa]vit\s+financeiro|excesso\s+de\s+arrecada[çc][ãa]o|opera[çc][õo]es?\s+de\s+cr[ée]dito)\b",
+            cov_block,
+            re.IGNORECASE,
+        ):
+            return None
+        leaves = list(RE_DOTACAO_LEAF.finditer(cov_block))
+        if not leaves:
+            return None
+        # Every line with a 3.x.xx / 4.x.xx leaf code must have a clean R$ amount
+        leaf_sum = 0
+        for lm in leaves:
+            vals = RE_BRL_VAL.findall(lm.group(0))
+            if len(vals) != 1:
+                return None
+            leaf_sum += _ptbr_to_scaled_int(vals[0])
+        tm = RE_TOTAL_LINE.search(cov_block)
+        expected_brl_count = len(leaves) + (1 if tm is not None else 0)
+        all_brl_vals = RE_BRL_VAL.findall(cov_block)
+        if len(all_brl_vals) != expected_brl_count:
+            return None
+        if tm is not None:
+            total_val = _ptbr_to_scaled_int(tm.group(1))
+            # Require the explicit TOTAL line to equal the leaf sum so OCR-dropped rows never pass
+            if total_val != leaf_sum:
+                return None
+            return total_val
+        # Reject if any formatted amount in cov_block exceeds leaf_sum (e.g. OCR-garbled TOTAL line)
+        for num_str in re.findall(r"\b(\d{1,3}(?:\.\d{3})*,\d{2})\b", cov_block):
+            if _ptbr_to_scaled_int(num_str) > leaf_sum:
+                return None
+        # Without a TOTAL line, verify no dotação line failed RE_DOTACAO_LEAF or lacked R$
+        for line in cov_block.splitlines():
+            if RE_DOTACAO_CODE_ANY.search(line):
+                # Skip group headers like 3.0.00.00.0000 / 3.3.00.00.0000 / 3.3.90.00.0000
+                if re.search(r"\b[34]\.\d\.\d{2}\.00\b", line):
+                    continue
+                if len(RE_BRL_VAL.findall(line)) != 1:
+                    return None
+        return leaf_sum if leaf_sum > 0 else None
+
+    # Scalar coverage (no dotação table): require clean R$ values and no unpriced extra incisos
+    vals = [_ptbr_to_scaled_int(v) for v in RE_BRL_VAL.findall(cov_block)]
+    if not vals:
+        return None
+    tm = RE_TOTAL_LINE.search(cov_block)
+    if tm is not None:
+        return _ptbr_to_scaled_int(tm.group(1))
+    # If there are numbered incisos (I -, II -), require every inciso line to have an R$ amount
+    inciso_lines = [ln for ln in cov_block.splitlines() if re.match(r"^\s*[IVX]+\s*[-–—.)]", ln)]
+    if inciso_lines and len(vals) < len(inciso_lines):
+        return None
+    total = sum(vals)
+    return total if total > 0 else None
+
+
+RE_COV_ART_REF_GROUP = re.compile(
+    r"\bart(?:igo)?s?\.?\s*(\d+(?:\s*(?:º|°|o)?\s*(?:,|e)\s*\d+)*)",
+    re.IGNORECASE,
+)
+
+
+def _coverage_referenced_articles(cov_header: str) -> set[int]:
+    """Return article numbers explicitly referenced in a coverage clause header,
+    ignoring external law citations such as 'art. 43, § 1º, da Lei 4.320/1964'."""
+    refs: set[int] = set()
+    for rm in RE_COV_ART_REF_GROUP.finditer(cov_header):
+        tail = cov_header[rm.end() : rm.end() + 55]
+        if re.search(r"da\s+lei\b|4\.320|constitui", tail, re.IGNORECASE):
+            continue
+        for num in re.findall(r"\d+", rm.group(1)):
+            refs.add(int(num))
+    return refs
+
+
+def _find_attributed_coverage(
+    body_text: str,
+    auth_start: int,
+    next_auth_art_start: int,
+    artigo: int,
+    auth_articles: set[int],
+) -> tuple[int, int, str] | None:
+    """Locate the coverage block attributable to the credit authorized at auth_start."""
+    multi_credit = len(auth_articles) > 1
+    art_num = artigo // 100 if artigo >= 100 else artigo
+    auth_art_nums = {a // 100 if a >= 100 else a for a in auth_articles if a != 0}
+
+    def _cov_slice(abs_start: int) -> tuple[int, int, str]:
+        cov_next_art = RE_ARTIGO_HEAD.search(body_text, abs_start + 10)
+        abs_end = min(
+            cov_next_art.start() if cov_next_art else len(body_text),
+            abs_start + 6000,
+        )
+        return abs_start, abs_end, body_text[abs_start:abs_end]
+
+    for cm in RE_COBERTURA_HEAD.finditer(body_text, auth_start, next_auth_art_start):
+        abs_start, abs_end, cov_block = _cov_slice(cm.start())
+        header = cov_block[:240]
+        ref_arts = _coverage_referenced_articles(header)
+        if ref_arts:
+            ref_auth = ref_arts & auth_art_nums
+            if multi_credit:
+                if art_num != 0 and ref_auth == {art_num}:
+                    return abs_start, abs_end, cov_block
+                continue
+            if ref_auth and art_num != 0 and art_num not in ref_auth:
+                continue
+            return abs_start, abs_end, cov_block
+        if multi_credit and re.search(r"\bdos\s+cr[ée]ditos\b", header, re.IGNORECASE):
+            continue
+        return abs_start, abs_end, cov_block
+
+    if next_auth_art_start < len(body_text) and art_num != 0:
+        for cm in RE_COBERTURA_HEAD.finditer(body_text, next_auth_art_start):
+            abs_start, abs_end, cov_block = _cov_slice(cm.start())
+            ref_arts = _coverage_referenced_articles(cov_block[:240])
+            if (ref_arts & auth_art_nums) == {art_num} and len(ref_arts) == 1:
+                return abs_start, abs_end, cov_block
+
+    return None
+
+
 _ACAO_TARGET_LAW_RE = re.compile(
     r"\b(Lei\s+Complementar(?:\s+Municipal)?|Lei\s+Municipal|Lei\s+Ordin[áa]ria|Lei)\s+"
     r"(?:n[º°o\.]*\s*)?(\d{1,5}(?:\.\d{3})?)"
@@ -1839,6 +2172,206 @@ def _parse_dispositivo_canonico(dev_text: str) -> tuple[str, int, int] | None:
         return ":".join(div_parts), 0, 0
 
     return None
+
+
+def _extract_creditos_adicionais_legais(
+    text: str,
+    body_text: str,
+    line_starts: list[int],
+    artigos_ordem_spans: list[tuple[int, TextSpan]],
+) -> list[ParsedCreditoLegal]:
+    """Extract additional budget credit authorizations violating CF/88 art. 167, V/VII
+    or Lei 4.320/1964 art. 43, § 1º (unlimited credit, missing/delegated/generic source,
+    or insufficient declared coverage)."""
+    first_art_m = RE_ARTIGO_HEAD.search(body_text)
+    preamble = body_text[: first_art_m.start()] if first_art_m else body_text[:1500]
+    if RE_LOA_OR_BUDGET_LAW.search(preamble):
+        return []
+
+    auth_entries: list[tuple[re.Match[str], int, int]] = []
+    for m in RE_CREDITO_LEGAL_AUTH.finditer(body_text):
+        # Skip non-operative prohibitions or quoted amendments
+        ctx_before = body_text[max(0, m.start() - 120) : m.start()]
+        if RE_CREDITO_PROIBICAO_CTX.search(ctx_before):
+            continue
+        if re.search(r'["“][^"”]{0,80}$', ctx_before):
+            continue
+
+        # Locate enclosing article bounds
+        next_art_m = RE_ARTIGO_HEAD.search(body_text, m.end())
+        art_end = min(next_art_m.start() if next_art_m else len(body_text), m.end() + 1200)
+        art_start = max(0, m.start() - 160)
+        prev_art_matches = list(RE_ARTIGO_HEAD.finditer(body_text, art_start, m.start()))
+        if prev_art_matches:
+            art_start = prev_art_matches[-1].start()
+        auth_entries.append((m, art_start, art_end))
+
+    results: list[ParsedCreditoLegal] = []
+    seen_articles: set[int] = set()
+    auth_articles = {_article_at_offset(artigos_ordem_spans, m.start()) for m, _, _ in auth_entries}
+
+    for idx, (m, art_start, art_end) in enumerate(auth_entries):
+        art_clause = body_text[art_start:art_end]
+
+        artigo = _article_at_offset(artigos_ordem_spans, m.start())
+        if artigo in seen_articles and artigo != 0:
+            continue
+
+        # Guardrail: exclude créditos extraordinários (CF/88 art. 167, § 3º)
+        if RE_CREDITO_EXTRAORDINARIO_CTX.search(art_clause):
+            continue
+
+        # Guardrail: exclude authorizations bounded by LOA percentage/limit
+        if RE_CREDITO_LOA_LIMIT_CTX.search(art_clause):
+            continue
+
+        # Extract monetary ceiling (tetoCentavos)
+        teto_centavos: int | None = None
+        has_bound_ref = False
+        cur_m = RE_CREDITO_CURRENCY_VAL.search(body_text[m.start() : art_end])
+        if cur_m:
+            val = _ptbr_to_scaled_int(cur_m.group(1))
+            if val > 0:
+                teto_centavos = val
+        else:
+            ocr_m = RE_CREDITO_OCR_TETO_VAL.search(body_text[m.start() : art_end])
+            if ocr_m:
+                val = _ptbr_to_scaled_int(ocr_m.group(1))
+                if val > 0:
+                    teto_centavos = val
+            elif RE_CREDITO_VALUE_REF.search(art_clause):
+                has_bound_ref = True
+
+        # Bound local source search at the next credit authorization article
+        next_auth_art_start = len(body_text)
+        for _, other_art_start, _ in auth_entries[idx + 1 :]:
+            if other_art_start > art_start:
+                next_auth_art_start = other_art_start
+                break
+
+        local_after = body_text[m.start() : next_auth_art_start]
+        after_text = body_text[m.start() :]
+        attributed = _find_attributed_coverage(
+            body_text, m.start(), next_auth_art_start, artigo, auth_articles
+        )
+        source_chunks: list[tuple[int, str]] = [(m.start(), local_after)]
+        if attributed is not None and attributed[0] >= next_auth_art_start:
+            source_chunks.append((attributed[0], attributed[2]))
+        has_source_dotacao = any(RE_DOTACAO_CODE_ANY.search(chunk) for _, chunk in source_chunks)
+
+        def _search_source(pat: re.Pattern[str]) -> tuple[int, re.Match[str]] | None:
+            for base_off, chunk in source_chunks:
+                hit = pat.search(chunk)
+                if hit is not None:
+                    return base_off, hit
+            return None
+
+        fonte: str | None = None
+        cobertura_centavos: int | None = None
+        fonte_span: TextSpan | None = None
+        motivo = ""
+
+        # 1) Delegation of dotação reduction choice to Decreto
+        del_hit = _search_source(RE_CREDITO_DELEGADA_DECRETO)
+        if del_hit is not None and not has_source_dotacao:
+            del_base, del_m = del_hit
+            fonte = "delegadaDecreto"
+            fonte_span = _make_span(
+                text, line_starts, del_base + del_m.start(), del_base + del_m.end()
+            )
+            motivo = (
+                "Delega integralmente a Decreto a indicação da dotação orçamentária a reduzir "
+                "(viola CF/88, art. 167, V e Lei Federal nº 4.320/1964, art. 43, § 1º)"
+            )
+        # 2) Valid art. 43 modality (check for insufficient declared coverage)
+        elif _search_source(RE_CREDITO_ART43_MODALIDADE) is not None or has_source_dotacao:
+            fonte = "art43Especificada"
+            if teto_centavos is not None:
+                if attributed is not None:
+                    cov_abs_start, cov_abs_end, cov_block = attributed
+                    cov_val = _extract_clean_coverage_centavos(cov_block)
+                    if cov_val is not None and cov_val < teto_centavos:
+                        cobertura_centavos = cov_val
+                        fonte_span = _make_span(
+                            text, line_starts, cov_abs_start, min(cov_abs_end, cov_abs_start + 300)
+                        )
+                        motivo = (
+                            "Cobertura orçamentária indicada no art. 43 é inferior ao crédito "
+                            "adicional autorizado (viola CF/88, art. 167, V e Lei 4.320/1964, art. 43)"
+                        )
+            elif not has_bound_ref:
+                # Unlimited credit even though an art. 43 source is mentioned
+                motivo = (
+                    "Autoriza abertura de crédito adicional sem limite monetário "
+                    "(crédito ilimitado, viola CF/88, art. 167, VII)"
+                )
+        # 3) Generic dotação ("dotações da secretaria ...") without art. 43 modality or dotação code
+        elif (gen_hit := _search_source(RE_CREDITO_DOTACAO_GENERICA)) is not None:
+            gen_base, gen_m = gen_hit
+            fonte = "dotacaoGenerica"
+            fonte_span = _make_span(
+                text, line_starts, gen_base + gen_m.start(), gen_base + gen_m.end()
+            )
+            if teto_centavos is None and not has_bound_ref:
+                motivo = (
+                    "Autoriza crédito adicional sem teto monetário (CF/88, art. 167, VII) "
+                    "e indica genericamente dotações sem modalidade do art. 43 da Lei 4.320/1964 (CF/88, art. 167, V)"
+                )
+            else:
+                motivo = (
+                    "Indica genericamente dotações sem especificar dotação anulada ou modalidade "
+                    "do art. 43 da Lei 4.320/1964 (CF/88, art. 167, V)"
+                )
+        # 4) Completely absent funding source (verified to EOF so shared later clauses abstain)
+        elif not RE_CREDITO_ANY_SOURCE_WORD.search(after_text):
+            fonte = "ausente"
+            if teto_centavos is None and not has_bound_ref:
+                motivo = (
+                    "Autoriza abertura de crédito adicional sem limite monetário (CF/88, art. 167, VII) "
+                    "e sem indicação de fonte de recursos do art. 43 da Lei 4.320/1964 (CF/88, art. 167, V)"
+                )
+            else:
+                motivo = (
+                    "Autoriza abertura de crédito adicional sem indicação de fonte de recursos "
+                    "do art. 43 da Lei 4.320/1964 (CF/88, art. 167, V)"
+                )
+
+        if fonte is None:
+            continue
+        # Only emit when actually illegal under creditoIlegal
+        if fonte == "art43Especificada":
+            if teto_centavos is not None and cobertura_centavos is None:
+                continue
+            if teto_centavos is None and has_bound_ref:
+                continue
+
+        # If bounded by reference only (no literal centavos), don't pretend teto is None
+        if teto_centavos is None and has_bound_ref:
+            continue
+
+        auth_end = min(art_end, m.end() + 220)
+        # Trim auth span at end of sentence
+        dot_pos = body_text.find(".", m.end(), auth_end)
+        if dot_pos != -1:
+            auth_end = dot_pos + 1
+        auth_span = _make_span(text, line_starts, art_start, auth_end)
+        seen_articles.add(artigo)
+        results.append(
+            ParsedCreditoLegal(
+                artigo=artigo,
+                eh_loa=False,
+                eh_extraordinario=False,
+                teto_centavos=teto_centavos,
+                fonte=fonte,
+                cobertura_centavos=cobertura_centavos,
+                motivo=motivo,
+                snippet=_snippet(body_text, art_start, auth_end),
+                auth_span=auth_span,
+                fonte_span=fonte_span,
+            )
+        )
+
+    return results
 
 
 _VIGENCIA_HEAD_RE = re.compile(
@@ -2044,6 +2577,191 @@ def _extract_acoes_dispositivo(
     return results
 
 
+_RE_QUOTED_BLOCK = re.compile(r'"[^"\n]{4,}"|“[^”\n]{4,}”|^\s*["“][^\n]*', re.MULTILINE)
+_RE_ALINEA_QUOTE = re.compile(r'al[íi]nea\s+["\'“‘][a-z](?:\s*-\s*[A-Z])?["\'”’]', re.IGNORECASE)
+_RE_REM_DISP_EDITORIAL = re.compile(
+    r"\(\s*(?:reda[çc][ãa]o\s+dada|acrescid[oa]|inclu[íi]d[oa]|alterad[oa]|revogad[oa]|suprimid[oa]|vetad[oa]|vide)\b",
+    re.IGNORECASE,
+)
+_RE_REM_DISP_EXT_JURIS = re.compile(r"\b(?:federal|estadual|nacional|constitui[çc][ãa]o|org[âa]nica)\b", re.IGNORECASE)
+_RE_REM_DISP_POST_BAD = re.compile(
+    r"^\s*(?:federal|estadual|nacional|org[âa]nica|e\s+(?:art|§|inciso|al[íi]nea|\d)|a\s+\d"
+    r"|,\s*(?:§|par[áa]grafo|inciso|al[íi]nea|item|caput)\b)",
+    re.IGNORECASE,
+)
+
+
+def _clause_bounds(articles_text: str, seg_start: int, seg_end: int, abs_start: int, abs_end: int) -> tuple[int, int]:
+    c_start = seg_start
+    for pos in range(abs_start - 1, seg_start - 1, -1):
+        ch = articles_text[pos]
+        if ch in ";:\n":
+            c_start = pos + 1
+            break
+        if ch == "." and pos + 1 < abs_start and articles_text[pos + 1].isspace():
+            before = articles_text[max(seg_start, pos - 6) : pos].lower()
+            if not (before.endswith("art") or before.endswith("n") or before.endswith("no") or before[-1:].isdigit()):
+                c_start = pos + 1
+                break
+    c_end = seg_end
+    for pos in range(abs_end, seg_end):
+        ch = articles_text[pos]
+        if ch in ";\n":
+            c_end = pos + 1
+            break
+        if ch == "." and (pos + 1 == seg_end or articles_text[pos + 1].isspace()):
+            before = articles_text[max(abs_end, pos - 6) : pos].lower()
+            if not (before.endswith("art") or before.endswith("n") or before.endswith("no") or before[-1:].isdigit()):
+                c_end = pos + 1
+                break
+    return c_start, c_end
+
+
+def _harvest_remissoes_dispositivo(
+    *,
+    parsed: ParsedNorma,
+    text: str,
+    articles_text: str,
+    line_starts: list[int],
+    enacting_spans: list[tuple[int, int]],
+    repeal_spans: list[tuple[int, int]],
+) -> None:
+    for seg_start, seg_end in enacting_spans:
+        seg = articles_text[seg_start:seg_end]
+        if not seg:
+            continue
+        quoted_ranges = [(seg_start + qm.start(), seg_start + qm.end()) for qm in _RE_QUOTED_BLOCK.finditer(seg)]
+        for m in RE_REMISSAO_DISPOSITIVO.finditer(seg):
+            abs_start = seg_start + m.start()
+            abs_end = seg_start + m.end()
+
+            # Token boundary checks
+            if abs_start > 0 and (articles_text[abs_start - 1].isalnum() or articles_text[abs_start - 1] == "§"):
+                continue
+            if abs_end < len(articles_text) and (
+                articles_text[abs_end].isalnum() or articles_text[abs_end] in "/-"
+            ):
+                continue
+
+            # Exclude source headings (match at start of line)
+            line_start = articles_text.rfind("\n", 0, abs_start) + 1
+            line_before = articles_text[line_start:abs_start]
+            if not line_before.strip():
+                continue
+
+            # Exclude quoted / operative replacement blocks
+            if any(qs <= abs_start < qe or qs < abs_end <= qe for qs, qe in quoted_ranges):
+                continue
+            cleaned_before = _RE_ALINEA_QUOTE.sub("", line_before)
+            if cleaned_before.count('"') % 2 == 1 or cleaned_before.count("“") > cleaned_before.count("”"):
+                continue
+
+            # Reject malformed/unsupported/plural selector prefixes instead of accepting their suffix
+            pre_win_start = max(seg_start, line_start, abs_start - 80)
+            pre_ctx = articles_text[pre_win_start:abs_start]
+            if _RE_REM_DISP_PREFIX_SELECTOR.search(pre_ctx):
+                continue
+            if re.search(r"(?:\bal[íi]nea|\binciso|\bpar[áa]grafo|§)\s*$", pre_ctx, re.IGNORECASE):
+                continue
+            if _RE_REM_DISP_EXT_JURIS.search(pre_ctx[-40:]):
+                continue
+            if _RE_REM_DISP_EDITORIAL.search(pre_ctx[-40:]):
+                continue
+
+            post_ctx = articles_text[abs_end : min(seg_end, abs_end + 40)]
+            if _RE_REM_DISP_POST_BAD.search(post_ctx):
+                continue
+
+            # Decode path strictly
+            ali_letter, ali_suf = m.group(1), m.group(2)
+            inc_rom, inc_suf = m.group(3), m.group(4)
+            has_caput = bool(m.group(5))
+            par_pre_num, par_pre_suf, par_pre_unico = m.group(6), m.group(7), m.group(8)
+            art_num, art_suf = m.group(9), m.group(10)
+            par_post_num, par_post_suf, par_post_unico = m.group(11), m.group(12), m.group(13)
+            self_ref = m.group(14)
+            law_tipo, law_num, law_y1, law_y2 = m.group(15), m.group(16), m.group(17), m.group(18)
+
+            # Alínea requires inciso; reject double paragraph or caput + trailing paragraph
+            if ali_letter and not inc_rom:
+                continue
+            has_par_pre = bool(par_pre_num or par_pre_unico)
+            has_par_post = bool(par_post_num or par_post_unico)
+            if has_par_post and (ali_letter or inc_rom or has_caput or has_par_pre):
+                continue
+
+            art_desig = encode_artigo(int(art_num), art_suf)
+            if art_desig < 100:
+                continue
+
+            par_desig = 0
+            if par_pre_unico or par_post_unico:
+                par_desig = encode_paragrafo(unico=True)
+            elif par_pre_num:
+                par_desig = encode_paragrafo(int(par_pre_num), par_pre_suf)
+            elif par_post_num:
+                par_desig = encode_paragrafo(int(par_post_num), par_post_suf)
+
+            inc_desig = 0
+            if inc_rom:
+                inc_val = encode_inciso(inc_rom, inc_suf)
+                if inc_val is None:
+                    continue
+                inc_desig = inc_val
+
+            ali_desig = 0
+            if ali_letter:
+                ali_val = encode_alinea(ali_letter, ali_suf)
+                if ali_val is None:
+                    continue
+                ali_desig = ali_val
+
+            # Exclude repeal, amendment, addition, and suppression clauses
+            c_start, c_end = _clause_bounds(articles_text, seg_start, seg_end, abs_start, abs_end)
+            clause_ctx = articles_text[c_start:c_end]
+            if any(s <= abs_start < e or s < abs_end <= e for s, e in repeal_spans):
+                continue
+            if _RE_REM_DISP_CLAUSE_EXCL.search(clause_ctx):
+                continue
+            if _RE_REM_DISP_EDITORIAL.search(clause_ctx):
+                continue
+
+            if self_ref:
+                parsed.remissoes_dispositivo.append(
+                    ParsedRemissaoDispositivo(
+                        modo="interna_explicita",
+                        artigo=art_desig,
+                        paragrafo=par_desig,
+                        inciso=inc_desig,
+                        alinea=ali_desig,
+                        snippet=_snippet(articles_text, abs_start, abs_end),
+                        span=_make_span(text, line_starts, abs_start, abs_end),
+                        clause_start=c_start,
+                        clause_end=c_end,
+                    )
+                )
+            else:
+                ano = _norm_year(law_y1, law_y2)
+                if ano is None:
+                    continue
+                parsed.remissoes_dispositivo.append(
+                    ParsedRemissaoDispositivo(
+                        modo="nomeada",
+                        artigo=art_desig,
+                        paragrafo=par_desig,
+                        inciso=inc_desig,
+                        alinea=ali_desig,
+                        target_tipo=_norm_tipo(law_tipo),
+                        target_numero=_norm_num(law_num),
+                        target_ano=ano,
+                        snippet=_snippet(articles_text, abs_start, abs_end),
+                        span=_make_span(text, line_starts, abs_start, abs_end),
+                        clause_start=c_start,
+                        clause_end=c_end,
+                    )
+                )
+
+
 def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma:
     """Parse a law's extracted text into structured articles, references, repeals, and text facts."""
     parsed = ParsedNorma(
@@ -2119,6 +2837,7 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
     )
     matches = list(RE_ARTIGO_HEAD.finditer(articles_text))
     seen_artigos: dict[int, ParsedArtigo] = {}
+    enacting_spans: list[tuple[int, int]] = []
     in_plural_amend = False
     for idx, m in enumerate(matches):
         # Advance past leading whitespace/blank lines matched by ^\s*
@@ -2167,6 +2886,8 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
         # Truncate before "seguinte redação:" so children of quoted amended articles are not attributed here
         red_m = RE_SEGUINTE_REDACAO.search(body)
         own_body = body[: red_m.start()] if red_m else body
+        if len(own_body) > (m.end() - m.start()):
+            enacting_spans.append((m.end(), m.start() + len(own_body)))
 
         # Scan child headings in document order while resetting child scopes on parent transitions
         head_len = m.end() - m.start()
@@ -2470,6 +3191,16 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
             )
         )
 
+    # 3b. Fully qualified singular device citations (internal explicit self + named municipal laws)
+    _harvest_remissoes_dispositivo(
+        parsed=parsed,
+        text=text,
+        articles_text=articles_text,
+        line_starts=line_starts,
+        enacting_spans=enacting_spans,
+        repeal_spans=repeal_spans,
+    )
+
     # 4. Written Portuguese dates (in body text)
     for m in RE_DATA_PT.finditer(body_text):
         mes_key = _strip_accents(m.group(3))
@@ -2723,6 +3454,11 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
                 )
             )
 
+    # 8b. Budget credit legality (CF/88 art. 167, V and VII; Lei 4.320/1964 art. 43)
+    parsed.creditos_legais.extend(
+        _extract_creditos_adicionais_legais(text, body_text, line_starts, parsed.artigos_ordem_spans)
+    )
+
     # 9. Written-out numerals beside numeric currency or percentage values (preamble + enacting articles)
     found_numerais: list[tuple[int, ParsedNumeralPair]] = []
     for m in RE_CURRENCY_PARENS.finditer(articles_text):
@@ -2890,4 +3626,766 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
                 )
             )
 
+    # 11. Essential annexes/tables referenced vs present (anexo_normativo_ausente)
+    _extract_anexos_info(text, body_text, articles_text, sig_match, line_starts, parsed)
+
+    # 12. Delegation to Decreto in matters under strict legal reserve (fines, tax reductions, IPTU tables)
+    parsed.delegacoes_decreto = _extract_delegacoes_decreto(
+        full_text=text,
+        articles_text=articles_text,
+        line_starts=line_starts,
+        artigo_ocorrencias=parsed.artigo_ocorrencias,
+        faixas_multa=parsed.faixas_multa,
+    )
+
     return parsed
+
+
+_RE_SEPARATE_ANNEX_DOWNLOAD = re.compile(r"Download:\s*Anexo\b", re.IGNORECASE)
+_RE_PAGE_TRUNC_MARKER = re.compile(r"\(\s*Segue\s*/\s*F[il]s?\.?", re.IGNORECASE)
+_RE_VIGOR_ANY = re.compile(r"\b(?:entra(?:r[áa])?\s+em\s+vigor|vigora\s+a\s+partir)\b", re.IGNORECASE)
+_RE_SIG_AUTHORITY = re.compile(
+    r"\b(?:Prefeit[oa]|Presidente|Gabinete\s+do\s+Prefeito|Pa[çc]o\s+Municipal|Sala\s+das\s+Sess[õo]es)\b",
+    re.IGNORECASE,
+)
+_RE_TRAILING_ANNEX_BLOCK = re.compile(
+    r"(?im)^[ \t]*(?:ANEXO|TABELA|DEMONSTRATIV[OA]S?|QUADRO\s+(?:[IVXLCDM]{1,6}|\d{1,2}|[ÚU]NICO)|"
+    r"ESTATUTO\b|REGIMENTO\b|PLANILHA\b|OR[ÇC]AMENTO\b)"
+)
+_RE_ANEXO_HEADING = re.compile(
+    r"(?im)^[ \t]*(ANEXO|TABELA)(?:[ \t]+(?:N[º°o\.]*[ \t]*)?([IVXLCDM]{1,6}|Il|[ÚU]NICO|\d{1,2})\b)?([^\n]*)$"
+)
+_RE_ANEXO_LINE_START = re.compile(r"(?im)^[ \t]*(?:ANEXO|TABELA)\b")
+_RE_SELF_ANEXO_REF = re.compile(
+    r"\b(Anexo|Tabela)\s+(?:n[º°o\.]*\s*)?([IVXLCDM]{1,6}|[ÚU]nico|\d{1,2})\b"
+    r"(?:[\s,–—-]{0,4}"
+    r"(?:(?:(?:e\s+[ée]\s+|e\s+|que\s+faz\s+)?parte\s+integrante\s+|integrante\s+)?"
+    r"(?:desta\s+Lei(?:\s+Complementar)?|da\s+presente\s+Lei(?:\s+Complementar)?|"
+    r"deste\s+Decreto|do\s+presente\s+Decreto|desta\s+Resolu[çc][ãa]o|da\s+presente\s+Resolu[çc][ãa]o|"
+    r"deste\s+ato)|"
+    r"que\s+integra\s+(?:esta\s+Lei(?:\s+Complementar)?|a\s+presente\s+Lei(?:\s+Complementar)?)))\b",
+    re.IGNORECASE,
+)
+_RE_OTHER_LAW_IN_CLAUSE = re.compile(
+    r"\b(?:da|na|pela|do|no|pelo|das|nas|dos|nos)\s+"
+    r"(?:Lei(?:\s+(?:Federal|Estadual|Municipal|Complementar))?|Decreto|Portaria)\s+"
+    r"(?:n[º°o\.]*\s*)?\d",
+    re.IGNORECASE,
+)
+_RE_LEIS_ORG_FOOTER = re.compile(r"^(?:Leis\.org\s*-|\d+/\d+\s*$)", re.IGNORECASE)
+
+
+def _canonical_anexo_id(kind: str, raw_ident: str, *, allow_ocr_il: bool = False) -> str | None:
+    kw = _strip_accents(kind.strip()).upper()
+    if kw not in ("ANEXO", "TABELA"):
+        return None
+    ident = raw_ident.strip()
+    if allow_ocr_il and ident == "Il":
+        ident = "II"
+    ident = _strip_accents(ident).upper()
+    if ident == "UNICO":
+        return f"{kw} UNICO"
+    if ident.isdigit():
+        num = int(ident)
+        if num <= 0:
+            return None
+        return f"{kw} {num}"
+    if ident and RE_CANONICAL_ROMAN.fullmatch(ident):
+        return f"{kw} {ident}"
+    return None
+
+
+def _is_inside_quoted_amendment(articles_text: str, pos: int, end_pos: int) -> bool:
+    """Return True when ``pos`` sits inside a quoted or unquoted amendment block of another law."""
+    # Find the enclosing unquoted top-level article heading and the preceding one
+    prev_art_start = 0
+    art_start = 0
+    for am in RE_ARTIGO_HEAD.finditer(articles_text, 0, pos):
+        hs = am.start()
+        while hs < am.end() and articles_text[hs].isspace():
+            hs += 1
+        ls = articles_text.rfind("\n", 0, hs) + 1
+        prefix = articles_text[ls:hs]
+        if '"' not in prefix and "“" not in prefix:
+            prev_art_start = art_start
+            art_start = ls
+    ctx = articles_text[art_start:pos]
+    if ctx.count('"') % 2 == 1:
+        return True
+    if ctx.count("“") > ctx.count("”") or ctx.count("«") > ctx.count("»"):
+        return True
+    if "(...)" in ctx:
+        return True
+    tail = articles_text[end_pos : end_pos + 16]
+    if any(q in tail for q in ('"', "”", "»")):
+        return True
+    if RE_SEGUINTE_REDACAO.search(ctx):
+        # Text following "seguinte redação:" inside the same article is amended text of another law
+        return True
+    if art_start > prev_art_start:
+        prev_ctx = articles_text[prev_art_start:art_start]
+        sr = RE_SEGUINTE_REDACAO.search(prev_ctx)
+        if sr is not None:
+            after_sr = prev_ctx[sr.end() :]
+            if not any(q in after_sr for q in ('"', "”", "»")):
+                return True
+    return False
+
+
+_MAX_CODEPOINTS_DELEGACAO = 1024
+_DELEGACAO_ASCII_MAP = str.maketrans(
+    "ÁÀÂÃÄáàâãäÇçÉÈÊËéèêëÍÌÎÏíìîïÓÒÔÕÖóòôõöÚÙÛÜúùûü²",
+    "aaaaaaaaaacceeeeeeeeiiiiiiiioooooooooouuuuuuuu2",
+)
+_RE_DECRETO_WORD = re.compile(r"\bdecreto\b", re.IGNORECASE)
+_RE_CLAUSE_HEAD = re.compile(
+    r"^(?:Art[\.,]?\s*\d|§|\$\s*\d|Par[áa]grafo\s+[úu]nico|[IVXLCDM]+\s*[-–—])",
+    re.IGNORECASE,
+)
+_RE_ABBREV_DOT = re.compile(r"(?:Art|Par|Inc|n|nr|nº|n°|fls|p)\.$", re.IGNORECASE)
+
+_DELEGACAO_INDICE_SINGLE = frozenset(
+    {"inpc", "ipca", "igpm", "igp", "ufm", "ufir", "vr", "vrm", "ufesp", "selic", "tr", "ipc"}
+)
+_DELEGACAO_INDICE_SEQS = (
+    ("correcao", "monetaria"),
+    ("atualizacao", "monetaria"),
+    ("indice", "oficial"),
+    ("indices", "oficiais"),
+    ("variacao", "inflacionaria"),
+    ("variacao", "monetaria"),
+    ("reajuste", "monetario"),
+    ("valor", "de", "referencia"),
+)
+_DELEGACAO_FAIXA_WORDS = frozenset({"minimo", "maximo", "piso", "teto", "faixa", "limites"})
+_DELEGACAO_MULTA_VERBS = frozenset(
+    {
+        "fixado", "fixados", "fixada", "fixadas", "fixacao", "fixar",
+        "definido", "definidos", "definida", "definidas", "definir",
+        "estabelecido", "estabelecidos", "estabelecida", "estabelecidas", "estabelecer",
+        "arbitrado", "arbitrados",
+    }
+)
+_DELEGACAO_REDUCAO_WORDS = frozenset({"reducao", "reducoes", "desconto", "descontos"})
+_DELEGACAO_REDUCAO_VERBS = frozenset(
+    {
+        "estabelecer", "conceder", "fixar", "definir", "instituir", "outorgar",
+        "autorizado", "autorizada", "podera",
+    }
+)
+_DELEGACAO_TRIBUTO_WORDS = frozenset(
+    {"issqn", "iss", "iptu", "itbi", "taxa", "taxas", "tributo", "tributos", "imposto", "impostos"}
+)
+_DELEGACAO_ORCAMENTO_WORDS = frozenset(
+    {"dotacao", "dotacoes", "orcamentaria", "orcamentarias", "empenho", "empenhos"}
+)
+_DELEGACAO_ATUALIZACAO_WORDS = frozenset(
+    {
+        "atualizacao", "atualizar", "atualizara", "atualizados", "atualizadas",
+        "reajuste", "reajustar", "revisao", "revisar",
+    }
+)
+_DELEGACAO_NUM_MARKERS = frozenset({"n", "no", "nr", "ng", "numero"})
+
+
+def _tokenize_delegacao(s: str) -> list[str]:
+    folded = s.translate(_DELEGACAO_ASCII_MAP).lower()
+    tokens: list[str] = []
+    cur: list[str] = []
+    for ch in folded:
+        if ("a" <= ch <= "z") or ("0" <= ch <= "9"):
+            cur.append(ch)
+        elif cur:
+            tokens.append("".join(cur))
+            cur = []
+    if cur:
+        tokens.append("".join(cur))
+    return tokens
+
+
+def _has_token_seq(toks: list[str], seq: tuple[str, ...]) -> bool:
+    n = len(seq)
+    for i in range(len(toks) - n + 1):
+        if tuple(toks[i : i + n]) == seq:
+            return True
+    return False
+
+
+def _has_delegation_decreto(toks: list[str]) -> bool:
+    for i, t in enumerate(toks):
+        if t != "decreto":
+            continue
+        if i + 1 < len(toks):
+            nxt = toks[i + 1]
+            if nxt in _DELEGACAO_NUM_MARKERS or nxt.isdigit():
+                continue
+        return True
+    return False
+
+
+def _has_inflation_index(toks: list[str]) -> bool:
+    if any(t in _DELEGACAO_INDICE_SINGLE for t in toks):
+        return True
+    return any(_has_token_seq(toks, seq) for seq in _DELEGACAO_INDICE_SEQS)
+
+
+def _skip_number_tokens(toks: list[str], idx: int) -> int | None:
+    n = len(toks)
+    if idx >= n or not toks[idx].isdigit():
+        return None
+    while idx < n and toks[idx].isdigit():
+        idx += 1
+    return idx
+
+
+def _has_fine_range_tokens(toks: list[str]) -> bool:
+    if any(t in _DELEGACAO_FAIXA_WORDS for t in toks):
+        return True
+    n = len(toks)
+    for i, t in enumerate(toks):
+        if t not in ("de", "entre"):
+            continue
+        j = i + 1
+        if j < n and toks[j] in ("r", "rs"):
+            j += 1
+        j_after_n1 = _skip_number_tokens(toks, j)
+        if j_after_n1 is None or j_after_n1 >= n:
+            continue
+        conn = toks[j_after_n1]
+        if t == "de" and conn not in ("a", "ate"):
+            continue
+        if t == "entre" and conn != "e":
+            continue
+        k = j_after_n1 + 1
+        if k < n and toks[k] in ("r", "rs"):
+            k += 1
+        if _skip_number_tokens(toks, k) is not None:
+            return True
+    return False
+
+
+_DELEGACAO_PROHIBITION_WORDS = frozenset({
+    "vedado", "vedada", "vedados", "vedadas",
+    "proibido", "proibida", "proibidos", "proibidas",
+    "defeso", "defesa",
+})
+_DELEGACAO_NEGATED_VERBS = frozenset({
+    "podera", "poderao", "pode", "podem",
+    "sera", "serao", "fica", "ficam", "cabe", "cabera",
+    "autorizado", "autorizada", "permitido", "permitida", "admitido", "admitida",
+    "fixar", "definir", "estabelecer", "conceder", "atualizar", "reajustar", "fara",
+})
+_RE_REF_ARTIGO_DELEG = re.compile(
+    r"\bart(?:igo)?s?\.?\s*(\d{1,4})(?:\s*[º°o])?(?:\s*-\s*([A-Za-z]))?\b",
+    re.IGNORECASE,
+)
+_RE_ARTIGO_ANTERIOR_DELEG = re.compile(
+    r"\bartigo\s+(?:anterior|precedente)\b",
+    re.IGNORECASE,
+)
+
+
+def _has_prohibition_delegacao(toks: list[str]) -> bool:
+    n = len(toks)
+    for i, t in enumerate(toks):
+        if t in _DELEGACAO_PROHIBITION_WORDS:
+            return True
+        if t == "nao" and i + 1 < n:
+            nxt = toks[i + 1]
+            if nxt in _DELEGACAO_NEGATED_VERBS:
+                return True
+            if nxt in ("e", "se") and i + 2 < n and toks[i + 2] in _DELEGACAO_NEGATED_VERBS:
+                return True
+    return False
+
+
+def _extract_anexos_info(
+    text: str,
+    body_text: str,
+    articles_text: str,
+    sig_match: re.Match[str] | None,
+    line_starts: list[int],
+    parsed: ParsedNorma,
+) -> None:
+    parsed.has_separate_annex_download = bool(_RE_SEPARATE_ANNEX_DOWNLOAD.search(text))
+
+    # Detect annex/table headings actually present in the published text
+    presentes: list[str] = []
+    presentes_seen: set[str] = set()
+    first_annex_after_sig: int | None = None
+    recognized_after_sig_lines: set[int] = set()
+    for hm in _RE_ANEXO_HEADING.finditer(text):
+        kw_raw = hm.group(1)
+        ident_raw = hm.group(2)
+        rest = (hm.group(3) or "").strip()
+        is_upper = kw_raw.isupper()
+        after_sig = sig_match is not None and hm.start() >= sig_match.start()
+        if not (is_upper or after_sig):
+            continue
+        is_heading_rest = (
+            not rest
+            or rest[0] in "-–—:.("
+            or (after_sig and rest[0].isupper())
+        )
+        if not is_heading_rest:
+            continue
+        if ident_raw:
+            cid = _canonical_anexo_id(kw_raw, ident_raw, allow_ocr_il=True)
+            if not cid:
+                continue
+            if cid not in presentes_seen:
+                presentes_seen.add(cid)
+                presentes.append(cid)
+        else:
+            if rest and rest[0] not in "-–—:.(":
+                continue
+            kw = _strip_accents(kw_raw).upper()
+            for fallback_id in (f"{kw} UNICO", f"{kw} I"):
+                if fallback_id not in presentes_seen:
+                    presentes_seen.add(fallback_id)
+                    presentes.append(fallback_id)
+        if after_sig:
+            recognized_after_sig_lines.add(hm.start())
+            if first_annex_after_sig is None:
+                first_annex_after_sig = hm.start()
+    parsed.anexos_presentes = presentes
+
+    # Check if substantial unidentified content follows the signature block (e.g. unlabelled
+    # budget tables) or if any post-signature annex/table heading failed inventory parsing
+    if sig_match is not None:
+        unidentified_end = first_annex_after_sig if first_annex_after_sig is not None else len(text)
+        after_sig = text[sig_match.start() : unidentified_end]
+        non_empty_lines = [
+            ln.strip()
+            for ln in after_sig.splitlines()
+            if ln.strip() and not _RE_LEIS_ORG_FOOTER.match(ln.strip())
+        ]
+        has_unrecognized_tail_annex = any(
+            m.start() not in recognized_after_sig_lines
+            for m in _RE_ANEXO_LINE_START.finditer(text, sig_match.start())
+        )
+        if (
+            has_unrecognized_tail_annex
+            or len(after_sig) > 1500
+            or len(non_empty_lines) > 25
+            or _RE_TRAILING_ANNEX_BLOCK.search(after_sig) is not None
+        ):
+            parsed.has_trailing_content_after_signature = True
+
+    # Build complete closing span: vigência clause + signature authority, no truncation marker
+    if (
+        sig_match is not None
+        and not parsed.has_trailing_content_after_signature
+        and not parsed.has_separate_annex_download
+        and _RE_PAGE_TRUNC_MARKER.search(text[sig_match.start() :]) is None
+    ):
+        vig_matches = list(_RE_VIGOR_ANY.finditer(body_text, 0, sig_match.start()))
+        if vig_matches:
+            last_vig = vig_matches[-1]
+            if (
+                sig_match.start() - last_vig.start() <= 1500
+                and not _is_inside_quoted_amendment(articles_text, last_vig.start(), last_vig.end())
+            ):
+                fecho_start = body_text.rfind("\n", 0, last_vig.start()) + 1
+                fecho_end = first_annex_after_sig if first_annex_after_sig is not None else len(text)
+                while fecho_end > fecho_start and text[fecho_end - 1].isspace():
+                    fecho_end -= 1
+                while fecho_start < fecho_end and text[fecho_start].isspace():
+                    fecho_start += 1
+                fecho_txt = text[fecho_start:fecho_end]
+                if (
+                    fecho_txt
+                    and _RE_SIG_AUTHORITY.search(fecho_txt)
+                    and not _RE_PAGE_TRUNC_MARKER.search(fecho_txt)
+                    and not _RE_SEPARATE_ANNEX_DOWNLOAD.search(fecho_txt)
+                ):
+                    parsed.fecho_completo_span = _make_span(text, line_starts, fecho_start, fecho_end)
+
+    # Extract explicit self-referential annex/table references in operative enacting text
+    seen_refs: set[str] = set()
+    art_positions: list[tuple[int, int]] = [
+        (occ.span.inicio, occ.numero) for occ in parsed.artigo_ocorrencias if occ.span is not None
+    ]
+    for rm in _RE_SELF_ANEXO_REF.finditer(articles_text):
+        cid = _canonical_anexo_id(rm.group(1), rm.group(2))
+        if cid is None or cid in seen_refs:
+            continue
+        if _RE_OTHER_LAW_IN_CLAUSE.search(rm.group(0)):
+            continue
+        if _is_inside_quoted_amendment(articles_text, rm.start(), rm.end()):
+            continue
+        seen_refs.add(cid)
+        art_desig = 0
+        for pos, desig in art_positions:
+            if pos <= rm.start():
+                art_desig = desig
+            else:
+                break
+        span = _make_span(text, line_starts, rm.start(), rm.end())
+        parsed.anexos_referenciados.append(
+            ParsedAnexoRef(
+                anexo_id=cid,
+                span=span,
+                snippet=_snippet(articles_text, rm.start(), rm.end()),
+                artigo=art_desig,
+            )
+        )
+
+
+def decode_delegation_clause_strict(quote: str) -> tuple[str, str, bool] | None:
+    """Strict Python mirror of Lean `BrLaw.Evidencia.decodificarClausulaDelegacao`.
+
+    Returns `(materia, instrumento, possui_limite_inflacao_ou_faixa_legal)` or `None`.
+    """
+    if not quote or len(quote) > _MAX_CODEPOINTS_DELEGACAO:
+        return None
+    if quote[0] in " \t\n\r\u00a0" or quote[-1] in " \t\n\r\u00a0":
+        return None
+    toks = _tokenize_delegacao(quote)
+    if not _has_delegation_decreto(toks) or _has_prohibition_delegacao(toks):
+        return None
+    tok_set = set(toks)
+    tem_multa = bool(tok_set & {"multa", "multas"})
+    tem_valor = bool(tok_set & {"valor", "valores"})
+    tem_verbo_fix = bool(tok_set & _DELEGACAO_MULTA_VERBS)
+    tem_reducao = bool(tok_set & _DELEGACAO_REDUCAO_WORDS)
+    tem_verbo_red = bool(tok_set & _DELEGACAO_REDUCAO_VERBS)
+    tem_tributo = bool(tok_set & _DELEGACAO_TRIBUTO_WORDS)
+    tem_orcamento = bool(tok_set & _DELEGACAO_ORCAMENTO_WORDS)
+    tem_atualizacao = bool(tok_set & _DELEGACAO_ATUALIZACAO_WORDS)
+    tem_tabela_iptu = (
+        _has_token_seq(toks, ("tabela", "de", "valores"))
+        or (
+            "valores" in tok_set
+            and (
+                bool(tok_set & {"m2", "iptu", "venal", "venais"})
+                or _has_token_seq(toks, ("planta", "generica"))
+            )
+        )
+        or ("valor" in tok_set and bool(tok_set & {"venal", "venais"}))
+    )
+    if tem_multa and tem_valor and tem_verbo_fix:
+        return ("fixacaoMultaSemFaixa", "decreto", _has_inflation_index(toks) or _has_fine_range_tokens(toks))
+    if tem_reducao and tem_verbo_red and tem_tributo and not tem_orcamento:
+        return ("reducaoTributaria", "decreto", False)
+    if tem_atualizacao and tem_tabela_iptu and "descritivo" not in tok_set:
+        return ("atualizacaoTabelaIptuSemIndice", "decreto", _has_inflation_index(toks))
+    return None
+
+
+def _delegation_clause_bounds(text: str, match_start: int, match_end: int, floor_start: int) -> tuple[int, int]:
+    """Find the enclosing sentence/clause boundaries around a `decreto` occurrence."""
+    low = max(floor_start, match_start - 450)
+    # Walk backward to sentence terminator, blank line, or legislative heading
+    start = low
+    i = match_start - 1
+    while i >= low:
+        ch = text[i]
+        if ch == "\n":
+            # Check if the line starting at i+1 begins with a legislative heading
+            line_start = i + 1
+            stripped = text[line_start : min(len(text), line_start + 40)].lstrip(" \t\u00a0")
+            if _RE_CLAUSE_HEAD.match(stripped):
+                start = line_start
+                break
+            # Blank line?
+            j = i - 1
+            while j >= low and text[j] in " \t\r\u00a0":
+                j -= 1
+            if j >= low and text[j] == "\n":
+                start = line_start
+                break
+        elif ch in ".;":
+            if ch == ";" or not _RE_ABBREV_DOT.search(text[max(low, i - 10) : i + 1]):
+                if i + 1 < len(text) and text[i + 1] in " \t\n\r\u00a0":
+                    start = i + 1
+                    break
+        i -= 1
+
+    # Walk forward to sentence terminator, blank line, or next legislative heading
+    high = min(len(text), match_end + 450)
+    end = high
+    k = match_end
+    while k < high:
+        ch = text[k]
+        if ch == "\n":
+            line_start = k + 1
+            stripped = text[line_start : min(len(text), line_start + 40)].lstrip(" \t\u00a0")
+            if _RE_CLAUSE_HEAD.match(stripped):
+                end = k
+                break
+            j = line_start
+            while j < high and text[j] in " \t\r\u00a0":
+                j += 1
+            if j < high and text[j] == "\n":
+                end = k
+                break
+        elif ch in ".;":
+            if ch == ";":
+                end = k + 1
+                break
+            is_digit_dot = k > 0 and k + 1 < len(text) and text[k - 1].isdigit() and text[k + 1].isdigit()
+            if not is_digit_dot and not _RE_ABBREV_DOT.search(text[max(start, k - 10) : k + 1]):
+                end = k + 1
+                break
+        k += 1
+
+    while start < end and text[start] in " \t\n\r\u00a0":
+        start += 1
+    while end > start and text[end - 1] in " \t\n\r\u00a0":
+        end -= 1
+    return start, end
+
+
+_RE_CLAUSE_PAR_HEAD = re.compile(
+    r"^\s*(?:Par[áa]grafo\s+[úu]nico|§\s*(\d{1,3})\s*(?:[º°o])?(?:\s*-\s*([A-Za-z]))?)\b",
+    re.IGNORECASE,
+)
+_RE_CLAUSE_INC_HEAD = re.compile(
+    r"^\s*([IVXLCDM]{1,8})(?:\s*-\s*([A-Za-z]))?\s*[-–—.)]\s+",
+)
+_RE_REF_PAR_DELEG = re.compile(
+    r"(?:\bpar[áa]grafo\s+[úu]nico\b|(?:§|\bpar[áa]grafo)\s*(\d{1,3})(?:\s*[º°o])?(?:\s*-\s*([A-Za-z]))?)",
+    re.IGNORECASE,
+)
+_RE_REF_INC_DELEG = re.compile(
+    r"\binc(?:iso|\.)\s*([IVXLCDM]{1,8})(?:\s*-\s*([A-Za-z]))?\b",
+    re.IGNORECASE,
+)
+
+
+def _clause_subdivision(
+    articles_text: str,
+    art_start: int,
+    c_start: int,
+) -> tuple[int, int]:
+    """Return `(paragrafo_desig, inciso_desig)` active at `c_start` within its article."""
+    par_desig = 0
+    inc_desig = 0
+    slice_end = min(len(articles_text), c_start + 40)
+    pos = art_start
+    for line in articles_text[art_start:slice_end].splitlines(keepends=True):
+        if pos > c_start:
+            break
+        pm = _RE_CLAUSE_PAR_HEAD.match(line)
+        if pm:
+            if pm.group(1) is None:
+                par_desig = encode_paragrafo(unico=True)
+            else:
+                par_desig = encode_paragrafo(int(pm.group(1)), pm.group(2))
+            inc_desig = 0
+        else:
+            im = _RE_CLAUSE_INC_HEAD.match(line)
+            if im:
+                enc = encode_inciso(im.group(1).upper(), im.group(2))
+                if enc is not None:
+                    inc_desig = enc
+        pos += len(line)
+    return par_desig, inc_desig
+
+
+_RE_CLAUSE_LEADING_HEAD = re.compile(
+    r"^\s*(?:"
+    r"Art\.?\s*\d{1,4}\s*[º°o]?(?:\s*-\s*[A-Za-z])?\.?\s+"
+    r"|Par[áa]grafo\s+[úu]nico\.?\s+"
+    r"|§\s*\d{1,3}\s*[º°o]?(?:\s*-\s*[A-Za-z])?\.?\s+"
+    r"|[IVXLCDM]{1,8}(?:\s*-\s*[A-Za-z])?\s*[-–—.)]\s+"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def _extract_cross_article_refs(
+    quote: str,
+    art_desig: int,
+    artigo_ocorrencias: list[ParsedArtigoOccurrence],
+) -> tuple[list[tuple[int, int, int]], list[tuple[int, int]]]:
+    """Extract `(artigo, paragrafo, inciso)` tuples for cross-article references in `quote`
+    and the `(start, end)` spans of subdivision tokens bound to those cross-article references.
+    """
+    refs: list[tuple[int, int, int]] = []
+    consumed_spans: list[tuple[int, int]] = []
+    head_m = _RE_CLAUSE_LEADING_HEAD.match(quote)
+    body_start = head_m.end() if head_m else 0
+
+    def _parse_subdiv(window: str, base_offset: int) -> tuple[int, int, list[tuple[int, int]]]:
+        par = 0
+        inc = 0
+        spans: list[tuple[int, int]] = []
+        # Use the closest paragraph/inciso mention in the attached window.
+        pm_list = list(_RE_REF_PAR_DELEG.finditer(window))
+        if pm_list:
+            pm = pm_list[-1]
+            par = encode_paragrafo(unico=True) if pm.group(1) is None else encode_paragrafo(int(pm.group(1)), pm.group(2))
+            spans.append((base_offset + pm.start(), base_offset + pm.end()))
+        im_list = list(_RE_REF_INC_DELEG.finditer(window))
+        if im_list:
+            im = im_list[-1]
+            enc = encode_inciso(im.group(1).upper(), im.group(2))
+            if enc is not None:
+                inc = enc
+                spans.append((base_offset + im.start(), base_offset + im.end()))
+        return par, inc, spans
+
+    def _subdiv_for_match(m_start: int, m_end: int) -> tuple[int, int]:
+        # Check prefix ("§ 2º do art. 1º", "inciso II do § 1º do art. 1º") first,
+        # excluding the clause's own leading heading, then suffix ("art. 1º, § 2º, inciso II").
+        pre_start = max(body_start, m_start - 48)
+        pre_window = quote[pre_start:m_start]
+        par, inc, spans = _parse_subdiv(pre_window, pre_start)
+        if par == 0 and inc == 0:
+            post_window = quote[m_end : min(len(quote), m_end + 40)]
+            # Only inspect suffix immediately following the article ref (comma/space separated, before a verb/clause break)
+            post_head = re.split(
+                r"[.;:]|\b(?:ser[áa]|ser[ãa]o|ter[áa]|ter[ãa]o|fica|poder[áa]|dever[áa]|desta|deste)\b",
+                post_window,
+                maxsplit=1,
+                flags=re.IGNORECASE,
+            )[0]
+            par, inc, spans = _parse_subdiv(post_head, m_end)
+        consumed_spans.extend(spans)
+        return par, inc
+
+    for m in _RE_REF_ARTIGO_DELEG.finditer(quote):
+        if m.start() == 0:
+            continue
+        ref_desig = encode_artigo(int(m.group(1)), m.group(2))
+        if ref_desig and ref_desig != art_desig:
+            par, inc = _subdiv_for_match(m.start(), m.end())
+            refs.append((ref_desig, par, inc))
+
+    for m in _RE_ARTIGO_ANTERIOR_DELEG.finditer(quote):
+        if not art_desig:
+            continue
+        prev_desig = 0
+        for occ in artigo_ocorrencias:
+            if occ.desig == art_desig:
+                break
+            prev_desig = occ.desig
+        if prev_desig:
+            par, inc = _subdiv_for_match(m.start(), m.end())
+            refs.append((prev_desig, par, inc))
+
+    return refs, consumed_spans
+
+
+def _has_linked_fine_range(
+    quote: str,
+    art_desig: int,
+    clause_paragrafo: int,
+    clause_inciso: int,
+    faixas_multa: list[ParsedFineRange],
+    artigo_ocorrencias: list[ParsedArtigoOccurrence],
+) -> bool:
+    active_ranges = [fr for fr in faixas_multa if not fr.revogado]
+    if not active_ranges:
+        return False
+
+    # Bind cross-article subdivisions first so they do not leak into same-article lookups.
+    cross_refs, consumed_spans = _extract_cross_article_refs(quote, art_desig, artigo_ocorrencias)
+    head_m = _RE_CLAUSE_LEADING_HEAD.match(quote)
+    body_start = head_m.end() if head_m else 0
+
+    def _is_consumed(s: int, e: int) -> bool:
+        return any(cs < e and s < ce for cs, ce in consumed_spans)
+
+    ref_pars: set[int] = set()
+    for pm in _RE_REF_PAR_DELEG.finditer(quote, body_start):
+        if _is_consumed(pm.start(), pm.end()):
+            continue
+        if pm.group(1) is None:
+            ref_pars.add(encode_paragrafo(unico=True))
+        else:
+            ref_pars.add(encode_paragrafo(int(pm.group(1)), pm.group(2)))
+    ref_incs: set[int] = set()
+    for im in _RE_REF_INC_DELEG.finditer(quote, body_start):
+        if _is_consumed(im.start(), im.end()):
+            continue
+        enc = encode_inciso(im.group(1).upper(), im.group(2))
+        if enc is not None:
+            ref_incs.add(enc)
+
+    # 1. Active ranges inside the same article: caput ranges apply broadly;
+    #    paragraph- or inciso-scoped ranges apply only to the same subdivision or explicit ref.
+    if art_desig:
+        for fr in active_ranges:
+            if fr.artigo != art_desig:
+                continue
+            if fr.paragrafo == 0 and fr.inciso == 0:
+                return True
+            if fr.inciso != 0:
+                if (clause_inciso == fr.inciso and clause_paragrafo == fr.paragrafo) or fr.inciso in ref_incs:
+                    return True
+            elif fr.paragrafo != 0:
+                if clause_paragrafo == fr.paragrafo or fr.paragrafo in ref_pars:
+                    return True
+
+    # 2. Explicit cross-article reference matched as a full (artigo, paragrafo, inciso) tuple.
+    for ref_art, ref_par, ref_inc in cross_refs:
+        for fr in active_ranges:
+            if fr.artigo != ref_art:
+                continue
+            # Caput range on the referenced article bounds any subdivision of that article.
+            if fr.paragrafo == 0 and fr.inciso == 0:
+                return True
+            # Paragraph-scoped range matches only when the same paragraph is referenced.
+            if fr.inciso == 0:
+                if ref_par != 0 and fr.paragrafo == ref_par:
+                    return True
+            # Inciso-scoped range matches only when both paragraph and inciso match.
+            else:
+                if ref_inc != 0 and fr.inciso == ref_inc and fr.paragrafo == ref_par:
+                    return True
+    return False
+
+
+def _extract_delegacoes_decreto(
+    *,
+    full_text: str,
+    articles_text: str,
+    line_starts: list[int],
+    artigo_ocorrencias: list[ParsedArtigoOccurrence],
+    faixas_multa: list[ParsedFineRange],
+) -> list[ParsedDelegacaoDecreto]:
+    floor_start = artigo_ocorrencias[0].span.inicio if artigo_ocorrencias and artigo_ocorrencias[0].span else 0
+    results: list[ParsedDelegacaoDecreto] = []
+    seen_spans: list[tuple[int, int]] = []
+    for m in _RE_DECRETO_WORD.finditer(articles_text, floor_start):
+        c_start, c_end = _delegation_clause_bounds(articles_text, m.start(), m.end(), floor_start)
+        if c_start >= c_end or (c_end - c_start) > _MAX_CODEPOINTS_DELEGACAO:
+            continue
+        if any(s <= m.start() < e for s, e in seen_spans):
+            continue
+        quote = full_text[c_start:c_end]
+        if RE_CLAUSE_INACTIVE.search(quote):
+            continue
+        decoded = decode_delegation_clause_strict(quote)
+        if decoded is None:
+            continue
+        materia, instrumento, possui_limite = decoded
+        if instrumento != "decreto" or possui_limite:
+            continue
+        art_desig = 0
+        art_start = floor_start
+        for occ in artigo_ocorrencias:
+            if occ.span and occ.span.inicio <= c_start:
+                art_desig = occ.desig
+                art_start = occ.span.inicio
+            else:
+                break
+        clause_paragrafo, clause_inciso = _clause_subdivision(articles_text, art_start, c_start)
+        if materia == "fixacaoMultaSemFaixa" and _has_linked_fine_range(
+            quote, art_desig, clause_paragrafo, clause_inciso, faixas_multa, artigo_ocorrencias
+        ):
+            continue
+        seen_spans.append((c_start, c_end))
+        results.append(
+            ParsedDelegacaoDecreto(
+                materia=materia,
+                artigo=art_desig,
+                paragrafo=clause_paragrafo,
+                snippet=_snippet(articles_text, c_start, c_end),
+                span=_make_span(full_text, line_starts, c_start, c_end),
+            )
+        )
+    return results

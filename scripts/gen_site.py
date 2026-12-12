@@ -77,6 +77,11 @@ CATEGORY_META = {
         "high",
         "Vinculação de remuneração, bolsa, auxílio, subsídio ou taxa ao salário mínimo (vedada pela CF/88, art. 7º, IV, e Súmula Vinculante nº 4/STF; excluídas multas administrativas, STF Tema 1.244).",
     ),
+    "delegacao_decreto_reserva_legal": (
+        "Delegação a Decreto em matéria sob reserva legal estrita (multas e tributos)",
+        "high",
+        "Lei delega a Decreto a fixação de multas sem faixa legal, reduções tributárias ou atualização da Tabela de Valores do IPTU sem índice oficial (CF/88 art. 5º, II e art. 150, I e § 6º; CTN art. 97, II, V e VI; Súmula 160/STJ).",
+    ),
     "quorum_insuficiente": (
         "Quórum insuficiente",
         "high",
@@ -86,6 +91,11 @@ CATEGORY_META = {
         "Soma orçamentária",
         "high",
         "Total declarado de crédito adicional não bate com a soma das dotações listadas na lei.",
+    ),
+    "credito_adicional_sem_fonte_ou_ilimitado": (
+        "Crédito adicional sem limite de valor, sem fonte legal ou com cobertura insuficiente",
+        "high",
+        "Autoriza crédito adicional suplementar ou especial sem teto monetário (CF/88, art. 167, VII), sem fonte legal do art. 43 da Lei 4.320/1964 ou delegando a escolha a Decreto (CF/88, art. 167, V), ou com cobertura inferior ao crédito autorizado.",
     ),
     "numeral_extenso_divergente": (
         "Numeral por extenso",
@@ -122,6 +132,11 @@ CATEGORY_META = {
         "high",
         "Valor mínimo da multa é maior que o valor máximo na mesma cláusula (erro aritmético de redação).",
     ),
+    "anexo_normativo_ausente": (
+        "Anexo normativo ausente",
+        "high",
+        "Anexo ou tabela essencial referenciado no texto mas ausente do ato publicado (CF/88 art. 37, LINDB art. 1º, LC 95/1998 art. 3º). Distingue-se omissão de publicação oficial de eventual arquivamento separado no portal SAPL.",
+    ),
     "multa_faixas_incompativeis": (
         "Faixas de multa incompatíveis",
         "med",
@@ -146,6 +161,11 @@ CATEGORY_META = {
         "Norma revogada",
         "med",
         "Lei em vigor cita outra lei que já perdeu validade, gerando dúvida sobre qual regra vale.",
+    ),
+    "remissao_dispositivo_duplicado": (
+        "Remissão a dispositivo duplicado",
+        "med",
+        "A norma cita um dispositivo cuja designação aparece mais de uma vez na mesma lei ou dentro do mesmo dispositivo pai, sem indicar a ocorrência pretendida.",
     ),
     "prazo_vencido_na_publicacao": (
         "Prazo vencido",

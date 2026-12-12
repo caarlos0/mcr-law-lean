@@ -26,4 +26,5 @@ import BrLaw.Achados.Mcr019
 import BrLaw.Achados.Mcr020
 import BrLaw.Achados.Mcr021
 import BrLaw.Achados.Mcr022
+import BrLaw.Achados.Mcr023
 import BrLaw.Achados.McrFaixas

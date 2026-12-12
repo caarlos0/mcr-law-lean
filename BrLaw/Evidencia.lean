@@ -25,6 +25,9 @@ Fronteira explícita de verificação:
 * `ClausulaRevogacaoGenericaConfere` verifica a cláusula genérica de revogação no texto-fonte
   (`ehClausulaRevogacaoGenerica`) e o campo canônico `/data` (`decodificarDataSancao`) da mesma
   norma com `clausulaRevogacaoGenericaProibida = true` (LC 107/2001).
+* `AnexoNormativoAusenteConfere` verifica a referência expressa ao anexo da própria norma
+  (`ehReferenciaAnexoProprio`), o fecho completo com cláusula de vigência e assinatura sem
+  marcador de truncamento (`ehFechoNormaCompleto`) e `BrLaw.Regras.anexoAusente`.
 * `PublicacaoAnteriorSancaoExtraidaConfere` verifica par canônico `/data` e `/data_publicacao`
   do mesmo registro de catálogo e `publicacaoAnteriorSancao`.
 * `PrazoVencidoExtraidoConfere` verifica frase de prazo com verbo gatilho + `/data_publicacao`
@@ -1389,6 +1392,334 @@ def ClausulaRevogacaoGenericaConfere
 instance (evClausula evData : FonteTrecho) (dataNorma : Dia) :
     Decidable (ClausulaRevogacaoGenericaConfere evClausula evData dataNorma) := by
   unfold ClausulaRevogacaoGenericaConfere
+  infer_instance
+
+/-- Limite máximo de codepoints para cláusula de delegação a Decreto verificada no kernel. -/
+def maxCodepointsDelegacao : Nat := 1024
+
+private def charTokenDelegacao (c : Char) : Option Char :=
+  let a := charAsciiMinuscula c
+  if ('a' ≤ a && a ≤ 'z') || ('0' ≤ a && a ≤ '9') then
+    some a
+  else if c == Char.ofNat 0xB2 then
+    some '2'
+  else
+    none
+
+private def tokenizarDelegacao (cs : List Char) : List (List Char) :=
+  let rec go (rest : List Char) (cur : List Char) (acc : List (List Char)) : List (List Char) :=
+    match rest with
+    | [] =>
+      let acc := if cur.isEmpty then acc else cur.reverse :: acc
+      acc.reverse
+    | c :: tail =>
+      match charTokenDelegacao c with
+      | some ch => go tail (ch :: cur) acc
+      | none =>
+        let acc := if cur.isEmpty then acc else cur.reverse :: acc
+        go tail [] acc
+  go cs [] []
+
+private def ehTokenNumerico (cs : List Char) : Bool :=
+  !cs.isEmpty && cs.all (fun c => '0' ≤ c && c ≤ '9')
+
+private def ehMarcadorNumero : List Char → Bool
+  | ['n'] | ['n', 'o'] | ['n', 'r'] | ['n', 'g'] | ['n', 'u', 'm', 'e', 'r', 'o'] => true
+  | t => ehTokenNumerico t
+
+private def temDelegacaoDecreto : List (List Char) → Bool
+  | [] => false
+  | ['d', 'e', 'c', 'r', 'e', 't', 'o'] :: next :: rest =>
+    if ehMarcadorNumero next then temDelegacaoDecreto rest else true
+  | [['d', 'e', 'c', 'r', 'e', 't', 'o']] => true
+  | _ :: rest => temDelegacaoDecreto rest
+
+private def ehPalavraProibicao : List Char → Bool
+  | ['v', 'e', 'd', 'a', 'd', 'o']
+  | ['v', 'e', 'd', 'a', 'd', 'a']
+  | ['v', 'e', 'd', 'a', 'd', 'o', 's']
+  | ['v', 'e', 'd', 'a', 'd', 'a', 's']
+  | ['p', 'r', 'o', 'i', 'b', 'i', 'd', 'o']
+  | ['p', 'r', 'o', 'i', 'b', 'i', 'd', 'a']
+  | ['p', 'r', 'o', 'i', 'b', 'i', 'd', 'o', 's']
+  | ['p', 'r', 'o', 'i', 'b', 'i', 'd', 'a', 's']
+  | ['d', 'e', 'f', 'e', 's', 'o']
+  | ['d', 'e', 'f', 'e', 's', 'a'] => true
+  | _ => false
+
+private def ehVerboNegado : List Char → Bool
+  | ['p', 'o', 'd', 'e', 'r', 'a']
+  | ['p', 'o', 'd', 'e', 'r', 'a', 'o']
+  | ['p', 'o', 'd', 'e']
+  | ['p', 'o', 'd', 'e', 'm']
+  | ['s', 'e', 'r', 'a']
+  | ['s', 'e', 'r', 'a', 'o']
+  | ['f', 'i', 'c', 'a']
+  | ['f', 'i', 'c', 'a', 'm']
+  | ['c', 'a', 'b', 'e']
+  | ['c', 'a', 'b', 'e', 'r', 'a']
+  | ['a', 'u', 't', 'o', 'r', 'i', 'z', 'a', 'd', 'o']
+  | ['a', 'u', 't', 'o', 'r', 'i', 'z', 'a', 'd', 'a']
+  | ['p', 'e', 'r', 'm', 'i', 't', 'i', 'd', 'o']
+  | ['p', 'e', 'r', 'm', 'i', 't', 'i', 'd', 'a']
+  | ['a', 'd', 'm', 'i', 't', 'i', 'd', 'o']
+  | ['a', 'd', 'm', 'i', 't', 'i', 'd', 'a']
+  | ['f', 'i', 'x', 'a', 'r']
+  | ['d', 'e', 'f', 'i', 'n', 'i', 'r']
+  | ['e', 's', 't', 'a', 'b', 'e', 'l', 'e', 'c', 'e', 'r']
+  | ['c', 'o', 'n', 'c', 'e', 'd', 'e', 'r']
+  | ['a', 't', 'u', 'a', 'l', 'i', 'z', 'a', 'r']
+  | ['r', 'e', 'a', 'j', 'u', 's', 't', 'a', 'r']
+  | ['f', 'a', 'r', 'a'] => true
+  | _ => false
+
+private def temProibicaoDelegacao : List (List Char) → Bool
+  | [] => false
+  | t :: rest =>
+    if ehPalavraProibicao t then true
+    else
+      match t, rest with
+      | ['n', 'a', 'o'], next :: tail =>
+        if ehVerboNegado next then true
+        else if next == ['e'] || next == ['s', 'e'] then
+          match tail with
+          | next2 :: _ => if ehVerboNegado next2 then true else temProibicaoDelegacao rest
+          | [] => false
+        else
+          temProibicaoDelegacao rest
+      | _, _ => temProibicaoDelegacao rest
+
+private def ehIndiceSimples : List Char → Bool
+  | ['i', 'n', 'p', 'c']
+  | ['i', 'p', 'c', 'a']
+  | ['i', 'g', 'p', 'm']
+  | ['i', 'g', 'p']
+  | ['u', 'f', 'm']
+  | ['u', 'f', 'i', 'r']
+  | ['v', 'r']
+  | ['v', 'r', 'm']
+  | ['u', 'f', 'e', 's', 'p']
+  | ['s', 'e', 'l', 'i', 'c']
+  | ['t', 'r']
+  | ['i', 'p', 'c'] => true
+  | _ => false
+
+private def temIndiceInflacao : List (List Char) → Bool
+  | [] => false
+  | t :: rest =>
+    if ehIndiceSimples t then true
+    else
+      match t, rest with
+      | ['c', 'o', 'r', 'r', 'e', 'c', 'a', 'o'], ['m', 'o', 'n', 'e', 't', 'a', 'r', 'i', 'a'] :: _ => true
+      | ['a', 't', 'u', 'a', 'l', 'i', 'z', 'a', 'c', 'a', 'o'], ['m', 'o', 'n', 'e', 't', 'a', 'r', 'i', 'a'] :: _ => true
+      | ['i', 'n', 'd', 'i', 'c', 'e'], ['o', 'f', 'i', 'c', 'i', 'a', 'l'] :: _ => true
+      | ['i', 'n', 'd', 'i', 'c', 'e', 's'], ['o', 'f', 'i', 'c', 'i', 'a', 'i', 's'] :: _ => true
+      | ['v', 'a', 'r', 'i', 'a', 'c', 'a', 'o'], ['i', 'n', 'f', 'l', 'a', 'c', 'i', 'o', 'n', 'a', 'r', 'i', 'a'] :: _ => true
+      | ['v', 'a', 'r', 'i', 'a', 'c', 'a', 'o'], ['m', 'o', 'n', 'e', 't', 'a', 'r', 'i', 'a'] :: _ => true
+      | ['r', 'e', 'a', 'j', 'u', 's', 't', 'e'], ['m', 'o', 'n', 'e', 't', 'a', 'r', 'i', 'o'] :: _ => true
+      | ['v', 'a', 'l', 'o', 'r'], ['d', 'e'] :: ['r', 'e', 'f', 'e', 'r', 'e', 'n', 'c', 'i', 'a'] :: _ => true
+      | _, _ => temIndiceInflacao rest
+
+private def pularMoeda : List (List Char) → List (List Char)
+  | ['r'] :: rest => rest
+  | ['r', 's'] :: rest => rest
+  | xs => xs
+
+private def pularNumero : List (List Char) → Option (List (List Char))
+  | n :: rest =>
+    if ehTokenNumerico n then
+      let rec go : List (List Char) → List (List Char)
+        | m :: tail => if ehTokenNumerico m then go tail else m :: tail
+        | [] => []
+      some (go rest)
+    else
+      none
+  | [] => none
+
+private def ehPalavraFaixa : List Char → Bool
+  | ['m', 'i', 'n', 'i', 'm', 'o']
+  | ['m', 'a', 'x', 'i', 'm', 'o']
+  | ['p', 'i', 's', 'o']
+  | ['t', 'e', 't', 'o']
+  | ['f', 'a', 'i', 'x', 'a']
+  | ['l', 'i', 'm', 'i', 't', 'e', 's'] => true
+  | _ => false
+
+private def temFaixaLegalMulta : List (List Char) → Bool
+  | [] => false
+  | t :: rest =>
+    if ehPalavraFaixa t then true
+    else
+      match t with
+      | ['d', 'e'] =>
+        match pularNumero (pularMoeda rest) with
+        | some (conn :: rest2) =>
+          if conn == ['a'] || conn == ['a', 't', 'e'] then
+            match pularNumero (pularMoeda rest2) with
+            | some _ => true
+            | none => temFaixaLegalMulta rest
+          else
+            temFaixaLegalMulta rest
+        | _ => temFaixaLegalMulta rest
+      | ['e', 'n', 't', 'r', 'e'] =>
+        match pularNumero (pularMoeda rest) with
+        | some (['e'] :: rest2) =>
+          match pularNumero (pularMoeda rest2) with
+          | some _ => true
+          | none => temFaixaLegalMulta rest
+        | _ => temFaixaLegalMulta rest
+      | _ => temFaixaLegalMulta rest
+
+private def ehMulta : List Char → Bool
+  | ['m', 'u', 'l', 't', 'a'] | ['m', 'u', 'l', 't', 'a', 's'] => true
+  | _ => false
+
+private def ehValor : List Char → Bool
+  | ['v', 'a', 'l', 'o', 'r'] | ['v', 'a', 'l', 'o', 'r', 'e', 's'] => true
+  | _ => false
+
+private def ehVerboFixacao : List Char → Bool
+  | ['f', 'i', 'x', 'a', 'd', 'o']
+  | ['f', 'i', 'x', 'a', 'd', 'o', 's']
+  | ['f', 'i', 'x', 'a', 'd', 'a']
+  | ['f', 'i', 'x', 'a', 'd', 'a', 's']
+  | ['f', 'i', 'x', 'a', 'c', 'a', 'o']
+  | ['f', 'i', 'x', 'a', 'r']
+  | ['d', 'e', 'f', 'i', 'n', 'i', 'd', 'o']
+  | ['d', 'e', 'f', 'i', 'n', 'i', 'd', 'o', 's']
+  | ['d', 'e', 'f', 'i', 'n', 'i', 'd', 'a']
+  | ['d', 'e', 'f', 'i', 'n', 'i', 'd', 'a', 's']
+  | ['d', 'e', 'f', 'i', 'n', 'i', 'r']
+  | ['e', 's', 't', 'a', 'b', 'e', 'l', 'e', 'c', 'i', 'd', 'o']
+  | ['e', 's', 't', 'a', 'b', 'e', 'l', 'e', 'c', 'i', 'd', 'o', 's']
+  | ['e', 's', 't', 'a', 'b', 'e', 'l', 'e', 'c', 'i', 'd', 'a']
+  | ['e', 's', 't', 'a', 'b', 'e', 'l', 'e', 'c', 'i', 'd', 'a', 's']
+  | ['e', 's', 't', 'a', 'b', 'e', 'l', 'e', 'c', 'e', 'r']
+  | ['a', 'r', 'b', 'i', 't', 'r', 'a', 'd', 'o']
+  | ['a', 'r', 'b', 'i', 't', 'r', 'a', 'd', 'o', 's'] => true
+  | _ => false
+
+private def ehReducao : List Char → Bool
+  | ['r', 'e', 'd', 'u', 'c', 'a', 'o']
+  | ['r', 'e', 'd', 'u', 'c', 'o', 'e', 's']
+  | ['d', 'e', 's', 'c', 'o', 'n', 't', 'o']
+  | ['d', 'e', 's', 'c', 'o', 'n', 't', 'o', 's'] => true
+  | _ => false
+
+private def ehVerboReducao : List Char → Bool
+  | ['e', 's', 't', 'a', 'b', 'e', 'l', 'e', 'c', 'e', 'r']
+  | ['c', 'o', 'n', 'c', 'e', 'd', 'e', 'r']
+  | ['f', 'i', 'x', 'a', 'r']
+  | ['d', 'e', 'f', 'i', 'n', 'i', 'r']
+  | ['i', 'n', 's', 't', 'i', 't', 'u', 'i', 'r']
+  | ['o', 'u', 't', 'o', 'r', 'g', 'a', 'r']
+  | ['a', 'u', 't', 'o', 'r', 'i', 'z', 'a', 'd', 'o']
+  | ['a', 'u', 't', 'o', 'r', 'i', 'z', 'a', 'd', 'a']
+  | ['p', 'o', 'd', 'e', 'r', 'a'] => true
+  | _ => false
+
+private def ehTributo : List Char → Bool
+  | ['i', 's', 's', 'q', 'n']
+  | ['i', 's', 's']
+  | ['i', 'p', 't', 'u']
+  | ['i', 't', 'b', 'i']
+  | ['t', 'a', 'x', 'a']
+  | ['t', 'a', 'x', 'a', 's']
+  | ['t', 'r', 'i', 'b', 'u', 't', 'o']
+  | ['t', 'r', 'i', 'b', 'u', 't', 'o', 's']
+  | ['i', 'm', 'p', 'o', 's', 't', 'o']
+  | ['i', 'm', 'p', 'o', 's', 't', 'o', 's'] => true
+  | _ => false
+
+private def ehOrcamento : List Char → Bool
+  | ['d', 'o', 't', 'a', 'c', 'a', 'o']
+  | ['d', 'o', 't', 'a', 'c', 'o', 'e', 's']
+  | ['o', 'r', 'c', 'a', 'm', 'e', 'n', 't', 'a', 'r', 'i', 'a']
+  | ['o', 'r', 'c', 'a', 'm', 'e', 'n', 't', 'a', 'r', 'i', 'a', 's']
+  | ['e', 'm', 'p', 'e', 'n', 'h', 'o']
+  | ['e', 'm', 'p', 'e', 'n', 'h', 'o', 's'] => true
+  | _ => false
+
+private def ehAtualizacao : List Char → Bool
+  | ['a', 't', 'u', 'a', 'l', 'i', 'z', 'a', 'c', 'a', 'o']
+  | ['a', 't', 'u', 'a', 'l', 'i', 'z', 'a', 'r']
+  | ['a', 't', 'u', 'a', 'l', 'i', 'z', 'a', 'r', 'a']
+  | ['a', 't', 'u', 'a', 'l', 'i', 'z', 'a', 'd', 'o', 's']
+  | ['a', 't', 'u', 'a', 'l', 'i', 'z', 'a', 'd', 'a', 's']
+  | ['r', 'e', 'a', 'j', 'u', 's', 't', 'e']
+  | ['r', 'e', 'a', 'j', 'u', 's', 't', 'a', 'r']
+  | ['r', 'e', 'v', 'i', 's', 'a', 'o']
+  | ['r', 'e', 'v', 'i', 's', 'a', 'r'] => true
+  | _ => false
+
+private def ehVenal : List Char → Bool
+  | ['v', 'e', 'n', 'a', 'l'] | ['v', 'e', 'n', 'a', 'i', 's'] => true
+  | _ => false
+
+private def ehM2IptuVenal : List Char → Bool
+  | ['m', '2'] | ['i', 'p', 't', 'u'] | ['v', 'e', 'n', 'a', 'l'] | ['v', 'e', 'n', 'a', 'i', 's'] => true
+  | _ => false
+
+private def temTabelaDeValores : List (List Char) → Bool
+  | [] => false
+  | ['t', 'a', 'b', 'e', 'l', 'a'] :: ['d', 'e'] :: ['v', 'a', 'l', 'o', 'r', 'e', 's'] :: _ => true
+  | _ :: rest => temTabelaDeValores rest
+
+private def temPlantaGenerica : List (List Char) → Bool
+  | [] => false
+  | ['p', 'l', 'a', 'n', 't', 'a'] :: ['g', 'e', 'n', 'e', 'r', 'i', 'c', 'a'] :: _ => true
+  | _ :: rest => temPlantaGenerica rest
+
+/-- Decodifica estritamente uma cláusula textual de delegação a Decreto em matéria
+    sob reserva legal estrita (multas, reduções tributárias ou Tabela de Valores do IPTU). -/
+def decodificarClausulaDelegacao (s : String) : Option BrLaw.Regras.ClausulaDelegacao :=
+  let cs := BrLaw.Texto.stringToChars s
+  if cs.isEmpty || cs.length > maxCodepointsDelegacao then none
+  else if ehEspaco (cs.headD ' ') || ehEspaco (cs.getLastD ' ') then none
+  else
+    let toks := tokenizarDelegacao cs
+    if !temDelegacaoDecreto toks || temProibicaoDelegacao toks then none
+    else if toks.any ehMulta && toks.any ehValor && toks.any ehVerboFixacao then
+      some {
+        materia := .fixacaoMultaSemFaixa,
+        instrumento := .decreto,
+        possuiLimiteInflacaoOuFaixaLegal := temIndiceInflacao toks || temFaixaLegalMulta toks
+      }
+    else if toks.any ehReducao && toks.any ehVerboReducao && toks.any ehTributo && !toks.any ehOrcamento then
+      some {
+        materia := .reducaoTributaria,
+        instrumento := .decreto,
+        possuiLimiteInflacaoOuFaixaLegal := false
+      }
+    else
+      let temTabelaIptu :=
+        temTabelaDeValores toks ||
+        (toks.any (fun t => t == ['v', 'a', 'l', 'o', 'r', 'e', 's']) &&
+          (toks.any ehM2IptuVenal || temPlantaGenerica toks)) ||
+        (toks.any (fun t => t == ['v', 'a', 'l', 'o', 'r']) && toks.any ehVenal)
+      if toks.any ehAtualizacao && temTabelaIptu && !toks.any (fun t => t == ['d', 'e', 's', 'c', 'r', 'i', 't', 'i', 'v', 'o']) then
+        some {
+          materia := .atualizacaoTabelaIptuSemIndice,
+          instrumento := .decreto,
+          possuiLimiteInflacaoOuFaixaLegal := temIndiceInflacao toks
+        }
+      else
+        none
+
+/-- Evidência verificada pelo kernel para `delegacao_decreto_reserva_legal`:
+    o trecho textual decodifica estritamente para a `ClausulaDelegacao` declarada
+    e satisfaz `BrLaw.Regras.violaReservaLegal`. -/
+def DelegacaoDecretoReservaLegalConfere
+    (evClausula : FonteTrecho) (c : BrLaw.Regras.ClausulaDelegacao) : Prop :=
+  evClausula.papel = "clausula_delegacao_decreto" ∧
+  evClausula.tipoFonte = .textoExtraido ∧
+  evClausula.ponteiroJson = "" ∧
+  decodificarClausulaDelegacao evClausula.trechoExato = some c ∧
+  BrLaw.Regras.violaReservaLegal c
+
+instance (evClausula : FonteTrecho) (c : BrLaw.Regras.ClausulaDelegacao) :
+    Decidable (DelegacaoDecretoReservaLegalConfere evClausula c) := by
+  unfold DelegacaoDecretoReservaLegalConfere
   infer_instance
 
 /-- Limite de codepoints para cláusula de vinculação ao salário mínimo no kernel. -/
@@ -2887,6 +3218,382 @@ instance (evRemissao : FonteTrecho) (catOrigem : EvidenciaCatalogo)
       resultadoEsperado) :=
   inferInstanceAs (Decidable (_ = true))
 
+/-! ## Remissão ambígua a dispositivo duplicado -/
+
+/-- Modo da remissão decodificada em `decodificarCitacaoDispositivo`. -/
+inductive ModoCitacaoDispositivo where
+  | internaExplicita
+  | nomeada (alvo : ChaveNorma) (dataEscrita : Option Dia)
+deriving Repr, DecidableEq
+
+/-- Citação completa de um dispositivo (artigo, parágrafo/caput, inciso e alínea). -/
+structure CitacaoDispositivo where
+  modo : ModoCitacaoDispositivo
+  caminho : BrLaw.Regras.CaminhoDispositivo
+deriving Repr, DecidableEq
+
+/-- Contexto de identidade da remissão a dispositivo duplicado. -/
+inductive ContextoRemissaoDuplicado where
+  | internaExplicita
+  | internaNomeada (catOrigem catAlvo : EvidenciaCatalogo)
+  | externa (catOrigem catAlvo : EvidenciaCatalogo)
+deriving Repr
+
+private def ehAspaAlinea (c : Char) : Bool :=
+  c == '"' || c == '\'' || c == '“' || c == '”' || c == '‘' || c == '’'
+
+private def pularAspaAlinea : List Tok → List Tok
+  | .sym c :: rest => if ehAspaAlinea c then rest else .sym c :: rest
+  | ts => ts
+
+private def pularFechaParen : List Tok → List Tok
+  | .sym ')' :: rest => rest
+  | ts => ts
+
+private def consumirAlinea : List Tok → Option (Desig × List Tok)
+  | .word "alinea" :: rest =>
+    let rest1 := pularAspaAlinea rest
+    match rest1 with
+    | .word w :: rest2 =>
+      match BrLaw.Texto.stringToChars w with
+      | [c] =>
+        if 'a' ≤ c && c ≤ 'z' then
+          let (suf, rest3) := consumirSufixoLetra rest2
+          let rest4 := pularFechaParen (pularAspaAlinea rest3)
+          some ((c.toNat - 'a'.toNat + 1) * 100 + suf, rest4)
+        else none
+      | _ => none
+    | _ => none
+  | _ => none
+
+private def maiusculaAscii (c : Char) : Char :=
+  if 'a' ≤ c && c ≤ 'z' then Char.ofNat (c.toNat - 32) else c
+
+private def consumirInciso : List Tok → Option (Desig × List Tok)
+  | .word "inciso" :: .word rom :: rest =>
+    let romUpper := String.ofList ((BrLaw.Texto.stringToChars rom).map maiusculaAscii)
+    match decodificarRomanoCanonico romUpper with
+    | none => none
+    | some val =>
+      let (suf, rest1) := consumirSufixoLetra rest
+      some (val * 100 + suf, rest1)
+  | _ => none
+
+private def consumirCaput : List Tok → Option (List Tok)
+  | .word "caput" :: rest => some rest
+  | _ => none
+
+private def pularQualificadorLeiPropria : List Tok → List Tok
+  | .word w :: rest =>
+    if w == "complementar" || w == "municipal" || w == "ordinaria" then rest
+    else .word w :: rest
+  | ts => ts
+
+private def consumirRefPropria : List Tok → Option (List Tok)
+  | .word "desta" :: .word "lei" :: rest => some (pularQualificadorLeiPropria rest)
+  | .word "da" :: .word "presente" :: .word "lei" :: rest => some (pularQualificadorLeiPropria rest)
+  | _ => none
+
+private def consumirAlvoLei (ts : List Tok) : Option (ModoCitacaoDispositivo × List Tok) :=
+  match consumirRefPropria ts with
+  | some rest => some (.internaExplicita, rest)
+  | none =>
+    match consumirPreposicaoDoDa ts with
+    | none => none
+    | some rest1 =>
+      match consumirRefLei rest1 with
+      | some (chave, dataEsc, rest2) => some (.nomeada chave dataEsc, rest2)
+      | none => none
+
+/-- Decodifica estritamente uma citação singular completa a dispositivo (até 4 níveis) com
+    alvo próprio explícito (`desta`/`da presente` Lei) ou lei nomeada. -/
+def decodificarCitacaoDispositivo (s : String) : Option CitacaoDispositivo :=
+  let ts0 := tokenizarTexto s
+  let stepAlinea : Option (Desig × List Tok) :=
+    match consumirAlinea ts0 with
+    | some (a, rest) =>
+      match consumirPreposicaoDoDa (pularVirgula rest) with
+      | some rest2 => some (a, rest2)
+      | none => none
+    | none => some (0, ts0)
+  match stepAlinea with
+  | none => none
+  | some (ali, ts1) =>
+    let stepInciso : Option (Desig × List Tok) :=
+      match consumirInciso ts1 with
+      | some (i, rest) =>
+        match consumirPreposicaoDoDa (pularVirgula rest) with
+        | some rest2 => some (i, rest2)
+        | none => none
+      | none =>
+        if ali != 0 then none else some (0, ts1)
+    match stepInciso with
+    | none => none
+    | some (inc, ts2) =>
+      let stepCaputOuPar : Option (Bool × Desig × List Tok) :=
+        match consumirCaput ts2 with
+        | some rest =>
+          match consumirPreposicaoDoDa (pularVirgula rest) with
+          | some rest2 => some (true, 0, rest2)
+          | none => none
+        | none =>
+          match consumirParagrafo ts2 with
+          | some (p, rest) =>
+            match consumirPreposicaoDoDa (pularVirgula rest) with
+            | some rest2 => some (false, p, rest2)
+            | none => none
+          | none => some (false, 0, ts2)
+      match stepCaputOuPar with
+      | none => none
+      | some (hasCaput, parAntes, ts3) =>
+        match consumirArtigo ts3 with
+        | none => none
+        | some (art, restArt) =>
+          let restArt1 := pularVirgula restArt
+          let (parFinal, restPar) :=
+            if ali == 0 && inc == 0 && !hasCaput && parAntes == 0 then
+              match consumirParagrafo restArt1 with
+              | some (p2, r2) => (p2, pularVirgula r2)
+              | none => (0, restArt1)
+            else
+              (parAntes, restArt1)
+          match consumirAlvoLei restPar with
+          | some (modo, []) =>
+            let caminho : BrLaw.Regras.CaminhoDispositivo :=
+              { artigo := art, paragrafo := parFinal, inciso := inc, alinea := ali }
+            if caminho.valido then some { modo := modo, caminho := caminho } else none
+          | _ => none
+
+/-- Verifica a citação, o contexto de identidade (interna explícita, interna nomeada ou externa)
+    e o vínculo com os registros de catálogo quando aplicável. -/
+def verificarCitacaoRemissaoDuplicado
+    (evCit evAlvo : FonteTrecho)
+    (ctx : ContextoRemissaoDuplicado)
+    (caminho : BrLaw.Regras.CaminhoDispositivo) : Bool :=
+  if !caminho.valido then false
+  else
+    match decodificarCitacaoDispositivo evCit.trechoExato with
+    | none => false
+    | some cit =>
+      if cit.caminho != caminho then false
+      else
+        match ctx, cit.modo with
+        | .internaExplicita, .internaExplicita =>
+          evCit.tipoFonte == .textoExtraido &&
+          evAlvo.tipoFonte == .textoExtraido &&
+          !evCit.sha256.isEmpty &&
+          evCit.sourceId == evAlvo.sourceId &&
+          evCit.urn == evAlvo.urn &&
+          evCit.snapshot == evAlvo.snapshot &&
+          evCit.sha256 == evAlvo.sha256
+        | .internaNomeada catOrig catAlvo, .nomeada chave dataEsc =>
+          match decodificarRegistroCatalogo catOrig, decodificarRegistroCatalogo catAlvo with
+          | some orig, some alvo =>
+            orig.urn == alvo.urn &&
+            orig.sourceId == alvo.sourceId &&
+            trechoPertenceAoRegistro evCit orig &&
+            trechoPertenceAoRegistro evAlvo alvo &&
+            evCit.snapshot == evAlvo.snapshot &&
+            evCit.sha256 == evAlvo.sha256 &&
+            chave == alvo.chave &&
+            dataEscritaConfereComCatalogo dataEsc alvo
+          | _, _ => false
+        | .externa catOrig catAlvo, .nomeada chave dataEsc =>
+          match decodificarRegistroCatalogo catOrig, decodificarRegistroCatalogo catAlvo with
+          | some orig, some alvo =>
+            orig.urn != alvo.urn &&
+            orig.sourceId != alvo.sourceId &&
+            trechoPertenceAoRegistro evCit orig &&
+            trechoPertenceAoRegistro evAlvo alvo &&
+            chave == alvo.chave &&
+            dataEscritaConfereComCatalogo dataEsc alvo
+          | _, _ => false
+        | _, _ => false
+
+/-- Verifica sobre as linhas escaneadas do recorte contíguo `evAlvo` que `pos1 < pos2` apontam
+    para duas ocorrências ativas distintas do dispositivo folha em `caminho` dentro de uma única
+    ocorrência ativa de cada ancestral, sem saídas de escopo, ancestrais duplicados ou marcadores
+    inválidos/revogados. Suporta `parágrafo único` repetido e incisos no `caput`. -/
+def verificarAlvoDuplicadoLinhas
+    (linhas : List LinhaEscaneada)
+    (caminho : BrLaw.Regras.CaminhoDispositivo)
+    (pos1 pos2 : Nat) : Bool :=
+  if !BrLaw.Regras.remissaoDispositivoDuplicadoValida caminho
+      { caminho := caminho, pos1 := pos1, pos2 := pos2 } then false
+  else
+    let parOk (curPar : Option Desig) (curParRev : Bool) : Bool :=
+      if caminho.paragrafo == 0 then curPar == none
+      else curPar == some caminho.paragrafo && !curParRev
+    let ehArtigo := caminho.paragrafo == 0 && caminho.inciso == 0 && caminho.alinea == 0
+    let ehParagrafo := caminho.paragrafo != 0 && caminho.inciso == 0 && caminho.alinea == 0
+    let ehInciso := caminho.inciso != 0 && caminho.alinea == 0
+    let rec go
+        (idx : Nat)
+        (rest : List LinhaEscaneada)
+        (curPar : Option Desig) (curParRev : Bool) (parSeen : Nat)
+        (curInc : Option Desig) (curIncRev : Bool) (incSeen : Nat)
+        (m1 m2 : Bool) : Bool :=
+      match rest with
+      | [] => m1 && m2
+      | .fimNorma :: _ => false
+      | .invalida :: _ => false
+      | ln :: tail =>
+        if idx == 0 then
+          match ln with
+          | .cabecalho .artigo d rev =>
+            if d != caminho.artigo || rev then false
+            else if ehArtigo then
+              if pos1 != 0 then false
+              else go 1 tail none false 0 none false 0 true false
+            else
+              if pos1 == 0 then false
+              else go 1 tail none false 0 none false 0 false false
+          | _ => false
+        else if ehArtigo then
+          match ln with
+          | .cabecalho .artigo d rev =>
+            if idx == pos2 then
+              if d == caminho.artigo && !rev then
+                go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen m1 true
+              else false
+            else
+              go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen m1 m2
+          | _ =>
+            if idx == pos2 then false
+            else go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen m1 m2
+        else if ehParagrafo then
+          match ln with
+          | .cabecalho .artigo _ _ => false
+          | .cabecalho .paragrafo d rev =>
+            if idx == pos1 then
+              if d == caminho.paragrafo && !rev then
+                go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen true m2
+              else false
+            else if idx == pos2 then
+              if d == caminho.paragrafo && !rev then
+                go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen m1 true
+              else false
+            else
+              go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen m1 m2
+          | _ =>
+            if idx == pos1 || idx == pos2 then false
+            else go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen m1 m2
+        else if ehInciso then
+          match ln with
+          | .cabecalho .artigo _ _ => false
+          | .cabecalho .paragrafo d rev =>
+            if idx == pos1 || idx == pos2 then false
+            else if caminho.paragrafo == 0 then false
+            else if m1 then false
+            else
+              let parSeen' := if d == caminho.paragrafo then parSeen + 1 else parSeen
+              if parSeen' > 1 then false
+              else go (idx + 1) tail (some d) rev parSeen' none false 0 m1 m2
+          | .cabecalho .inciso d rev =>
+            if idx == pos1 then
+              if d == caminho.inciso && !rev && parOk curPar curParRev then
+                go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen true m2
+              else false
+            else if idx == pos2 then
+              if d == caminho.inciso && !rev && parOk curPar curParRev then
+                go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen m1 true
+              else false
+            else
+              go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen m1 m2
+          | _ =>
+            if idx == pos1 || idx == pos2 then false
+            else go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen m1 m2
+        else
+          -- Alínea (caminho.alinea != 0 && caminho.inciso != 0)
+          match ln with
+          | .cabecalho .artigo _ _ => false
+          | .cabecalho .paragrafo d rev =>
+            if idx == pos1 || idx == pos2 then false
+            else if caminho.paragrafo == 0 then false
+            else if m1 then false
+            else
+              let parSeen' := if d == caminho.paragrafo then parSeen + 1 else parSeen
+              if parSeen' > 1 then false
+              else go (idx + 1) tail (some d) rev parSeen' none false 0 m1 m2
+          | .cabecalho .inciso d rev =>
+            if idx == pos1 || idx == pos2 then false
+            else if m1 then false
+            else
+              let incSeen' :=
+                if parOk curPar curParRev && d == caminho.inciso then incSeen + 1 else incSeen
+              if incSeen' > 1 then false
+              else go (idx + 1) tail curPar curParRev parSeen (some d) rev incSeen' m1 m2
+          | .cabecalho .alinea d rev =>
+            if idx == pos1 then
+              if d == caminho.alinea && !rev && parOk curPar curParRev &&
+                 curInc == some caminho.inciso && !curIncRev then
+                go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen true m2
+              else false
+            else if idx == pos2 then
+              if d == caminho.alinea && !rev && parOk curPar curParRev &&
+                 curInc == some caminho.inciso && !curIncRev then
+                go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen m1 true
+              else false
+            else
+              go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen m1 m2
+          | _ =>
+            if idx == pos1 || idx == pos2 then false
+            else go (idx + 1) tail curPar curParRev parSeen curInc curIncRev incSeen m1 m2
+    go 0 linhas none false 0 none false 0 false false
+
+def checkRemissaoDispositivoDuplicado
+    (evCit evAlvo : FonteTrecho)
+    (ctx : ContextoRemissaoDuplicado)
+    (caminho : BrLaw.Regras.CaminhoDispositivo)
+    (pos1 pos2 : Nat) : Bool :=
+  if !verificarCitacaoRemissaoDuplicado evCit evAlvo ctx caminho then false
+  else
+    match escanearRecorte evAlvo with
+    | none => false
+    | some linhas => verificarAlvoDuplicadoLinhas linhas caminho pos1 pos2
+
+def RemissaoDispositivoDuplicadoConfere
+    (evCit evAlvo : FonteTrecho)
+    (ctx : ContextoRemissaoDuplicado)
+    (caminho : BrLaw.Regras.CaminhoDispositivo)
+    (pos1 pos2 : Nat) : Prop :=
+  checkRemissaoDispositivoDuplicado evCit evAlvo ctx caminho pos1 pos2 = true
+
+instance (evCit evAlvo : FonteTrecho) (ctx : ContextoRemissaoDuplicado)
+    (caminho : BrLaw.Regras.CaminhoDispositivo) (pos1 pos2 : Nat) :
+    Decidable (RemissaoDispositivoDuplicadoConfere evCit evAlvo ctx caminho pos1 pos2) :=
+  inferInstanceAs (Decidable (_ = true))
+
+theorem remissaoDispositivoDuplicadoConfere_of_partes
+    {evCit evAlvo : FonteTrecho} {partes : List String}
+    {stFinal : CursorScan}
+    {emitidas : List (LinhaEscaneada × Bool)}
+    {ultima : LinhaEscaneada × Bool}
+    {ctx : ContextoRemissaoDuplicado}
+    {caminho : BrLaw.Regras.CaminhoDispositivo}
+    {pos1 pos2 : Nat}
+    (hPartes : evAlvo.partesTexto = some partes)
+    (hScan : escanearPartes cursorScanInicial partes = some (stFinal, emitidas))
+    (hFim : finalizarScan stFinal = some ultima)
+    (hCit : verificarCitacaoRemissaoDuplicado evCit evAlvo ctx caminho = true)
+    (hAlvo : verificarAlvoDuplicadoLinhas (propagarRevogacaoClausula (emitidas ++ [ultima])) caminho pos1 pos2 = true) :
+    RemissaoDispositivoDuplicadoConfere evCit evAlvo ctx caminho pos1 pos2 := by
+  simp [RemissaoDispositivoDuplicadoConfere, checkRemissaoDispositivoDuplicado,
+        escanearRecorte, hPartes, hScan, hFim, hCit, hAlvo]
+
+example : decodificarCitacaoDispositivo "art. 1º desta Lei" =
+    some { modo := .internaExplicita, caminho := { artigo := 100, paragrafo := 0, inciso := 0, alinea := 0 } } := by decide
+example : decodificarCitacaoDispositivo "parágrafo único do art. 2º da Lei nº 100/2020" =
+    some { modo := .nomeada { tipo := .lo, numero := 100, ano := 2020 } none,
+           caminho := { artigo := 200, paragrafo := 1, inciso := 0, alinea := 0 } } := by decide
+example : decodificarCitacaoDispositivo "inciso II-A do caput do art. 3º da presente Lei" =
+    some { modo := .internaExplicita, caminho := { artigo := 300, paragrafo := 0, inciso := 201, alinea := 0 } } := by decide
+example : decodificarCitacaoDispositivo "alínea \"a\" do inciso II do § 1º do art. 4º desta Lei" =
+    some { modo := .internaExplicita, caminho := { artigo := 400, paragrafo := 100, inciso := 200, alinea := 100 } } := by decide
+example : decodificarCitacaoDispositivo "alínea a do art. 4º desta Lei" = none := by decide
+example : decodificarCitacaoDispositivo "inciso IIV do art. 4º desta Lei" = none := by decide
+example : decodificarCitacaoDispositivo "art. 2º da mesma Lei" = none := by decide
+
 example : decodificarDataExtenso "31 de abril de 2024" = some (31, 4, 2024) := by decide
 example : decodificarDataExtenso "31 de Março de 2024" = some (31, 3, 2024) := by decide
 example : decodificarDataExtenso "31º de abril de 2024" = some (31, 4, 2024) := by decide
@@ -2932,9 +3639,170 @@ example : decodificarCabecalhoArtigoLC95 "Art. 10º Dez." = some (10, true, true
 example : decodificarCabecalhoArtigoLC95 "Art. 1 ° Um." = some (1, true, true) := by decide
 example : decodificarCabecalhoArtigoLC95 "Artigo\n7º Quebra." = some (7, false, true) := by decide
 example : decodificarCabecalhoArtigoLC95 "Artigo 41- Os recursos" = some (41, false, false) := by decide
+example : decodificarClausulaDelegacao
+    "Art. 3º A fixação do valor e do procedimento para fiscalização e aplicação da multa serão definidos pelo Poder Executivo Municipal através de Decreto." =
+    some { materia := .fixacaoMultaSemFaixa, instrumento := .decreto, possuiLimiteInflacaoOuFaixaLegal := false } := by decide +kernel
+example : decodificarClausulaDelegacao
+    "§ 4° O Poder Executivo fica autorizado a estabelecer, por Decreto, redução sobre o ISSQN Fixo limitada a 20% (vinte por cento) do tributo." =
+    some { materia := .reducaoTributaria, instrumento := .decreto, possuiLimiteInflacaoOuFaixaLegal := false } := by decide +kernel
+example : decodificarClausulaDelegacao
+    "Art. 20 A atualização do Anexo 11 e Anexo 111 - Tabela de Valores por m2 se fará através de Decreto do Executivo Municipal." =
+    some { materia := .atualizacaoTabelaIptuSemIndice, instrumento := .decreto, possuiLimiteInflacaoOuFaixaLegal := false } := by decide +kernel
+example : decodificarClausulaDelegacao
+    "Art. 2º A atualização monetária da Tabela de Valores por m² se fará por Decreto, limitada ao INPC." =
+    some { materia := .atualizacaoTabelaIptuSemIndice, instrumento := .decreto, possuiLimiteInflacaoOuFaixaLegal := true } := by decide +kernel
+example : decodificarClausulaDelegacao
+    "Art. 5º O valor da multa será fixado por Decreto, observados o mínimo de 10 UFM e o máximo de 100 UFM." =
+    some { materia := .fixacaoMultaSemFaixa, instrumento := .decreto, possuiLimiteInflacaoOuFaixaLegal := true } := by decide +kernel
+example : decodificarClausulaDelegacao
+    "Art. 1º O valor da multa será fixado por Decreto entre 0,5% e 2,5% do valor da operação." =
+    some { materia := .fixacaoMultaSemFaixa, instrumento := .decreto, possuiLimiteInflacaoOuFaixaLegal := true } := by decide +kernel
+example : decodificarClausulaDelegacao
+    "Art. 4º Fica o Poder Executivo autorizado a regulamentar esta Lei por Decreto no prazo de 90 dias." = none := by decide +kernel
+example : decodificarClausulaDelegacao
+    "Art. 1º É vedado ao Poder Executivo fixar por Decreto o valor da multa." = none := by decide +kernel
+example : decodificarClausulaDelegacao
+    "Art. 1º O Poder Executivo não poderá fixar por Decreto o valor da multa." = none := by decide +kernel
+example : DelegacaoDecretoReservaLegalConfere
+    { papel := "clausula_delegacao_decreto", tipoFonte := .textoExtraido, urn := "", sourceId := 10992,
+      snapshot := "txt/10992.txt", sha256 := "", inicio := 0, fim := 150, linhaInicio := 1, linhaFim := 2,
+      trechoExato := "Art. 3º A fixação do valor e do procedimento para fiscalização e aplicação da multa serão definidos pelo Poder Executivo Municipal através de Decreto." }
+    { materia := .fixacaoMultaSemFaixa, instrumento := .decreto, possuiLimiteInflacaoOuFaixaLegal := false } := by decide +kernel
+example : ¬ DelegacaoDecretoReservaLegalConfere
+    { papel := "clausula_delegacao_decreto", tipoFonte := .textoExtraido, urn := "", sourceId := 10028,
+      snapshot := "txt/10028.txt", sha256 := "", inicio := 0, fim := 99, linhaInicio := 1, linhaFim := 1,
+      trechoExato := "Art. 2º A atualização monetária da Tabela de Valores por m² se fará por Decreto, limitada ao INPC." }
+    { materia := .atualizacaoTabelaIptuSemIndice, instrumento := .decreto, possuiLimiteInflacaoOuFaixaLegal := true } := by decide +kernel
 example : decodificarCabecalhoArtigoLC95 "Art. 9º-A Nove A." = some (9, true, true) := by decide
 example : decodificarCabecalhoArtigoLC95 "Art. 1o OCR." = none := by decide
 example : decodificarCabecalhoArtigoLC95 "Art 9. Bare." = none := by decide
+/-- Mesma fonte de texto extraído entre dois trechos (tipo, ponteiro vazio, URN, `sourceId`,
+    snapshot e SHA-256). -/
+def mesmoTextoExtraido (ev1 ev2 : FonteTrecho) : Bool :=
+  ev1.tipoFonte == .textoExtraido &&
+  ev2.tipoFonte == .textoExtraido &&
+  ev1.ponteiroJson == "" &&
+  ev2.ponteiroJson == "" &&
+  ev1.urn == ev2.urn &&
+  ev1.sourceId == ev2.sourceId &&
+  ev1.snapshot == ev2.snapshot &&
+  ev1.sha256 == ev2.sha256
+
+private def ehAlfanumAsciiMinuscula (c : Char) : Bool :=
+  ('a' ≤ c && c ≤ 'z') || ('0' ≤ c && c ≤ '9')
+
+/-- Tokeniza uma string em palavras alfanuméricas ASCII minúsculas sem acentos. -/
+def tokensAlfanumAscii (s : String) : List String :=
+  let rec go (cs : List Char) (cur : List Char) (acc : List String) : List String :=
+    match cs with
+    | [] =>
+      let acc := if cur.isEmpty then acc else String.ofList cur.reverse :: acc
+      acc.reverse
+    | c :: rest =>
+      let lc := charAsciiMinuscula c
+      if ehAlfanumAsciiMinuscula lc then
+        go rest (lc :: cur) acc
+      else if cur.isEmpty then
+        go rest [] acc
+      else
+        go rest [] (String.ofList cur.reverse :: acc)
+  go (BrLaw.Texto.stringToChars s) [] []
+
+private def contemSeqTokens (alvo texto : List String) : Bool :=
+  let rec prefixo : List String → List String → Bool
+    | [], _ => true
+    | a :: as, b :: bs => a == b && prefixo as bs
+    | _, [] => false
+  let rec go : List String → Bool
+    | [] => alvo.isEmpty
+    | x :: xs => prefixo alvo (x :: xs) || go xs
+  !alvo.isEmpty && go texto
+
+/-- Sufixos contíguos que vinculam diretamente o anexo/tabela referenciado à própria norma. -/
+private def sufixosAutoRefAnexo : List (List String) :=
+  [ ["desta", "lei"]
+  , ["da", "presente", "lei"]
+  , ["deste", "decreto"]
+  , ["do", "presente", "decreto"]
+  , ["desta", "resolucao"]
+  , ["da", "presente", "resolucao"]
+  , ["deste", "ato"]
+  , ["parte", "integrante", "desta", "lei"]
+  , ["parte", "integrante", "da", "presente", "lei"]
+  , ["e", "parte", "integrante", "desta", "lei"]
+  , ["e", "e", "parte", "integrante", "desta", "lei"]
+  , ["que", "faz", "parte", "integrante", "desta", "lei"]
+  , ["que", "faz", "parte", "integrante", "da", "presente", "lei"]
+  , ["integrante", "desta", "lei"]
+  , ["integrante", "da", "presente", "lei"]
+  , ["que", "integra", "esta", "lei"]
+  , ["que", "integra", "a", "presente", "lei"]
+  ]
+
+/-- Verifica se `s` referencia expressamente `anexoId` (ex.: `"ANEXO I"`, `"TABELA I"`)
+    com vínculo direto e contíguo de auto-referência à própria norma. -/
+def ehReferenciaAnexoProprio (s : String) (anexoId : String) : Bool :=
+  match tokensAlfanumAscii anexoId with
+  | [kw, ident] =>
+    if !(kw == "anexo" || kw == "tabela") || ident.isEmpty then false
+    else
+      let toks := tokensAlfanumAscii s
+      let idVariantes := [[kw, ident], [kw, "n", ident]]
+      idVariantes.any fun idSeq =>
+        sufixosAutoRefAnexo.any fun suf => contemSeqTokens (idSeq ++ suf) toks
+  | _ => false
+
+/-- Verifica se o trecho de fecho comprova texto completo da norma: cláusula de vigência,
+    assinatura/autoridade de fechamento e ausência de marcadores de truncamento `(Segue / Fls.)`
+    ou link de download separado de anexo. -/
+def ehFechoNormaCompleto (s : String) : Bool :=
+  let toks := tokensAlfanumAscii s
+  let temVigencia :=
+    contemSeqTokens ["entra", "em", "vigor"] toks ||
+    contemSeqTokens ["entrara", "em", "vigor"] toks ||
+    contemSeqTokens ["vigora", "a", "partir"] toks
+  let temAssinatura :=
+    contemSeqTokens ["gabinete", "do", "prefeito"] toks ||
+    contemSeqTokens ["paco", "municipal"] toks ||
+    contemSeqTokens ["sala", "das", "sessoes"] toks ||
+    toks.contains "prefeito" ||
+    toks.contains "prefeita" ||
+    toks.contains "presidente"
+  let semTruncamento :=
+    !contemSeqTokens ["segue", "fls"] toks &&
+    !contemSeqTokens ["segue", "fis"] toks &&
+    !contemSeqTokens ["segue", "fl"] toks &&
+    !contemSeqTokens ["download", "anexo"] toks
+  temVigencia && temAssinatura && semTruncamento
+
+/-- Evidência verificada pelo kernel para `anexo_normativo_ausente`:
+    `evRef` prova a referência expressa ao anexo da própria norma, `evFecho` prova o
+    fecho completo (cláusula de vigência + assinatura sem truncamento), ambos pertencem
+    ao mesmo texto extraído com `evRef.fim ≤ evFecho.fim`, e `BrLaw.Regras.anexoAusente`
+    prova que o anexo referenciado não consta em `anexosPresentes`. -/
+def AnexoNormativoAusenteConfere
+    (evRef evFecho : FonteTrecho)
+    (anexosReferenciados anexosPresentes : List String)
+    (anexo : String) : Prop :=
+  evRef.papel = "referencia_anexo" ∧
+  evFecho.papel = "fecho_norma" ∧
+  mesmoTextoExtraido evRef evFecho = true ∧
+  evRef.fim ≤ evFecho.fim ∧
+  ehReferenciaAnexoProprio evRef.trechoExato anexo = true ∧
+  ehFechoNormaCompleto evFecho.trechoExato = true ∧
+  BrLaw.Regras.anexoAusente
+    { textoCompleto := true
+      anexosReferenciados := anexosReferenciados
+      anexosPresentes := anexosPresentes }
+    anexo
+
+instance (evRef evFecho : FonteTrecho)
+    (anexosReferenciados anexosPresentes : List String)
+    (anexo : String) :
+    Decidable (AnexoNormativoAusenteConfere evRef evFecho anexosReferenciados anexosPresentes anexo) := by
+  unfold AnexoNormativoAusenteConfere
+  infer_instance
+
 example : decodificarDataSancao "\"data\":\"1998-05-28\"" = some 19980528 := by decide
 example : decodificarDataSancao "\"data\":\"2024-02-30\"" = none := by decide
 

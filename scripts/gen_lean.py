@@ -13,6 +13,8 @@ from scripts.analyze import (
     decode_catalog_date_field_strict,
     decode_citation_strict,
     decode_deadline_strict,
+    decode_delegation_clause_strict,
+    decode_device_citation_strict,
     decode_fixed_vigencia_clause_strict,
     decode_lc95_article_heading_strict,
     decode_repeal_clause_strict,
@@ -22,9 +24,11 @@ from scripts.analyze import (
     decode_sm_multiplier_bps_strict,
     decode_written_date_dia_strict,
     decode_written_date_strict,
+    is_complete_closing_strict,
     is_generic_repeal_clause_strict,
     is_sanction_formula_strict,
     is_sm_indexation_clause_strict,
+    is_self_annex_reference_strict,
     is_supported_credit_block_strict,
     is_supported_fine_range_strict,
     is_supported_numeral_quote_strict,
@@ -32,6 +36,7 @@ from scripts.analyze import (
     verify_coexistencia_paragrafo_unico_strict,
     verify_duplicado_recorte_strict,
     verify_paragrafo_unico_numerado_strict,
+    verify_remissao_dispositivo_duplicado_alvo_strict,
     verify_salto_recorte_strict,
     violates_lrf_art21,
 )
@@ -56,6 +61,8 @@ VERIFIED_CATEGORIES = frozenset(
         "formatacao_artigo_lc95",
         "clausula_revogacao_generica",
         "vinculacao_salario_minimo",
+        "anexo_normativo_ausente",
+        "delegacao_decreto_reserva_legal",
         "publicacao_anterior_sancao",
         "vigencia_anterior_sancao",
         "prazo_vencido_na_publicacao",
@@ -69,6 +76,7 @@ VERIFIED_CATEGORIES = frozenset(
         "remissao_futura",
         "revogacao_duplicada",
         "remissao_artigo_revogado",
+        "remissao_dispositivo_duplicado",
         "quorum_insuficiente",
         "despesa_pessoal_periodo_eleitoral_lrf",
         *_DUP_CATEGORY_TIPO.keys(),
@@ -270,6 +278,7 @@ def _emit_recorte_theorem(
     recorte: dict,
     prop_expr: str,
     of_partes_lemma: str,
+    extra_proof_args: str = "",
 ) -> None:
     trecho = str(recorte["trecho_exato"])
     if len(trecho.encode("utf-8")) <= _MAX_LEAN_STR_CHUNK_BYTES:
@@ -343,7 +352,7 @@ def _emit_recorte_theorem(
         f"  have hScan := {scan_chain}\n"
         f"  exact BrLaw.Evidencia.{of_partes_lemma}\n"
         f"    (BrLaw.Evidencia.FonteTrecho.partesTexto_of_nonempty rfl rfl hScan.2)\n"
-        f"    hScan.1 {thm}_fim (by decide +kernel)"
+        f"    hScan.1 {thm}_fim {extra_proof_args}(by decide +kernel)"
     )
 
 
@@ -532,6 +541,10 @@ def _validate_item_evidence(item: dict) -> tuple[str, list[dict]]:
     if extracao not in ("verificada_no_kernel", "nao_verificada"):
         raise ValueError(f"Unsupported extracao mode for {item_id}: {extracao!r}")
     if extracao != "verificada_no_kernel":
+        if item.get("categoria") == "remissao_dispositivo_duplicado":
+            raise ValueError(
+                f"Category 'remissao_dispositivo_duplicado' requires extracao='verificada_no_kernel' ({item_id})"
+            )
         return extracao, evidencias
 
     cat = item.get("categoria")
@@ -794,6 +807,51 @@ def _validate_item_evidence(item: dict) -> tuple[str, list[dict]]:
             raise ValueError(
                 f"Verified claim {item_id} sanction date {d_norma} precedes CF/88 cutoff {CF88_EFFECTIVE_DATE}"
             )
+    elif cat == "anexo_normativo_ausente":
+        if len(evidencias) != 2:
+            raise ValueError(f"Verified claim {item_id} expected 2 evidences, got {len(evidencias)}")
+        ev_ref = _find_unique_ev(evidencias, "referencia_anexo", item_id)
+        ev_fecho = _find_unique_ev(evidencias, "fecho_norma", item_id)
+        _check_ev_kind(ev_ref, "texto_extraido", "", item_id)
+        _check_ev_kind(ev_fecho, "texto_extraido", "", item_id)
+        _check_same_source(ev_ref, ev_fecho, True, item_id)
+        if int(ev_ref["fim"]) > int(ev_fecho["fim"]):
+            raise ValueError(f"Verified claim {item_id} annex reference follows closing span")
+        anexo = str(payload.get("anexo", ""))
+        refs = [str(x) for x in payload.get("anexos_referenciados", [])]
+        presentes = [str(x) for x in payload.get("anexos_presentes", [])]
+        if not anexo or anexo not in refs or anexo in presentes:
+            raise ValueError(
+                f"Verified claim {item_id} annex payload inconsistent: anexo={anexo!r} refs={refs!r} presentes={presentes!r}"
+            )
+        if not is_self_annex_reference_strict(str(ev_ref["trecho_exato"]), anexo):
+            raise ValueError(
+                f"Verified claim {item_id} annex reference quote does not prove self-reference to {anexo!r}"
+            )
+        if not is_complete_closing_strict(str(ev_fecho["trecho_exato"])):
+            raise ValueError(
+                f"Verified claim {item_id} closing quote does not prove complete non-truncated act"
+            )
+    elif cat == "delegacao_decreto_reserva_legal":
+        if len(evidencias) != 1:
+            raise ValueError(f"Verified claim {item_id} expected 1 evidence, got {len(evidencias)}")
+        ev_clausula = _find_unique_ev(evidencias, "clausula_delegacao_decreto", item_id)
+        _check_ev_kind(ev_clausula, "texto_extraido", "", item_id)
+        clausula_quote = str(ev_clausula["trecho_exato"])
+        decoded = decode_delegation_clause_strict(clausula_quote)
+        expected = (
+            payload.get("materia"),
+            payload.get("instrumento"),
+            payload.get("possui_limite_inflacao_ou_faixa_legal"),
+        )
+        if decoded is None or decoded != expected:
+            raise ValueError(
+                f"Verified claim {item_id} delegation clause {decoded!r} does not match payload {expected!r}"
+            )
+        if decoded[1] != "decreto" or decoded[2] is not False:
+            raise ValueError(
+                f"Verified claim {item_id} delegation clause {decoded!r} does not violate reserva legal"
+            )
     elif cat == "prazo_vencido_na_publicacao":
         if len(evidencias) != 2:
             raise ValueError(f"Verified claim {item_id} expected 2 evidences, got {len(evidencias)}")
@@ -979,6 +1037,72 @@ def _validate_item_evidence(item: dict) -> tuple[str, list[dict]]:
                 raise ValueError(f"Verified claim {item_id} has invalid membros/limiar")
             if int(payload.get("materia_id") or 0) <= 0 or int(payload.get("votacao_id") or 0) <= 0:
                 raise ValueError(f"Verified claim {item_id} requires positive materia_id and votacao_id")
+    elif cat == "remissao_dispositivo_duplicado":
+        by_papel = _index_verified_evidences(evidencias, item_id)
+        cit_ev = _require_role(by_papel, "remissao_origem", item_id)
+        alvo_ev = _require_role(by_papel, "recorte_estrutural", item_id)
+        _check_ev_kind(cit_ev, "texto_extraido", "", item_id)
+        _check_ev_kind(alvo_ev, "texto_extraido", "", item_id)
+        modo = str(payload.get("modo") or "")
+        if modo not in ("interna_explicita", "interna_nomeada", "externa"):
+            raise ValueError(f"Verified claim {item_id} has invalid modo {modo!r}")
+        caminho = payload.get("caminho")
+        if not isinstance(caminho, dict):
+            raise ValueError(f"Verified claim {item_id} is missing caminho dict")
+        art = int(caminho.get("artigo", 0))
+        par = int(caminho.get("paragrafo", 0))
+        inc = int(caminho.get("inciso", 0))
+        ali = int(caminho.get("alinea", 0))
+        pos1 = payload.get("pos1")
+        pos2 = payload.get("pos2")
+        if type(pos1) is not int or type(pos2) is not int or not (0 <= pos1 < pos2):
+            raise ValueError(f"Verified claim {item_id} has invalid target positions ({pos1!r}, {pos2!r})")
+        dec_cit = decode_device_citation_strict(str(cit_ev["trecho_exato"]))
+        if (
+            dec_cit is None
+            or dec_cit["artigo"] != art
+            or dec_cit["paragrafo"] != par
+            or dec_cit["inciso"] != inc
+            or dec_cit["alinea"] != ali
+        ):
+            raise ValueError(f"Verified claim {item_id} citation quote does not decode to expected caminho")
+        if modo == "interna_explicita":
+            if dec_cit["modo"] != "interna_explicita":
+                raise ValueError(f"Verified claim {item_id} expected interna_explicita citation")
+            if (
+                cit_ev.get("source_id") != alvo_ev.get("source_id")
+                or str(cit_ev.get("urn") or "") != str(alvo_ev.get("urn") or "")
+                or str(cit_ev.get("snapshot") or "") != str(alvo_ev.get("snapshot") or "")
+                or str(cit_ev.get("sha256") or "") != str(alvo_ev.get("sha256") or "")
+                or not str(cit_ev.get("sha256") or "")
+            ):
+                raise ValueError(f"Verified claim {item_id} internal citation/target identity mismatch")
+        else:
+            if dec_cit["modo"] != "nomeada":
+                raise ValueError(f"Verified claim {item_id} expected named citation for modo {modo!r}")
+            _require_catalog_group(by_papel, "cat_origem", item_id)
+            _require_catalog_group(by_papel, "cat_alvo", item_id)
+            if modo == "interna_nomeada":
+                if (
+                    cit_ev.get("source_id") != alvo_ev.get("source_id")
+                    or str(cit_ev.get("urn") or "") != str(alvo_ev.get("urn") or "")
+                    or str(cit_ev.get("snapshot") or "") != str(alvo_ev.get("snapshot") or "")
+                    or str(cit_ev.get("sha256") or "") != str(alvo_ev.get("sha256") or "")
+                ):
+                    raise ValueError(f"Verified claim {item_id} interna_nomeada identity mismatch")
+            else:
+                if (
+                    cit_ev.get("source_id") == alvo_ev.get("source_id")
+                    or str(cit_ev.get("urn") or "") == str(alvo_ev.get("urn") or "")
+                ):
+                    raise ValueError(f"Verified claim {item_id} externa requires distinct source and target")
+        if not verify_remissao_dispositivo_duplicado_alvo_strict(
+            str(alvo_ev["trecho_exato"]),
+            {"artigo": art, "paragrafo": par, "inciso": inc, "alinea": ali},
+            pos1,
+            pos2,
+        ):
+            raise ValueError(f"Verified claim {item_id} failed strict target duplicate witness verification")
 
     return extracao, evidencias
 
@@ -1198,6 +1322,39 @@ def _render_module(
                     f"{thm}_clausula {thm}_data "
                     f"⟨{int(payload['data_norma'])}, .{payload['uso']}, {int(payload['multiplicador_bps'])}⟩ := by decide +kernel"
                 )
+            elif cat == "anexo_normativo_ausente":
+                ev_ref = _find_unique_ev(evidencias, "referencia_anexo", item["id"])
+                ev_fecho = _find_unique_ev(evidencias, "fecho_norma", item["id"])
+                refs_lit = ", ".join(
+                    f'"{_escape_lean_str(str(x))}"' for x in payload["anexos_referenciados"]
+                )
+                pres_lit = ", ".join(
+                    f'"{_escape_lean_str(str(x))}"' for x in payload["anexos_presentes"]
+                )
+                anexo_lit = _escape_lean_str(str(payload["anexo"]))
+                lines.append(
+                    f"def {thm}_ref : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(ev_ref)}"
+                )
+                lines.append(
+                    f"def {thm}_fecho : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(ev_fecho)}"
+                )
+                lines.append(
+                    f"theorem {thm} : BrLaw.Evidencia.AnexoNormativoAusenteConfere "
+                    f'{thm}_ref {thm}_fecho [{refs_lit}] [{pres_lit}] "{anexo_lit}" := by decide +kernel'
+                )
+            elif cat == "delegacao_decreto_reserva_legal":
+                ev_clausula = _find_unique_ev(evidencias, "clausula_delegacao_decreto", item["id"])
+                mat = payload["materia"]
+                inst = payload["instrumento"]
+                lim = "true" if payload["possui_limite_inflacao_ou_faixa_legal"] else "false"
+                lines.append(
+                    f"def {thm}_clausula : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(ev_clausula)}"
+                )
+                lines.append(
+                    f"theorem {thm} : BrLaw.Evidencia.DelegacaoDecretoReservaLegalConfere "
+                    f"{thm}_clausula {{ materia := .{mat}, instrumento := .{inst}, "
+                    f"possuiLimiteInflacaoOuFaixaLegal := {lim} }} := by decide +kernel"
+                )
             elif cat == "palavra_repetida":
                 ev_lit = _fonte_trecho_lit(evidencias[0])
                 p1 = _escape_lean_str(str(payload["palavras"][0]))
@@ -1314,6 +1471,44 @@ def _render_module(
                     f"{int(payload['sim'])} {int(payload['nao'])} {int(payload['abstencoes'])} "
                     f"{int(payload['materia_id'])} {int(payload['votacao_id'])} := by decide +kernel"
                 )
+            elif cat == "remissao_dispositivo_duplicado":
+                modo = str(payload["modo"])
+                caminho = payload["caminho"]
+                art = int(caminho["artigo"])
+                par = int(caminho["paragrafo"])
+                inc = int(caminho["inciso"])
+                ali = int(caminho["alinea"])
+                pos1 = int(payload["pos1"])
+                pos2 = int(payload["pos2"])
+                lines.append(
+                    f"def {thm}_citacao : BrLaw.Evidencia.FonteTrecho := "
+                    f"{_fonte_trecho_lit(by_papel['remissao_origem'])}"
+                )
+                if modo == "interna_explicita":
+                    ctx_expr = ".internaExplicita"
+                else:
+                    lines.append(
+                        f"def {thm}_cat_orig : BrLaw.Evidencia.EvidenciaCatalogo := "
+                        f"{_evidencia_catalogo_lit(by_papel, 'cat_origem')}"
+                    )
+                    lines.append(
+                        f"def {thm}_cat_alvo : BrLaw.Evidencia.EvidenciaCatalogo := "
+                        f"{_evidencia_catalogo_lit(by_papel, 'cat_alvo')}"
+                    )
+                    ctor = "internaNomeada" if modo == "interna_nomeada" else "externa"
+                    ctx_expr = f"(.{ctor} {thm}_cat_orig {thm}_cat_alvo)"
+                caminho_lit = (
+                    f"{{ artigo := {art}, paragrafo := {par}, inciso := {inc}, alinea := {ali} }}"
+                )
+                _emit_recorte_theorem(
+                    lines,
+                    thm,
+                    by_papel["recorte_estrutural"],
+                    f"BrLaw.Evidencia.RemissaoDispositivoDuplicadoConfere "
+                    f"{thm}_citacao {thm}_evidencia {ctx_expr} {caminho_lit} {pos1} {pos2}",
+                    "remissaoDispositivoDuplicadoConfere_of_partes",
+                    extra_proof_args="(by decide +kernel) ",
+                )
             else:
                 raise ValueError(f"Unhandled verified category: {cat!r}")
             count += 1
@@ -1369,6 +1564,31 @@ def _render_module(
             elif cat == "credito_adicional_soma_incorreta":
                 ps = ", ".join(str(x) for x in payload["parcelas"])
                 rule_prop = f"BrLaw.Regras.somaConfere {payload['declarado']} [{ps}] = false"
+            elif cat == "credito_adicional_sem_fonte_ou_ilimitado":
+                eh_loa = "true" if payload.get("eh_loa") else "false"
+                eh_ext = "true" if payload.get("eh_extraordinario") else "false"
+                teto = payload.get("teto_centavos")
+                teto_lean = "none" if teto is None else f"(some {int(teto)})"
+                fonte = payload.get("fonte")
+                if fonte == "ausente":
+                    fonte_lean = ".ausente"
+                elif fonte == "delegadaDecreto":
+                    fonte_lean = ".delegadaDecreto"
+                elif fonte == "dotacaoGenerica":
+                    fonte_lean = ".dotacaoGenerica"
+                elif fonte == "art43Especificada":
+                    cob_raw = payload.get("cobertura_centavos")
+                    cob = 0 if cob_raw is None else int(cob_raw)
+                    fonte_lean = f"(.art43Especificada {cob})"
+                else:
+                    raise ValueError(
+                        f"FonteCredito desconhecida: {fonte!r} (achado {item.get('id', '?')})"
+                    )
+                rule_prop = (
+                    f"BrLaw.Regras.creditoIlegal "
+                    f"{{ ehLoa := {eh_loa}, ehExtraordinario := {eh_ext}, "
+                    f"tetoCentavos := {teto_lean}, fonte := {fonte_lean} }}"
+                )
             elif cat == "publicacao_anterior_sancao":
                 rule_prop = (
                     f"BrLaw.Regras.publicacaoAnteriorSancao "
@@ -1395,6 +1615,27 @@ def _render_module(
                 rule_prop = (
                     f"BrLaw.Regras.violaVedacaoSalarioMinimo "
                     f"⟨{int(payload['data_norma'])}, .{payload['uso']}, {int(payload['multiplicador_bps'])}⟩ = true"
+                )
+            elif cat == "anexo_normativo_ausente":
+                refs_lit = ", ".join(
+                    f'"{_escape_lean_str(str(x))}"' for x in payload["anexos_referenciados"]
+                )
+                pres_lit = ", ".join(
+                    f'"{_escape_lean_str(str(x))}"' for x in payload["anexos_presentes"]
+                )
+                anexo_lit = _escape_lean_str(str(payload["anexo"]))
+                rule_prop = (
+                    "BrLaw.Regras.anexoAusente "
+                    f"{{ textoCompleto := true, anexosReferenciados := [{refs_lit}], "
+                    f'anexosPresentes := [{pres_lit}] }} "{anexo_lit}"'
+                )
+            elif cat == "delegacao_decreto_reserva_legal":
+                mat = payload["materia"]
+                inst = payload["instrumento"]
+                lim = "true" if payload["possui_limite_inflacao_ou_faixa_legal"] else "false"
+                rule_prop = (
+                    f"BrLaw.Regras.violaReservaLegal {{ materia := .{mat}, instrumento := .{inst}, "
+                    f"possuiLimiteInflacaoOuFaixaLegal := {lim} }}"
                 )
             elif cat == "formatacao_artigo_lc95":
                 pref = "true" if payload["usa_prefixo_art"] else "false"

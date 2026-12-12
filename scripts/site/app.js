@@ -1616,7 +1616,10 @@ const CAT_DONUT_COLOR_BY_ID = {
   vigencia_anterior_sancao: "var(--cat-28)",
   colisao_normativa_simultanea: "var(--cat-29)",
   vinculacao_salario_minimo: "var(--cat-30)",
-  despesa_pessoal_periodo_eleitoral_lrf: "var(--cat-31)",
+  credito_adicional_sem_fonte_ou_ilimitado: "var(--cat-31)",
+  delegacao_decreto_reserva_legal: "var(--cat-32)",
+  anexo_normativo_ausente: "var(--cat-33)",
+  despesa_pessoal_periodo_eleitoral_lrf: "var(--cat-34)",
 };
 
 function categoryColor(cat) {

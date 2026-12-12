@@ -13,3 +13,5 @@ roots = ["BrLaw.Exemplos"]
 [[lean_lib]]
 name = "BrLawAchados"
 roots = ["BrLaw.Achados"]
+# Run independent shards in parallel instead of starting a worker pool per shard.
+weakLeanArgs = ["-j1"]

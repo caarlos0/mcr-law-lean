@@ -340,12 +340,10 @@ def extract_corpus_texts(
     return parsed_by_urn, usable_text_source_ids, counts
 
 
-DEFAULT_LEAN_NUM_THREADS = "2"
-
-
 def _run_lake_build(repo_root: Path) -> int:
     env = os.environ.copy()
-    env.setdefault("LEAN_NUM_THREADS", DEFAULT_LEAN_NUM_THREADS)
+    if not env.get("LEAN_NUM_THREADS"):
+        env["LEAN_NUM_THREADS"] = str(max(1, (os.cpu_count() or 1) // 2))
     try:
         res = subprocess.run(["lake", "--fail-fast", "build"], cwd=repo_root, env=env, check=False)
     except FileNotFoundError:

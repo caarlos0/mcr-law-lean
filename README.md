@@ -61,6 +61,8 @@ uv run python -m scripts.run_mcr --tipos 2
 task analyze
 ```
 
+`task analyze` and `task build` use half the logical CPUs for Lake workers (six on a 12-CPU machine, at least one). Each generated proof module uses one Lean thread. Lake reuses unchanged modules. To override the worker count, run `LEAN_NUM_THREADS=2 task analyze`.
+
 Direct `python3 -m scripts.run_mcr` calls without `--verify-lean` emit structural findings (`structurally_checked`). Standalone `lake build` checks the generated Lean modules without publishing statuses to `resultados/` or `docs/`. Standalone `task site` regenerates the static dashboard bundle (`docs/index.html` and `docs/assets/`) from `resultados/achados.json` and preserves each finding's persisted `evidencia` status without upgrading it.
 
 ## Source evidence and proof scope
