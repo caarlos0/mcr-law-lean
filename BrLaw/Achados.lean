@@ -14,6 +14,8 @@ import BrLaw.Achados.Mcr_anexo_normativo_ausente011
 import BrLaw.Achados.Mcr_anexo_normativo_ausente10
 import BrLaw.Achados.Mcr_anexo_normativo_ausente110
 import BrLaw.Achados.Mcr_anexo_normativo_ausente111
+import BrLaw.Achados.Mcr_anterioridade_e_irretroatividade_tributaria0
+import BrLaw.Achados.Mcr_anterioridade_e_irretroatividade_tributaria1
 import BrLaw.Achados.Mcr_clausula_revogacao_generica00
 import BrLaw.Achados.Mcr_clausula_revogacao_generica01
 import BrLaw.Achados.Mcr_clausula_revogacao_generica10
@@ -22,6 +24,7 @@ import BrLaw.Achados.Mcr_comando_alterador_divergente
 import BrLaw.Achados.Mcr_credito_adicional_sem_fonte_ou_ilimitado
 import BrLaw.Achados.Mcr_data_impossivel
 import BrLaw.Achados.Mcr_delegacao_decreto_reserva_legal
+import BrLaw.Achados.Mcr_despesa_pessoal_periodo_eleitoral_lrf
 import BrLaw.Achados.Mcr_formatacao_artigo_lc950000
 import BrLaw.Achados.Mcr_formatacao_artigo_lc950001
 import BrLaw.Achados.Mcr_formatacao_artigo_lc9500100
