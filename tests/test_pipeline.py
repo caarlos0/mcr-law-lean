@@ -30,6 +30,8 @@ from scripts.analyze import (
     analyze_corpus,
     canonical_catalog_record,
     catalog_record_evidence,
+    decode_delegation_clause_strict,
+    decode_device_citation_strict,
     decode_fixed_vigencia_clause_strict,
     decode_repeated_word_pair_strict,
     decode_signature_date_strict,
@@ -3077,7 +3079,7 @@ III - terceiro.
 
     def test_bounded_lake_build_flags_and_env(self) -> None:
         from unittest import mock
-        from scripts.run_mcr import DEFAULT_LEAN_NUM_THREADS, _run_lake_build
+        from scripts.run_mcr import _run_lake_build
 
         repo_root = Path(__file__).resolve().parent.parent
         lakefile = (repo_root / "lakefile.toml").read_text(encoding="utf-8")
@@ -3087,25 +3089,23 @@ III - terceiro.
         build_block = re.search(r"(?ms)^  build:\n(.*?)(?=^  \S|\Z)", taskfile)
         self.assertIsNotNone(build_block)
         assert build_block is not None
-        self.assertIn("LEAN_NUM_THREADS=${LEAN_NUM_THREADS:-2} lake --fail-fast build", build_block.group(1))
+        self.assertIn(
+            "LEAN_NUM_THREADS=${LEAN_NUM_THREADS:-{{max 1 (div numCPU 2)}}} lake --fail-fast build",
+            build_block.group(1),
+        )
 
-        with mock.patch.dict(os.environ, {}, clear=False):
-            os.environ.pop("LEAN_NUM_THREADS", None)
-            with mock.patch("scripts.run_mcr.subprocess.run") as mock_run:
+        for cpus, env, expected in [(12, {}, "6"), (1, {}, "1"), (12, {"LEAN_NUM_THREADS": "2"}, "2")]:
+            with (
+                self.subTest(cpus=cpus, env=env),
+                mock.patch.dict(os.environ, env, clear=True),
+                mock.patch("os.cpu_count", return_value=cpus),
+                mock.patch("scripts.run_mcr.subprocess.run") as mock_run,
+            ):
                 mock_run.return_value = mock.Mock(returncode=0)
-                rc = _run_lake_build(repo_root)
-                self.assertEqual(rc, 0)
+                self.assertEqual(_run_lake_build(repo_root), 0)
                 args, kwargs = mock_run.call_args
                 self.assertEqual(args[0], ["lake", "--fail-fast", "build"])
-                self.assertEqual(kwargs["env"]["LEAN_NUM_THREADS"], DEFAULT_LEAN_NUM_THREADS)
-
-        with mock.patch.dict(os.environ, {"LEAN_NUM_THREADS": "4"}, clear=False):
-            with mock.patch("scripts.run_mcr.subprocess.run") as mock_run:
-                mock_run.return_value = mock.Mock(returncode=0)
-                rc = _run_lake_build(repo_root)
-                self.assertEqual(rc, 0)
-                _, kwargs = mock_run.call_args
-                self.assertEqual(kwargs["env"]["LEAN_NUM_THREADS"], "4")
+                self.assertEqual(kwargs["env"]["LEAN_NUM_THREADS"], expected)
 
     def test_generate_site_home_view_and_shared_footer(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -7401,11 +7401,13 @@ EXPECTED_CATEGORIES = {
     "publicacao_anterior_sancao",
     "vigencia_anterior_sancao",
     "clausula_revogacao_generica",
+    "delegacao_decreto_reserva_legal",
     "hierarquia_normativa",
     "colisao_normativa_simultanea",
     "quorum_insuficiente",
     "paragrafo_unico_com_numerado",
     "credito_adicional_soma_incorreta",
+    "credito_adicional_sem_fonte_ou_ilimitado",
     "numeral_extenso_divergente",
     "multa_faixa_invertida",
     "multa_faixas_incompativeis",
@@ -7426,7 +7428,9 @@ EXPECTED_CATEGORIES = {
     "remissao_norma_revogada",
     "remissao_artigo_inexistente",
     "remissao_artigo_revogado",
+    "remissao_dispositivo_duplicado",
     "vinculacao_salario_minimo",
+    "anexo_normativo_ausente",
 }
 
 _TIPO_INFO = {
@@ -7835,6 +7839,43 @@ def _build_negative_control_cases() -> list[dict]:
             },
         },
         {
+            "name": "credito_adicional_sem_fonte_ou_ilimitado",
+            "categoria": "credito_adicional_sem_fonte_ou_ilimitado",
+            "lean_token": "BrLaw.Regras.creditoIlegal",
+            "bad": [
+                (
+                    _make_meta(401, "LO", "401", "2020-05-10", data_publicacao="2020-05-11"),
+                    "Art. 1º Fica o Poder Executivo autorizado a abrir créditos suplementares para "
+                    "atender às despesas decorrentes da implantação deste Plano.\n"
+                    "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n",
+                )
+            ],
+            "clean": [
+                [
+                    (
+                        _make_meta(401, "LO", "401", "2020-05-10", data_publicacao="2020-05-11"),
+                        "Art. 1º Fica o Poder Executivo autorizado a abrir crédito adicional "
+                        "suplementar no valor de até R$ 100.000,00 (cem mil reais).\n"
+                        "Art. 2º Servirá de recurso para a cobertura do crédito de que trata o "
+                        "artigo anterior, na forma do art. 43, § 1º, inciso III, da Lei Federal "
+                        "nº 4.320/1964, a redução parcial da seguinte dotação:\n"
+                        "3.3.90.30.0000 - Material de Consumo R$ 100.000,00\n"
+                        "Art. 3º Esta Lei entra em vigor na data de sua publicação.\n",
+                    )
+                ]
+            ],
+            "expect": {
+                "norma_origem": "LO 401/2020",
+                "payload": {
+                    "eh_loa": False,
+                    "eh_extraordinario": False,
+                    "teto_centavos": None,
+                    "fonte": "ausente",
+                    "cobertura_centavos": None,
+                },
+            },
+        },
+        {
             "name": "numeral_extenso_divergente",
             "categoria": "numeral_extenso_divergente",
             "lean_token": "BrLaw.Evidencia.NumeralExtensoDivergenteExtraidoConfere",
@@ -8141,6 +8182,34 @@ def _build_negative_control_cases() -> list[dict]:
                 "norma_alvo": "LC 10/2010",
                 "artigo": 200,
                 "payload_subset": {"esperado": "artigoRevogado"},
+            },
+        },
+        {
+            "name": "remissao_dispositivo_duplicado",
+            "categoria": "remissao_dispositivo_duplicado",
+            "lean_token": "BrLaw.Evidencia.RemissaoDispositivoDuplicadoConfere",
+            "bad": [
+                (
+                    _make_meta(935, "LO", "935", "2024-06-15", data_publicacao="2024-06-16"),
+                    "Art. 1º Aplica-se o disposto no art. 2º desta Lei.\n"
+                    "Art. 2º Primeira regra.\n"
+                    "Art. 2º Segunda regra.\n",
+                )
+            ],
+            "clean": [
+                [
+                    (
+                        _make_meta(935, "LO", "935", "2024-06-15", data_publicacao="2024-06-16"),
+                        "Art. 1º Aplica-se o disposto no art. 2º desta Lei.\n"
+                        "Art. 2º Primeira regra.\n"
+                        "Art. 3º Segunda regra.\n",
+                    )
+                ]
+            ],
+            "expect": {
+                "norma_origem": "LO 935/2024",
+                "norma_alvo": "LO 935/2024",
+                "payload_subset": {"modo": "interna_explicita"},
             },
         },
         {
@@ -8656,6 +8725,90 @@ def _build_negative_control_cases() -> list[dict]:
                     "data_norma": 20230316,
                     "uso": "indexadorAuxilioBolsaTaxa",
                     "multiplicador_bps": 8500,
+                },
+            },
+        },
+        {
+            "name": "anexo_normativo_ausente",
+            "categoria": "anexo_normativo_ausente",
+            "lean_token": "AnexoNormativoAusenteConfere",
+            "bad": [
+                (
+                    _make_meta(953, "LO", "953", "2024-06-10", data_publicacao="2024-06-11"),
+                    "Art. 1º Os valores de diárias constam no Anexo I da presente Lei.\n"
+                    "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n"
+                    "Gabinete do Prefeito do Município de Marechal Cândido Rondon, em 10 de junho de 2024.\n"
+                    "FULANO DE TAL\nPrefeito\n",
+                )
+            ],
+            "clean": [
+                [
+                    (
+                        _make_meta(953, "LO", "953", "2024-06-10", data_publicacao="2024-06-11"),
+                        "Art. 1º Os valores de diárias constam no Anexo I da presente Lei.\n"
+                        "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n"
+                        "Gabinete do Prefeito do Município de Marechal Cândido Rondon, em 10 de junho de 2024.\n"
+                        "FULANO DE TAL\nPrefeito\n\nANEXO I\nTABELA DE DIÁRIAS\n",
+                    )
+                ],
+                [
+                    (
+                        _make_meta(953, "LO", "953", "2024-06-10", data_publicacao="2024-06-11"),
+                        "Art. 1º Os valores de diárias constam no Anexo I da presente Lei.\n"
+                        "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n"
+                        "Gabinete do Prefeito do Município de Marechal Cândido Rondon, em 10 de junho de 2024.\n"
+                        "FULANO DE TAL\nPrefeito\n(Segue / Fls. 03)\n",
+                    )
+                ],
+                [
+                    (
+                        _make_meta(953, "LO", "953", "2024-06-10", data_publicacao="2024-06-11"),
+                        "Art. 1º Os valores seguem o Anexo I da Lei nº 4.320/1964.\n"
+                        "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n"
+                        "Gabinete do Prefeito do Município de Marechal Cândido Rondon, em 10 de junho de 2024.\n"
+                        "FULANO DE TAL\nPrefeito\n",
+                    )
+                ],
+            ],
+            "expect": {
+                "norma_origem": "LO 953/2024",
+                "artigo": 1,
+                "detalhe_contains": "ANEXO I",
+                "payload_subset": {"anexo": "ANEXO I"},
+            },
+        },
+        {
+            "name": "delegacao_decreto_reserva_legal",
+            "categoria": "delegacao_decreto_reserva_legal",
+            "lean_token": "DelegacaoDecretoReservaLegalConfere",
+            "bad": [
+                (
+                    _make_meta(953, "LO", "953", "2023-10-05", data_publicacao="2023-10-10"),
+                    "Art. 1º Disposição válida.\n"
+                    "Art. 2º A fixação do valor da multa será definida pelo Poder Executivo através de Decreto.\n",
+                )
+            ],
+            "clean": [
+                [
+                    (
+                        _make_meta(953, "LO", "953", "2023-10-05", data_publicacao="2023-10-10"),
+                        "Art. 1º A infração sujeita o infrator à multa de 10 a 100 UFM.\n"
+                        "Art. 2º O Poder Executivo regulamentará esta Lei por Decreto no prazo de 90 dias.\n",
+                    )
+                ],
+                [
+                    (
+                        _make_meta(954, "LO", "954", "2023-10-05", data_publicacao="2023-10-10"),
+                        "Art. 1º A atualização monetária da Tabela de Valores por m² do IPTU será feita por Decreto, limitada à variação do INPC.\n",
+                    )
+                ],
+            ],
+            "expect": {
+                "norma_origem": "LO 953/2023",
+                "payload": {
+                    "materia": "fixacaoMultaSemFaixa",
+                    "instrumento": "decreto",
+                    "possui_limite_inflacao_ou_faixa_legal": False,
                 },
             },
         },
@@ -16666,6 +16819,42 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
             any(a.categoria == "anterioridade_e_irretroatividade_tributaria" for a in ach_safe)
         )
 
+        # 4b. Negative control: disclosure-only IPTU bill rule (no tax institution or increase)
+        meta_disclosure = _make_meta(
+            9306,
+            "LO",
+            "9306",
+            "2024-11-19",
+            data_publicacao="2024-11-20",
+            ementa="Dispõe sobre informações obrigatórias no carnê do IPTU.",
+        )
+        text_disclosure = (
+            "Art. 1º O carnê do IPTU deverá informar a alíquota vigente e o prazo para pagamento.\n"
+            "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n"
+        )
+        ach_disclosure, _ = _run_fixture([(meta_disclosure, text_disclosure)])
+        self.assertFalse(
+            any(a.categoria == "anterioridade_e_irretroatividade_tributaria" for a in ach_disclosure)
+        )
+
+        # 4c. Negative control: distinct general commencement date vs express compliant tax-effects date
+        meta_eff = _make_meta(
+            9307,
+            "LC",
+            "9307",
+            "2024-11-19",
+            data_publicacao="2024-11-20",
+            ementa="Altera a alíquota do ISSQN no Município.",
+        )
+        text_eff = (
+            "Art. 1º Fica majorada a alíquota do ISSQN para 5%.\n"
+            "Art. 2º Esta Lei entra em vigor em 1º de dezembro de 2024, produzindo efeitos tributários a partir de 1º de abril de 2025.\n"
+        )
+        ach_eff, _ = _run_fixture([(meta_eff, text_eff)])
+        self.assertFalse(
+            any(a.categoria == "anterioridade_e_irretroatividade_tributaria" for a in ach_eff)
+        )
+
         # 5. Python validation rejects forged tax clause, vigência, pub date, and source_id
         content, count = _render_module("AntTribVerified", [asdict(hits_retro[0])])
         self.assertEqual(count, 1)
@@ -16721,6 +16910,10 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
 
             for mut_name, repls in (
                 ("unrelated_tax_clause", [("taxa de fiscalização municipal", "disposição administrativa geral")]),
+                (
+                    "disclosure_only_clause",
+                    [("Fica instituída a taxa de fiscalização municipal no valor de R$ 100,00.", "O boleto da taxa de fiscalização municipal deverá informar o prazo de pagamento.")],
+                ),
                 ("unrelated_vigencia", [("entra em vigor na data de sua publicação", "terá regulamentação posterior")]),
                 (
                     "compliant_dates",
@@ -16746,6 +16939,307 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
                         mut_res.returncode,
                         0,
                         f"Tampered AnterioridadeTributariaConfere ({mut_name}) unexpectedly compiled",
+                    )
+
+    def test_delegacao_decreto_reserva_legal_verified_extraction_and_guardrails(self) -> None:
+        positive_cases = [
+            (
+                "Art. 3º A fixação do valor e do procedimento para fiscalização e aplicação da multa serão definidos pelo Poder Executivo Municipal através de Decreto.",
+                ("fixacaoMultaSemFaixa", "decreto", False),
+            ),
+            (
+                "Art. 29 - As multas terão seus valores fixados através de decreto regulamentar, conforme a gravidade da infração.",
+                ("fixacaoMultaSemFaixa", "decreto", False),
+            ),
+            (
+                "§ 4° O Poder Executivo fica autorizado a estabelecer, por Decreto, redução sobre o ISSQN Fixo limitada a 20% (vinte por cento) do tributo.",
+                ("reducaoTributaria", "decreto", False),
+            ),
+            (
+                "Art. 20 A atualização do Anexo 11 e Anexo 111 - Tabela de Valores por m2 se fará através de Decreto do Executivo Municipal.",
+                ("atualizacaoTabelaIptuSemIndice", "decreto", False),
+            ),
+            (
+                "Art. 1º O Poder Executivo poderá fixar por Decreto o valor da multa.",
+                ("fixacaoMultaSemFaixa", "decreto", False),
+            ),
+        ]
+        for clause, expected in positive_cases:
+            with self.subTest(positive_clause=clause):
+                self.assertEqual(decode_delegation_clause_strict(clause), expected)
+
+        guarded_cases = [
+            (
+                "Art. 2º A atualização monetária da Tabela de Valores por m² do IPTU será feita por Decreto, limitada ao INPC.",
+                ("atualizacaoTabelaIptuSemIndice", "decreto", True),
+            ),
+            (
+                "Art. 2º A atualização da Tabela de Valores do IPTU por Decreto observará o IPCA.",
+                ("atualizacaoTabelaIptuSemIndice", "decreto", True),
+            ),
+            (
+                "Art. 2º A atualização da Tabela de Valores do IPTU por Decreto observará o IGP-M.",
+                ("atualizacaoTabelaIptuSemIndice", "decreto", True),
+            ),
+            (
+                "Art. 5º O valor da multa será fixado por Decreto, observados o mínimo de 10 UFM e o máximo de 100 UFM.",
+                ("fixacaoMultaSemFaixa", "decreto", True),
+            ),
+            (
+                "Art. 5º O valor da multa será fixado por Decreto de 100 a 500 reais.",
+                ("fixacaoMultaSemFaixa", "decreto", True),
+            ),
+            (
+                "Art. 1º O valor da multa será fixado por Decreto entre 0,5% e 2,5% do valor da operação.",
+                ("fixacaoMultaSemFaixa", "decreto", True),
+            ),
+            (
+                "Art. 1º O valor da multa será fixado por Decreto de R$ 1.000,50 a R$ 5.000,00.",
+                ("fixacaoMultaSemFaixa", "decreto", True),
+            ),
+        ]
+        for clause, expected in guarded_cases:
+            with self.subTest(guarded_clause=clause):
+                self.assertEqual(decode_delegation_clause_strict(clause), expected)
+
+        non_matches = [
+            "",
+            " Art. 3º O valor da multa será fixado por Decreto.",
+            "Art. 4º Fica o Poder Executivo autorizado a regulamentar esta Lei por Decreto no prazo de 90 dias.",
+            "Art. 3º Fica o Executivo autorizado a promover, por Decreto, a redução de dotações orçamentárias.",
+            "I - 50% de desconto sobre a Taxa de Licença para microempresas definidas pelo Decreto nº 613.",
+            "Art. 26. O Executivo editará Decreto atualizando o descritivo do anexo da Planta Genérica de Valores.",
+            "Art. 1º É vedado ao Poder Executivo fixar por Decreto o valor da multa.",
+            "Art. 1º É proibida a fixação por Decreto do valor da multa.",
+            "Art. 1º O Poder Executivo não poderá fixar por Decreto o valor da multa.",
+            "Art. 1º Não será concedida redução sobre o ISSQN por Decreto.",
+        ]
+        for clause in non_matches:
+            with self.subTest(non_match=clause):
+                self.assertIsNone(decode_delegation_clause_strict(clause))
+
+        # End-to-end fixture across all 3 domains
+        entries = [
+            (
+                _make_meta(9301, "LO", "9301", "2023-10-05", data_publicacao="2023-10-10"),
+                "Art. 1º Obrigação.\nArt. 2º A fixação do valor da multa será definida por Decreto.\n",
+            ),
+            (
+                _make_meta(9302, "LC", "9302", "2019-12-18", data_publicacao="2019-12-20"),
+                "Art. 1º O Executivo fica autorizado a estabelecer, por Decreto, redução sobre o ISSQN Fixo até 20%.\n",
+            ),
+            (
+                _make_meta(9303, "LO", "9303", "2020-04-23", data_publicacao="2020-04-24"),
+                "Art. 1º Inclui imóveis na Planta Genérica de Valores.\n"
+                "Art. 2º A atualização da Tabela de Valores por m² se fará através de Decreto do Executivo.\n",
+            ),
+            # Guardrail: fine law that fixes a legal range in the same article
+            (
+                _make_meta(9304, "LO", "9304", "2023-11-01", data_publicacao="2023-11-02"),
+                "Art. 1º A infração sujeita o infrator à multa de 10 a 100 UFM.\n"
+                "§ 1º O valor da multa será definido em Decreto conforme a gravidade.\n",
+            ),
+            # Guardrail: fine law that explicitly links to the article defining the legal range
+            (
+                _make_meta(9306, "LO", "9306", "2023-11-01", data_publicacao="2023-11-02"),
+                "Art. 1º A infração sujeita o infrator à multa de 10 a 100 UFM.\n"
+                "Art. 2º O valor da multa prevista no art. 1º será definido em Decreto conforme a gravidade.\n",
+            ),
+            # Guardrail: explicit prohibition of delegation must NOT emit a violation
+            (
+                _make_meta(9307, "LO", "9307", "2023-11-01", data_publicacao="2023-11-02"),
+                "Art. 1º É vedado ao Poder Executivo fixar por Decreto o valor da multa.\n",
+            ),
+            # Mixed-offense positive case: unrelated fine range in Art. 1º must NOT suppress delegation in Art. 2º
+            (
+                _make_meta(9308, "LO", "9308", "2023-11-01", data_publicacao="2023-11-02"),
+                "Art. 1º A obstrução de via pública sujeita o infrator à multa de 10 a 100 UFM.\n"
+                "Art. 2º O Poder Executivo poderá fixar por Decreto o valor da multa por fraude.\n",
+            ),
+            # Mixed-inciso positive case: fine range in inciso I must NOT suppress unbounded delegation in inciso II
+            (
+                _make_meta(9309, "LO", "9309", "2023-11-01", data_publicacao="2023-11-02"),
+                "Art. 1º São infrações administrativas:\n"
+                "I - obstruir via pública, com multa de 10 a 100 UFM;\n"
+                "II - fraudar licença, cujo valor da multa será fixado por Decreto.\n",
+            ),
+            # Guardrail: fractional percentage range bounds must NOT emit a violation
+            (
+                _make_meta(9311, "LO", "9311", "2023-11-01", data_publicacao="2023-11-02"),
+                "Art. 1º O valor da multa será fixado por Decreto entre 0,5% e 2,5% do valor da operação.\n",
+            ),
+            # Cross-article paragraph mismatch: § 1º range must NOT suppress delegation referencing § 2º do art. 1º
+            (
+                _make_meta(9312, "LO", "9312", "2023-11-01", data_publicacao="2023-11-02"),
+                "Art. 1º São infrações administrativas.\n"
+                "§ 1º Obstruir via pública, com multa de 10 a 100 UFM.\n"
+                "§ 2º Fraudar licença.\n"
+                "Art. 2º O valor da multa pela infração prevista no § 2º do art. 1º será fixado por Decreto.\n",
+            ),
+            # Guardrail: cross-article paragraph match (§ 1º do art. 1º) DOES suppress delegation
+            (
+                _make_meta(9313, "LO", "9313", "2023-11-01", data_publicacao="2023-11-02"),
+                "Art. 1º São infrações administrativas.\n"
+                "§ 1º Obstruir via pública, com multa de 10 a 100 UFM.\n"
+                "§ 2º Fraudar licença.\n"
+                "Art. 2º O valor da multa pela infração prevista no § 1º do art. 1º será fixado por Decreto.\n",
+            ),
+            # Revoked range must NOT suppress delegation on surviving clause
+            (
+                _make_meta(9314, "LO", "9314", "2023-11-01", data_publicacao="2023-11-02"),
+                "Art. 1º A infração sujeita o infrator à multa de 10 a 100 UFM. (Revogado)\n"
+                "Art. 2º O valor da multa prevista no art. 1º será fixado por Decreto.\n",
+            ),
+            # Guardrail: enclosing paragraph heading (§ 2º) must not shadow attached suffix ref (art. 1º, § 1º)
+            (
+                _make_meta(9315, "LO", "9315", "2023-11-01", data_publicacao="2023-11-02"),
+                "Art. 1º São infrações administrativas.\n"
+                "§ 1º Obstruir via pública, com multa de 10 a 100 UFM.\n"
+                "Art. 2º Disposições gerais.\n"
+                "§ 2º A multa do art. 1º, § 1º, terá seu valor fixado por Decreto.\n",
+            ),
+            # Guardrail: enclosing paragraph heading (§ 2º) with prefix ref (§ 1º do art. 1º) also suppresses
+            (
+                _make_meta(9316, "LO", "9316", "2023-11-01", data_publicacao="2023-11-02"),
+                "Art. 1º São infrações administrativas.\n"
+                "§ 1º Obstruir via pública, com multa de 10 a 100 UFM.\n"
+                "Art. 2º Disposições gerais.\n"
+                "§ 2º A multa do § 1º do art. 1º terá seu valor fixado por Decreto.\n",
+            ),
+            # Guardrail: IPTU update with grouped thousands amount (R$ 1.000,00) keeps IPCA limit in clause
+            (
+                _make_meta(9317, "LO", "9317", "2023-11-01", data_publicacao="2023-11-02"),
+                "Art. 1º A atualização da Tabela de Valores do IPTU por Decreto, sobre a base de R$ 1.000,00, fica limitada à variação do IPCA.\n",
+            ),
+            # Cross-article subdivision (§ 1º do art. 1º) must NOT leak into same-article § 1º range matching
+            (
+                _make_meta(9318, "LO", "9318", "2023-11-01", data_publicacao="2023-11-02"),
+                "Art. 1º São infrações administrativas.\n"
+                "§ 1º Fraudar licença.\n"
+                "Art. 2º Infrações e multas.\n"
+                "§ 1º Obstruir via pública, com multa de 10 a 100 UFM.\n"
+                "§ 2º O valor da multa por fraude de licença prevista no § 1º do art. 1º será fixado por Decreto.\n",
+            ),
+            # Guardrail: IPTU update tied to official INPC index
+            (
+                _make_meta(9305, "LO", "9305", "2023-11-01", data_publicacao="2023-11-02"),
+                "Art. 1º A atualização monetária da Tabela de Valores por m² se fará por Decreto, limitada ao INPC.\n",
+            ),
+        ]
+        achados, _ = _run_fixture(entries)
+        delegs = [a for a in achados if a.categoria == "delegacao_decreto_reserva_legal"]
+        self.assertEqual(len(delegs), 8, f"Expected 8 delegation findings, got {delegs}")
+        self.assertEqual(
+            {a.norma_origem for a in delegs},
+            {
+                "LO 9301/2023",
+                "LC 9302/2019",
+                "LO 9303/2020",
+                "LO 9308/2023",
+                "LO 9309/2023",
+                "LO 9312/2023",
+                "LO 9314/2023",
+                "LO 9318/2023",
+            },
+        )
+        self.assertEqual(
+            {a.payload["materia"] for a in delegs},
+            {"fixacaoMultaSemFaixa", "reducaoTributaria", "atualizacaoTabelaIptuSemIndice"},
+        )
+        for finding in delegs:
+            self.assertEqual(finding.extracao, "verificada_no_kernel")
+            content, count = _render_module("DelegVerified", [asdict(finding)])
+            self.assertEqual(count, 1)
+            self.assertIn("BrLaw.Evidencia.DelegacaoDecretoReservaLegalConfere", content)
+            self.assertNotIn("BrLaw.Evidencia.RegraSobreDadosExtraidos", content)
+
+        # Validation rejects forged quote (with INPC limit) and mismatched materia
+        base_dict = asdict(delegs[0])
+        forged_limit = json.loads(json.dumps(base_dict))
+        forged_limit["evidencias"][0]["trecho_exato"] = (
+            "Art. 2º O valor da multa será fixado por Decreto, respeitando o mínimo de 10 UFM."
+        )
+        forged_limit["evidencias"][0]["fim"] = (
+            forged_limit["evidencias"][0]["inicio"] + len(forged_limit["evidencias"][0]["trecho_exato"])
+        )
+        with self.assertRaises(ValueError):
+            _render_module("DelegBadLimit", [forged_limit])
+
+        forged_materia = json.loads(json.dumps(base_dict))
+        forged_materia["payload"]["materia"] = "reducaoTributaria"
+        with self.assertRaises(ValueError):
+            _render_module("DelegBadMateria", [forged_materia])
+
+    def test_delegacao_decreto_reserva_legal_tampering_under_lean(self) -> None:
+        lake = _require_lean_fixture_lake(self, "verify Lean kernel proofs and tampering for delegacao_decreto_reserva_legal")
+        repo_root = Path(__file__).resolve().parent.parent
+        meta = _make_meta(9310, "LO", "9310", "2023-10-05", data_publicacao="2023-10-10")
+        text = (
+            "Art. 1º Obrigação.\n"
+            "Art. 2º A fixação do valor da multa será definida pelo Poder Executivo através de Decreto.\n"
+        )
+        achados, _ = _run_fixture([(meta, text)])
+        deleg = next(a for a in achados if a.categoria == "delegacao_decreto_reserva_legal")
+        deleg.id = "DD-00001"
+        deleg.teorema = "dd_00001"
+        dd_content, _ = _render_module("DelegCheck", [asdict(deleg)])
+        with tempfile.TemporaryDirectory() as tmp:
+            dd_good = Path(tmp) / "deleg_good.lean"
+            dd_good.write_text(dd_content, encoding="utf-8")
+            dd_ok = subprocess.run([lake, "env", "lean", str(dd_good)], cwd=repo_root, capture_output=True, text=True)
+            self.assertEqual(dd_ok.returncode, 0, dd_ok.stdout + "\n" + dd_ok.stderr)
+
+            for mut_name, repls in (
+                (
+                    "procedural_regulation",
+                    [(
+                        "Art. 2º A fixação do valor da multa será definida pelo Poder Executivo através de Decreto.",
+                        "Art. 2º O Poder Executivo regulamentará esta Lei por Decreto no prazo de 90 dias.",
+                    )],
+                ),
+                (
+                    "prohibited_delegation",
+                    [(
+                        "Art. 2º A fixação do valor da multa será definida pelo Poder Executivo através de Decreto.",
+                        "Art. 2º É vedado ao Poder Executivo fixar por Decreto o valor da multa.",
+                    )],
+                ),
+                (
+                    "with_legal_range",
+                    [(
+                        "Art. 2º A fixação do valor da multa será definida pelo Poder Executivo através de Decreto.",
+                        "Art. 2º A fixação do valor da multa será definida por Decreto entre o mínimo de 10 e máximo de 100 UFM.",
+                    )],
+                ),
+                (
+                    "fractional_percent_range",
+                    [(
+                        "Art. 2º A fixação do valor da multa será definida pelo Poder Executivo através de Decreto.",
+                        "Art. 2º O valor da multa será fixado por Decreto entre 0,5% e 2,5% do valor da operação.",
+                    )],
+                ),
+                (
+                    "wrong_materia",
+                    [("materia := .fixacaoMultaSemFaixa", "materia := .reducaoTributaria")],
+                ),
+                (
+                    "limite_true",
+                    [("possuiLimiteInflacaoOuFaixaLegal := false", "possuiLimiteInflacaoOuFaixaLegal := true")],
+                ),
+            ):
+                with self.subTest(delegation_mutation=mut_name):
+                    mut_code = dd_content
+                    for old_tok, new_tok in repls:
+                        updated = mut_code.replace(old_tok, new_tok, 1)
+                        self.assertNotEqual(updated, mut_code, f"Token {old_tok!r} not found")
+                        mut_code = updated
+                    mut_file = Path(tmp) / f"deleg_{mut_name}.lean"
+                    mut_file.write_text(mut_code, encoding="utf-8")
+                    mut_res = subprocess.run([lake, "env", "lean", str(mut_file)], cwd=repo_root, capture_output=True, text=True)
+                    self.assertNotEqual(
+                        mut_res.returncode,
+                        0,
+                        f"Tampered DelegacaoDecretoReservaLegalConfere ({mut_name}) unexpectedly compiled",
                     )
 
 
@@ -17642,6 +18136,286 @@ class TestSiteGenerationCache(unittest.TestCase):
             self.assertIs(mocked.call_args.kwargs["use_cache"], True)
 
 
+class TestCreditoAdicionalLegalidade(unittest.TestCase):
+    def _analyze_one(
+        self,
+        text: str,
+        *,
+        tipo_sigla: str = "LO",
+        numero: str = "9001",
+        data: str = "2020-06-10",
+        ementa: str = "Dispõe sobre abertura de crédito adicional.",
+    ):
+        meta = _make_meta(
+            int(numero),
+            tipo_sigla,
+            numero,
+            data,
+            data_publicacao=data,
+            ementa=ementa,
+        )
+        achados, _ = _run_fixture([(meta, text)])
+        return [a for a in achados if a.categoria == "credito_adicional_sem_fonte_ou_ilimitado"]
+
+    def test_unlimited_and_missing_source_detected(self) -> None:
+        text = (
+            "Art. 52. Fica o Poder Executivo autorizado a abrir créditos suplementares para "
+            "atender às despesas decorrentes da implantação deste Plano.\n"
+            "Art. 53. Esta Lei entra em vigor na data de sua publicação.\n"
+        )
+        hits = self._analyze_one(text, numero="4351", data="2011-05-10")
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0].payload["fonte"], "ausente")
+        self.assertIsNone(hits[0].payload["teto_centavos"])
+        self.assertEqual(hits[0].artigo, 5200)
+
+    def test_delegated_to_decreto_detected(self) -> None:
+        text = (
+            "Art. 2º Fica o Chefe do Poder Executivo autorizado a abrir, no corrente exercício, "
+            "um Crédito Adicional Especial até o limite de Cr$ 60.000,00 (sessenta mil cruzeiros).\n"
+            "Art. 3º O Senhor Prefeito Municipal indicará através de Decreto a redução de "
+            "dotação orçamentária até o valor mencionado no artigo anterior.\n"
+            "Art. 4º Esta Lei entra em vigor na data de sua publicação.\n"
+        )
+        hits = self._analyze_one(text, numero="997", data="1973-08-10")
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0].payload["fonte"], "delegadaDecreto")
+        self.assertEqual(hits[0].payload["teto_centavos"], 6000000)
+
+    def test_generic_dotacao_and_unlimited_detected(self) -> None:
+        text = (
+            "Art. 3º Fica autorizado o Executivo Municipal a abrir o crédito adicional especial "
+            "para atender as despesas decorrentes da presente Lei.\n"
+            "Parágrafo único. Os recursos para a cobertura do crédito adicional especial serão "
+            "advindos de dotações da Secretaria Municipal de Indústria e Comércio.\n"
+            "Art. 4º Esta Lei entra em vigor na data de sua publicação.\n"
+        )
+        hits = self._analyze_one(text, numero="2620", data="1992-08-10")
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0].payload["fonte"], "dotacaoGenerica")
+        self.assertIsNone(hits[0].payload["teto_centavos"])
+
+    def test_insufficient_art43_coverage_detected(self) -> None:
+        text = (
+            "Art. 1º Fica o Chefe do Poder Executivo autorizado a abrir crédito adicional "
+            "suplementar no valor de até R$ 100.000,00 (cem mil reais).\n"
+            "Art. 2º Servirá de recurso para a cobertura do crédito de que trata o artigo "
+            "anterior, na forma do art. 43, § 1º, inciso III, da Lei Federal nº 4.320/1964, "
+            "a redução parcial das seguintes dotações:\n"
+            "3.3.90.30.0000 - Material de Consumo R$ 50.000,00\n"
+            "3.3.90.39.0000 - Serviços de Terceiros R$ 30.000,00\n"
+            "TOTAL R$ 80.000,00\n"
+            "Art. 3º Esta Lei entra em vigor na data de sua publicação.\n"
+        )
+        hits = self._analyze_one(text, numero="9010")
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0].payload["fonte"], "art43Especificada")
+        self.assertEqual(hits[0].payload["teto_centavos"], 10000000)
+        self.assertEqual(hits[0].payload["cobertura_centavos"], 8000000)
+
+    def test_negative_controls_produce_zero_findings(self) -> None:
+        # 1. Valid credit with ceiling and full art. 43 coverage
+        valid_credit = (
+            "Art. 1º Fica autorizado o Executivo a abrir crédito adicional suplementar de "
+            "R$ 100.000,00 (cem mil reais).\n"
+            "Art. 2º Servirá de recurso para a cobertura do crédito, na forma do art. 43, § 1º, "
+            "inciso III, da Lei Federal nº 4.320/1964, a redução parcial da dotação:\n"
+            "3.3.90.30.0000 - Material de Consumo R$ 100.000,00\n"
+            "Art. 3º Vigência.\n"
+        )
+        self.assertEqual(self._analyze_one(valid_credit, numero="9020"), [])
+
+        # 2. LOA law authorizing supplemental credits up to a percentage
+        loa_law = (
+            "Estima a receita e fixa a despesa do Município para o exercício de 2024.\n"
+            "Art. 5º Fica o Poder Executivo autorizado a abrir créditos adicionais suplementares "
+            "até o limite de 20% da despesa fixada.\n"
+        )
+        self.assertEqual(
+            self._analyze_one(
+                loa_law,
+                numero="9021",
+                ementa="Estima a receita e fixa a despesa do Município para o exercício de 2024.",
+            ),
+            [],
+        )
+
+        # 3. LOM excluded by tipo_sigla
+        lom_law = (
+            "Art. 100. Fica autorizado a abrir créditos suplementares sem fonte.\n"
+        )
+        self.assertEqual(self._analyze_one(lom_law, tipo_sigla="LOM", numero="1"), [])
+
+        # 4. Extraordinary credit (CF/88 art. 167, § 3º)
+        extraordinario = (
+            "Art. 1º Fica o Poder Executivo autorizado a abrir crédito adicional extraordinário "
+            "para atender despesas decorrentes de calamidade pública.\n"
+        )
+        self.assertEqual(self._analyze_one(extraordinario, numero="9022"), [])
+
+        # 5. Prohibitive norm echoing CF/88 art. 167, V
+        prohibitive = (
+            "Art. 10. É vedada a abertura de crédito suplementar ou especial sem prévia "
+            "autorização legislativa e sem indicação dos recursos correspondentes.\n"
+        )
+        self.assertEqual(self._analyze_one(prohibitive, numero="9023"), [])
+
+        # 6. OCR-corrupted dotação code in coverage table must abstain (no false positive)
+        ocr_corrupt_cov = (
+            "Art. 1º Fica autorizado a abrir crédito adicional suplementar de R$ 140.000,00.\n"
+            "Art. 2º Servirá de recurso para a cobertura do crédito, na forma do art. 43, § 1º, "
+            "inciso III, da Lei Federal nº 4.320/1964, a redução parcial:\n"
+            "3.3.90.397.0000 - Serviços R$ 40.000,00\n"
+            "4.4.90.52.0000 - Equipamentos R$ 100.000,00\n"
+            "Art. 3º Vigência.\n"
+        )
+        self.assertEqual(self._analyze_one(ocr_corrupt_cov, numero="9024"), [])
+
+        # 7. Long dotação table (> 4000 chars) before valid Art. 2º funding source
+        long_table = "3.3.90.30.0000 - Material de Consumo R$ 1.000,00\n" * 120
+        long_credit = (
+            "Art. 1º Fica autorizado a abrir crédito adicional suplementar de R$ 120.000,00:\n"
+            + long_table
+            + "Art. 2º Servirá de recurso para a cobertura do crédito o excesso de arrecadação "
+            "na forma do art. 43, § 1º, inciso II, da Lei nº 4.320/1964.\n"
+        )
+        self.assertEqual(self._analyze_one(long_credit, numero="9025"), [])
+
+    def test_two_credit_law_does_not_cross_attribute_coverage(self) -> None:
+        # Both credits funded: Art. 1º via prior-year superávit financeiro, Art. 2º via Art. 3º
+        two_credits = (
+            "Art. 1º Fica o Poder Executivo autorizado a abrir crédito adicional especial "
+            "no valor de R$ 100.000,00 utilizando o superávit financeiro do exercício anterior.\n"
+            "Art. 2º Fica o Poder Executivo autorizado a abrir crédito adicional suplementar "
+            "no valor de R$ 10.000,00.\n"
+            "Art. 3º Servirá de recurso para a cobertura do crédito de que trata o art. 2º "
+            "o excesso de arrecadação de R$ 10.000,00.\n"
+            "Art. 4º Esta Lei entra em vigor na data de sua publicação.\n"
+        )
+        self.assertEqual(self._analyze_one(two_credits, numero="9026"), [])
+
+        # When Art. 3º under-covers Art. 2º, only Art. 2º is flagged (not Art. 1º)
+        two_credits_short = (
+            "Art. 1º Fica o Poder Executivo autorizado a abrir crédito adicional especial "
+            "no valor de R$ 100.000,00 utilizando o superávit financeiro do exercício anterior.\n"
+            "Art. 2º Fica o Poder Executivo autorizado a abrir crédito adicional suplementar "
+            "no valor de R$ 10.000,00.\n"
+            "Art. 3º Servirá de recurso para a cobertura do crédito de que trata o art. 2º "
+            "o excesso de arrecadação de R$ 8.000,00.\n"
+            "Art. 4º Esta Lei entra em vigor na data de sua publicação.\n"
+        )
+        hits = self._analyze_one(two_credits_short, numero="9027")
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0].artigo, 200)
+        self.assertEqual(hits[0].payload["teto_centavos"], 1000000)
+        self.assertEqual(hits[0].payload["cobertura_centavos"], 800000)
+
+        # Joint coverage clause for both arts. 1º e 2º must abstain (no false positive)
+        joint_coverage = (
+            "Art. 1º Fica o Poder Executivo autorizado a abrir crédito adicional especial "
+            "no valor de R$ 50.000,00.\n"
+            "Art. 2º Fica o Poder Executivo autorizado a abrir crédito adicional suplementar "
+            "no valor de R$ 50.000,00.\n"
+            "Art. 3º Servirá de recurso para a cobertura dos créditos de que tratam os arts. "
+            "1º e 2º o excesso de arrecadação de R$ 100.000,00.\n"
+        )
+        self.assertEqual(self._analyze_one(joint_coverage, numero="9028"), [])
+
+        # Two authorization articles followed by separate, explicitly referenced funding articles
+        deferred_funding = (
+            "Art. 1º Fica o Poder Executivo autorizado a abrir crédito adicional especial "
+            "no valor de R$ 100.000,00.\n"
+            "Art. 2º Fica o Poder Executivo autorizado a abrir crédito adicional suplementar "
+            "no valor de R$ 10.000,00.\n"
+            "Art. 3º Servirá de recurso para a cobertura do crédito de que trata o art. 1º "
+            "o superávit financeiro de R$ 80.000,00.\n"
+            "Art. 4º Servirá de recurso para a cobertura do crédito de que trata o art. 2º "
+            "o excesso de arrecadação de R$ 10.000,00.\n"
+        )
+        hits = self._analyze_one(deferred_funding, numero="9032")
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0].artigo, 100)
+        self.assertEqual(hits[0].payload["fonte"], "art43Especificada")
+        self.assertEqual(hits[0].payload["teto_centavos"], 10000000)
+        self.assertEqual(hits[0].payload["cobertura_centavos"], 8000000)
+
+    def test_whole_real_cap_not_treated_as_unlimited(self) -> None:
+        for idx, cap in enumerate(("R$ 100.000", "R$ 100.000,00", "RS 100.000", "R$ 100.50"), start=9029):
+            text = (
+                f"Art. 1º Fica o Executivo autorizado a abrir crédito especial até {cap}.\n"
+                "Art. 2º Servirá de recurso para a cobertura do crédito o superávit financeiro "
+                "no valor de R$ 100.000,00.\n"
+                "Art. 3º Esta Lei entra em vigor na data de sua publicação.\n"
+            )
+            self.assertEqual(self._analyze_one(text, numero=str(idx)), [], f"unexpected hit for {cap}")
+
+    def test_deadline_not_parsed_as_whole_real_cap(self) -> None:
+        text = (
+            "Art. 1º Fica o Executivo autorizado a abrir créditos suplementares até o dia "
+            "31 de dezembro, com recursos de superávit financeiro.\n"
+            "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n"
+        )
+        hits = self._analyze_one(text, numero="9033")
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0].payload["fonte"], "art43Especificada")
+        self.assertIsNone(hits[0].payload["teto_centavos"])
+
+    def test_gen_lean_renders_all_four_fonte_variants(self) -> None:
+        cases = [
+            (
+                "4351",
+                "2011-05-10",
+                "Art. 52. Fica o Poder Executivo autorizado a abrir créditos suplementares para "
+                "atender às despesas decorrentes da implantação deste Plano.\n"
+                "Art. 53. Vigência.\n",
+                "tetoCentavos := none, fonte := .ausente",
+            ),
+            (
+                "997",
+                "1973-08-10",
+                "Art. 2º Fica o Chefe do Poder Executivo autorizado a abrir um Crédito Adicional "
+                "Especial até o limite de Cr$ 60.000,00.\n"
+                "Art. 3º O Prefeito indicará através de Decreto a redução de dotação orçamentária.\n",
+                "tetoCentavos := (some 6000000), fonte := .delegadaDecreto",
+            ),
+            (
+                "2620",
+                "1992-08-10",
+                "Art. 3º Fica autorizado o Executivo Municipal a abrir o crédito adicional especial "
+                "para atender as despesas decorrentes da presente Lei.\n"
+                "Parágrafo único. Os recursos para a cobertura do crédito serão advindos de "
+                "dotações da Secretaria Municipal de Indústria e Comércio.\n",
+                "tetoCentavos := none, fonte := .dotacaoGenerica",
+            ),
+            (
+                "9010",
+                "2020-06-10",
+                "Art. 1º Fica o Chefe do Poder Executivo autorizado a abrir crédito adicional "
+                "suplementar no valor de até R$ 100.000,00.\n"
+                "Art. 2º Servirá de recurso para a cobertura do crédito, na forma do art. 43, "
+                "§ 1º, inciso III, da Lei Federal nº 4.320/1964, a redução parcial:\n"
+                "3.3.90.30.0000 - Material de Consumo R$ 50.000,00\n"
+                "3.3.90.39.0000 - Serviços R$ 30.000,00\n"
+                "TOTAL R$ 80.000,00\n",
+                "tetoCentavos := (some 10000000), fonte := (.art43Especificada 8000000)",
+            ),
+        ]
+        items = []
+        expected_tokens = []
+        for idx, (num, dt, text, token) in enumerate(cases, start=1):
+            hits = self._analyze_one(text, numero=num, data=dt)
+            self.assertEqual(len(hits), 1)
+            finding = hits[0]
+            finding.id = f"CREDLEG-{idx:05d}"
+            finding.teorema = f"cred_leg_variant_{idx}"
+            items.append(asdict(finding))
+            expected_tokens.append(token)
+        content, count = _render_module("CreditoLegTest", items)
+        self.assertEqual(count, 4)
+        for token in expected_tokens:
+            self.assertIn(token, content)
+
+
 class TestColisaoNormativaSimultanea(unittest.TestCase):
     def test_mcr_chapter_collision_out_of_catalog_and_ocr_normalization(self) -> None:
         m_lo = _make_meta(10352, "LO", "5251", "2021-06-29", data_publicacao="2021-06-29")
@@ -17799,6 +18573,607 @@ class TestColisaoNormativaSimultanea(unittest.TestCase):
                 text=True,
             )
             self.assertEqual(res.returncode, 0, res.stdout + "\n" + res.stderr)
+
+
+class TestRemissaoDispositivoDuplicado(unittest.TestCase):
+    """Parser, analyzer, generator, and Lean 4 kernel tests for remissao_dispositivo_duplicado."""
+
+    def test_parser_harvests_explicit_and_named_device_citations(self) -> None:
+        text = (
+            "LEI Nº 100/2024\n"
+            "Ementa: Altera o art. 2º desta Lei.\n"
+            "Art. 1º Aplica-se o disposto no art. 2º desta Lei.\n"
+            "Art. 2º Observa-se o § 1º do art. 3º da Lei nº 10/2010.\n"
+            "Art. 3º Cumpre-se o parágrafo único do art. 4º desta Lei.\n"
+            "Art. 4º Segue-se o inciso II do art. 5º da Lei Complementar nº 20/2015.\n"
+            "Art. 5º Aplica-se a alínea \"a\" do inciso I do § 2º do art. 6º desta Lei.\n"
+            "Art. 6º Fica alterado o art. 2º desta Lei.\n"
+            "Art. 7º Revoga-se o art. 2º da Lei nº 10/2010.\n"
+            "Art. 8º Aplica-se o primeiro art. 2º desta Lei.\n"
+            "Art. 9º Conforme art. 2º, sem qualificador de norma.\n"
+            "Art. 10. Aplica-se o § 1º deste artigo.\n"
+            "Art. 11. Seguem os arts. 2º e 3º desta Lei.\n"
+            "Art. 12. \"Art. 99. Citação dentro de redação citada no art. 2º desta Lei.\"\n"
+        )
+        parsed = parse_norma_text(text)
+        cits = parsed.remissoes_dispositivo
+        got = [
+            (c.modo, c.artigo, c.paragrafo, c.inciso, c.alinea, c.target_tipo, c.target_numero, c.target_ano)
+            for c in cits
+        ]
+        self.assertEqual(
+            got,
+            [
+                ("interna_explicita", 200, 0, 0, 0, "", "", 0),
+                ("nomeada", 300, 100, 0, 0, "LO", "10", 2010),
+                ("interna_explicita", 400, 1, 0, 0, "", "", 0),
+                ("nomeada", 500, 0, 200, 0, "LC", "20", 2015),
+                ("interna_explicita", 600, 200, 100, 100, "", "", 0),
+            ],
+        )
+
+    def test_analyzer_all_depths_modes_and_deduplication(self) -> None:
+        alvo_meta = _make_meta(8101, "LO", "10", "2010-05-10", data_publicacao="2010-05-11")
+        alvo_text = (
+            "Art. 1º Regras gerais.\n"
+            "Art. 2º Caput com incisos duplicados:\n"
+            "I - primeiro inciso;\n"
+            "II - segundo inciso A;\n"
+            "II - segundo inciso B.\n"
+            "Art. 3º Artigo com alínea duplicada:\n"
+            "I - inciso único:\n"
+            "a) primeira alínea A;\n"
+            "a) segunda alínea A.\n"
+        )
+        origem_meta = _make_meta(8102, "LO", "20", "2024-06-15", data_publicacao="2024-06-16")
+        origem_text = (
+            "Art. 1º Aplica-se o inciso II do art. 2º da Lei nº 10/2010 e também a alínea \"a\" do inciso I do art. 3º da Lei nº 10/2010.\n"
+            "Art. 2º Reitera-se o inciso II do art. 2º da Lei nº 10/2010.\n"
+            "Art. 3º Observa-se o § 1º do art. 4º da Lei nº 20/2024 e o parágrafo único do art. 5º desta Lei.\n"
+            "Art. 4º Artigo com parágrafo duplicado.\n"
+            "§ 1º Primeiro parágrafo um.\n"
+            "§ 1º Segundo parágrafo um.\n"
+            "Art. 5º Artigo com parágrafo único duplicado.\n"
+            "Parágrafo único. Primeiro parágrafo único.\n"
+            "Parágrafo único. Segundo parágrafo único.\n"
+        )
+        achados, _ = _run_fixture([(alvo_meta, alvo_text), (origem_meta, origem_text)])
+        found = [a for a in achados if a.categoria == "remissao_dispositivo_duplicado"]
+        summary = sorted(
+            (
+                a.payload["modo"],
+                a.norma_alvo,
+                a.payload["caminho"]["artigo"],
+                a.payload["caminho"]["paragrafo"],
+                a.payload["caminho"]["inciso"],
+                a.payload["caminho"]["alinea"],
+                a.extracao,
+                a.grau,
+            )
+            for a in found
+        )
+        self.assertEqual(
+            summary,
+            [
+                ("externa", "LO 10/2010", 200, 0, 200, 0, "verificada_no_kernel", "provavel"),
+                ("externa", "LO 10/2010", 300, 0, 100, 100, "verificada_no_kernel", "provavel"),
+                ("interna_explicita", "LO 20/2024", 500, 1, 0, 0, "verificada_no_kernel", "provavel"),
+                ("interna_nomeada", "LO 20/2024", 400, 100, 0, 0, "verificada_no_kernel", "provavel"),
+            ],
+        )
+
+    def test_analyzer_negative_controls_no_false_positives(self) -> None:
+        # 1) Unique target
+        m1 = _make_meta(8201, "LO", "101", "2024-06-15", data_publicacao="2024-06-16")
+        t1 = "Art. 1º Aplica-se o art. 2º desta Lei.\nArt. 2º Regra única.\nArt. 3º Outra regra.\n"
+        # 2) One of two occurrences revoked
+        m2 = _make_meta(8202, "LO", "102", "2024-06-15", data_publicacao="2024-06-16")
+        t2 = (
+            "Art. 1º Aplica-se o art. 2º desta Lei.\n"
+            "Art. 2º Primeira regra. (Revogado pela Lei nº 500/2024)\n"
+            "Art. 2º Segunda regra ativa.\n"
+        )
+        # 3) Distinct parents (§ 1º in Art. 2º and § 1º in Art. 3º; I in caput vs I in § 1º)
+        m3 = _make_meta(8203, "LO", "103", "2024-06-15", data_publicacao="2024-06-16")
+        t3 = (
+            "Art. 1º Aplica-se o § 1º do art. 2º desta Lei e o inciso I do art. 2º desta Lei.\n"
+            "Art. 2º Caput.\n"
+            "I - inciso do caput.\n"
+            "§ 1º Parágrafo de art 2:\n"
+            "I - inciso do parágrafo.\n"
+            "Art. 3º Outro artigo.\n"
+            "§ 1º Parágrafo de art 3.\n"
+        )
+        # 4) Suffixed article (Art. 2º vs Art. 2º-A)
+        m4 = _make_meta(8204, "LO", "104", "2024-06-15", data_publicacao="2024-06-16")
+        t4 = (
+            "Art. 1º Aplica-se o art. 2º desta Lei.\n"
+            "Art. 2º Regra base.\n"
+            "Art. 2º-A Regra acrescida.\n"
+        )
+        # 5) Ambiguous parent: two active Art. 2º when citing § 1º do art. 2º
+        m5 = _make_meta(8205, "LO", "105", "2024-06-15", data_publicacao="2024-06-16")
+        t5 = (
+            "Art. 1º Aplica-se o § 1º do art. 2º desta Lei.\n"
+            "Art. 2º Primeiro art. 2º.\n"
+            "§ 1º Único § 1º do primeiro art. 2º.\n"
+            "Art. 2º Segundo art. 2º.\n"
+            "§ 1º Único § 1º do segundo art. 2º.\n"
+        )
+        # 6) Target law wholly revoked or enacted after source
+        m6_tgt_rev = _make_meta(8206, "LO", "106", "2010-01-10", data_publicacao="2010-01-11")
+        t6_tgt_rev = "Art. 1º Um.\nArt. 2º A.\nArt. 2º B.\n"
+        m6_repealer = _make_meta(8207, "LO", "107", "2015-01-10", data_publicacao="2015-01-11")
+        t6_repealer = "Art. 1º Fica revogada a Lei nº 106/2010.\n"
+        m6_future = _make_meta(8208, "LO", "108", "2025-01-10", data_publicacao="2025-01-11")
+        t6_future = "Art. 1º Um.\nArt. 2º A.\nArt. 2º B.\n"
+        m6_src = _make_meta(8209, "LO", "109", "2020-01-10", data_publicacao="2020-01-11")
+        t6_src = (
+            "Art. 1º Aplica-se o art. 2º da Lei nº 106/2010 e o art. 2º da Lei nº 108/2025.\n"
+        )
+
+        achados, _ = _run_fixture(
+            [
+                (m1, t1),
+                (m2, t2),
+                (m3, t3),
+                (m4, t4),
+                (m5, t5),
+                (m6_tgt_rev, t6_tgt_rev),
+                (m6_repealer, t6_repealer),
+                (m6_future, t6_future),
+                (m6_src, t6_src),
+            ]
+        )
+        found = [a for a in achados if a.categoria == "remissao_dispositivo_duplicado"]
+        self.assertEqual(found, [])
+
+    def test_analyzer_rejects_non_lean_whitespace_and_da_mesma_lei(self) -> None:
+        # 1) Page-break form feed (\f) and narrow no-break space (\u202f) fail strict decoding just like Lean.
+        self.assertIsNone(decode_device_citation_strict("art. 2º\f\n desta Lei"))
+        self.assertIsNone(decode_device_citation_strict("art. 2º\u202fdesta Lei"))
+        self.assertIsNone(decode_device_citation_strict("art. 2º da mesma Lei"))
+
+        m_ff = _make_meta(8210, "LO", "110", "2024-06-15", data_publicacao="2024-06-16")
+        t_ff = (
+            "Art. 1º Aplica-se o art. 2º\f\n desta Lei e o art. 2º\u202fdesta Lei.\n"
+            "Art. 2º Primeira regra.\n"
+            "Art. 2º Segunda regra.\n"
+        )
+        ach_ff, _ = _run_fixture([(m_ff, t_ff)])
+        self.assertEqual([a for a in ach_ff if a.categoria == "remissao_dispositivo_duplicado"], [])
+
+        # Control: the identical fixture with an ordinary space emits a verified finding.
+        t_sp = (
+            "Art. 1º Aplica-se o art. 2º desta Lei.\n"
+            "Art. 2º Primeira regra.\n"
+            "Art. 2º Segunda regra.\n"
+        )
+        ach_sp, _ = _run_fixture([(m_ff, t_sp)])
+        self.assertEqual(len([a for a in ach_sp if a.categoria == "remissao_dispositivo_duplicado"]), 1)
+
+        # 2) Two-law negative control: `da mesma Lei` refers back to LO 10/2010 (unique Art. 2º), not LO 11/2024.
+        m_10 = _make_meta(8211, "LO", "10", "2010-05-10", data_publicacao="2010-05-11")
+        t_10 = "Art. 1º Regra 1.\nArt. 2º Regra única na LO 10.\n"
+        m_11 = _make_meta(8212, "LO", "11", "2024-06-15", data_publicacao="2024-06-16")
+        t_11 = (
+            "Art. 1º Aplica-se o art. 1º da Lei nº 10/2010 e o art. 2º da mesma Lei.\n"
+            "Art. 2º Primeira regra na LO 11.\n"
+            "Art. 2º Segunda regra na LO 11.\n"
+        )
+        ach_mesma, _ = _run_fixture([(m_10, t_10), (m_11, t_11)])
+        self.assertEqual([a for a in ach_mesma if a.categoria == "remissao_dispositivo_duplicado"], [])
+
+    def test_gen_lean_rejects_unverified_fallback_and_tampered_evidence(self) -> None:
+        m = _make_meta(8301, "LO", "301", "2024-06-15", data_publicacao="2024-06-16")
+        t = (
+            "Art. 1º Aplica-se o art. 2º desta Lei.\n"
+            "Art. 2º Primeira regra.\n"
+            "Art. 2º Segunda regra.\n"
+        )
+        achados, _ = _run_fixture([(m, t)])
+        item = next(a for a in achados if a.categoria == "remissao_dispositivo_duplicado")
+        raw = asdict(item)
+        raw["id"] = "RD-00001"
+        raw["teorema"] = "rd_00001"
+
+        fallback = json.loads(json.dumps(raw))
+        fallback["extracao"] = "nao_verificada"
+        with self.assertRaises(ValueError):
+            _render_module("FallbackBlocked", [fallback])
+
+        bad_pos = json.loads(json.dumps(raw))
+        bad_pos["payload"]["pos2"] = bad_pos["payload"]["pos1"]
+        with self.assertRaises(ValueError):
+            _render_module("BadPosBlocked", [bad_pos])
+
+    def test_remissao_dispositivo_duplicado_under_lean(self) -> None:
+        lake = _require_lean_fixture_lake(self, "verify Lean kernel proofs for remissao_dispositivo_duplicado")
+        repo_root = Path(__file__).resolve().parent.parent
+
+        # 1) Short internal explicit
+        m_int = _make_meta(8401, "LO", "401", "2024-06-15", data_publicacao="2024-06-16")
+        t_int = (
+            "Art. 1º Aplica-se o art. 2º desta Lei.\n"
+            "Art. 2º Primeira regra.\n"
+            "Art. 2º Segunda regra.\n"
+        )
+        # 2) External cross-law
+        m_ext_tgt = _make_meta(8402, "LO", "402", "2010-05-10", data_publicacao="2010-05-11")
+        t_ext_tgt = (
+            "Art. 1º Base.\n"
+            "Art. 2º Caput:\n"
+            "I - primeiro inciso A;\n"
+            "I - primeiro inciso B.\n"
+        )
+        m_ext_src = _make_meta(8403, "LO", "403", "2024-06-15", data_publicacao="2024-06-16")
+        t_ext_src = "Art. 1º Aplica-se o inciso I do art. 2º da Lei nº 402/2010.\n"
+        # 3) Chunked (> 192 UTF-8 bytes) target recorte
+        filler = "Texto administrativo extenso para forçar divisão em partes no recorte estrutural. " * 4
+        m_chunk = _make_meta(8404, "LO", "404", "2024-06-15", data_publicacao="2024-06-16")
+        t_chunk = (
+            "Art. 1º Aplica-se o § 1º do art. 2º desta Lei.\n"
+            f"Art. 2º {filler}\n"
+            f"§ 1º {filler}\n"
+            f"§ 1º {filler}\n"
+        )
+
+        achados, _ = _run_fixture(
+            [
+                (m_int, t_int),
+                (m_ext_tgt, t_ext_tgt),
+                (m_ext_src, t_ext_src),
+                (m_chunk, t_chunk),
+            ]
+        )
+        items = [asdict(a) for a in achados if a.categoria == "remissao_dispositivo_duplicado"]
+        self.assertEqual(len(items), 3)
+        for idx, it in enumerate(items, 1):
+            it["id"] = f"RD-{idx:05d}"
+            it["teorema"] = f"rd_{idx:05d}"
+
+        content, count = _render_module("RemissaoDupKernelCheck", items)
+        self.assertEqual(count, 3)
+        self.assertIn("remissaoDispositivoDuplicadoConfere_of_partes", content)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            good_file = Path(tmp) / "remissao_dup_good.lean"
+            good_file.write_text(content, encoding="utf-8")
+            ok = subprocess.run([lake, "env", "lean", str(good_file)], cwd=repo_root, capture_output=True, text=True)
+            self.assertEqual(ok.returncode, 0, ok.stdout + "\n" + ok.stderr)
+
+            # Prove negations directly with `decide +kernel` for mutated witnesses.
+            neg_lean = """import BrLaw.Evidencia
+
+namespace BrLaw.TestNegRemissaoDup
+
+private def citOk : BrLaw.Evidencia.FonteTrecho := {
+  papel := "remissao_origem"
+  tipoFonte := .textoExtraido
+  urn := "urn:lex:br;pr;mcr:lei:2024;401"
+  sourceId := 8401
+  snapshot := "txt/8401.txt"
+  sha256 := "abc"
+  trechoExato := "art. 2º desta Lei"
+  inicio := 0
+  fim := 17
+  linhaInicio := 1
+  linhaFim := 1
+  ponteiroJson := ""
+}
+
+private def alvoOk : BrLaw.Evidencia.FonteTrecho := {
+  papel := "recorte_estrutural"
+  tipoFonte := .textoExtraido
+  urn := "urn:lex:br;pr;mcr:lei:2024;401"
+  sourceId := 8401
+  snapshot := "txt/8401.txt"
+  sha256 := "abc"
+  trechoExato := "Art. 2º Primeira regra.\\nArt. 2º Segunda regra."
+  inicio := 0
+  fim := 47
+  linhaInicio := 2
+  linhaFim := 3
+  ponteiroJson := ""
+}
+
+private def alvoCrossParent : BrLaw.Evidencia.FonteTrecho := {
+  alvoOk with
+  trechoExato := "Art. 2º Um.\\n§ 1º A.\\nArt. 3º Dois.\\n§ 1º B."
+}
+
+private def citPar : BrLaw.Evidencia.FonteTrecho := {
+  citOk with
+  trechoExato := "§ 1º do art. 2º desta Lei"
+}
+
+private def alvoWrongSid : BrLaw.Evidencia.FonteTrecho := {
+  alvoOk with sourceId := 9999
+}
+
+-- 1) Wrong target designator / suffix (200 -> 201 = Art. 2º-A)
+theorem neg_wrong_designator :
+    ¬ BrLaw.Evidencia.RemissaoDispositivoDuplicadoConfere
+        citOk alvoOk .internaExplicita { artigo := 201, paragrafo := 0, inciso := 0, alinea := 0 } 0 1 := by
+  decide +kernel
+
+-- 2) Wrong second head position
+theorem neg_wrong_pos2 :
+    ¬ BrLaw.Evidencia.RemissaoDispositivoDuplicadoConfere
+        citOk alvoOk .internaExplicita { artigo := 200, paragrafo := 0, inciso := 0, alinea := 0 } 0 2 := by
+  decide +kernel
+
+-- 3) Mismatched source identity
+theorem neg_wrong_source_id :
+    ¬ BrLaw.Evidencia.RemissaoDispositivoDuplicadoConfere
+        citOk alvoWrongSid .internaExplicita { artigo := 200, paragrafo := 0, inciso := 0, alinea := 0 } 0 1 := by
+  decide +kernel
+
+-- 4) Target occurrence crossing parent boundary (Art. 2º § 1º vs Art. 3º § 1º)
+theorem neg_cross_parent :
+    ¬ BrLaw.Evidencia.RemissaoDispositivoDuplicadoConfere
+        citPar alvoCrossParent .internaExplicita { artigo := 200, paragrafo := 100, inciso := 0, alinea := 0 } 1 3 := by
+  decide +kernel
+
+-- 5) Form-feed page break inside citation fails Lean whitespace decoding
+private def citFormFeed : BrLaw.Evidencia.FonteTrecho := {
+  citOk with trechoExato := "art. 2º\\x0c\\n desta Lei"
+}
+
+theorem neg_form_feed :
+    ¬ BrLaw.Evidencia.RemissaoDispositivoDuplicadoConfere
+        citFormFeed alvoOk .internaExplicita { artigo := 200, paragrafo := 0, inciso := 0, alinea := 0 } 0 1 := by
+  decide +kernel
+
+-- 6) Ambiguous anaphoric `da mesma Lei` is not accepted as explicit self-reference
+private def citMesmaLei : BrLaw.Evidencia.FonteTrecho := {
+  citOk with trechoExato := "art. 2º da mesma Lei"
+}
+
+theorem neg_da_mesma_lei :
+    ¬ BrLaw.Evidencia.RemissaoDispositivoDuplicadoConfere
+        citMesmaLei alvoOk .internaExplicita { artigo := 200, paragrafo := 0, inciso := 0, alinea := 0 } 0 1 := by
+  decide +kernel
+
+end BrLaw.TestNegRemissaoDup
+"""
+            neg_file = Path(tmp) / "remissao_dup_neg.lean"
+            neg_file.write_text(neg_lean, encoding="utf-8")
+            neg_res = subprocess.run([lake, "env", "lean", str(neg_file)], cwd=repo_root, capture_output=True, text=True)
+            self.assertEqual(neg_res.returncode, 0, neg_res.stdout + "\n" + neg_res.stderr)
+
+
+class TestAnexoNormativoAusente(unittest.TestCase):
+    def test_true_positive_emits_verified_finding_and_lean_proof(self) -> None:
+        meta = _make_meta(4467, "LO", "4467", "2012-06-27", data_publicacao="2012-06-28")
+        text = (
+            "Art. 1º Os valores das diárias constam no Anexo I da presente Lei.\n"
+            "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n"
+            "Gabinete do Prefeito do Município de Marechal Cândido Rondon, em 27 de junho de 2012.\n"
+            "MOACIR LUIZ FROEHLICH\nPrefeito\n"
+        )
+        achados, _ = _run_fixture([(meta, text)])
+        matched = [a for a in achados if a.categoria == "anexo_normativo_ausente"]
+        self.assertEqual(len(matched), 1)
+        f = matched[0]
+        self.assertEqual(f.extracao, "verificada_no_kernel")
+        self.assertEqual(f.artigo, 1)
+        self.assertEqual(f.payload["anexo"], "ANEXO I")
+        self.assertEqual(len(f.evidencias), 2)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            achados_path = root / "achados.json"
+            achados_path.write_text(json.dumps([asdict(f)], ensure_ascii=False), encoding="utf-8")
+            n = generate_lean(achados_path, root, module_name="Mcr")
+            self.assertEqual(n, 1)
+            lean_src = (root / "BrLaw" / "Achados" / "Mcr.lean").read_text(encoding="utf-8")
+            self.assertIn("AnexoNormativoAusenteConfere", lean_src)
+            self.assertIn("decide +kernel", lean_src)
+
+    def test_guardrails_reject_non_violations(self) -> None:
+        base_meta = _make_meta(5001, "LO", "5001", "2020-05-10", data_publicacao="2020-05-11")
+        cases = [
+            (
+                "ocr_anexo_il_present",
+                base_meta,
+                "Art. 1º Conforme o Anexo II desta Lei.\n"
+                "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n"
+                "Gabinete do Prefeito, em 10 de maio de 2020.\nFULANO\nPrefeito\n\nANEXO Il\nMETAS\n",
+            ),
+            (
+                "quoted_amendment",
+                base_meta,
+                "Art. 1º O art. 240 da Lei Complementar nº 26/2002 passa a vigorar com a seguinte redação:\n"
+                '"Art. 240 O imposto segue o Anexo II desta Lei."\n'
+                "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n"
+                "Gabinete do Prefeito, em 10 de maio de 2020.\nFULANO\nPrefeito\n",
+            ),
+            (
+                "unquoted_amendment_after_seguinte_redacao",
+                base_meta,
+                "Art. 1º O art. 8º da Lei nº 5.381/2022 passa a vigorar com a seguinte redação:\n"
+                "Art. 8º As gratificações são distribuídas na forma do Anexo Unico, desta lei:\n"
+                "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n"
+                "Gabinete do Prefeito, em 10 de maio de 2020.\nFULANO\nPrefeito\n",
+            ),
+            (
+                "ocr_dropped_opening_quote_amendment",
+                base_meta,
+                "Art. 4º O § 2º da Lei nº 4.000/2009 passa a vigorar:\n"
+                "(...)\n"
+                '§ 2º O valor segue a tabela constante do Anexo III, da presente lei."\n'
+                "Art. 5º Esta Lei entra em vigor na data de sua publicação.\n"
+                "Gabinete do Prefeito, em 10 de maio de 2020.\nFULANO\nPrefeito\n",
+            ),
+            (
+                "separate_download_link",
+                base_meta,
+                "Art. 1º Conforme o Anexo I desta Lei.\n"
+                "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n"
+                "Gabinete do Prefeito, em 10 de maio de 2020.\nFULANO\nPrefeito\n"
+                "Download: Anexo - Lei 5001/2020\n",
+            ),
+            (
+                "trailing_demonstrativos_after_signature",
+                base_meta,
+                "Art. 1º Conforme o Anexo I desta Lei.\n"
+                "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n"
+                "Gabinete do Prefeito, em 10 de maio de 2020.\nFULANO\nPrefeito\n"
+                "DEMONSTRATIVOS FISCAIS\nReceita Corrente: R$ 1.000.000,00\n",
+            ),
+            (
+                "missing_signature_truncated",
+                base_meta,
+                "Art. 1º Conforme o Anexo I desta Lei.\n"
+                "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n",
+            ),
+            (
+                "external_annex_with_desta_lei_in_clause",
+                base_meta,
+                "Art. 1º O Anexo I previsto no Decreto nº 123/2020 aplica-se à execução desta Lei.\n"
+                "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n"
+                "Gabinete do Prefeito, em 10 de maio de 2020.\nFULANO\nPrefeito\n",
+            ),
+            (
+                "sapl_separate_annex_metadata",
+                base_meta,
+                "Art. 1º Conforme o Anexo I desta Lei.\n"
+                "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n"
+                "Gabinete do Prefeito, em 10 de maio de 2020.\nFULANO\nPrefeito\n",
+            ),
+        ]
+        for name, meta, txt in cases:
+            with self.subTest(case=name):
+                if name == "sapl_separate_annex_metadata":
+                    meta = NormaMeta(**asdict(base_meta))
+                    meta.anexos = ["https://sapl.example.org/media/anexo1.pdf"]  # type: ignore[attr-defined]
+                achados, _ = _run_fixture([(meta, txt)])
+                matched = [a for a in achados if a.categoria == "anexo_normativo_ausente"]
+                self.assertEqual(matched, [], f"{name} unexpectedly emitted {matched}")
+
+    def test_gen_lean_validation_rejects_bad_anexo_evidences(self) -> None:
+        from scripts.gen_lean import _validate_item_evidence
+
+        def _ev(papel: str, trecho: str) -> dict:
+            return {
+                "papel": papel,
+                "tipo_fonte": "texto_extraido",
+                "source_id": 5001,
+                "trecho_exato": trecho,
+                "inicio": 0,
+                "fim": len(trecho),
+                "linha_inicio": 1,
+                "linha_fim": 1,
+                "sha256": "0" * 64,
+            }
+
+        bad_cases = [
+            {
+                "id": "MCR-90001",
+                "categoria": "anexo_normativo_ausente",
+                "extracao": "verificada_no_kernel",
+                "payload": {"anexo": "ANEXO I", "anexos_presentes": ["ANEXO I"]},
+                "evidencias": [
+                    _ev("anexo_ref", "Anexo I desta Lei"),
+                    _ev("fecho_completo", "Esta Lei entra em vigor. Prefeito"),
+                ],
+            },
+            {
+                "id": "MCR-90002",
+                "categoria": "anexo_normativo_ausente",
+                "extracao": "verificada_no_kernel",
+                "payload": {"anexo": "ANEXO I", "anexos_presentes": []},
+                "evidencias": [
+                    _ev("anexo_ref", "Anexo I da Lei 4320/1964"),
+                    _ev("fecho_completo", "Esta Lei entra em vigor. Prefeito"),
+                ],
+            },
+            {
+                "id": "MCR-90003",
+                "categoria": "anexo_normativo_ausente",
+                "extracao": "verificada_no_kernel",
+                "payload": {"anexo": "ANEXO I", "anexos_presentes": []},
+                "evidencias": [
+                    _ev("anexo_ref", "Anexo I desta Lei"),
+                    _ev("fecho_completo", "Esta Lei entra em vigor. Prefeito (Segue / Fls. 03)"),
+                ],
+            },
+        ]
+        for row in bad_cases:
+            with self.subTest(id=row["id"]):
+                with self.assertRaises(ValueError):
+                    _validate_item_evidence(row)
+
+    def test_partial_annex_publication_reports_only_missing_sibling(self) -> None:
+        meta = _make_meta(5002, "LO", "5002", "2020-06-15", data_publicacao="2020-06-16")
+        text = (
+            "Art. 1º Os cargos constam no Anexo I desta Lei.\n"
+            "Art. 2º Os vencimentos constam no Anexo II desta Lei.\n"
+            "Art. 3º Esta Lei entra em vigor na data de sua publicação.\n"
+            "Gabinete do Prefeito do Município de Marechal Cândido Rondon, em 15 de junho de 2020.\n"
+            "FULANO DE TAL\nPrefeito\n\n"
+            "ANEXO I\nQUADRO DE CARGOS\n" + ("Cargo efetivo - 40h\n" * 40)
+        )
+        achados, _ = _run_fixture([(meta, text)])
+        matched = [a for a in achados if a.categoria == "anexo_normativo_ausente"]
+        self.assertEqual([a.payload["anexo"] for a in matched], ["ANEXO II"])
+        self.assertEqual(matched[0].extracao, "verificada_no_kernel")
+        self.assertEqual(matched[0].payload["anexos_presentes"], ["ANEXO I"])
+        self.assertEqual(matched[0].artigo, 2)
+
+    def test_both_annexes_present_with_inline_title_heading_emits_no_finding(self) -> None:
+        meta = _make_meta(5003, "LO", "5003", "2020-06-15", data_publicacao="2020-06-16")
+        text = (
+            "Art. 1º Os cargos constam no Anexo I desta Lei.\n"
+            "Art. 2º Os vencimentos constam no Anexo II desta Lei.\n"
+            "Art. 3º Esta Lei entra em vigor na data de sua publicação.\n"
+            "Gabinete do Prefeito do Município de Marechal Cândido Rondon, em 15 de junho de 2020.\n"
+            "FULANO DE TAL\nPrefeito\n\n"
+            "ANEXO I\nQUADRO DE CARGOS\n" + ("Cargo efetivo - 40h\n" * 40)
+            + "\nANEXO II QUADRO DE VENCIMENTOS\nProfessor R$ 4.000,00\n"
+        )
+        achados, _ = _run_fixture([(meta, text)])
+        matched = [a for a in achados if a.categoria == "anexo_normativo_ausente"]
+        self.assertEqual(matched, [])
+
+    def test_gen_lean_validation_rejects_unbound_self_ref_clause(self) -> None:
+        from scripts.gen_lean import _validate_item_evidence
+
+        trecho = "O Anexo I previsto no Decreto nº 123/2020 aplica-se à execução desta Lei."
+        fecho = "Art. 2º Esta Lei entra em vigor na data de sua publicação. Prefeito"
+        row = {
+            "id": "MCR-90004",
+            "categoria": "anexo_normativo_ausente",
+            "extracao": "verificada_no_kernel",
+            "payload": {"anexo": "ANEXO I", "anexos_presentes": []},
+            "evidencias": [
+                {
+                    "papel": "anexo_ref",
+                    "tipo_fonte": "texto_extraido",
+                    "source_id": 5001,
+                    "trecho_exato": trecho,
+                    "inicio": 0,
+                    "fim": len(trecho),
+                    "linha_inicio": 1,
+                    "linha_fim": 1,
+                    "sha256": "0" * 64,
+                },
+                {
+                    "papel": "fecho_completo",
+                    "tipo_fonte": "texto_extraido",
+                    "source_id": 5001,
+                    "trecho_exato": fecho,
+                    "inicio": 100,
+                    "fim": 100 + len(fecho),
+                    "linha_inicio": 2,
+                    "linha_fim": 3,
+                    "sha256": "0" * 64,
+                },
+            ],
+        }
+        with self.assertRaises(ValueError):
+            _validate_item_evidence(row)
 
 
 if __name__ == "__main__":

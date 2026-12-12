@@ -313,6 +313,132 @@ def autocontradicaoMesmoAto (a b : AcaoDispositivo) : Bool :=
 def colisaoNormativaSimultanea (a b : AcaoDispositivo) : Bool :=
   colisaoMesmaData a b || autocontradicaoMesmoAto a b
 
+/-- Caminho estrutural de um dispositivo (artigo obrigatório; parágrafo, inciso e alínea opcionais).
+    `paragrafo = 0` indica ausência ou `caput` quando há inciso; `paragrafo = 1` indica `parágrafo único`. -/
+structure CaminhoDispositivo where
+  artigo : Desig
+  paragrafo : Desig
+  inciso : Desig
+  alinea : Desig
+deriving Repr, DecidableEq
+
+private def sufixoValido (d : Desig) : Bool :=
+  d % 100 ≤ 26
+
+/-- Forma válida de `CaminhoDispositivo`: artigo obrigatório (≥ 100), parágrafo 0/1/≥100,
+    inciso 0/≥100, alínea 0 ou 100..2626 exigindo inciso presente, e sufixos em 0..26. -/
+def CaminhoDispositivo.valido (c : CaminhoDispositivo) : Bool :=
+  c.artigo ≥ 100 && sufixoValido c.artigo &&
+  (c.paragrafo == 0 || c.paragrafo == 1 || (c.paragrafo ≥ 100 && sufixoValido c.paragrafo)) &&
+  (c.inciso == 0 || (c.inciso ≥ 100 && sufixoValido c.inciso)) &&
+  (c.alinea == 0 || (c.inciso != 0 && c.alinea ≥ 100 && c.alinea / 100 ≤ 26 && sufixoValido c.alinea))
+
+/-- Testemunha estrutural de duas ocorrências distintas e ordenadas de um dispositivo alvo. -/
+structure TestemunhaDuplicidadeAlvo where
+  caminho : CaminhoDispositivo
+  pos1 : Nat
+  pos2 : Nat
+deriving Repr, DecidableEq
+
+/-- Validação estrutural de remissão a dispositivo duplicado: caminhos iguais e válidos,
+    com duas posições distintas e ordenadas (`pos1 < pos2`). -/
+def remissaoDispositivoDuplicadoValida
+    (caminhoCitado : CaminhoDispositivo) (alvo : TestemunhaDuplicidadeAlvo) : Bool :=
+  caminhoCitado.valido && caminhoCitado == alvo.caminho && alvo.pos1 < alvo.pos2
+
+/-- Estrutura formal de uma norma para verificação de anexos obrigatórios
+    (CF/88 art. 37, caput; LINDB art. 1º; LC 95/1998 art. 3º). -/
+structure NormaComAnexos where
+  textoCompleto : Bool
+  anexosReferenciados : List String
+  anexosPresentes : List String
+deriving Repr, DecidableEq
+
+/-- Proposição formal decidível: norma com texto completo referencia o anexo `a`
+    ausente dos anexos presentes no ato publicado. -/
+def anexoAusente (n : NormaComAnexos) (a : String) : Prop :=
+  n.textoCompleto = true ∧ a ∈ n.anexosReferenciados ∧ a ∉ n.anexosPresentes
+
+instance (n : NormaComAnexos) (a : String) : Decidable (anexoAusente n a) := by
+  unfold anexoAusente
+  infer_instance
+
+/-- Modalidade de indicação de fonte de recursos para abertura de crédito adicional
+    (CF/88, art. 167, V e VII; Lei Federal nº 4.320/1964, art. 43, § 1º). -/
+inductive FonteCredito where
+  | ausente
+  | delegadaDecreto
+  | dotacaoGenerica
+  | art43Especificada (valorCoberturaCentavos : Nat)
+deriving Repr, DecidableEq
+
+/-- Autorização legal de crédito adicional (suplementar ou especial).
+    Exclui LOAs (CF/88, art. 165, § 8º) e créditos extraordinários de calamidade/guerra
+    (CF/88, art. 167, § 3º). -/
+structure CreditoAdicionalLegal where
+  ehLoa : Bool
+  ehExtraordinario : Bool := false
+  tetoCentavos : Option Nat
+  fonte : FonteCredito
+deriving Repr, DecidableEq
+
+/-- Nulidade orçamentária de crédito adicional (CF/88, art. 167, V e VII; Lei 4.320/1964, art. 43, § 1º):
+    não sendo LOA nem crédito extraordinário, é ilegal se (i) sem teto monetário (`tetoCentavos = none`),
+    (ii) sem fonte legal do art. 43 (ausente, delegada a decreto ou dotação genérica), ou
+    (iii) cobertura declarada inferior ao teto autorizado (`cob < teto`). -/
+def creditoIlegal (c : CreditoAdicionalLegal) : Prop :=
+  c.ehLoa = false ∧ c.ehExtraordinario = false ∧
+  (c.tetoCentavos = none ∨
+    match c.fonte with
+    | .ausente | .delegadaDecreto | .dotacaoGenerica => True
+    | .art43Especificada cob =>
+      match c.tetoCentavos with
+      | some teto => cob < teto
+      | none => True)
+
+instance (c : CreditoAdicionalLegal) : Decidable (creditoIlegal c) := by
+  unfold creditoIlegal
+  cases h : c.fonte with
+  | ausente => dsimp; infer_instance
+  | delegadaDecreto => dsimp; infer_instance
+  | dotacaoGenerica => dsimp; infer_instance
+  | art43Especificada cob =>
+    cases ht : c.tetoCentavos with
+    | none => dsimp; infer_instance
+    | some teto => dsimp; infer_instance
+
+/-- Espécie normativa empregada para veicular a norma delegada. -/
+inductive EspecieNormativa where
+  | decreto
+  | leiOrdinaria
+  | leiComplementar
+  | leiOrganica
+deriving Repr, DecidableEq
+
+/-- Matérias submetidas à reserva legal estrita (CF/88 art. 5º, II; art. 150, I e § 6º;
+    CTN art. 97, II, V e VI; Súmula 160/STJ). -/
+inductive MateriaReservaLegal where
+  | fixacaoMultaSemFaixa
+  | reducaoTributaria
+  | atualizacaoTabelaIptuSemIndice
+deriving Repr, DecidableEq
+
+/-- Cláusula legal de delegação normativa avaliada sob a reserva legal estrita. -/
+structure ClausulaDelegacao where
+  materia : MateriaReservaLegal
+  instrumento : EspecieNormativa
+  possuiLimiteInflacaoOuFaixaLegal : Bool
+deriving Repr, DecidableEq
+
+/-- Viola a reserva legal estrita a delegação de matéria reservada a Decreto sem faixa legal
+    (piso/teto) ou teto vinculado a índice oficial de correção monetária. -/
+def violaReservaLegal (c : ClausulaDelegacao) : Prop :=
+  c.instrumento = .decreto ∧ c.possuiLimiteInflacaoOuFaixaLegal = false
+
+instance (c : ClausulaDelegacao) : Decidable (violaReservaLegal c) := by
+  unfold violaReservaLegal
+  infer_instance
+
 example : podeAlterar .leiOrdinaria .leiComplementar = false := by decide
 example : podeAlterar .leiComplementar .leiOrdinaria = true := by decide
 example : conflitoParagrafoUnico [1, 100, 200] = true := by decide
@@ -372,6 +498,41 @@ example : autocontradicaoMesmoAto
 example : colisaoNormativaSimultanea
     ⟨10352, 20210629, 42, "art.10", .altera, false⟩
     ⟨10353, 20210629, 42, "art.10", .revoga, false⟩ = true := by decide
+example : ({ artigo := 100, paragrafo := 0, inciso := 0, alinea := 0 } : CaminhoDispositivo).valido = true := by decide
+example : ({ artigo := 100, paragrafo := 1, inciso := 200, alinea := 100 } : CaminhoDispositivo).valido = true := by decide
+example : ({ artigo := 100, paragrafo := 0, inciso := 0, alinea := 100 } : CaminhoDispositivo).valido = false := by decide
+example : ({ artigo := 0, paragrafo := 100, inciso := 0, alinea := 0 } : CaminhoDispositivo).valido = false := by decide
+example : remissaoDispositivoDuplicadoValida
+    { artigo := 100, paragrafo := 0, inciso := 200, alinea := 0 }
+    { caminho := { artigo := 100, paragrafo := 0, inciso := 200, alinea := 0 }, pos1 := 1, pos2 := 4 } = true := by decide
+example : remissaoDispositivoDuplicadoValida
+    { artigo := 100, paragrafo := 0, inciso := 200, alinea := 0 }
+    { caminho := { artigo := 100, paragrafo := 0, inciso := 200, alinea := 0 }, pos1 := 4, pos2 := 4 } = false := by decide
+example : anexoAusente
+    { textoCompleto := true, anexosReferenciados := ["ANEXO I"], anexosPresentes := [] }
+    "ANEXO I" := by decide
+example : ¬ anexoAusente
+    { textoCompleto := false, anexosReferenciados := ["ANEXO I"], anexosPresentes := [] }
+    "ANEXO I" := by decide
+example : ¬ anexoAusente
+    { textoCompleto := true, anexosReferenciados := ["ANEXO I"], anexosPresentes := ["ANEXO I"] }
+    "ANEXO I" := by decide
+example : ¬ anexoAusente
+    { textoCompleto := true, anexosReferenciados := ["ANEXO II"], anexosPresentes := [] }
+    "ANEXO I" := by decide
+example : creditoIlegal { ehLoa := false, tetoCentavos := none, fonte := .ausente } := by decide
+example : creditoIlegal { ehLoa := false, tetoCentavos := none, fonte := .dotacaoGenerica } := by decide
+example : creditoIlegal { ehLoa := false, tetoCentavos := some 6000000, fonte := .delegadaDecreto } := by decide
+example : creditoIlegal { ehLoa := false, tetoCentavos := some 10000000, fonte := .art43Especificada 8000000 } := by decide
+example : ¬ creditoIlegal { ehLoa := true, tetoCentavos := none, fonte := .ausente } := by decide
+example : ¬ creditoIlegal { ehLoa := false, ehExtraordinario := true, tetoCentavos := none, fonte := .ausente } := by decide
+example : ¬ creditoIlegal { ehLoa := false, tetoCentavos := some 10000000, fonte := .art43Especificada 10000000 } := by decide
+example : ¬ creditoIlegal { ehLoa := false, tetoCentavos := some 10000000, fonte := .art43Especificada 12000000 } := by decide
+example : violaReservaLegal { materia := .fixacaoMultaSemFaixa, instrumento := .decreto, possuiLimiteInflacaoOuFaixaLegal := false } := by decide
+example : violaReservaLegal { materia := .reducaoTributaria, instrumento := .decreto, possuiLimiteInflacaoOuFaixaLegal := false } := by decide
+example : violaReservaLegal { materia := .atualizacaoTabelaIptuSemIndice, instrumento := .decreto, possuiLimiteInflacaoOuFaixaLegal := false } := by decide
+example : ¬ violaReservaLegal { materia := .atualizacaoTabelaIptuSemIndice, instrumento := .decreto, possuiLimiteInflacaoOuFaixaLegal := true } := by decide
+example : ¬ violaReservaLegal { materia := .fixacaoMultaSemFaixa, instrumento := .leiOrdinaria, possuiLimiteInflacaoOuFaixaLegal := false } := by decide
 
 -- Anterioridade e irretroatividade tributária (CF/88 art. 150, III, a/b/c e § 1º)
 example : diasEntre (Data.mk 2003 12 22) (Data.mk 2004 1 1) = 10 := by decide

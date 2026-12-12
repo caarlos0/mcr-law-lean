@@ -1252,6 +1252,90 @@ theorem exemplo_anterioridade_especie_divergente_rejeitada :
       ⟨Regras.Data.mk 2013 12 21, Regras.Data.mk 2013 12 21, .issqn, true⟩ := by
   decide +kernel
 
+-- Controle negativo: cláusula meramente informativa (carnê do IPTU) sem verbo de instituição/majoração é rejeitada
+private def evTribIptuInformativo : Evidencia.FonteTrecho :=
+  mkTxt "clausula_tributaria" "urn:lo:9306" "sha_txt_9306"
+    "O carnê do IPTU deverá informar a alíquota vigente e o prazo para pagamento"
+    9306 10 83
+
+private def evVigIptuInformativo : Evidencia.FonteTrecho :=
+  mkTxt "clausula_vigencia" "urn:lo:9306" "sha_txt_9306"
+    "Esta Lei entra em vigor na data de sua publicação."
+    9306 90 140
+
+private def evPubIptuInformativo : Evidencia.FonteTrecho :=
+  mkCatField "data_publicacao" "urn:lo:9306" "sha_cat_9306"
+    "data_publicacao" "\"data_publicacao\":\"2024-11-20\"" 9306
+
+theorem exemplo_anterioridade_carne_iptu_informativo_rejeitada :
+    ¬ Evidencia.AnterioridadeTributariaConfere
+      evTribIptuInformativo evVigIptuInformativo evPubIptuInformativo
+      ⟨Regras.Data.mk 2024 11 20, Regras.Data.mk 2024 11 20, .iptuAliquota, true⟩ := by
+  decide +kernel
+
+-- Controle negativo: data expressa de efeitos tributários prevalece sobre a data geral de vigência
+private def evVigEfeitosPosteriores : Evidencia.FonteTrecho :=
+  mkTxt "clausula_vigencia" "urn:lc:9307" "sha_txt_9307"
+    "Esta Lei entra em vigor em 1º de dezembro de 2024, produzindo efeitos tributários a partir de 1º de abril de 2025."
+    9307 100 214
+
+theorem exemplo_vigencia_efeitos_tributarios_prevalece :
+    Evidencia.decodificarVigenciaTributaria
+      evVigEfeitosPosteriores.trechoExato (Regras.Data.mk 2024 11 20) =
+    some (Regras.Data.mk 2025 4 1) := by
+  decide +kernel
+
+theorem exemplo_anterioridade_efeitos_posteriores_conforme_rejeitada :
+    ¬ Evidencia.AnterioridadeTributariaConfere
+      (mkTxt "clausula_tributaria" "urn:lc:9307" "sha_txt_9307"
+        "Fica majorada a alíquota do ISSQN para 5%." 9307 10 52)
+      evVigEfeitosPosteriores
+      (mkCatField "data_publicacao" "urn:lc:9307" "sha_cat_9307"
+        "data_publicacao" "\"data_publicacao\":\"2024-11-20\"" 9307)
+      ⟨Regras.Data.mk 2024 11 20, Regras.Data.mk 2024 12 1, .issqn, true⟩ := by
+  decide +kernel
+
+-- 10b) credito_adicional_sem_fonte_ou_ilimitado (CF/88 art. 167, V e VII; Lei 4.320/64 art. 43)
+theorem exemplo_credito_ilimitado_sem_fonte :
+    Regras.creditoIlegal
+      { ehLoa := false, ehExtraordinario := false, tetoCentavos := none, fonte := .ausente } := by
+  decide +kernel
+
+theorem exemplo_credito_ilimitado_dotacao_generica :
+    Regras.creditoIlegal
+      { ehLoa := false, ehExtraordinario := false, tetoCentavos := none, fonte := .dotacaoGenerica } := by
+  decide +kernel
+
+theorem exemplo_credito_fonte_delegada_decreto :
+    Regras.creditoIlegal
+      { ehLoa := false, ehExtraordinario := false, tetoCentavos := some 6000000, fonte := .delegadaDecreto } := by
+  decide +kernel
+
+theorem exemplo_credito_cobertura_insuficiente :
+    Regras.creditoIlegal
+      { ehLoa := false, ehExtraordinario := false, tetoCentavos := some 10000000, fonte := .art43Especificada 8000000 } := by
+  decide +kernel
+
+theorem exemplo_credito_loa_excluida :
+    ¬ Regras.creditoIlegal
+      { ehLoa := true, ehExtraordinario := false, tetoCentavos := none, fonte := .ausente } := by
+  decide +kernel
+
+theorem exemplo_credito_extraordinario_excluido :
+    ¬ Regras.creditoIlegal
+      { ehLoa := false, ehExtraordinario := true, tetoCentavos := none, fonte := .ausente } := by
+  decide +kernel
+
+theorem exemplo_credito_cobertura_exata_valida :
+    ¬ Regras.creditoIlegal
+      { ehLoa := false, ehExtraordinario := false, tetoCentavos := some 10000000, fonte := .art43Especificada 10000000 } := by
+  decide +kernel
+
+theorem exemplo_credito_cobertura_superior_valida :
+    ¬ Regras.creditoIlegal
+      { ehLoa := false, ehExtraordinario := false, tetoCentavos := some 10000000, fonte := .art43Especificada 12000000 } := by
+  decide +kernel
+
 -- 11) vinculacao_salario_minimo (CF/88 art. 7º, IV; SV 4/STF — positivos + controles negativos)
 private def evVincSMClausula : Evidencia.FonteTrecho :=
   mkTxt "clausula_vinculacao_salario_minimo" "urn:lo:5401" "sha_txt_5401"
@@ -1386,5 +1470,81 @@ theorem exemplo_vinculacao_salario_minimo_sem_qualquer_vinculacao_rejeitada :
         trechoExato := "O auxílio será pago em valor fixo, sem qualquer vinculação ao salário mínimo." }
       evVincSMData
       ⟨20230316, .indexadorAuxilioBolsaTaxa, 10000⟩ := by decide +kernel
+
+-- 11) anexo_normativo_ausente (positivos + controles negativos)
+private def evAnexoRef : Evidencia.FonteTrecho :=
+  mkTxt "referencia_anexo" "urn:lo:4467" "sha_txt_4467"
+    "Art. 18 - O valor das diárias dos vereadores e servidores serão aqueles previstos no Anexo I da presente Lei."
+    1527 100 208
+
+private def evAnexoFecho : Evidencia.FonteTrecho :=
+  mkTxt "fecho_norma" "urn:lo:4467" "sha_txt_4467"
+    "Art. 21 - Esta Lei entra em vigor na data da sua publicação.\nGabinete do Prefeito do Município de Marechal Cândido Rondon, em 21 de junho de 2012.\nMOACIR LUIZ FROEHLICH\nPrefeito"
+    1527 400 578
+
+theorem exemplo_anexo_normativo_ausente_confere :
+    Evidencia.AnexoNormativoAusenteConfere
+      evAnexoRef evAnexoFecho ["ANEXO I"] [] "ANEXO I" := by
+  decide +kernel
+
+theorem exemplo_anexo_normativo_presente_rejeitado :
+    ¬ Evidencia.AnexoNormativoAusenteConfere
+      evAnexoRef evAnexoFecho ["ANEXO I"] ["ANEXO I"] "ANEXO I" := by
+  decide +kernel
+
+theorem exemplo_anexo_normativo_fecho_truncado_rejeitado :
+    ¬ Evidencia.AnexoNormativoAusenteConfere
+      evAnexoRef
+      { evAnexoFecho with
+        trechoExato := "Art. 21 - Esta Lei entra em vigor na data da sua publicação.\nGabinete do Prefeito.\n(Segue / Fls. 31)" }
+      ["ANEXO I"] [] "ANEXO I" := by
+  decide +kernel
+
+theorem exemplo_anexo_normativo_sem_vigencia_rejeitado :
+    ¬ Evidencia.AnexoNormativoAusenteConfere
+      evAnexoRef
+      { evAnexoFecho with
+        trechoExato := "Gabinete do Prefeito do Município de Marechal Cândido Rondon.\nMOACIR LUIZ FROEHLICH\nPrefeito" }
+      ["ANEXO I"] [] "ANEXO I" := by
+  decide +kernel
+
+theorem exemplo_anexo_normativo_outra_lei_rejeitado :
+    ¬ Evidencia.AnexoNormativoAusenteConfere
+      { evAnexoRef with
+        trechoExato := "conforme Anexo I da Lei Federal nº 4.320/1964." }
+      evAnexoFecho ["ANEXO I"] [] "ANEXO I" := by
+  decide +kernel
+
+theorem exemplo_anexo_normativo_id_divergente_rejeitado :
+    ¬ Evidencia.AnexoNormativoAusenteConfere
+      { evAnexoRef with
+        trechoExato := "constante do Anexo II desta Lei." }
+      evAnexoFecho ["ANEXO I"] [] "ANEXO I" := by
+  decide +kernel
+
+theorem exemplo_anexo_normativo_fonte_divergente_rejeitado :
+    ¬ Evidencia.AnexoNormativoAusenteConfere
+      evAnexoRef { evAnexoFecho with sourceId := 9999 } ["ANEXO I"] [] "ANEXO I" := by
+  decide +kernel
+
+/-- Negativo: referência a anexo de outro decreto seguida por "desta Lei" na cláusula. -/
+theorem ex_anexo_externo_com_desta_lei_na_clausula :
+    ¬ Evidencia.AnexoNormativoAusenteConfere
+      { evAnexoRef with
+        trechoExato := "O Anexo I previsto no Decreto nº 123/2020 aplica-se à execução desta Lei."
+        fim := 83 }
+      evAnexoFecho
+      ["ANEXO I"] [] "ANEXO I" := by
+  decide +kernel
+
+/-- Positivo: publicação parcial com ANEXO I presente ainda prova ausência de ANEXO II. -/
+theorem ex_anexo_parcial_anexo2_ausente :
+    Evidencia.AnexoNormativoAusenteConfere
+      { evAnexoRef with
+        trechoExato := "Anexo II desta Lei"
+        fim := 118 }
+      evAnexoFecho
+      ["ANEXO I", "ANEXO II"] ["ANEXO I"] "ANEXO II" := by
+  decide +kernel
 
 end BrLaw.Exemplos
