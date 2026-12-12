@@ -17235,6 +17235,56 @@ class TestCreditoAdicionalLegalidade(unittest.TestCase):
         )
         self.assertEqual(self._analyze_one(long_credit, numero="9025"), [])
 
+    def test_two_credit_law_does_not_cross_attribute_coverage(self) -> None:
+        # Both credits funded: Art. 1º via prior-year superávit financeiro, Art. 2º via Art. 3º
+        two_credits = (
+            "Art. 1º Fica o Poder Executivo autorizado a abrir crédito adicional especial "
+            "no valor de R$ 100.000,00 utilizando o superávit financeiro do exercício anterior.\n"
+            "Art. 2º Fica o Poder Executivo autorizado a abrir crédito adicional suplementar "
+            "no valor de R$ 10.000,00.\n"
+            "Art. 3º Servirá de recurso para a cobertura do crédito de que trata o art. 2º "
+            "o excesso de arrecadação de R$ 10.000,00.\n"
+            "Art. 4º Esta Lei entra em vigor na data de sua publicação.\n"
+        )
+        self.assertEqual(self._analyze_one(two_credits, numero="9026"), [])
+
+        # When Art. 3º under-covers Art. 2º, only Art. 2º is flagged (not Art. 1º)
+        two_credits_short = (
+            "Art. 1º Fica o Poder Executivo autorizado a abrir crédito adicional especial "
+            "no valor de R$ 100.000,00 utilizando o superávit financeiro do exercício anterior.\n"
+            "Art. 2º Fica o Poder Executivo autorizado a abrir crédito adicional suplementar "
+            "no valor de R$ 10.000,00.\n"
+            "Art. 3º Servirá de recurso para a cobertura do crédito de que trata o art. 2º "
+            "o excesso de arrecadação de R$ 8.000,00.\n"
+            "Art. 4º Esta Lei entra em vigor na data de sua publicação.\n"
+        )
+        hits = self._analyze_one(two_credits_short, numero="9027")
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0].artigo, 200)
+        self.assertEqual(hits[0].payload["teto_centavos"], 1000000)
+        self.assertEqual(hits[0].payload["cobertura_centavos"], 800000)
+
+        # Joint coverage clause for both arts. 1º e 2º must abstain (no false positive)
+        joint_coverage = (
+            "Art. 1º Fica o Poder Executivo autorizado a abrir crédito adicional especial "
+            "no valor de R$ 50.000,00.\n"
+            "Art. 2º Fica o Poder Executivo autorizado a abrir crédito adicional suplementar "
+            "no valor de R$ 50.000,00.\n"
+            "Art. 3º Servirá de recurso para a cobertura dos créditos de que tratam os arts. "
+            "1º e 2º o excesso de arrecadação de R$ 100.000,00.\n"
+        )
+        self.assertEqual(self._analyze_one(joint_coverage, numero="9028"), [])
+
+    def test_whole_real_cap_not_treated_as_unlimited(self) -> None:
+        for idx, cap in enumerate(("R$ 100.000", "R$ 100.000,00", "R$ 100.50"), start=9029):
+            text = (
+                f"Art. 1º Fica o Executivo autorizado a abrir crédito especial até {cap}.\n"
+                "Art. 2º Servirá de recurso para a cobertura do crédito o superávit financeiro "
+                "no valor de R$ 100.000,00.\n"
+                "Art. 3º Esta Lei entra em vigor na data de sua publicação.\n"
+            )
+            self.assertEqual(self._analyze_one(text, numero=str(idx)), [], f"unexpected hit for {cap}")
+
     def test_gen_lean_renders_all_four_fonte_variants(self) -> None:
         cases = [
             (

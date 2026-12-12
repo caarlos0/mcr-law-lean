@@ -392,11 +392,11 @@ RE_CREDITO_LOA_LIMIT_CTX = re.compile(
     re.IGNORECASE,
 )
 RE_CREDITO_CURRENCY_VAL = re.compile(
-    r"(?:R\$|Cr\$|Cz\$|NCz\$|NCr\$|CR\$)\s*(\d{1,3}(?:\.\d{3})*,\d{2})",
+    r"(?:R\$|Cr\$|Cz\$|NCz\$|NCr\$|CR\$)\s*((?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{2})?)(?![\d,]|\.\d)",
     re.IGNORECASE,
 )
 RE_CREDITO_OCR_TETO_VAL = re.compile(
-    r"(?:at[ée]|valor\s+de|limite\s+de|import[âa]ncia\s+de)\s+(?:[^\d\n]{1,8})\s*(\d{1,3}(?:\.\d{3})*,\d{2})",
+    r"(?:at[ée]|valor\s+de|limite\s+de|import[âa]ncia\s+de)\s+(?:[^\d\n]{1,8})\s*((?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{2})?)(?![\d,]|\.\d)",
     re.IGNORECASE,
 )
 RE_CREDITO_VALUE_REF = re.compile(
@@ -405,7 +405,8 @@ RE_CREDITO_VALUE_REF = re.compile(
     r"|de\s+igual\s+valor"
     r"|conforme\s+anexo|constante\s+do\s+anexo"
     r"|cruzeiros?(?:\s+novos?)?|cruzados?(?:\s+novos?)?|reais|centavos)\b"
-    r"|\b\d{1,3}(?:[.,]\d{3})*,\s*[0-9OCo]{2}\b",
+    r"|\b\d{1,3}(?:[.,]\d{3})*,\s*[0-9OCo]{2}\b"
+    r"|(?:R\$|Cr\$|Cz\$|NCz\$|NCr\$|CR\$)\s*\d",
     re.IGNORECASE,
 )
 RE_CREDITO_DELEGADA_DECRETO = re.compile(
@@ -1496,6 +1497,72 @@ def _extract_clean_coverage_centavos(cov_block: str) -> int | None:
     return total if total > 0 else None
 
 
+RE_COV_ART_REF_GROUP = re.compile(
+    r"\bart(?:igo)?s?\.?\s*(\d+(?:\s*(?:º|°|o)?\s*(?:,|e)\s*\d+)*)",
+    re.IGNORECASE,
+)
+
+
+def _coverage_referenced_articles(cov_header: str) -> set[int]:
+    """Return article numbers explicitly referenced in a coverage clause header,
+    ignoring external law citations such as 'art. 43, § 1º, da Lei 4.320/1964'."""
+    refs: set[int] = set()
+    for rm in RE_COV_ART_REF_GROUP.finditer(cov_header):
+        tail = cov_header[rm.end() : rm.end() + 55]
+        if re.search(r"da\s+lei\b|4\.320|constitui", tail, re.IGNORECASE):
+            continue
+        for num in re.findall(r"\d+", rm.group(1)):
+            refs.add(int(num))
+    return refs
+
+
+def _find_attributed_coverage(
+    body_text: str,
+    auth_start: int,
+    next_auth_art_start: int,
+    artigo: int,
+    auth_articles: set[int],
+) -> tuple[int, int, str] | None:
+    """Locate the coverage block attributable to the credit authorized at auth_start."""
+    multi_credit = len(auth_articles) > 1
+    art_num = artigo // 100 if artigo >= 100 else artigo
+    auth_art_nums = {a // 100 if a >= 100 else a for a in auth_articles if a != 0}
+
+    def _cov_slice(abs_start: int) -> tuple[int, int, str]:
+        cov_next_art = RE_ARTIGO_HEAD.search(body_text, abs_start + 10)
+        abs_end = min(
+            cov_next_art.start() if cov_next_art else len(body_text),
+            abs_start + 6000,
+        )
+        return abs_start, abs_end, body_text[abs_start:abs_end]
+
+    for cm in RE_COBERTURA_HEAD.finditer(body_text, auth_start, next_auth_art_start):
+        abs_start, abs_end, cov_block = _cov_slice(cm.start())
+        header = cov_block[:240]
+        ref_arts = _coverage_referenced_articles(header)
+        if ref_arts:
+            ref_auth = ref_arts & auth_art_nums
+            if multi_credit:
+                if art_num != 0 and ref_auth == {art_num}:
+                    return abs_start, abs_end, cov_block
+                continue
+            if ref_auth and art_num != 0 and art_num not in ref_auth:
+                continue
+            return abs_start, abs_end, cov_block
+        if multi_credit and re.search(r"\bdos\s+cr[ée]ditos\b", header, re.IGNORECASE):
+            continue
+        return abs_start, abs_end, cov_block
+
+    if next_auth_art_start < len(body_text) and art_num != 0:
+        for cm in RE_COBERTURA_HEAD.finditer(body_text, next_auth_art_start):
+            abs_start, abs_end, cov_block = _cov_slice(cm.start())
+            ref_arts = _coverage_referenced_articles(cov_block[:240])
+            if (ref_arts & auth_art_nums) == {art_num} and len(ref_arts) == 1:
+                return abs_start, abs_end, cov_block
+
+    return None
+
+
 def _extract_creditos_adicionais_legais(
     text: str,
     body_text: str,
@@ -1510,9 +1577,7 @@ def _extract_creditos_adicionais_legais(
     if RE_LOA_OR_BUDGET_LAW.search(preamble):
         return []
 
-    results: list[ParsedCreditoLegal] = []
-    seen_articles: set[int] = set()
-
+    auth_entries: list[tuple[re.Match[str], int, int]] = []
     for m in RE_CREDITO_LEGAL_AUTH.finditer(body_text):
         # Skip non-operative prohibitions or quoted amendments
         ctx_before = body_text[max(0, m.start() - 120) : m.start()]
@@ -1528,6 +1593,13 @@ def _extract_creditos_adicionais_legais(
         prev_art_matches = list(RE_ARTIGO_HEAD.finditer(body_text, art_start, m.start()))
         if prev_art_matches:
             art_start = prev_art_matches[-1].start()
+        auth_entries.append((m, art_start, art_end))
+
+    results: list[ParsedCreditoLegal] = []
+    seen_articles: set[int] = set()
+    auth_articles = {_article_at_offset(artigos_ordem_spans, m.start()) for m, _, _ in auth_entries}
+
+    for idx, (m, art_start, art_end) in enumerate(auth_entries):
         art_clause = body_text[art_start:art_end]
 
         artigo = _article_at_offset(artigos_ordem_spans, m.start())
@@ -1559,7 +1631,14 @@ def _extract_creditos_adicionais_legais(
             elif RE_CREDITO_VALUE_REF.search(art_clause):
                 has_bound_ref = True
 
-        # Search for funding source in the authorization article and following articles to EOF
+        # Bound local source search at the next credit authorization article
+        next_auth_art_start = len(body_text)
+        for _, other_art_start, _ in auth_entries[idx + 1 :]:
+            if other_art_start > art_start:
+                next_auth_art_start = other_art_start
+                break
+
+        local_after = body_text[m.start() : next_auth_art_start]
         after_text = body_text[m.start() :]
 
         fonte: str | None = None
@@ -1568,8 +1647,8 @@ def _extract_creditos_adicionais_legais(
         motivo = ""
 
         # 1) Delegation of dotação reduction choice to Decreto
-        del_m = RE_CREDITO_DELEGADA_DECRETO.search(after_text)
-        if del_m and not RE_DOTACAO_CODE_ANY.search(after_text):
+        del_m = RE_CREDITO_DELEGADA_DECRETO.search(local_after)
+        if del_m and not RE_DOTACAO_CODE_ANY.search(local_after):
             fonte = "delegadaDecreto"
             fonte_span = _make_span(
                 text, line_starts, m.start() + del_m.start(), m.start() + del_m.end()
@@ -1579,22 +1658,20 @@ def _extract_creditos_adicionais_legais(
                 "(viola CF/88, art. 167, V e Lei Federal nº 4.320/1964, art. 43, § 1º)"
             )
         # 2) Valid art. 43 modality (check for insufficient declared coverage)
-        elif RE_CREDITO_ART43_MODALIDADE.search(after_text) or RE_DOTACAO_CODE_ANY.search(after_text):
+        elif RE_CREDITO_ART43_MODALIDADE.search(local_after) or RE_DOTACAO_CODE_ANY.search(local_after):
             fonte = "art43Especificada"
             if teto_centavos is not None:
-                cov_m = RE_COBERTURA_HEAD.search(after_text)
-                if cov_m:
-                    cov_abs_start = m.start() + cov_m.start()
-                    cov_next_art = RE_ARTIGO_HEAD.search(body_text, cov_abs_start + 10)
-                    cov_abs_end = min(
-                        cov_next_art.start() if cov_next_art else len(body_text),
-                        cov_abs_start + 6000,
-                    )
-                    cov_block = body_text[cov_abs_start:cov_abs_end]
+                attributed = _find_attributed_coverage(
+                    body_text, m.start(), next_auth_art_start, artigo, auth_articles
+                )
+                if attributed is not None:
+                    cov_abs_start, cov_abs_end, cov_block = attributed
                     cov_val = _extract_clean_coverage_centavos(cov_block)
                     if cov_val is not None and cov_val < teto_centavos:
                         cobertura_centavos = cov_val
-                        fonte_span = _make_span(text, line_starts, cov_abs_start, min(cov_abs_end, cov_abs_start + 300))
+                        fonte_span = _make_span(
+                            text, line_starts, cov_abs_start, min(cov_abs_end, cov_abs_start + 300)
+                        )
                         motivo = (
                             "Cobertura orçamentária indicada no art. 43 é inferior ao crédito "
                             "adicional autorizado (viola CF/88, art. 167, V e Lei 4.320/1964, art. 43)"
@@ -1606,7 +1683,7 @@ def _extract_creditos_adicionais_legais(
                     "(crédito ilimitado, viola CF/88, art. 167, VII)"
                 )
         # 3) Generic dotação ("dotações da secretaria ...") without art. 43 modality or dotação code
-        elif (gen_m := RE_CREDITO_DOTACAO_GENERICA.search(after_text)) is not None:
+        elif (gen_m := RE_CREDITO_DOTACAO_GENERICA.search(local_after)) is not None:
             fonte = "dotacaoGenerica"
             fonte_span = _make_span(
                 text, line_starts, m.start() + gen_m.start(), m.start() + gen_m.end()
@@ -1621,7 +1698,7 @@ def _extract_creditos_adicionais_legais(
                     "Indica genericamente dotações sem especificar dotação anulada ou modalidade "
                     "do art. 43 da Lei 4.320/1964 (CF/88, art. 167, V)"
                 )
-        # 4) Completely absent funding source
+        # 4) Completely absent funding source (verified to EOF so shared later clauses abstain)
         elif not RE_CREDITO_ANY_SOURCE_WORD.search(after_text):
             fonte = "ausente"
             if teto_centavos is None and not has_bound_ref:
