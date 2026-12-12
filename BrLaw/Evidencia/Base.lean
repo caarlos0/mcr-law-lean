@@ -47,6 +47,7 @@ export BrLaw.Texto (
   decodificarNatDigitos
   dividirTokens
   charAsciiMinuscula
+  minusculaSemAcento
   normalizarAscii
   decodificarMesPt
 )

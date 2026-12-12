@@ -70,7 +70,7 @@ private def consumirPrefixoExato : List Char → List Char → Option (List Char
 private def consumirPrefixoSemAcento : List Char → List Char → Option (List Char)
   | [], rest => some rest
   | p :: ps, c :: cs =>
-    if charAsciiMinuscula c == p then consumirPrefixoSemAcento ps cs else none
+    if minusculaSemAcento c == p then consumirPrefixoSemAcento ps cs else none
   | _, [] => none
 
 private def contemSublistaSemAcento (alvo : List Char) (texto : List Char) : Bool :=
@@ -109,7 +109,7 @@ private def ehDelimitadorPosCabecalho : List Char → Bool
 private def palavraInicialSemAcento (cs : List Char) : List Char :=
   let rec go : List Char → List Char → List Char
     | c :: rest, acc =>
-      if BrLaw.Texto.ehLetraLatina c then go rest (charAsciiMinuscula c :: acc)
+      if BrLaw.Texto.ehLetraLatina c then go rest (minusculaSemAcento c :: acc)
       else acc.reverse
     | [], acc => acc.reverse
   go cs []
@@ -451,7 +451,7 @@ private def ultimaPalavraSemAcento (cs : List Char) : List Char :=
   let rev := (apararDireitaLinha cs).reverse
   let rec go : List Char → List Char → List Char
     | c :: rest, acc =>
-      if BrLaw.Texto.ehLetraLatina c then go rest (charAsciiMinuscula c :: acc)
+      if BrLaw.Texto.ehLetraLatina c then go rest (minusculaSemAcento c :: acc)
       else acc
     | [], acc => acc
   go rev []

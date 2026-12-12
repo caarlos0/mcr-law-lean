@@ -184,18 +184,30 @@ private def decodificarNatDigitosChars (cs : List Char) (minLen maxLen : Nat) : 
 def decodificarNatDigitos (s : String) (minLen maxLen : Nat) : Option Nat :=
   decodificarNatDigitosChars (stringToChars s) minLen maxLen
 
-/-- Converte letra latina para minúscula ASCII sem acento (mantendo demais caracteres). -/
+/-- Converte letra ASCII/portuguesa para minúscula sem acento (mantendo demais caracteres). -/
 def charAsciiMinuscula (c : Char) : Char :=
+  match c with
+  | 'A' | 'Á' | 'À' | 'Â' | 'Ã' | 'Ä' | 'á' | 'à' | 'â' | 'ã' | 'ä' => 'a'
+  | 'B' => 'b'
+  | 'C' | 'Ç' | 'ç' => 'c'
+  | 'D' => 'd'
+  | 'E' | 'É' | 'È' | 'Ê' | 'Ë' | 'é' | 'è' | 'ê' | 'ë' => 'e'
+  | 'F' => 'f' | 'G' => 'g' | 'H' => 'h'
+  | 'I' | 'Í' | 'Ì' | 'Î' | 'Ï' | 'í' | 'ì' | 'î' | 'ï' => 'i'
+  | 'J' => 'j' | 'K' => 'k' | 'L' => 'l' | 'M' => 'm' | 'N' => 'n'
+  | 'O' | 'Ó' | 'Ò' | 'Ô' | 'Õ' | 'Ö' | 'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o'
+  | 'P' => 'p' | 'Q' => 'q' | 'R' => 'r' | 'S' => 's' | 'T' => 't'
+  | 'U' | 'Ú' | 'Ù' | 'Û' | 'Ü' | 'ú' | 'ù' | 'û' | 'ü' => 'u'
+  | 'V' => 'v' | 'W' => 'w' | 'X' => 'x' | 'Y' => 'y' | 'Z' => 'z'
+  | _ => c
+
+/-- Converte letra latina (`minusculaLatina`) para minúscula sem acento, incluindo `å`, `ñ`, `ý`/`ÿ`. -/
+def minusculaSemAcento (c : Char) : Char :=
   match minusculaLatina c with
-  | 'á' | 'à' | 'â' | 'ã' | 'ä' | 'å' => 'a'
-  | 'é' | 'è' | 'ê' | 'ë' => 'e'
-  | 'í' | 'ì' | 'î' | 'ï' => 'i'
-  | 'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o'
-  | 'ú' | 'ù' | 'û' | 'ü' => 'u'
-  | 'ç' => 'c'
+  | 'å' => 'a'
   | 'ñ' => 'n'
   | 'ý' | 'ÿ' => 'y'
-  | other => other
+  | other => charAsciiMinuscula other
 
 def normalizarAscii (s : String) : String :=
   String.ofList ((stringToChars s).map charAsciiMinuscula)

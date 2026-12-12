@@ -1786,4 +1786,9 @@ theorem exemplo_texto_primitivas_canonicas :
     Texto.decodificarNatDigitos "2025" 4 4 = some 2025 := by
   decide +kernel
 
+theorem exemplo_citacao_sufixo_ene_vs_enhe :
+    Evidencia.decodificarCitacao "art. 1º-Ñ da Lei nº 100/2025" = none ∧
+    (Evidencia.decodificarCitacao "art. 1º-N da Lei nº 100/2025").map (·.artigo) = some 114 := by
+  decide +kernel
+
 end BrLaw.Exemplos
