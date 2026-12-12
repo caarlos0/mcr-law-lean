@@ -28,6 +28,10 @@ Fronteira explícita de verificação:
 * `AnexoNormativoAusenteConfere` verifica a referência expressa ao anexo da própria norma
   (`ehReferenciaAnexoProprio`), o fecho completo com cláusula de vigência e assinatura sem
   marcador de truncamento (`ehFechoNormaCompleto`) e `BrLaw.Regras.anexoAusente`.
+* `ComandoAlteradorDivergenteConfere` verifica que ambos os trechos exatos (`textoComando` e
+  `textoTranscrito`) ocorrem no mesmo recorte da lei alteradora com `posComando < posTranscrito`,
+  sem `Art.` não citado da lei alteradora no intervalo, com comando de artigo singular e prefixo
+  explícito `Art.`/`Artigo` na linha transcrita, provando `comandoDivergente`.
 * `PublicacaoAnteriorSancaoExtraidaConfere` verifica par canônico `/data` e `/data_publicacao`
   do mesmo registro de catálogo e `publicacaoAnteriorSancao`.
 * `PrazoVencidoExtraidoConfere` verifica frase de prazo com verbo gatilho + `/data_publicacao`
@@ -3593,6 +3597,280 @@ example : decodificarCitacaoDispositivo "alínea \"a\" do inciso II do § 1º do
 example : decodificarCitacaoDispositivo "alínea a do art. 4º desta Lei" = none := by decide
 example : decodificarCitacaoDispositivo "inciso IIV do art. 4º desta Lei" = none := by decide
 example : decodificarCitacaoDispositivo "art. 2º da mesma Lei" = none := by decide
+
+/-! ## Comando alterador divergente (LC 95/1998, art. 12, III) -/
+
+private def posicaoSublista (agulha palheiro : List Char) : Option Nat :=
+  if agulha.isEmpty then none
+  else
+    let rec go (idx : Nat) : List Char → Option Nat
+      | [] => none
+      | cs@(_ :: rest) =>
+        match consumirPrefixoExato agulha cs with
+        | some _ => some idx
+        | none => go (idx + 1) rest
+    go 0 palheiro
+
+/-- `true` se `subtexto` (não vazio) ocorre literalmente em `texto`. -/
+def contemSubtexto (texto subtexto : String) : Bool :=
+  (posicaoSublista (BrLaw.Texto.stringToChars subtexto) (BrLaw.Texto.stringToChars texto)).isSome
+
+private def dividirLinhasChars (cs : List Char) : List (List Char) :=
+  let rec go (rest : List Char) (cur : List Char) (acc : List (List Char)) : List (List Char) :=
+    match rest with
+    | [] => (cur.reverse :: acc).reverse
+    | '\n' :: more => go more [] (cur.reverse :: acc)
+    | c :: more => go more (c :: cur) acc
+  go cs [] []
+
+private def contemAspasFechamento (ln : List Char) : Bool :=
+  let t := pularEspacos ln
+  let afterLeadingQuote :=
+    match t with
+    | '"' :: rest => rest
+    | _ => t
+  t.any (fun c => c == '”' || c == '»') || afterLeadingQuote.any (fun c => c == '"')
+
+private def linhaIntermediariaEncerraComando (ln : List Char) : Bool :=
+  let t := (pularEspacos (pularEspacos ln).reverse).reverse
+  match t with
+  | [] => false
+  | c :: _ =>
+    (decodificarCabecalhoArtigoChars ln).isSome ||
+    contemAspasFechamento ln ||
+    c == '§' ||
+    t.getLast? == some ':'
+
+private def temInterrupcaoNoMeio (meio : List Char) : Bool :=
+  (dividirLinhasChars meio).any linhaIntermediariaEncerraComando
+
+private def consumirCabecalhoArtigoComResto (cs : List Char) : Option (Desig × List Char) :=
+  let trimmed := pularEspacosH cs
+  let afterPrefix : Option (List Char) :=
+    match consumirPrefixoExato ['A', 'r', 't', 'i', 'g', 'o'] trimmed with
+    | some ('.' :: r) => some (pularEspacosH r)
+    | some (c :: r) => if ehEspacoHorizontal c then some (pularEspacosH r) else none
+    | _ =>
+      match consumirPrefixoExato ['A', 'r', 't'] trimmed with
+      | some ('.' :: r) => some (pularEspacosH r)
+      | some (c :: r) => if ehEspacoHorizontal c then some (pularEspacosH r) else none
+      | _ => none
+  match afterPrefix with
+  | none => none
+  | some rDigits =>
+    match lerDigitos rDigits 4 with
+    | none => none
+    | some (num, rAfterNum) =>
+      if num == 0 || temOcrOComPonto rAfterNum then none
+      else
+        let rAfterDot :=
+          match rAfterNum with
+          | '.' :: t => t
+          | _ => rAfterNum
+        let rAfterOrd :=
+          match pularEspacosH rAfterDot with
+          | 'º' :: t => t
+          | '°' :: t => t
+          | _ => rAfterNum
+        match lerSufixoAcoplado rAfterOrd with
+        | none => none
+        | some (suf, rAfterSuf) =>
+          if !ehDelimitadorPosCabecalho rAfterSuf then none
+          else some (num * 100 + suf, rAfterSuf)
+
+private def ehGuardiaoPluralOuEstrutura (w : String) : Bool :=
+  w == "arts" || w == "artigos" || w == "passam" || w == "ficam" ||
+  w == "alteram" || w == "acrescentam" || w == "dispositivo" || w == "dispositivos" ||
+  w == "capitulo" || w == "secao" || w == "subsecao" || w == "titulo" ||
+  w == "anexo" || w == "quadro" || w == "tabela" ||
+  w == "apos" || w == "antes" || w == "depois" || w == "seguida" ||
+  w == "subsequente" || w == "posterior" || w == "anterior"
+
+private def terminaComComandoRedacao (ts : List Tok) : Bool :=
+  match ts.reverse with
+  | .sym ':' :: .word w1 :: .word "seguinte" :: _ =>
+    w1 == "redacao" || w1 == "alteracao" || w1 == "teor"
+  | _ => false
+
+private def temContinuacaoMultiArtigo (cs : List Char) : Bool :=
+  let r := pularEspacos cs
+  match r with
+  | ',' :: t =>
+    match pularEspacos t with
+    | d :: _ => ehDigito d
+    | [] => false
+  | _ =>
+    let w := palavraInicialSemAcento r
+    if w == ['e'] || w == ['a'] || w == ['a', 't', 'e'] then
+      let afterW := r.drop w.length
+      match afterW with
+      | c :: t =>
+        if ehEspaco c then
+          match pularEspacos t with
+          | d :: _ => ehDigito d
+          | [] => false
+        else false
+      | [] => false
+    else false
+
+private def extrairReferenciasArtigoNoCorpo (cs : List Char) : Option (List Desig) :=
+  let rec go : Nat → Bool → List Char → List Desig → Option (List Desig)
+    | 0, _, _, _ => none
+    | _ + 1, _, [], acc => some acc.reverse
+    | fuel + 1, prevWordChar, c :: more, acc =>
+      if !prevWordChar then
+        let matched : Option (List Char) :=
+          match consumirPrefixoSemAcento ['a', 'r', 't', 'i', 'g', 'o'] (c :: more) with
+          | some ('.' :: r) => some (pularEspacosH r)
+          | some (sp :: r) => if ehEspaco sp then some (pularEspacosH r) else none
+          | _ =>
+            match consumirPrefixoSemAcento ['a', 'r', 't'] (c :: more) with
+            | some ('.' :: r) => some (pularEspacosH r)
+            | some (sp :: r) => if ehEspaco sp then some (pularEspacosH r) else none
+            | _ => none
+        match matched with
+        | some rDigits =>
+          match lerDigitos rDigits 4 with
+          | some (num, rAfterNum) =>
+            if num == 0 then none
+            else
+              let rAfterDot :=
+                match rAfterNum with
+                | '.' :: t => t
+                | _ => rAfterNum
+              let rAfterOrd :=
+                match pularEspacosH rAfterDot with
+                | 'º' :: t => t
+                | '°' :: t => t
+                | _ => rAfterNum
+              match lerSufixoAcoplado rAfterOrd with
+              | none => none
+              | some (suf, rAfterSuf) =>
+                if temContinuacaoMultiArtigo rAfterSuf then none
+                else go fuel false rAfterSuf ((num * 100 + suf) :: acc)
+          | none => go fuel (ehAlfanumLatina c) more acc
+        | none => go fuel (ehAlfanumLatina c) more acc
+      else
+        go fuel (ehAlfanumLatina c) more acc
+  go (cs.length + 1) false cs []
+
+/-- Decodifica estritamente um comando alterador de artigo singular, retornando
+    `(artigoDaLeiAlteradora, artigoDeclaradoNoComando)`. Rejeita comandos no plural,
+    alterações de Capítulo/Seção/Anexo ou comandos com mais de um artigo alvo. -/
+def decodificarComandoAlteradorSingular (s : String) : Option (Desig × Desig) :=
+  match consumirCabecalhoArtigoComResto (BrLaw.Texto.stringToChars s) with
+  | none => none
+  | some (artLei, resto) =>
+    let restoStr := String.ofList resto
+    let ts := tokenizarTexto restoStr
+    if !terminaComComandoRedacao ts then none
+    else if ts.any (fun t => match t with | .word w => ehGuardiaoPluralOuEstrutura w | _ => false) then none
+    else
+      match extrairReferenciasArtigoNoCorpo resto with
+      | some [artCmd] => some (artLei, artCmd)
+      | _ => none
+
+/-- Decodifica estritamente a linha do artigo transcrito, exigindo prefixo explícito `Art.`
+    ou `Artigo ` (com aspas de abertura opcionais) e sufixo acoplado válido.
+    Retorna `(comAspasAbertura, artigoTranscrito)`. -/
+def decodificarArtigoTranscrito (s : String) : Option (Bool × Desig) :=
+  let cs0 := pularEspacosH (BrLaw.Texto.stringToChars s)
+  let (comAspas, cs1) :=
+    match cs0 with
+    | '"' :: t => (true, pularEspacosH t)
+    | '“' :: t => (true, pularEspacosH t)
+    | '«' :: t => (true, pularEspacosH t)
+    | _ => (false, cs0)
+  let afterPrefix : Option (List Char) :=
+    match consumirPrefixoExato ['A', 'r', 't', '.'] cs1 with
+    | some r => some (pularEspacosH r)
+    | none =>
+      match consumirPrefixoExato ['A', 'r', 't', 'i', 'g', 'o'] cs1 with
+      | some (sp :: r) => if ehEspacoHorizontal sp then some (pularEspacosH r) else none
+      | _ => none
+  match afterPrefix with
+  | none => none
+  | some rDigits =>
+    match lerDigitos rDigits 4 with
+    | none => none
+    | some (num, rAfterNum) =>
+      if num == 0 || temOcrOComPonto rAfterNum then none
+      else
+        let rAfterDot :=
+          match rAfterNum with
+          | '.' :: t => t
+          | _ => rAfterNum
+        let rAfterOrd :=
+          match pularEspacosH rAfterDot with
+          | 'º' :: t => t
+          | '°' :: t => t
+          | _ => rAfterNum
+        match lerSufixoAcoplado rAfterOrd with
+        | none => none
+        | some (suf, rAfterSuf) =>
+          if !ehDelimitadorPosCabecalho rAfterSuf then none
+          else if ehCitacaoArtigoAposVirgula rAfterSuf then none
+          else some (comAspas, num * 100 + suf)
+
+private def ehMetaArtigoLeiAlteradora (s : String) : Bool :=
+  let cs := BrLaw.Texto.stringToChars s
+  contemSublistaSemAcento ['e', 's', 't', 'a', ' ', 'l', 'e', 'i'] cs ||
+  contemSublistaSemAcento ['r', 'e', 'v', 'o', 'g', 'a', 'm', '-', 's', 'e'] cs ||
+  contemSublistaSemAcento ['e', 'n', 't', 'r', 'a', ' ', 'e', 'm', ' ', 'v', 'i', 'g', 'o', 'r'] cs ||
+  contemSublistaSemAcento ['f', 'i', 'c', 'a', ' ', 'r', 'e', 'v', 'o', 'g', 'a', 'd'] cs
+
+/-- Verificador booleano para `ComandoAlteradorDivergenteConfere`. -/
+def verificarComandoAlteradorDivergente
+    (ev : FonteTrecho) (c : BrLaw.Regras.ComandoAlterador) : Bool :=
+  if ev.papel != "comando_alterador_divergente" ||
+     ev.tipoFonte != .textoExtraido ||
+     ev.ponteiroJson != "" then
+    false
+  else
+    let csTexto := BrLaw.Texto.stringToChars ev.trechoExato
+    let csCmd := BrLaw.Texto.stringToChars c.textoComando
+    let csTrans := BrLaw.Texto.stringToChars c.textoTranscrito
+    if csTexto.length > maxCodepointsRecorte then false
+    else
+      match posicaoSublista csCmd csTexto, posicaoSublista csTrans csTexto with
+      | some posCmd, some posTrans =>
+        let fimCmd := posCmd + csCmd.length
+        if !(posCmd < posTrans && fimCmd ≤ posTrans) then false
+        else
+          let meio := (csTexto.drop fimCmd).take (posTrans - fimCmd)
+          if temInterrupcaoNoMeio meio then false
+          else
+            match decodificarComandoAlteradorSingular c.textoComando,
+                  decodificarArtigoTranscrito c.textoTranscrito with
+            | some (artLei, artCmd), some (comAspas, artTrans) =>
+              let okNaoProximoArtigoLei :=
+                comAspas ||
+                ((artTrans / 100 != artLei / 100 + 1 || artTrans % 100 != 0) &&
+                 !ehMetaArtigoLeiAlteradora c.textoTranscrito)
+              okNaoProximoArtigoLei &&
+              artCmd == c.artComando &&
+              artTrans == c.artTranscrito &&
+              decide (BrLaw.Regras.comandoDivergente c)
+            | _, _ => false
+      | _, _ => false
+
+/-- Evidência verificada pelo kernel para `comando_alterador_divergente`:
+    ambos os trechos exatos (`textoComando` e `textoTranscrito`) ocorrem no mesmo recorte
+    contíguo da lei alteradora (`contemSubtexto`), com `posComando < posTranscrito`, sem
+    `Art.` não citado da própria lei alteradora entre eles, comando singular decodificando
+    para `artComando`, linha transcrita com prefixo explícito `Art.`/`Artigo` decodificando
+    para `artTranscrito`, e `comandoDivergente c` (`artComando ≠ artTranscrito`). -/
+def ComandoAlteradorDivergenteConfere
+    (ev : FonteTrecho) (c : BrLaw.Regras.ComandoAlterador) : Prop :=
+  contemSubtexto ev.trechoExato c.textoComando = true ∧
+  contemSubtexto ev.trechoExato c.textoTranscrito = true ∧
+  BrLaw.Regras.comandoDivergente c ∧
+  verificarComandoAlteradorDivergente ev c = true
+
+instance (ev : FonteTrecho) (c : BrLaw.Regras.ComandoAlterador) :
+    Decidable (ComandoAlteradorDivergenteConfere ev c) := by
+  unfold ComandoAlteradorDivergenteConfere
+  infer_instance
 
 example : decodificarDataExtenso "31 de abril de 2024" = some (31, 4, 2024) := by decide
 example : decodificarDataExtenso "31 de Março de 2024" = some (31, 3, 2024) := by decide
