@@ -4664,10 +4664,14 @@ for (const badHash of [
             self.assertIsNotNone(donut_tip_css)
             self.assertIn("pointer-events: auto;", donut_tip_css.group(1))
 
-            small_slice_css = re.search(r"\.donut-small-slice-link\s*\{([^}]*)\}", styles_css)
-            self.assertIsNotNone(small_slice_css)
-            self.assertIn("min-height: 28px;", small_slice_css.group(1))
+            donut_wrap_css = re.search(r"\.donut-wrap\s*\{([^}]*)\}", styles_css)
+            self.assertIsNotNone(donut_wrap_css)
+            self.assertIn("width: min(248px, 100%);", donut_wrap_css.group(1))
+            self.assertIn("aspect-ratio: 1;", donut_wrap_css.group(1))
 
+            self.assertNotIn(".donut-small-slices", styles_css)
+            self.assertNotIn(".donut-small-slice-link", styles_css)
+            self.assertNotIn(".donut-note", styles_css)
             self.assertNotIn(".donut-legend", styles_css)
             self.assertNotIn(".donut-detail", styles_css)
             self.assertNotIn(".donut-figure--stacked", styles_css)
@@ -11545,7 +11549,10 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
   assert.doesNotMatch(catHtml, /<svg class="donut-svg"[^>]*aria-hidden=/);
   assert.match(catHtml, /<circle class="donut-track"[^>]*aria-hidden="true"/);
   assert.match(catHtml, /<div class="donut-center" aria-hidden="true">/);
-  assert.match(catHtml, /<p class="donut-note">Selecione qualquer categoria para filtrar os achados\.<\/p>/);
+  assert.doesNotMatch(catHtml, /donut-note/);
+  assert.doesNotMatch(catHtml, /Selecione qualquer categoria/);
+  assert.doesNotMatch(catHtml, /donut-small-slices/);
+  assert.doesNotMatch(catHtml, /Fatias menores/);
   assert.doesNotMatch(catHtml, /Outras categorias/);
   assert.doesNotMatch(catHtml, /<details/);
   assert.doesNotMatch(catHtml, /stroke-dasharray=/);
@@ -11899,21 +11906,22 @@ function runDashboard(htmlPath, initialHash = "#auditoria") {{
   const colorByCat18 = new Map(segMatches18.map(m => [m[1], m[2]]));
   // All 18 categories must have distinct colors (no palette recycling)
   assert.equal(new Set(colorByCat18.values()).size, 18);
-  // 1-finding slices must have valid arc paths and full-size fallback drill-down links for pointer access
+  // 1-finding slices must have valid SVG arc targets and NO fallback pill list or hint text below the donut
   assert.match(catHtml18, /href="#achados\?cat=data_impossivel"/);
   assert.match(catHtml18, /href="#achados\?cat=revogacao_duplicada"/);
-  const smallLinks18 = app18.getEl("cat-chart").querySelectorAll(".donut-small-slice-link");
-  assert.ok(smallLinks18.length > 0);
-  const smallKeys18 = new Set(smallLinks18.map(l => l.getAttribute("data-donut-key")));
-  assert.equal(smallKeys18.has("revogacao_duplicada"), true);
-  assert.equal(smallKeys18.has("data_impossivel"), true);
-  assert.equal(smallKeys18.has("formatacao_artigo_lc95"), false);
-  const revDupLink = smallLinks18.find(l => l.getAttribute("data-donut-key") === "revogacao_duplicada");
+  assert.doesNotMatch(catHtml18, /donut-small-slices/);
+  assert.doesNotMatch(catHtml18, /donut-small-slice-link/);
+  assert.doesNotMatch(catHtml18, /Fatias menores/);
+  assert.doesNotMatch(catHtml18, /Selecione qualquer categoria/);
+  assert.doesNotMatch(catHtml18, /donut-note/);
+  assert.equal(app18.getEl("cat-chart").querySelectorAll(".donut-small-slice-link").length, 0);
+  const revDupTarget = app18.getEl("cat-chart").querySelectorAll(".donut-slice-target").find(t => t.getAttribute("data-donut-key") === "revogacao_duplicada");
+  assert.ok(revDupTarget);
   const tip18 = app18.getEl("donut-tooltip");
-  revDupLink.dispatchEvent("mouseenter", {{ clientX: 200, clientY: 320 }});
+  revDupTarget.dispatchEvent("mouseenter", {{ clientX: 200, clientY: 320 }});
   assert.equal(tip18.hidden, false);
   assert.equal(tip18.getAttribute("data-active-key"), "revogacao_duplicada");
-  revDupLink.dispatchEvent("click", {{ button: 0 }});
+  revDupTarget.dispatchEvent("click", {{ button: 0 }});
   assert.equal(app18.evalExpr("activeView"), "findings");
   assert.equal(app18.evalExpr("state.cat"), "revogacao_duplicada");
   assert.equal(app18.evalExpr("filteredRows().length"), 1);

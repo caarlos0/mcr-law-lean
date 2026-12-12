@@ -850,7 +850,6 @@
 
     const donutControllers = new Map();
     const DONUT_BRIDGE_PAD_PX = 12;
-    const DONUT_SMALL_SLICE_ARC_PX = 10;
     let activeDonutOwner = null;
     let donutGlobalEventsBound = false;
     let donutTooltipHovered = false;
@@ -1057,18 +1056,16 @@
       const warningHtml = config.warning
         ? `<p class="donut-warning" role="status">${esc(config.warning)}</p>`
         : "";
-      const noteHtml = config.note
-        ? `<p class="donut-note">${esc(config.note)}</p>`
-        : "";
 
       if (total <= 0 || !positiveSlices.length) {
         el.innerHTML = `${warningHtml}<div class="empty">${esc(config.emptyMessage || "Sem dados disponíveis.")}</div>`;
         return;
       }
 
-      const r = 56;
-      const cx = 76;
-      const cy = 76;
+      const r = 96;
+      const cx = 124;
+      const cy = 124;
+      const strokeWidth = 32;
       const sliceByKey = new Map();
       const sliceEntries = positiveSlices.map((s, idx) => {
         const key = String(s.key !== undefined && s.key !== null ? s.key : idx);
@@ -1096,46 +1093,29 @@
       }
 
       const svgSegments = [];
-      const smallLinkSlices = [];
       if (sliceEntries.length === 1) {
         const s = sliceEntries[0];
-        const shapeHtml = `<circle class="donut-segment" data-donut-key="${esc(s.key)}" cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${s.color}" stroke-width="22" pointer-events="stroke" aria-hidden="true" />`;
+        const shapeHtml = `<circle class="donut-segment" data-donut-key="${esc(s.key)}" cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${s.color}" stroke-width="${strokeWidth}" pointer-events="stroke" aria-hidden="true" />`;
         svgSegments.push(wrapDonutSlice(s, shapeHtml));
       } else {
         let angle = -Math.PI / 2;
         for (const s of sliceEntries) {
           const frac = Math.max(0, Math.min(1, s.value / total));
           const sweep = frac * 2 * Math.PI;
-          if (s.href && r * sweep < DONUT_SMALL_SLICE_ARC_PX) {
-            smallLinkSlices.push(s);
-          }
           const d = buildDonutArcPath(cx, cy, r, angle, sweep);
-          const shapeHtml = `<path class="donut-segment" data-donut-key="${esc(s.key)}" d="${d}" fill="none" stroke="${s.color}" stroke-width="22" stroke-linecap="butt" pointer-events="stroke" aria-hidden="true" />`;
+          const shapeHtml = `<path class="donut-segment" data-donut-key="${esc(s.key)}" d="${d}" fill="none" stroke="${s.color}" stroke-width="${strokeWidth}" stroke-linecap="butt" pointer-events="stroke" aria-hidden="true" />`;
           svgSegments.push(wrapDonutSlice(s, shapeHtml));
           angle += sweep;
         }
       }
-
-      const smallSlicesHtml = smallLinkSlices.length > 0
-        ? `
-          <div class="donut-small-slices">
-            <p class="donut-small-slices-label">Fatias menores (clique para filtrar):</p>
-            <ul class="donut-small-slices-list">${smallLinkSlices.map(s => {
-              const ariaLabel = `${s.label}: ${s.valText} (${s.pctText})`;
-              const ariaDescAttr = s.description ? ` aria-description="${esc(s.description)}"` : "";
-              return `<li><a class="donut-small-slice-link" data-donut-key="${esc(s.key)}" href="${esc(s.href)}" aria-label="${esc(ariaLabel)}"${ariaDescAttr}><span class="donut-swatch" style="background:${s.color}" aria-hidden="true"></span><span class="donut-small-slice-label">${esc(s.label)}</span><span class="donut-small-slice-val">${s.valText}</span></a></li>`;
-            }).join("")}</ul>
-          </div>
-        `
-        : "";
 
       el.innerHTML = `
         <figure class="donut-figure" aria-label="${esc(config.ariaLabel || "")}">
           ${warningHtml}
           <div class="donut-layout">
             <div class="donut-wrap">
-              <svg class="donut-svg" viewBox="0 0 152 152" role="group" aria-label="${esc(config.ariaLabel || "")}">
-                <circle class="donut-track" cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="var(--surface-subtle)" stroke-width="22" aria-hidden="true" />
+              <svg class="donut-svg" viewBox="0 0 248 248" role="group" aria-label="${esc(config.ariaLabel || "")}">
+                <circle class="donut-track" cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="var(--surface-subtle)" stroke-width="${strokeWidth}" aria-hidden="true" />
                 ${svgSegments.join("")}
               </svg>
               <div class="donut-center" aria-hidden="true">
@@ -1144,15 +1124,12 @@
               </div>
             </div>
           </div>
-          ${smallSlicesHtml}
-          ${noteHtml}
         </figure>
       `;
 
       const figure = typeof el.querySelector === "function" ? el.querySelector(".donut-figure") : null;
       const segments = typeof el.querySelectorAll === "function" ? [...el.querySelectorAll(".donut-segment")] : [];
       const targets = typeof el.querySelectorAll === "function" ? [...el.querySelectorAll(".donut-slice-target")] : [];
-      const smallLinks = typeof el.querySelectorAll === "function" ? [...el.querySelectorAll(".donut-small-slice-link")] : [];
       if (!figure) return;
 
       const segByKey = new Map();
@@ -1164,11 +1141,6 @@
       for (const t of targets) {
         const k = t.getAttribute("data-donut-key");
         if (k !== null) targetByKey.set(k, t);
-      }
-      const smallLinkByKey = new Map();
-      for (const link of smallLinks) {
-        const k = link.getAttribute("data-donut-key");
-        if (k !== null) smallLinkByKey.set(k, link);
       }
 
       let hoveredKey = null;
@@ -1183,15 +1155,10 @@
         if (activeKey === null) return;
         const prevSeg = segByKey.get(activeKey);
         const prevTarget = targetByKey.get(activeKey);
-        const prevSmall = smallLinkByKey.get(activeKey);
         if (prevSeg) prevSeg.classList.remove("is-active");
         if (prevTarget) {
           prevTarget.classList.remove("is-active");
           prevTarget.removeAttribute("aria-describedby");
-        }
-        if (prevSmall) {
-          prevSmall.classList.remove("is-active");
-          prevSmall.removeAttribute("aria-describedby");
         }
       }
 
@@ -1210,10 +1177,8 @@
           figure.classList.add("has-active");
           const nextSeg = segByKey.get(activeKey);
           const nextTarget = targetByKey.get(activeKey);
-          const nextSmall = smallLinkByKey.get(activeKey);
           if (nextSeg) nextSeg.classList.add("is-active");
           if (nextTarget) nextTarget.classList.add("is-active");
-          if (nextSmall) nextSmall.classList.add("is-active");
         }
         const activeTarget = anchorEl || targetByKey.get(activeKey);
         if (activeTarget) activeTarget.setAttribute("aria-describedby", "donut-tooltip");
@@ -1313,9 +1278,6 @@
 
       for (const targetEl of targets) {
         bindInteractiveTarget(targetEl);
-      }
-      for (const linkEl of smallLinks) {
-        bindInteractiveTarget(linkEl);
       }
 
       figure.addEventListener("mouseleave", e => {
@@ -1422,16 +1384,12 @@
         href: buildFindingsHash({ cat }),
         description: catDesc(cat),
       }));
-      const note = entries.length > 0
-        ? "Selecione qualquer categoria para filtrar os achados."
-        : "";
 
       renderDonutChart(document.getElementById("cat-chart"), {
         ariaLabel: "Distribuição de achados por categoria",
         total,
         totalLabel: total === 1 ? "achado" : "achados",
         slices,
-        note,
         emptyMessage: "Nenhum achado registrado.",
       });
     }
