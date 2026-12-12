@@ -3308,11 +3308,10 @@ document.getElementById("next-btn").addEventListener("click", () => {
 });
 
 // --- Catálogo de leis + busca full-text em shards ---
-const STOPWORDS = new Set(
-  Array.isArray(DATA.stopwords)
-    ? DATA.stopwords.filter((t) => typeof t === "string")
-    : [],
-);
+const HAS_STOPWORDS =
+  Array.isArray(DATA.stopwords) &&
+  DATA.stopwords.every((t) => typeof t === "string");
+const STOPWORDS = new Set(HAS_STOPWORDS ? DATA.stopwords : []);
 const catState = {
   laws: null,
   loading: false,
@@ -3478,6 +3477,14 @@ async function runFullTextSearch(rawQ, expectedSeq) {
     catState.ftIds = null;
     catState.ftBusy = false;
     catState.ftError = false;
+    renderCatalog();
+    return;
+  }
+  if (!HAS_STOPWORDS) {
+    if (seq !== ftReqSeq) return;
+    catState.ftIds = null;
+    catState.ftBusy = false;
+    catState.ftError = true;
     renderCatalog();
     return;
   }
@@ -3674,6 +3681,12 @@ if (catalogSearchInput) {
     catState.ftTokens = tokens;
     if (!tokens.length) {
       catState.ftBusy = false;
+      renderCatalog();
+      return;
+    }
+    if (!HAS_STOPWORDS) {
+      catState.ftBusy = false;
+      catState.ftError = true;
       renderCatalog();
       return;
     }

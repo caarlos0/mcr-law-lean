@@ -12991,6 +12991,46 @@ class TestSiteSocialMetaTags(unittest.TestCase):
     def test_category_metadata_and_color_token_parity(self) -> None:
         from scripts.gen_lean import _EVIDENCE_FAMILY, _RULE_ONLY_FAMILY, VERIFIED_CATEGORIES
 
+        expected_slot_by_cat = {
+            "formatacao_artigo_lc95": 1,
+            "clausula_revogacao_generica": 2,
+            "salto_numeracao_inciso": 3,
+            "inciso_duplicado": 4,
+            "remissao_norma_revogada": 5,
+            "salto_numeracao_artigo": 6,
+            "paragrafo_unico_numerado": 7,
+            "numeral_extenso_divergente": 8,
+            "paragrafo_unico_com_numerado": 9,
+            "alinea_duplicada": 10,
+            "salto_numeracao_alinea": 11,
+            "numeracao_duplicada": 12,
+            "publicacao_anterior_sancao": 13,
+            "salto_numeracao_paragrafo": 14,
+            "paragrafo_duplicado": 15,
+            "remissao_futura": 16,
+            "data_impossivel": 17,
+            "revogacao_duplicada": 18,
+            "hierarquia_normativa": 19,
+            "quorum_insuficiente": 20,
+            "credito_adicional_soma_incorreta": 21,
+            "remissao_artigo_inexistente": 22,
+            "remissao_artigo_revogado": 23,
+            "multa_faixa_invertida": 24,
+            "multa_faixas_incompativeis": 25,
+            "prazo_vencido_na_publicacao": 26,
+            "palavra_repetida": 27,
+            "vigencia_anterior_sancao": 28,
+            "colisao_normativa_simultanea": 29,
+            "vinculacao_salario_minimo": 30,
+            "credito_adicional_sem_fonte_ou_ilimitado": 31,
+            "delegacao_decreto_reserva_legal": 32,
+            "anexo_normativo_ausente": 33,
+            "comando_alterador_divergente": 34,
+            "despesa_pessoal_periodo_eleitoral_lrf": 35,
+            "anterioridade_e_irretroatividade_tributaria": 36,
+            "remissao_dispositivo_duplicado": 37,
+        }
+
         self.assertEqual(
             VERIFIED_CATEGORIES,
             frozenset(_EVIDENCE_FAMILY) | {"quorum_insuficiente"},
@@ -13004,16 +13044,15 @@ class TestSiteSocialMetaTags(unittest.TestCase):
         self.assertEqual(lean_categories, site_categories)
         self.assertEqual(site_categories, EXPECTED_CATEGORIES)
 
-        slots: list[int] = []
+        actual_slot_by_cat: dict[str, int] = {}
         for cat, meta in CATEGORY_META.items():
             self.assertEqual(len(meta), 4, f"CATEGORY_META[{cat!r}] must have 4 elements")
             slot = meta[3]
             self.assertIs(type(slot), int, f"CATEGORY_META[{cat!r}][3] must be an int")
-            slots.append(slot)
+            actual_slot_by_cat[cat] = slot
         expected_slots = set(range(1, len(CATEGORY_META) + 1))
-        self.assertEqual(len(slots), len(set(slots)), "Duplicate category color slots")
-        self.assertEqual(set(slots), expected_slots)
-        self.assertEqual(CATEGORY_META["remissao_dispositivo_duplicado"][3], 37)
+        self.assertEqual(actual_slot_by_cat, expected_slot_by_cat)
+        self.assertEqual(set(actual_slot_by_cat.values()), expected_slots)
 
         css_text = SITE_STYLES_PATH.read_text(encoding="utf-8")
         dark_marker = "@media (prefers-color-scheme: dark)"
@@ -13029,8 +13068,105 @@ class TestSiteSocialMetaTags(unittest.TestCase):
 
         app_js = SITE_APP_JS_PATH.read_text(encoding="utf-8")
         self.assertNotIn("CAT_DONUT_COLOR_BY_ID", app_js)
-        self.assertIn("var(--cat-${slot})", app_js)
-        self.assertIn("hsl(${hue} 52% var(--cat-fallback-l))", app_js)
+
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            res_dir = root / "resultados"
+            res_dir.mkdir()
+            (res_dir / "resumo.json").write_text(
+                json.dumps(
+                    {
+                        "normas_no_catalogo": 0,
+                        "normas_com_texto": 0,
+                        "normas_revogadas_detectadas": 0,
+                        "total_achados": 0,
+                        "por_categoria": {},
+                        "revogadas": {},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (res_dir / "achados.json").write_text("[]", encoding="utf-8")
+            out_html = root / "docs" / "index.html"
+            generate_site(res_dir, out_html, data_dir=root / "missing-data")
+            site = _load_generated_site(out_html)
+
+            harness = f"""
+const assert = require("node:assert/strict");
+const vm = require("node:vm");
+
+const DATA_JS = {json.dumps(site["data_js"])};
+const APP_JS = {json.dumps(site["app_js"])};
+const EXPECTED = {json.dumps(expected_slot_by_cat)};
+
+function makeEl(id) {{
+  const classes = new Set();
+  const attrs = new Map();
+  const el = {{
+    id, value: "", textContent: "", innerHTML: "", hidden: false, disabled: false,
+    dataset: {{}}, style: {{}},
+    classList: {{
+      add(c) {{ classes.add(c); }},
+      remove(c) {{ classes.delete(c); }},
+      toggle(c, f) {{ if (f === undefined ? !classes.has(c) : f) classes.add(c); else classes.delete(c); }},
+      contains(c) {{ return classes.has(c); }},
+    }},
+    addEventListener() {{}},
+    querySelectorAll() {{ return []; }},
+    querySelector() {{ return null; }},
+    contains() {{ return false; }},
+    setAttribute(k, v) {{ attrs.set(k, String(v)); }},
+    getAttribute(k) {{ return attrs.get(k) ?? null; }},
+    removeAttribute(k) {{ attrs.delete(k); }},
+    getBoundingClientRect() {{ return {{ width: 640, height: 240, left: 0, top: 0 }}; }},
+    scrollIntoView() {{}},
+    blur() {{}},
+    focus() {{}},
+  }};
+  return el;
+}}
+const elements = new Map();
+const getEl = (id) => {{
+  if (!elements.has(id)) elements.set(id, makeEl(id));
+  return elements.get(id);
+}};
+getEl("site-assets").textContent = {json.dumps(site["asset_urls_raw"])};
+
+const sandbox = {{
+  console,
+  URLSearchParams,
+  performance: {{ now: () => 1000 }},
+  setTimeout() {{ return 1; }},
+  clearTimeout() {{}},
+  requestAnimationFrame() {{ return 1; }},
+  cancelAnimationFrame() {{}},
+  location: {{ pathname: "/", search: "", hash: "" }},
+  history: {{ replaceState() {{}}, pushState() {{}} }},
+  fetch: async () => ({{ ok: false, status: 404, text: async () => "", json: async () => [] }}),
+  document: {{ activeElement: null, getElementById: getEl, addEventListener() {{}} }},
+  window: {{
+    innerWidth: 1200,
+    matchMedia() {{ return {{ matches: false, addEventListener() {{}} }}; }},
+    addEventListener() {{}},
+  }},
+}};
+sandbox.globalThis = sandbox;
+const ctx = vm.createContext(sandbox);
+vm.runInContext(DATA_JS, ctx);
+vm.runInContext(APP_JS, ctx);
+
+for (const [cat, slot] of Object.entries(EXPECTED)) {{
+  const got = vm.runInContext(`categoryColor(${{JSON.stringify(cat)}})`, ctx);
+  assert.equal(got, `var(--cat-${{slot}})`, `wrong color token for ${{cat}}`);
+}}
+const fallback = vm.runInContext('categoryColor("categoria_desconhecida")', ctx);
+assert.match(fallback, /^hsl\\(\\d+ 52% var\\(--cat-fallback-l\\)\\)$/);
+"""
+            res = subprocess.run([node, "-e", harness], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, f"node categoryColor check failed:\n{res.stdout}\n{res.stderr}")
 
     def test_stopwords_emitted_in_site_data_without_app_js_duplication(self) -> None:
         from scripts.gen_site import STOPWORDS
@@ -13057,15 +13193,164 @@ class TestSiteSocialMetaTags(unittest.TestCase):
             generate_site(res_dir, out_html, data_dir=root / "missing-data")
             site = _load_generated_site(out_html)
 
-        payload = site["payload"]
-        self.assertEqual(payload.get("stopwords"), sorted(STOPWORDS))
-        self.assertEqual(set(payload["categories"].keys()), set(CATEGORY_META.keys()))
-        for cat, meta in CATEGORY_META.items():
-            self.assertEqual(payload["categories"][cat][3], meta[3])
+            payload = site["payload"]
+            self.assertEqual(payload.get("stopwords"), sorted(STOPWORDS))
+            self.assertEqual(set(payload["categories"].keys()), set(CATEGORY_META.keys()))
+            for cat, meta in CATEGORY_META.items():
+                self.assertEqual(payload["categories"][cat][3], meta[3])
 
-        app_js = site["app_js"]
-        self.assertIn("DATA.stopwords", app_js)
-        self.assertNotRegex(app_js, r"const\s+STOPWORDS\s*=\s*new\s+Set\(\s*\[")
+            app_js = site["app_js"]
+            self.assertIn("DATA.stopwords", app_js)
+            self.assertNotRegex(app_js, r"const\s+STOPWORDS\s*=\s*new\s+Set\(\s*\[")
+
+            node = shutil.which("node")
+            if not node:
+                self.skipTest("node not installed")
+            tributo_shard = f"{_fnv1a32('tributo') & 63:02x}"
+            asset_urls = {
+                "laws": "./laws.json?v=11111111",
+                "search": {tributo_shard: f"./search/{tributo_shard}.json?v=22222222"},
+                "txt": {},
+            }
+            harness = f"""
+const assert = require("node:assert/strict");
+const vm = require("node:vm");
+
+const PAYLOAD_JSON = {json.dumps(json.dumps(payload))};
+const APP_JS = {json.dumps(app_js)};
+const ASSET_URLS_RAW = {json.dumps(json.dumps(asset_urls))};
+const TRIBUTO_SHARD = {json.dumps(tributo_shard)};
+
+const FIXTURE_LAWS = [
+  {{ id: 42, t: "LO", n: "42", y: 2024, d: "2024-05-01", e: "Dispõe sobre organização administrativa.", c: "adm", r: 0, f: 0, x: 1, q: "good" }},
+  {{ id: 99, t: "LO", n: "99", y: 2024, d: "2024-05-02", e: "Norma sobre orçamento municipal.", c: "orc", r: 0, f: 0, x: 1, q: "good" }},
+];
+
+function boot(payloadObj) {{
+  const elements = new Map();
+  const fetched = [];
+  function makeEl(id) {{
+    const classes = new Set();
+    const attrs = new Map();
+    const listeners = new Map();
+    const el = {{
+      id, value: "", textContent: "", innerHTML: "", hidden: false, disabled: false,
+      dataset: {{}}, style: {{}},
+      classList: {{
+        add(c) {{ classes.add(c); }},
+        remove(c) {{ classes.delete(c); }},
+        toggle(c, f) {{ if (f === undefined ? !classes.has(c) : f) classes.add(c); else classes.delete(c); }},
+        contains(c) {{ return classes.has(c); }},
+      }},
+      addEventListener(type, fn) {{
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      }},
+      dispatchEvent(type, ev = {{}}) {{
+        if (!ev.target) ev.target = el;
+        for (const fn of listeners.get(type) || []) fn(ev);
+      }},
+      querySelectorAll() {{ return []; }},
+      querySelector() {{ return null; }},
+      contains() {{ return false; }},
+      setAttribute(k, v) {{ attrs.set(k, String(v)); }},
+      getAttribute(k) {{ return attrs.get(k) ?? null; }},
+      removeAttribute(k) {{ attrs.delete(k); }},
+      getBoundingClientRect() {{ return {{ width: 640, height: 240, left: 0, top: 0 }}; }},
+      scrollIntoView() {{}},
+      blur() {{}},
+      focus() {{}},
+    }};
+    return el;
+  }}
+  const getEl = (id) => {{
+    if (!elements.has(id)) elements.set(id, makeEl(id));
+    return elements.get(id);
+  }};
+  getEl("site-assets").textContent = ASSET_URLS_RAW;
+
+  const sandbox = {{
+    console,
+    URLSearchParams,
+    MCR_SITE_DATA: payloadObj,
+    performance: {{ now: () => 1000 }},
+    setTimeout() {{ return 1; }},
+    clearTimeout() {{}},
+    requestAnimationFrame() {{ return 1; }},
+    cancelAnimationFrame() {{}},
+    location: {{ pathname: "/catalogo", search: "", hash: "" }},
+    history: {{ replaceState() {{}}, pushState() {{}} }},
+    fetch: async (url) => {{
+      const s = String(url);
+      fetched.push(s);
+      if (s.includes("laws.json")) {{
+        return {{ ok: true, status: 200, json: async () => FIXTURE_LAWS }};
+      }}
+      if (s.includes(`/search/${{TRIBUTO_SHARD}}.json`)) {{
+        return {{ ok: true, status: 200, json: async () => ({{ tributo: [42] }}) }};
+      }}
+      return {{ ok: false, status: 404, json: async () => ({{}}) }};
+    }},
+    document: {{ activeElement: null, getElementById: getEl, addEventListener() {{}} }},
+    window: {{
+      innerWidth: 1200,
+      matchMedia() {{ return {{ matches: false, addEventListener() {{}} }}; }},
+      addEventListener() {{}},
+    }},
+  }};
+  sandbox.globalThis = sandbox;
+  const ctx = vm.createContext(sandbox);
+  vm.runInContext(APP_JS, ctx);
+  return {{ ctx, getEl, fetched }};
+}}
+
+(async () => {{
+  // 1. With emitted stopwords: "para tributo" finds law 42 via full-text shard even though metadata lacks "tributo".
+  const withStop = boot(JSON.parse(PAYLOAD_JSON));
+  await vm.runInContext("loadCatalog()", withStop.ctx);
+  vm.runInContext('catState.q = "para tributo";', withStop.ctx);
+  await vm.runInContext('runFullTextSearch("para tributo")', withStop.ctx);
+  const hitsWithStop = vm.runInContext("filteredLaws().map((l) => l.id)", withStop.ctx);
+  assert.deepEqual(hitsWithStop, [42]);
+  assert.equal(vm.runInContext("catState.ftError", withStop.ctx), false);
+  assert.ok(!withStop.getEl("cat-law-meta").textContent.includes("busca no texto indisponível"));
+
+  // 2. Without stopwords metadata: full-text search reports unavailable warning instead of silently dropping hits,
+  //    while metadata search still works.
+  const payloadNoStop = JSON.parse(PAYLOAD_JSON);
+  delete payloadNoStop.stopwords;
+  const noStop = boot(payloadNoStop);
+  await vm.runInContext("loadCatalog()", noStop.ctx);
+  noStop.fetched.length = 0;
+
+  const searchEl = noStop.getEl("law-q");
+  searchEl.value = "para tributo";
+  searchEl.dispatchEvent("input");
+  assert.equal(vm.runInContext("catState.ftError", noStop.ctx), true);
+  assert.ok(noStop.getEl("cat-law-meta").textContent.includes("busca no texto indisponível"));
+  assert.deepEqual(noStop.fetched, []);
+
+  await vm.runInContext('runFullTextSearch("para tributo")', noStop.ctx);
+  assert.equal(vm.runInContext("catState.ftError", noStop.ctx), true);
+  assert.deepEqual(noStop.fetched, []);
+
+  searchEl.value = "orcamento";
+  searchEl.dispatchEvent("input");
+  const metaHits = vm.runInContext("filteredLaws().map((l) => l.id)", noStop.ctx);
+  assert.deepEqual(metaHits, [99]);
+  assert.equal(vm.runInContext("catState.ftError", noStop.ctx), true);
+  assert.ok(noStop.getEl("cat-law-meta").textContent.includes("busca no texto indisponível"));
+
+  searchEl.value = "";
+  searchEl.dispatchEvent("input");
+  assert.equal(vm.runInContext("catState.ftError", noStop.ctx), false);
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+            res = subprocess.run([node, "-e", harness], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, f"node stopwords runtime check failed:\n{res.stdout}\n{res.stderr}")
 
 
 class TestOcrPipelineUpgrade(unittest.TestCase):
