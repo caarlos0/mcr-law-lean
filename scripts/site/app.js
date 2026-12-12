@@ -1354,7 +1354,7 @@ function renderDonutChart(el, config) {
       const ariaDescAttr = s.description
         ? ` aria-description="${esc(s.description)}"`
         : "";
-      const inner = `<span class="donut-swatch" style="background:${s.color}" aria-hidden="true"></span><span class="donut-legend-label">${esc(s.label)}</span><span class="donut-legend-meta"><span class="donut-legend-val">${esc(s.valText)}</span><span class="donut-legend-pct">${esc(s.pctText)}</span></span>`;
+      const inner = `<span class="donut-swatch" style="background:${s.color}" aria-hidden="true"></span><span class="donut-legend-label" title="${esc(s.label)}">${esc(s.label)}</span><span class="donut-legend-meta"><span class="donut-legend-val">${esc(s.valText)}</span><span class="donut-legend-pct">${esc(s.pctText)}</span></span>`;
       if (s.href) {
         return `<li class="donut-legend-item"><a class="donut-legend-target donut-legend-link" data-donut-key="${esc(s.key)}" href="${esc(s.href)}" aria-label="${esc(ariaLabel)}"${ariaDescAttr}>${inner}</a></li>`;
       }
