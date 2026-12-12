@@ -1485,8 +1485,23 @@ private def ehTermoVinculacaoAfirmativaSM (t : String) : Bool :=
   t == "proporcional" || t == "reajustado" || t == "reajustada" ||
   t == "indexado" || t == "indexada" || t == "vinculado" || t == "vinculada" || t == "referencia"
 
+private def ehModificadorNaoAfirmativoSM (t : String) : Bool :=
+  t == "superior" || t == "excedente" ||
+  t == "contributiva" || t == "contributivo" ||
+  t == "cumulativa" || t == "cumulativo" ||
+  t == "incorporavel" || t == "incorporaveis" ||
+  t == "remunerada" || t == "remunerado" ||
+  t == "obrigatoria" || t == "obrigatorio" ||
+  t == "presencial" || t == "docente" ||
+  t == "efetiva" || t == "efetivo" || t == "permanente"
+
+private def ehTermoProibicaoVinculacaoSM (t : String) : Bool :=
+  t == "vinculacao" || t == "indexacao" || t == "utilizacao" || t == "adocao" ||
+  t == "fixacao" || t == "calculo" || t == "base" || t == "referencia" || t == "equivalencia"
+
 private def temExclusaoSM (toks : List String) : Bool :=
   let semPar := toks.filter (fun t => t != "(" && t != ")")
+  let temVinculacaoOuIndexacao := semPar.any (fun t => t == "vinculacao" || t == "indexacao")
   let rec go : List String → Bool
     | [] => false
     | t1 :: rest =>
@@ -1495,8 +1510,9 @@ private def temExclusaoSM (toks : List String) : Bool :=
         t1 == "rpv" || t1 == "precatorio" || t1 == "precatorios" ||
         t1 == "bpc" || t1 == "loas" ||
         t1 == "multa" || t1 == "multas" ||
-        t1 == "vedada" || t1 == "vedado" || t1 == "proibida" || t1 == "proibido" ||
-        t1 == "desvinculado" || t1 == "desvinculada" || t1 == "desvinculacao"
+        t1 == "desvinculado" || t1 == "desvinculada" || t1 == "desvinculacao" ||
+        ((t1 == "vedada" || t1 == "vedado" || t1 == "proibida" || t1 == "proibido") &&
+          (contemParSalarioMinimo rest || rest.any ehTermoProibicaoVinculacaoSM || temVinculacaoOuIndexacao))
       if ex1 then true
       else
         match rest with
@@ -1509,16 +1525,10 @@ private def temExclusaoSM (toks : List String) : Bool :=
             ((t1 == "possuir" || t1 == "comprovar" || t1 == "com") && t2 == "renda") ||
             (t1 == "recebem" && t2 == "mensalmente") ||
             ((t1 == "minimo" || t1 == "minimos") && t2 == "per") ||
-            (t1 == "nunca" && (t2 == "inferior" || t2 == "sera")) ||
-            (t1 == "jamais" && (t2 == "sera" || t2 == "podera")) ||
-            (t1 == "nao" && (t2 == "inferior" || t2 == "sera" || t2 == "serao" ||
-              t2 == "pode" || t2 == "podera" || t2 == "poderao" ||
-              t2 == "incide" || t2 == "incidira" || t2 == "incidirao" ||
-              t2 == "calculado" || t2 == "calculada" || t2 == "calculados" || t2 == "calculadas" ||
-              t2 == "vinculado" || t2 == "vinculada" || t2 == "vinculados" || t2 == "vinculadas" ||
-              t2 == "vincula" || t2 == "indexado" || t2 == "indexada" || t2 == "indexados" || t2 == "indexadas" ||
-              t2 == "utiliza" || t2 == "utilizara" || t2 == "corresponde" || t2 == "correspondera" ||
-              t2 == "equivale" || t2 == "equivalera" || t2 == "se" || t2 == "ha" || t2 == "havera")) ||
+            ((t1 == "nao" || t1 == "nunca" || t1 == "jamais") &&
+              (t2 == "inferior" ||
+                (!ehModificadorNaoAfirmativoSM t2 &&
+                  (contemParSalarioMinimo rest || rest.any ehTermoVinculacaoAfirmativaSM)))) ||
             (t1 == "sem" && (t2 == "vinculacao" || t2 == "indexacao")) ||
             (t1 == "piso" && t2 == "salarial") ||
             ((t1 == "nenhum" || t1 == "nenhuma") && (t2 == "servidor" || t2 == "servidora")) ||

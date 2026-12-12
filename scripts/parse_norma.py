@@ -400,21 +400,25 @@ _SM_EXCLUSION_SINGLE = frozenset({
     "percapita", "hipossuficiencia", "equiparacao",
     "rpv", "precatorio", "precatorios", "bpc", "loas",
     "multa", "multas",
-    "vedada", "vedado", "proibida", "proibido",
     "desvinculado", "desvinculada", "desvinculacao",
 })
 _SM_RENDA_FOLLOWERS = frozenset({
     "familiar", "per", "mensal", "bruta", "liquida",
     "nao", "igual", "inferior", "superior", "de", "entre",
 })
-_SM_NAO_NEGATION_FOLLOWERS = frozenset({
-    "inferior", "sera", "serao", "pode", "podera", "poderao",
-    "incide", "incidira", "incidirao",
-    "calculado", "calculada", "calculados", "calculadas",
-    "vinculado", "vinculada", "vinculados", "vinculadas", "vincula",
-    "indexado", "indexada", "indexados", "indexadas",
-    "utiliza", "utilizara", "corresponde", "correspondera",
-    "equivale", "equivalera", "se", "ha", "havera",
+_SM_NAO_SAFE_MODIFIERS = frozenset({
+    "superior", "excedente",
+    "contributiva", "contributivo",
+    "cumulativa", "cumulativo",
+    "incorporavel", "incorporaveis",
+    "remunerada", "remunerado",
+    "obrigatoria", "obrigatorio",
+    "presencial", "docente",
+    "efetiva", "efetivo", "permanente",
+})
+_SM_PROHIBITION_TARGET_TERMS = frozenset({
+    "vinculacao", "indexacao", "utilizacao", "adocao",
+    "fixacao", "calculo", "base", "referencia", "equivalencia",
 })
 _SM_CARDINAL_BPS = {
     "meio": 5000, "meia": 5000, "½": 5000, "1/2": 5000,
@@ -481,11 +485,23 @@ def _is_sm_pair(a: str, b: str) -> bool:
     return (a == "salario" and b == "minimo") or (a == "salarios" and b == "minimos")
 
 
+def _contains_sm_pair(tokens: list[str]) -> bool:
+    return any(_is_sm_pair(tokens[i], tokens[i + 1]) for i in range(len(tokens) - 1))
+
+
 def _has_sm_exclusion(tokens: list[str]) -> bool:
     sem_par = [t for t in tokens if t not in ("(", ")")]
+    has_vinculacao_ou_indexacao = any(t in ("vinculacao", "indexacao") for t in sem_par)
     n = len(sem_par)
     for i, t1 in enumerate(sem_par):
+        rest = sem_par[i + 1 :]
         if t1 in _SM_EXCLUSION_SINGLE:
+            return True
+        if t1 in ("vedada", "vedado", "proibida", "proibido") and (
+            _contains_sm_pair(rest)
+            or any(t in _SM_PROHIBITION_TARGET_TERMS for t in rest)
+            or has_vinculacao_ou_indexacao
+        ):
             return True
         if i + 1 < n:
             t2 = sem_par[i + 1]
@@ -494,9 +510,19 @@ def _has_sm_exclusion(tokens: list[str]) -> bool:
                 or (t1 in ("possuir", "comprovar", "com") and t2 == "renda")
                 or (t1 == "recebem" and t2 == "mensalmente")
                 or (t1 in ("minimo", "minimos") and t2 == "per")
-                or (t1 == "nunca" and t2 in ("inferior", "sera"))
-                or (t1 == "jamais" and t2 in ("sera", "podera"))
-                or (t1 == "nao" and t2 in _SM_NAO_NEGATION_FOLLOWERS)
+                or (
+                    t1 in ("nao", "nunca", "jamais")
+                    and (
+                        t2 == "inferior"
+                        or (
+                            t2 not in _SM_NAO_SAFE_MODIFIERS
+                            and (
+                                _contains_sm_pair(rest)
+                                or any(t in _SM_AFFIRMATIVE_TERMS for t in rest)
+                            )
+                        )
+                    )
+                )
                 or (t1 == "sem" and t2 in ("vinculacao", "indexacao"))
                 or (t1 == "piso" and t2 == "salarial")
                 or (t1 in ("nenhum", "nenhuma") and t2 in ("servidor", "servidora"))

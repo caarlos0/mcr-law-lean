@@ -8549,11 +8549,17 @@ def _build_negative_control_cases() -> list[dict]:
                         "Art. 1º A infração sujeita o infrator a multa de 5 (cinco) salários mínimos vigentes.\n",
                     )
                 ],
-                # Expressly negated minimum-wage indexation
+                # Expressly negated minimum-wage indexation (including 'não tem como base de cálculo')
                 [
                     (
                         _make_meta(953, "LO", "953", "2023-03-16", data_publicacao="2023-03-17"),
                         "Art. 1º O adicional de insalubridade não será calculado com base no salário mínimo.\n",
+                    )
+                ],
+                [
+                    (
+                        _make_meta(953, "LO", "953", "2023-03-16", data_publicacao="2023-03-17"),
+                        "Art. 1º O adicional de insalubridade não tem como base de cálculo o salário mínimo.\n",
                     )
                 ],
                 # Valid non-SM municipal index (UFM)
@@ -16260,7 +16266,12 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
             ("subsídio financeiro acrescido de ½ salário mínimo", 5000),
             ("adicional de insalubridade incide à razão de 20% sobre o salário mínimo", 2000),
             ("adicional de insalubridade será calculado com base no salário mínimo", 10000),
+            ("adicional de insalubridade tem como base de cálculo o salário mínimo", 10000),
             ("auxílio financeiro em importância não superior ao salário mínimo", 10000),
+            (
+                "Os membros do Conselho Deliberativo receberão auxílio financeiro para exercício de suas funções e comparecimento à reuniões ordinárias em importância não superior ao salário mínimo vigente, sendo vedada a remuneração para comparecimento a sessões extraordinárias.",
+                10000,
+            ),
             ("subvenção financeira de até três salários mínimos", 30000),
         )
         for phrase, expected_bps in valid_cases:
@@ -16275,7 +16286,9 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
             "multa de 5 (cinco) salários mínimos",
             "A infração sujeita o infrator a multa de 5 (cinco) salários mínimos vigentes",
             "O adicional de insalubridade não será calculado com base no salário mínimo",
+            "O adicional de insalubridade não tem como base de cálculo o salário mínimo",
             "É vedada a vinculação da bolsa de estágio ao salário mínimo",
+            "A vinculação da bolsa de estágio ao salário mínimo é vedada",
             "O servidor mencionou o salário mínimo em sua declaração de auxílio",
             "isenção de taxa para renda familiar de até 3 salários mínimos",
             "benefício assistencial para renda per capita inferior a ½ salário mínimo",
@@ -16312,6 +16325,34 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
         content, count = _render_module("VincSMVerified", [asdict(vsm_on[0])])
         self.assertEqual(count, 1)
         self.assertIn("BrLaw.Evidencia.VinculacaoSalarioMinimoConfere", content)
+
+        # Corpus positive control: LO 4542/2013 with unrelated trailing prohibition ('sendo vedada ...').
+        lo4542_meta = _make_meta(1579, "LO", "4542", "2013-05-03", data_publicacao="2013-05-04")
+        lo4542_text = (
+            "Art. 4º Os membros do Conselho Deliberativo receberão auxílio financeiro para exercício "
+            "de suas funções e comparecimento à reuniões ordinárias em importância não superior ao "
+            "salário mínimo vigente, sendo vedada a remuneração para comparecimento a sessões extraordinárias.\n"
+        )
+        ach_4542, _ = _run_fixture([(lo4542_meta, lo4542_text)])
+        vsm_4542 = [a for a in ach_4542 if a.categoria == "vinculacao_salario_minimo"]
+        self.assertEqual(len(vsm_4542), 1)
+        self.assertEqual(vsm_4542[0].extracao, "verificada_no_kernel")
+        self.assertEqual(vsm_4542[0].payload["multiplicador_bps"], 10000)
+
+        # Express negation ('não tem como base de cálculo') vs affirmative counterpart.
+        neg_meta = _make_meta(9304, "LO", "9304", "2023-03-16", data_publicacao="2023-03-17")
+        ach_aff, _ = _run_fixture(
+            [(neg_meta, "Art. 1º O adicional de insalubridade tem como base de cálculo o salário mínimo.\n")]
+        )
+        ach_neg, _ = _run_fixture(
+            [(neg_meta, "Art. 1º O adicional de insalubridade não tem como base de cálculo o salário mínimo.\n")]
+        )
+        vsm_aff = [a for a in ach_aff if a.categoria == "vinculacao_salario_minimo"]
+        vsm_neg = [a for a in ach_neg if a.categoria == "vinculacao_salario_minimo"]
+        self.assertEqual(len(vsm_aff), 1)
+        self.assertEqual(vsm_aff[0].extracao, "verificada_no_kernel")
+        self.assertEqual(vsm_aff[0].payload["multiplicador_bps"], 10000)
+        self.assertEqual(len(vsm_neg), 0)
         self.assertNotIn("BrLaw.Evidencia.RegraSobreDadosExtraidos", content)
 
         # Python validation rejects forged clause, forged multiplier, pre-CF/88 cutoff, and mismatched source_id.
@@ -16448,6 +16489,7 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
             for mut_name, repls in (
                 ("administrative_fine", [("subvenção financeira de até 5 (cinco) salários mínimos", "multa administrativa de até 5 (cinco) salários mínimos")]),
                 ("negated_indexation", [("subvenção financeira de até 5 (cinco) salários mínimos", "adicional de insalubridade não será calculado com base no salário mínimo"), ("50000⟩ :=", "10000⟩ :=")]),
+                ("negated_nao_tem_base", [("subvenção financeira de até 5 (cinco) salários mínimos", "adicional de insalubridade não tem como base de cálculo o salário mínimo"), ("50000⟩ :=", "10000⟩ :=")]),
                 ("income_criterion", [("subvenção financeira de até 5 (cinco) salários mínimos", "renda familiar de até 5 (cinco) salários mínimos")]),
                 ("tampered_bps", [("50000⟩ :=", "60000⟩ :=")]),
                 ("pre_cf88_date", [('\\"data\\":\\"2023-03-16\\"', '\\"data\\":\\"1988-10-04\\"'), ("⟨20230316,", "⟨19881004,")]),

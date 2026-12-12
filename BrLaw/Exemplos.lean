@@ -1257,4 +1257,32 @@ theorem exemplo_vinculacao_salario_minimo_fonte_divergente_rejeitada :
       { evVincSMData with sourceId := 9999 }
       ⟨20230316, .indexadorAuxilioBolsaTaxa, 1000⟩ := by decide +kernel
 
+theorem exemplo_vinculacao_salario_minimo_insalubridade_base_calculo_confere :
+    Evidencia.VinculacaoSalarioMinimoConfere
+      { evVincSMClausula with
+        trechoExato := "O adicional de insalubridade tem como base de cálculo o salário mínimo." }
+      evVincSMData
+      ⟨20230316, .indexadorAuxilioBolsaTaxa, 10000⟩ := by decide +kernel
+
+theorem exemplo_vinculacao_salario_minimo_insalubridade_nao_tem_base_rejeitada :
+    ¬ Evidencia.VinculacaoSalarioMinimoConfere
+      { evVincSMClausula with
+        trechoExato := "O adicional de insalubridade não tem como base de cálculo o salário mínimo." }
+      evVincSMData
+      ⟨20230316, .indexadorAuxilioBolsaTaxa, 10000⟩ := by decide +kernel
+
+theorem exemplo_vinculacao_salario_minimo_vedacao_alheia_lo4542_confere :
+    Evidencia.VinculacaoSalarioMinimoConfere
+      { evVincSMClausula with
+        trechoExato := "auxílio financeiro para comparecimento à reuniões ordinárias em importância não superior ao salário mínimo vigente, sendo vedada a remuneração para sessões extraordinárias." }
+      evVincSMData
+      ⟨20230316, .indexadorAuxilioBolsaTaxa, 10000⟩ := by decide +kernel
+
+theorem exemplo_vinculacao_salario_minimo_vedacao_vinculacao_rejeitada :
+    ¬ Evidencia.VinculacaoSalarioMinimoConfere
+      { evVincSMClausula with
+        trechoExato := "É vedada a vinculação da bolsa de estágio ao salário mínimo." }
+      evVincSMData
+      ⟨20230316, .indexadorAuxilioBolsaTaxa, 10000⟩ := by decide +kernel
+
 end BrLaw.Exemplos
