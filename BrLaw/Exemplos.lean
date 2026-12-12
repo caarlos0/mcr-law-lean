@@ -1333,4 +1333,80 @@ theorem exemplo_vinculacao_salario_minimo_sem_qualquer_vinculacao_rejeitada :
       evVincSMData
       ⟨20230316, .indexadorAuxilioBolsaTaxa, 10000⟩ := by decide +kernel
 
+-- 11) anexo_normativo_ausente (positivos + controles negativos)
+private def evAnexoRef : Evidencia.FonteTrecho :=
+  mkTxt "referencia_anexo" "urn:lo:4467" "sha_txt_4467"
+    "Art. 18 - O valor das diárias dos vereadores e servidores serão aqueles previstos no Anexo I da presente Lei."
+    1527 100 208
+
+private def evAnexoFecho : Evidencia.FonteTrecho :=
+  mkTxt "fecho_norma" "urn:lo:4467" "sha_txt_4467"
+    "Art. 21 - Esta Lei entra em vigor na data da sua publicação.\nGabinete do Prefeito do Município de Marechal Cândido Rondon, em 21 de junho de 2012.\nMOACIR LUIZ FROEHLICH\nPrefeito"
+    1527 400 578
+
+theorem exemplo_anexo_normativo_ausente_confere :
+    Evidencia.AnexoNormativoAusenteConfere
+      evAnexoRef evAnexoFecho ["ANEXO I"] [] "ANEXO I" := by
+  decide +kernel
+
+theorem exemplo_anexo_normativo_presente_rejeitado :
+    ¬ Evidencia.AnexoNormativoAusenteConfere
+      evAnexoRef evAnexoFecho ["ANEXO I"] ["ANEXO I"] "ANEXO I" := by
+  decide +kernel
+
+theorem exemplo_anexo_normativo_fecho_truncado_rejeitado :
+    ¬ Evidencia.AnexoNormativoAusenteConfere
+      evAnexoRef
+      { evAnexoFecho with
+        trechoExato := "Art. 21 - Esta Lei entra em vigor na data da sua publicação.\nGabinete do Prefeito.\n(Segue / Fls. 31)" }
+      ["ANEXO I"] [] "ANEXO I" := by
+  decide +kernel
+
+theorem exemplo_anexo_normativo_sem_vigencia_rejeitado :
+    ¬ Evidencia.AnexoNormativoAusenteConfere
+      evAnexoRef
+      { evAnexoFecho with
+        trechoExato := "Gabinete do Prefeito do Município de Marechal Cândido Rondon.\nMOACIR LUIZ FROEHLICH\nPrefeito" }
+      ["ANEXO I"] [] "ANEXO I" := by
+  decide +kernel
+
+theorem exemplo_anexo_normativo_outra_lei_rejeitado :
+    ¬ Evidencia.AnexoNormativoAusenteConfere
+      { evAnexoRef with
+        trechoExato := "conforme Anexo I da Lei Federal nº 4.320/1964." }
+      evAnexoFecho ["ANEXO I"] [] "ANEXO I" := by
+  decide +kernel
+
+theorem exemplo_anexo_normativo_id_divergente_rejeitado :
+    ¬ Evidencia.AnexoNormativoAusenteConfere
+      { evAnexoRef with
+        trechoExato := "constante do Anexo II desta Lei." }
+      evAnexoFecho ["ANEXO I"] [] "ANEXO I" := by
+  decide +kernel
+
+theorem exemplo_anexo_normativo_fonte_divergente_rejeitado :
+    ¬ Evidencia.AnexoNormativoAusenteConfere
+      evAnexoRef { evAnexoFecho with sourceId := 9999 } ["ANEXO I"] [] "ANEXO I" := by
+  decide +kernel
+
+/-- Negativo: referência a anexo de outro decreto seguida por "desta Lei" na cláusula. -/
+theorem ex_anexo_externo_com_desta_lei_na_clausula :
+    ¬ Evidencia.AnexoNormativoAusenteConfere
+      { evAnexoRef with
+        trechoExato := "O Anexo I previsto no Decreto nº 123/2020 aplica-se à execução desta Lei."
+        fim := 83 }
+      evAnexoFecho
+      ["ANEXO I"] [] "ANEXO I" := by
+  decide +kernel
+
+/-- Positivo: publicação parcial com ANEXO I presente ainda prova ausência de ANEXO II. -/
+theorem ex_anexo_parcial_anexo2_ausente :
+    Evidencia.AnexoNormativoAusenteConfere
+      { evAnexoRef with
+        trechoExato := "Anexo II desta Lei"
+        fim := 118 }
+      evAnexoFecho
+      ["ANEXO I", "ANEXO II"] ["ANEXO I"] "ANEXO II" := by
+  decide +kernel
+
 end BrLaw.Exemplos

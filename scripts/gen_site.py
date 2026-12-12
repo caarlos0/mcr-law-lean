@@ -132,6 +132,11 @@ CATEGORY_META = {
         "high",
         "Valor mínimo da multa é maior que o valor máximo na mesma cláusula (erro aritmético de redação).",
     ),
+    "anexo_normativo_ausente": (
+        "Anexo normativo ausente",
+        "high",
+        "Anexo ou tabela essencial referenciado no texto mas ausente do ato publicado (CF/88 art. 37, LINDB art. 1º, LC 95/1998 art. 3º). Distingue-se omissão de publicação oficial de eventual arquivamento separado no portal SAPL.",
+    ),
     "multa_faixas_incompativeis": (
         "Faixas de multa incompatíveis",
         "med",

@@ -214,6 +214,23 @@ def remissaoDispositivoDuplicadoValida
     (caminhoCitado : CaminhoDispositivo) (alvo : TestemunhaDuplicidadeAlvo) : Bool :=
   caminhoCitado.valido && caminhoCitado == alvo.caminho && alvo.pos1 < alvo.pos2
 
+/-- Estrutura formal de uma norma para verificação de anexos obrigatórios
+    (CF/88 art. 37, caput; LINDB art. 1º; LC 95/1998 art. 3º). -/
+structure NormaComAnexos where
+  textoCompleto : Bool
+  anexosReferenciados : List String
+  anexosPresentes : List String
+deriving Repr, DecidableEq
+
+/-- Proposição formal decidível: norma com texto completo referencia o anexo `a`
+    ausente dos anexos presentes no ato publicado. -/
+def anexoAusente (n : NormaComAnexos) (a : String) : Prop :=
+  n.textoCompleto = true ∧ a ∈ n.anexosReferenciados ∧ a ∉ n.anexosPresentes
+
+instance (n : NormaComAnexos) (a : String) : Decidable (anexoAusente n a) := by
+  unfold anexoAusente
+  infer_instance
+
 /-- Modalidade de indicação de fonte de recursos para abertura de crédito adicional
     (CF/88, art. 167, V e VII; Lei Federal nº 4.320/1964, art. 43, § 1º). -/
 inductive FonteCredito where
@@ -359,6 +376,18 @@ example : remissaoDispositivoDuplicadoValida
 example : remissaoDispositivoDuplicadoValida
     { artigo := 100, paragrafo := 0, inciso := 200, alinea := 0 }
     { caminho := { artigo := 100, paragrafo := 0, inciso := 200, alinea := 0 }, pos1 := 4, pos2 := 4 } = false := by decide
+example : anexoAusente
+    { textoCompleto := true, anexosReferenciados := ["ANEXO I"], anexosPresentes := [] }
+    "ANEXO I" := by decide
+example : ¬ anexoAusente
+    { textoCompleto := false, anexosReferenciados := ["ANEXO I"], anexosPresentes := [] }
+    "ANEXO I" := by decide
+example : ¬ anexoAusente
+    { textoCompleto := true, anexosReferenciados := ["ANEXO I"], anexosPresentes := ["ANEXO I"] }
+    "ANEXO I" := by decide
+example : ¬ anexoAusente
+    { textoCompleto := true, anexosReferenciados := ["ANEXO II"], anexosPresentes := [] }
+    "ANEXO I" := by decide
 example : creditoIlegal { ehLoa := false, tetoCentavos := none, fonte := .ausente } := by decide
 example : creditoIlegal { ehLoa := false, tetoCentavos := none, fonte := .dotacaoGenerica } := by decide
 example : creditoIlegal { ehLoa := false, tetoCentavos := some 6000000, fonte := .delegadaDecreto } := by decide

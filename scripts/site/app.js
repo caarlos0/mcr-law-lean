@@ -1618,6 +1618,7 @@ const CAT_DONUT_COLOR_BY_ID = {
   vinculacao_salario_minimo: "var(--cat-30)",
   credito_adicional_sem_fonte_ou_ilimitado: "var(--cat-31)",
   delegacao_decreto_reserva_legal: "var(--cat-32)",
+  anexo_normativo_ausente: "var(--cat-33)",
 };
 
 function categoryColor(cat) {
