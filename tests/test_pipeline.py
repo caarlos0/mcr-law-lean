@@ -15959,17 +15959,51 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
         self.assertEqual(len([a for a in achados_pub if a.categoria == "publicacao_anterior_sancao"]), 1)
         self.assertEqual([a for a in achados_pub if a.categoria == "vigencia_anterior_sancao"], [])
 
+        # Negative 4: express effects-date phrase without retroag-/retroativ- word
+        self.assertEqual(
+            decode_fixed_vigencia_clause_strict(
+                "Esta Lei entra em vigor em 1º de fevereiro de 2016, com efeitos a contar de 1º de fevereiro de 2016."
+            ),
+            (20160201, True),
+        )
+        meta_effects = _make_meta(9216, "LO", "9216", "2016-02-18", data_publicacao=None)
+        text_effects = (
+            "LEI Nº 9216, DE 18 DE FEVEREIRO DE 2016.\n"
+            "Art. 1º Fica autorizada a revisao.\n"
+            "Art. 2º Esta Lei entra em vigor em 1º de fevereiro de 2016, "
+            "com efeitos a contar de 1º de fevereiro de 2016.\n"
+            "Gabinete do Prefeito, em 18 de fevereiro de 2016.\n"
+        )
+        achados_eff, _ = _run_fixture([(meta_effects, text_effects)])
+        self.assertEqual([a for a in achados_eff if a.categoria == "vigencia_anterior_sancao"], [])
+
+        # Negative 5: host law closes normally, followed by attached protocol without ANEXO heading
+        meta_attached = _make_meta(9217, "LO", "9217", "2016-02-18", data_publicacao=None)
+        text_attached = (
+            "LEI Nº 9217, DE 18 DE FEVEREIRO DE 2016.\n"
+            "Art. 1º Fica ratificado o protocolo anexo.\n"
+            "Art. 2º Esta Lei entra em vigor na data de sua publicação.\n"
+            "Gabinete do Prefeito, em 18 de fevereiro de 2016.\n"
+            "PROTOCOLO DE INTENÇÕES\n"
+            "Cláusula 10ª Esta Lei entra em vigor em 1º de fevereiro de 2016.\n"
+            "Gabinete do Presidente, 20 de fevereiro de 2016.\n"
+        )
+        achados_att, _ = _run_fixture([(meta_attached, text_attached)])
+        self.assertEqual([a for a in achados_att if a.categoria == "vigencia_anterior_sancao"], [])
+
         # Validation rejects tampered evidence
         base_dict = asdict(vig_hits[0])
-        forged_retro = json.loads(json.dumps(base_dict))
-        forged_retro["evidencias"][0]["trecho_exato"] = (
-            "Esta Lei entra em vigor em 1° de fevereiro de 2016, com efeitos retroativos."
-        )
-        forged_retro["evidencias"][0]["fim"] = (
-            forged_retro["evidencias"][0]["inicio"] + len(forged_retro["evidencias"][0]["trecho_exato"])
-        )
-        with self.assertRaises(ValueError):
-            _render_module("VigAntBadRetro", [forged_retro])
+        for forged_text in (
+            "Esta Lei entra em vigor em 1° de fevereiro de 2016, com efeitos retroativos.",
+            "Esta Lei entra em vigor em 1º de fevereiro de 2016, com efeitos a contar de 1º de fevereiro de 2016.",
+        ):
+            forged_retro = json.loads(json.dumps(base_dict))
+            forged_retro["evidencias"][0]["trecho_exato"] = forged_text
+            forged_retro["evidencias"][0]["fim"] = (
+                forged_retro["evidencias"][0]["inicio"] + len(forged_text)
+            )
+            with self.assertRaises(ValueError):
+                _render_module("VigAntBadRetro", [forged_retro])
 
         forged_sha = json.loads(json.dumps(base_dict))
         forged_sha["evidencias"][1]["sha256"] = "f" * 64

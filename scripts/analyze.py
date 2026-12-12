@@ -1222,6 +1222,37 @@ def decode_deadline_strict(quote: str) -> int | None:
 
 _VIGENCIA_EDGE_PUNCT = ".,;:()"
 _VIGENCIA_SIGNATURE_ANCHORS = frozenset(("gabinete", "paco", "sala", "prefeitura", "camara", "em"))
+_VIGENCIA_EFFECT_ADJECTIVES = frozenset((
+    "financeiro", "financeiros",
+    "juridico", "juridicos",
+    "legal", "legais",
+    "fiscal", "fiscais",
+    "funcional", "funcionais",
+    "orcamentario", "orcamentarios",
+    "pecuniario", "pecuniarios",
+    "tributario", "tributarios",
+))
+
+
+def _has_retroactivity_phrase_strict(norm_toks: list[str | None]) -> bool:
+    for i, w in enumerate(norm_toks):
+        if w is None:
+            continue
+        if w.startswith("retroag") or w.startswith("retroativ"):
+            return True
+        if w in ("efeito", "efeitos"):
+            j = i + 1
+            if j < len(norm_toks) and norm_toks[j] in _VIGENCIA_EFFECT_ADJECTIVES:
+                j += 1
+            tail = norm_toks[j : j + 3]
+            if (
+                tail[:3] == ["a", "contar", "de"]
+                or tail[:3] == ["a", "partir", "de"]
+                or tail[:2] == ["no", "dia"]
+                or (tail and tail[0] in ("desde", "em"))
+            ):
+                return True
+    return False
 
 
 def _strip_vigencia_edge_punct(tok: str) -> str:
@@ -1312,11 +1343,8 @@ def decode_fixed_vigencia_clause_strict(quote: str) -> tuple[int, bool] | None:
     if consumed is None:
         return None
     data_vigencia, _ = consumed
-    declara_retro = any(
-        (w := _fold_pt_word_strict(_strip_vigencia_edge_punct(tok))) is not None
-        and (w.startswith("retroag") or w.startswith("retroativ"))
-        for tok in raw_toks
-    )
+    norm_toks = [_fold_pt_word_strict(_strip_vigencia_edge_punct(tok)) for tok in raw_toks]
+    declara_retro = _has_retroactivity_phrase_strict(norm_toks)
     return (data_vigencia, declara_retro)
 
 

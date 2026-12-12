@@ -493,10 +493,37 @@ private def removerPontuacaoBorda (s : String) : String :=
   let cs := (stringToChars s).dropWhile ehPontuacaoBorda
   String.ofList (cs.reverse.dropWhile ehPontuacaoBorda).reverse
 
-private def ehPalavraRetroatividade (tok : String) : Bool :=
-  match normalizarPalavraPt (removerPontuacaoBorda tok) with
-  | some w => w.startsWith "retroag" || w.startsWith "retroativ"
-  | none => false
+private def ehAdjetivoEfeito (w : String) : Bool :=
+  w == "financeiro" || w == "financeiros" ||
+  w == "juridico" || w == "juridicos" ||
+  w == "legal" || w == "legais" ||
+  w == "fiscal" || w == "fiscais" ||
+  w == "funcional" || w == "funcionais" ||
+  w == "orcamentario" || w == "orcamentarios" ||
+  w == "pecuniario" || w == "pecuniarios" ||
+  w == "tributario" || w == "tributarios"
+
+private def iniciaMarcadorEfeitoData : List (Option String) → Bool
+  | some "a" :: some "contar" :: some "de" :: _ => true
+  | some "a" :: some "partir" :: some "de" :: _ => true
+  | some "no" :: some "dia" :: _ => true
+  | some "desde" :: _ => true
+  | some "em" :: _ => true
+  | _ => false
+
+private def temExpressaoRetroatividade : List (Option String) → Bool
+  | [] => false
+  | some w :: rest =>
+    if w.startsWith "retroag" || w.startsWith "retroativ" then true
+    else if w == "efeito" || w == "efeitos" then
+      let aposAdj :=
+        match rest with
+        | some adj :: tail => if ehAdjetivoEfeito adj then tail else rest
+        | _ => rest
+      if iniciaMarcadorEfeitoData aposAdj then true
+      else temExpressaoRetroatividade rest
+    else temExpressaoRetroatividade rest
+  | none :: rest => temExpressaoRetroatividade rest
 
 private def consumirSujeitoVigencia : List String → Option (List String)
   | t1 :: t2 :: rest =>
@@ -584,7 +611,8 @@ def decodificarClausulaVigenciaFixa (s : String) : Option (Nat × Bool) :=
         match consumirDataExtensoPrefixo dataMaisResto with
         | none => none
         | some (dataVigencia, _) =>
-          some (dataVigencia, rawToks.any ehPalavraRetroatividade)
+          let normToks := rawToks.map (fun t => normalizarPalavraPt (removerPontuacaoBorda t))
+          some (dataVigencia, temExpressaoRetroatividade normToks)
   | _ => none
 
 private def ehAncoraAssinatura (tok : String) : Bool :=

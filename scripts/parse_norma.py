@@ -330,7 +330,16 @@ RE_VIGENCIA_FIXA = re.compile(
     r"(\d{1,2})\s*[º°]?\s+de\s+([A-Za-zÀ-ÖØ-öø-ÿ]+)\s+de\s+(\d{4})",
     re.IGNORECASE,
 )
-RE_RETROATIVIDADE = re.compile(r"\b(?:retroag\w*|retroativ\w*)\b", re.IGNORECASE)
+RE_RETROATIVIDADE = re.compile(
+    r"\b(?:retroag\w*|retroativ\w*|"
+    r"efeitos?(?:\s+(?:financeiros?|jur[íi]dicos?|lega(?:l|is)|fisca(?:l|is)|"
+    r"funciona(?:l|is)|or[çc]ament[áa]rios?|pecuni[áa]rios?|tribut[áa]rios?))?"
+    r"\s+(?:a\s+contar\s+de|a\s+partir\s+de|no\s+dia|desde|em))\b",
+    re.IGNORECASE,
+)
+RE_VIGENCIA_CLOSING_START = re.compile(
+    r"(?im)^\s*['\".,;:|\-`]*\s*(?:Gabinete\s+do\s+(?:Prefeito|Presidente)|Pa[çc]o\s+Municipal|Sala\s+das\s+Sess[õo]es)\b"
+)
 RE_ASSINATURA_INTERNA = re.compile(
     r"\b(?:Gabinete\s+do\s+(?:Prefeito|Presidente)|Pa[çc]o\s+Municipal|Sala\s+das\s+Sess[õo]es|"
     r"Prefeitura\s+Municipal|C[aâ]mara\s+Municipal)[^\n]{0,160}?(?:\n[^\n]{0,80}?)?"
@@ -1854,8 +1863,10 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
         )
 
     # 7b. Fixed-date vigência clause paired with closing signature date
-    vig_base = max(0, len(body_text) - 2500)
-    vig_matches = list(RE_VIGENCIA_FIXA.finditer(body_text[vig_base:]))
+    host_sig_match = sig_match or RE_VIGENCIA_CLOSING_START.search(articles_text)
+    vig_scope = body_text[: host_sig_match.start()] if host_sig_match else articles_text
+    vig_base = max(0, len(vig_scope) - 2500)
+    vig_matches = list(RE_VIGENCIA_FIXA.finditer(vig_scope[vig_base:]))
     if vig_matches:
         vm = vig_matches[-1]
         v_dia = int(vm.group(1))
@@ -1872,7 +1883,7 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
         if vig_int is not None:
             c_start = vig_base + vm.start()
             c_end_min = vig_base + vm.end()
-            tail_window = text[c_end_min : min(len(text), c_end_min + 160)]
+            tail_window = vig_scope[c_end_min : min(len(vig_scope), c_end_min + 160)]
             sig_in_tail = RE_ASSINATURA_INTERNA.search(tail_window)
             if sig_in_tail:
                 tail_window = tail_window[: sig_in_tail.start()]
@@ -1884,12 +1895,20 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
             clausula_raw = text[c_start:c_end].rstrip(" \t\r\n")
             c_end = c_start + len(clausula_raw)
             declara_retro = bool(RE_RETROATIVIDADE.search(clausula_raw))
-            sig_window_start = c_end
-            sig_window = text[sig_window_start : min(len(text), sig_window_start + 800)]
-            sm = RE_ASSINATURA_INTERNA.search(sig_window)
             sig_int: int | None = None
             sig_span: TextSpan | None = None
             sig_snip: str | None = None
+            if host_sig_match is not None:
+                sig_window_start = host_sig_match.start()
+                sig_window = (
+                    body_text[sig_window_start : min(len(body_text), sig_window_start + 400)]
+                    if sig_window_start - c_end <= 800
+                    else ""
+                )
+            else:
+                sig_window_start = c_end
+                sig_window = body_text[sig_window_start : min(len(body_text), sig_window_start + 800)]
+            sm = RE_ASSINATURA_INTERNA.search(sig_window) if sig_window else None
             if sm:
                 s_dia = int(sm.group(1))
                 s_mes = MONTHS_PT.get(_strip_accents(sm.group(2).lower()))

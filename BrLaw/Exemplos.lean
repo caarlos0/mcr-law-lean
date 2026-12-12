@@ -1107,6 +1107,13 @@ theorem exemplo_vigencia_anterior_sancao_retroatividade_explicita_rejeitada :
       evVigAntAssinatura evVigAntSancao
       ⟨20160201, 20160218, 20160218, true⟩ := by decide +kernel
 
+theorem exemplo_vigencia_anterior_sancao_efeitos_a_contar_de_rejeitada :
+    ¬ Evidencia.VigenciaAnteriorSancaoExtraidaConfere
+      { evVigAntClausula with
+        trechoExato := "Esta Lei entra em vigor em 1º de fevereiro de 2016, com efeitos a contar de 1º de fevereiro de 2016." }
+      evVigAntAssinatura evVigAntSancao
+      ⟨20160201, 20160218, 20160218, false⟩ := by decide +kernel
+
 theorem exemplo_vigencia_anterior_sancao_sha_texto_divergente_rejeitada :
     ¬ Evidencia.VigenciaAnteriorSancaoExtraidaConfere
       evVigAntClausula
