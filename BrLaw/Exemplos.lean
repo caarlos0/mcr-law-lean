@@ -1529,4 +1529,37 @@ theorem exemplo_comando_alterador_sufixo_traco_divergente_valido :
         "Art. 1º O art. 10-A da Lei nº 100/2020 passa a vigorar com a seguinte redação:",
         "“Art. 10–B. Novo texto.”"⟩ := by decide +kernel
 
+theorem exemplo_comando_alterador_lista_quebrada_rejeitada :
+    ¬ Evidencia.ComandoAlteradorDivergenteConfere
+      (mkTxt "comando_alterador_divergente" "urn:lo:wrap" "sha"
+        ("Art. 1º Dá-se nova redação ao art. 10 e\n11 da Lei nº 100/2020, com a seguinte redação:\n" ++
+         "“Art. 11. Novo texto.”")
+        9307 0 110)
+      ⟨1000, 1100,
+        "Art. 1º Dá-se nova redação ao art. 10 e\n11 da Lei nº 100/2020, com a seguinte redação:",
+        "“Art. 11. Novo texto.”"⟩ := by decide +kernel
+
+theorem exemplo_comando_alterador_citacao_posterior_rejeitada :
+    ¬ Evidencia.ComandoAlteradorDivergenteConfere
+      (mkTxt "comando_alterador_divergente" "urn:lo:later" "sha"
+        ("Art. 1º O art. 10 da Lei nº 100/2020 passa a vigorar com a seguinte redação:\n" ++
+         "“Parágrafo único. Texto novo.”\n" ++
+         "§ 1º Para fins de comparação, transcreve-se o seguinte dispositivo:\n" ++
+         "“Art. 11. Texto anterior.”")
+        9308 0 210)
+      ⟨1000, 1100,
+        "Art. 1º O art. 10 da Lei nº 100/2020 passa a vigorar com a seguinte redação:",
+        "“Art. 11. Texto anterior.”"⟩ := by decide +kernel
+
+theorem exemplo_comando_alterador_citacao_fechada_meio_rejeitada :
+    ¬ Evidencia.ComandoAlteradorDivergenteConfere
+      (mkTxt "comando_alterador_divergente" "urn:lo:closed" "sha"
+        ("Art. 1º O art. 10 da Lei nº 100/2020 passa a vigorar com a seguinte redação:\n" ++
+         "“Parágrafo único. Texto novo.”\n" ++
+         "“Art. 11. Outro texto.”")
+        9309 0 140)
+      ⟨1000, 1100,
+        "Art. 1º O art. 10 da Lei nº 100/2020 passa a vigorar com a seguinte redação:",
+        "“Art. 11. Outro texto.”"⟩ := by decide +kernel
+
 end BrLaw.Exemplos

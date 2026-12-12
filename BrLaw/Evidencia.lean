@@ -3623,8 +3623,26 @@ private def dividirLinhasChars (cs : List Char) : List (List Char) :=
     | c :: more => go more (c :: cur) acc
   go cs [] []
 
-private def temArtigoNaoCitadoNoMeio (meio : List Char) : Bool :=
-  (dividirLinhasChars meio).any (fun ln => (decodificarCabecalhoArtigoChars ln).isSome)
+private def contemAspasFechamento (ln : List Char) : Bool :=
+  let t := pularEspacos ln
+  let afterLeadingQuote :=
+    match t with
+    | '"' :: rest => rest
+    | _ => t
+  t.any (fun c => c == '”' || c == '»') || afterLeadingQuote.any (fun c => c == '"')
+
+private def linhaIntermediariaEncerraComando (ln : List Char) : Bool :=
+  let t := (pularEspacos (pularEspacos ln).reverse).reverse
+  match t with
+  | [] => false
+  | c :: _ =>
+    (decodificarCabecalhoArtigoChars ln).isSome ||
+    contemAspasFechamento ln ||
+    c == '§' ||
+    t.getLast? == some ':'
+
+private def temInterrupcaoNoMeio (meio : List Char) : Bool :=
+  (dividirLinhasChars meio).any linhaIntermediariaEncerraComando
 
 private def consumirCabecalhoArtigoComResto (cs : List Char) : Option (Desig × List Char) :=
   let trimmed := pularEspacosH cs
@@ -3675,10 +3693,10 @@ private def terminaComComandoRedacao (ts : List Tok) : Bool :=
   | _ => false
 
 private def temContinuacaoMultiArtigo (cs : List Char) : Bool :=
-  let r := pularEspacosH cs
+  let r := pularEspacos cs
   match r with
   | ',' :: t =>
-    match pularEspacosH t with
+    match pularEspacos t with
     | d :: _ => ehDigito d
     | [] => false
   | _ =>
@@ -3688,7 +3706,7 @@ private def temContinuacaoMultiArtigo (cs : List Char) : Bool :=
       match afterW with
       | c :: t =>
         if ehEspaco c then
-          match pularEspacosH t with
+          match pularEspacos t with
           | d :: _ => ehDigito d
           | [] => false
         else false
@@ -3820,7 +3838,7 @@ def verificarComandoAlteradorDivergente
         if !(posCmd < posTrans && fimCmd ≤ posTrans) then false
         else
           let meio := (csTexto.drop fimCmd).take (posTrans - fimCmd)
-          if temArtigoNaoCitadoNoMeio meio then false
+          if temInterrupcaoNoMeio meio then false
           else
             match decodificarComandoAlteradorSingular c.textoComando,
                   decodificarArtigoTranscrito c.textoTranscrito with

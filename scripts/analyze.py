@@ -1544,7 +1544,7 @@ _RE_CMD_DIV_ART_BODY_STRICT = re.compile(
     re.IGNORECASE,
 )
 _RE_CMD_DIV_MULTI_CONT = re.compile(
-    r"^[ \t\u00a0]*(?:,[ \t\u00a0]*\d|(?:e|a|at[ée])[ \t\r\n\u00a0]+\d)",
+    r"^[ \t\r\n\u00a0]*(?:,[ \t\r\n\u00a0]*\d|(?:e|a|at[ée])[ \t\r\n\u00a0]+\d)",
     re.IGNORECASE,
 )
 _RE_CMD_DIV_BAD_ATTACHED_DASH = re.compile(r"^[-–—][A-Za-zÀ-ÖØ-öø-ÿ0-9\-–—]")
@@ -1591,7 +1591,18 @@ def verify_comando_alterador_divergente_strict(
         return False
     meio = trecho_exato[fim_cmd:pos_trans]
     for ln in meio.split("\n"):
-        if decode_article_header_strict(ln) is not None:
+        stripped = ln.strip()
+        if not stripped:
+            continue
+        after_leading_quote = stripped[1:] if stripped.startswith('"') else stripped
+        if (
+            decode_article_header_strict(ln) is not None
+            or "”" in stripped
+            or "»" in stripped
+            or '"' in after_leading_quote
+            or stripped.startswith("§")
+            or stripped.endswith(":")
+        ):
             return False
     hm = _RE_CMD_DIV_HEAD_STRICT.match(texto_comando)
     if not hm:

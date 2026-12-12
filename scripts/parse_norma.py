@@ -166,7 +166,7 @@ RE_CMD_DIV_GUARD = re.compile(
     re.IGNORECASE,
 )
 RE_CMD_DIV_MULTI_AFTER = re.compile(
-    r"^[ \t]*(?:,[ \t]*\d{1,4}|(?:e|a|at[ée])[ \t]+\d{1,4})\b",
+    r"^[ \t\r\n\u00a0]*(?:,[ \t\r\n\u00a0]*\d{1,4}|(?:e|a|at[ée])[ \t\r\n\u00a0]+\d{1,4})\b",
     re.IGNORECASE,
 )
 RE_CMD_DIV_BAD_ATTACHED_DASH = re.compile(r"^[-–—][A-Za-zÀ-ÖØ-öø-ÿ0-9\-–—]")
@@ -3529,9 +3529,18 @@ def parse_norma_text(text: str, *, norma_data: str | None = None) -> ParsedNorma
                     trans_line = raw_line.strip()
                     trans_abs_end = line_end
                     break
-            elif RE_CMD_DIV_UNQUOTED_HEAD.match(raw_line):
-                # Intervening unquoted Art. of the amending law -> stop window
-                break
+            stripped_line = raw_line.strip()
+            if stripped_line:
+                after_leading_quote = stripped_line[1:] if stripped_line.startswith('"') else stripped_line
+                if (
+                    RE_CMD_DIV_UNQUOTED_HEAD.match(raw_line)
+                    or "”" in stripped_line
+                    or "»" in stripped_line
+                    or '"' in after_leading_quote
+                    or stripped_line.startswith("§")
+                    or stripped_line.endswith(":")
+                ):
+                    break
             if nl == -1:
                 break
             pos = nl + 1

@@ -17195,6 +17195,37 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
                 "Art. 1º O art. 10 e o art. 11 da Lei nº 100/2020 passam a vigorar com a seguinte redação:\n"
                 "“Art. 11. Texto.”\n",
             ),
+            (
+                "wrapped_article_list_newline_e",
+                "Art. 1º Dá-se nova redação ao art. 10 e\n"
+                "11 da Lei nº 100/2020, com a seguinte redação:\n"
+                "“Art. 11. Novo texto.”\n",
+            ),
+            (
+                "wrapped_article_list_newline_comma",
+                "Art. 1º Dá-se nova redação ao art. 10,\n"
+                "11 da Lei nº 100/2020, com a seguinte redação:\n"
+                "“Art. 11. Novo texto.”\n",
+            ),
+            (
+                "later_quotation_after_completed_quote_and_introducer",
+                "Art. 1º O art. 10 da Lei nº 100/2020 passa a vigorar com a seguinte redação:\n"
+                "“Parágrafo único. Texto novo.”\n"
+                "§ 1º Para fins de comparação, transcreve-se o seguinte dispositivo:\n"
+                "“Art. 11. Texto anterior.”\n",
+            ),
+            (
+                "later_quotation_after_completed_quote_only",
+                "Art. 1º O art. 10 da Lei nº 100/2020 passa a vigorar com a seguinte redação:\n"
+                "“Parágrafo único. Texto novo.”\n"
+                "“Art. 11. Outro texto.”\n",
+            ),
+            (
+                "later_quotation_after_new_introducer",
+                "Art. 1º O art. 10 da Lei nº 100/2020 passa a vigorar com a seguinte redação:\n"
+                "§ 1º Para fins de comparação, transcreve-se o seguinte dispositivo:\n"
+                "“Art. 11. Texto anterior.”\n",
+            ),
         ]
         for name, text in neg_cases:
             with self.subTest(negative=name):
