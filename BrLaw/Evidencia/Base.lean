@@ -1,4 +1,5 @@
 import BrLaw.Historico
+import BrLaw.Texto
 
 namespace BrLaw.Evidencia
 
@@ -8,12 +9,6 @@ inductive TipoFonte where
   | catalogoSapl
   | votacaoSapl
   | configQuorum
-deriving Repr, DecidableEq
-
-/-- Nível de verificação da ligação entre o trecho-fonte e os dados usados na regra. -/
-inductive ModoExtracao where
-  | verificadaNoKernel
-  | naoVerificada
 deriving Repr, DecidableEq
 
 /-- Trecho exato da fonte com localização e hash SHA-256 do snapshot analisado.
@@ -45,73 +40,16 @@ def FonteTrecho.partesTexto (ev : FonteTrecho) : Option (List String) :=
   else
     none
 
-def ehEspaco (c : Char) : Bool :=
-  c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == Char.ofNat 0xA0
-
-def dividirTokens (s : String) : List String :=
-  let rec go (cs : List Char) (cur : List Char) (acc : List String) : List String :=
-    match cs with
-    | [] =>
-      let acc := if cur.isEmpty then acc else String.ofList cur.reverse :: acc
-      acc.reverse
-    | c :: rest =>
-      if ehEspaco c then
-        if cur.isEmpty then go rest [] acc
-        else go rest [] (String.ofList cur.reverse :: acc)
-      else
-        go rest (c :: cur) acc
-  go (BrLaw.Texto.stringToChars s) [] []
-
-def charAsciiMinuscula (c : Char) : Char :=
-  match c with
-  | 'A' | 'Á' | 'À' | 'Â' | 'Ã' | 'Ä' | 'á' | 'à' | 'â' | 'ã' | 'ä' => 'a'
-  | 'B' => 'b'
-  | 'C' | 'Ç' | 'ç' => 'c'
-  | 'D' => 'd'
-  | 'E' | 'É' | 'È' | 'Ê' | 'Ë' | 'é' | 'è' | 'ê' | 'ë' => 'e'
-  | 'F' => 'f' | 'G' => 'g' | 'H' => 'h'
-  | 'I' | 'Í' | 'Ì' | 'Î' | 'Ï' | 'í' | 'ì' | 'î' | 'ï' => 'i'
-  | 'J' => 'j' | 'K' => 'k' | 'L' => 'l' | 'M' => 'm' | 'N' => 'n'
-  | 'O' | 'Ó' | 'Ò' | 'Ô' | 'Õ' | 'Ö' | 'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o'
-  | 'P' => 'p' | 'Q' => 'q' | 'R' => 'r' | 'S' => 's' | 'T' => 't'
-  | 'U' | 'Ú' | 'Ù' | 'Û' | 'Ü' | 'ú' | 'ù' | 'û' | 'ü' => 'u'
-  | 'V' => 'v' | 'W' => 'w' | 'X' => 'x' | 'Y' => 'y' | 'Z' => 'z'
-  | _ => c
-
-def normalizarAscii (s : String) : String :=
-  String.ofList ((BrLaw.Texto.stringToChars s).map charAsciiMinuscula)
-
-def digitoNat (c : Char) : Option Nat :=
-  if '0' ≤ c && c ≤ '9' then some (c.toNat - '0'.toNat) else none
-
-def decodificarNatDigitos (s : String) (minLen maxLen : Nat) : Option Nat :=
-  let cs := BrLaw.Texto.stringToChars s
-  let n := cs.length
-  if n < minLen || n > maxLen then none
-  else
-    let rec go : List Char → Nat → Option Nat
-      | [], acc => some acc
-      | c :: rest, acc =>
-        match digitoNat c with
-        | none => none
-        | some d => go rest (acc * 10 + d)
-    go cs 0
-
-def decodificarMesPt (s : String) : Option Nat :=
-  match normalizarAscii s with
-  | "janeiro" => some 1
-  | "fevereiro" => some 2
-  | "marco" => some 3
-  | "abril" => some 4
-  | "maio" => some 5
-  | "junho" => some 6
-  | "julho" => some 7
-  | "agosto" => some 8
-  | "setembro" => some 9
-  | "outubro" => some 10
-  | "novembro" => some 11
-  | "dezembro" => some 12
-  | _ => none
+export BrLaw.Texto (
+  ehEspaco
+  ehDigitoAscii
+  digitoNat
+  decodificarNatDigitos
+  dividirTokens
+  charAsciiMinuscula
+  normalizarAscii
+  decodificarMesPt
+)
 
 /-- Compatibilidade de nome: delega para `BrLaw.Texto.decodificarDataExtenso`. -/
 def decodificarDataExtenso (s : String) : Option (Nat × Nat × Nat) :=

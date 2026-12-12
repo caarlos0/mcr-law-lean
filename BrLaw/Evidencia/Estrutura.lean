@@ -1,5 +1,6 @@
 import BrLaw.Evidencia.Base
 import BrLaw.Regras.Estrutura
+import BrLaw.Texto
 
 namespace BrLaw.Evidencia
 
@@ -44,23 +45,8 @@ private def ehLetraMaiusculaAscii (c : Char) : Bool :=
 private def ehLetraMinusculaAscii (c : Char) : Bool :=
   'a' ≤ c && c ≤ 'z'
 
-def ehDigitoAscii (c : Char) : Bool :=
-  '0' ≤ c && c ≤ '9'
-
 private def ehAlfanumLatina (c : Char) : Bool :=
   BrLaw.Texto.ehLetraLatina c || ehDigitoAscii c
-
-private def minusculaSemAcento (c : Char) : Char :=
-  match BrLaw.Texto.minusculaLatina c with
-  | 'á' | 'à' | 'â' | 'ã' | 'ä' | 'å' => 'a'
-  | 'é' | 'è' | 'ê' | 'ë' => 'e'
-  | 'í' | 'ì' | 'î' | 'ï' => 'i'
-  | 'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o'
-  | 'ú' | 'ù' | 'û' | 'ü' => 'u'
-  | 'ç' => 'c'
-  | 'ñ' => 'n'
-  | 'ý' | 'ÿ' => 'y'
-  | other => other
 
 private def lerDigitos (cs : List Char) (maxLen : Nat) : Option (Nat × List Char) :=
   let rec go (rest : List Char) (count acc : Nat) : Option (Nat × List Char) :=
@@ -84,7 +70,7 @@ private def consumirPrefixoExato : List Char → List Char → Option (List Char
 private def consumirPrefixoSemAcento : List Char → List Char → Option (List Char)
   | [], rest => some rest
   | p :: ps, c :: cs =>
-    if minusculaSemAcento c == p then consumirPrefixoSemAcento ps cs else none
+    if charAsciiMinuscula c == p then consumirPrefixoSemAcento ps cs else none
   | _, [] => none
 
 private def contemSublistaSemAcento (alvo : List Char) (texto : List Char) : Bool :=
@@ -123,7 +109,7 @@ private def ehDelimitadorPosCabecalho : List Char → Bool
 private def palavraInicialSemAcento (cs : List Char) : List Char :=
   let rec go : List Char → List Char → List Char
     | c :: rest, acc =>
-      if BrLaw.Texto.ehLetraLatina c then go rest (minusculaSemAcento c :: acc)
+      if BrLaw.Texto.ehLetraLatina c then go rest (charAsciiMinuscula c :: acc)
       else acc.reverse
     | [], acc => acc.reverse
   go cs []
@@ -465,7 +451,7 @@ private def ultimaPalavraSemAcento (cs : List Char) : List Char :=
   let rev := (apararDireitaLinha cs).reverse
   let rec go : List Char → List Char → List Char
     | c :: rest, acc =>
-      if BrLaw.Texto.ehLetraLatina c then go rest (minusculaSemAcento c :: acc)
+      if BrLaw.Texto.ehLetraLatina c then go rest (charAsciiMinuscula c :: acc)
       else acc
     | [], acc => acc
   go rev []

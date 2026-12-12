@@ -1774,4 +1774,16 @@ theorem exemplo_comando_alterador_citacao_fechada_meio_rejeitada :
         "Art. 1º O art. 10 da Lei nº 100/2020 passa a vigorar com a seguinte redação:",
         "“Art. 11. Outro texto.”"⟩ := by decide +kernel
 
+theorem exemplo_texto_espaco_nbsp :
+    Texto.ehEspaco (Char.ofNat 0xA0) = true ∧
+    Texto.decodificarDataExtenso "15\u00a0de\u00a0março\u00a0de\u00a02025" = some (15, 3, 2025) := by
+  decide +kernel
+
+theorem exemplo_texto_primitivas_canonicas :
+    Texto.dividirTokens "  15\u00a0de\tmarço " = ["15", "de", "março"] ∧
+    Texto.normalizarAscii "Parágrafo Único – Ção" = "paragrafo unico – cao" ∧
+    Texto.decodificarMesPt "Março" = some 3 ∧
+    Texto.decodificarNatDigitos "2025" 4 4 = some 2025 := by
+  decide +kernel
+
 end BrLaw.Exemplos
