@@ -104,6 +104,61 @@ def faixaOrdenada (minVal maxVal : Nat) : Bool :=
 def faixasCompativeis (lo1 hi1 lo2 hi2 : Nat) : Bool :=
   faixaOrdenada lo1 hi1 && faixaOrdenada lo2 hi2 && max lo1 lo2 ≤ min hi1 hi2
 
+/-- Data de entrada em vigor da LC 101/2000 (LRF): 05/05/2000. -/
+def inicioVigenciaLRF : Dia := 20000505
+
+/-- Data de entrada em vigor da LC 173/2020 (27/05/2020), que inseriu os incisos III e IV no art. 21 da LRF. -/
+def inicioVigenciaLC173 : Dia := 20200527
+
+/-- Ano de eleição municipal regular (2000, 2004, 2008, ...). -/
+def ehAnoEleitoralMunicipal (ano : Nat) : Bool :=
+  ano ≥ 2000 && ano % 4 == 0
+
+/-- Último dia do mandato municipal (31/12 do ano eleitoral que encerra o quadriênio contendo `ano`). -/
+def fimMandatoMunicipal (ano : Nat) : Dia :=
+  let anoFim := ano + ((4 - ano % 4) % 4)
+  anoFim * 10000 + 1231
+
+/-- Verdadeiro se `d` cai nos últimos 180 dias do mandato municipal (05/07 a 31/12 de ano eleitoral). -/
+def dentroUltimos180DiasMandato (d : Dia) : Bool :=
+  if !dataValidaDia d then false
+  else
+    let ano := d / 10000
+    ehAnoEleitoralMunicipal ano &&
+      d ≥ ano * 10000 + 705 &&
+      d ≤ ano * 10000 + 1231
+
+/-- Ato municipal de despesa com pessoal ou fixação de subsídio comparado à lei anterior. -/
+structure AtoPessoalLRF where
+  dataSancao : Dia
+  /-- Data explícita de início de eficácia (`0` quando não há eficácia futura declarada). -/
+  dataEficacia : Dia
+  valorAnteriorCentavos : Nat
+  valorNovoCentavos : Nat
+deriving Repr, DecidableEq
+
+/-- LRF (LC 101/2000), art. 21, II: nulidade de pleno direito de ato que resulte em aumento da
+    despesa com pessoal nos 180 dias anteriores ao final do mandato (05/07 a 31/12). -/
+def violaLrfArt21IncisoII (ato : AtoPessoalLRF) : Bool :=
+  dataValidaDia ato.dataSancao &&
+    ato.dataSancao ≥ inicioVigenciaLRF &&
+    dentroUltimos180DiasMandato ato.dataSancao &&
+    ato.valorNovoCentavos > ato.valorAnteriorCentavos
+
+/-- LRF (LC 101/2000), art. 21, III e IV (redação da LC 173/2020, vigência 27/05/2020):
+    nulidade de pleno direito de ato de aumento de despesa com pessoal que preveja parcelas ou
+    eficácia em períodos posteriores ao final do mandato. -/
+def violaLrfArt21IncisosIIIeIV (ato : AtoPessoalLRF) : Bool :=
+  dataValidaDia ato.dataSancao &&
+    dataValidaDia ato.dataEficacia &&
+    ato.dataSancao ≥ inicioVigenciaLC173 &&
+    ato.dataEficacia > fimMandatoMunicipal (ato.dataSancao / 10000) &&
+    ato.valorNovoCentavos > ato.valorAnteriorCentavos
+
+/-- Violação combinada do art. 21, II, III e IV da LRF (LC 101/2000). -/
+def violaLrfArt21 (ato : AtoPessoalLRF) : Bool :=
+  violaLrfArt21IncisoII ato || violaLrfArt21IncisosIIIeIV ato
+
 example : podeAlterar .leiOrdinaria .leiComplementar = false := by decide
 example : podeAlterar .leiComplementar .leiOrdinaria = true := by decide
 example : conflitoParagrafoUnico [1, 100, 200] = true := by decide
@@ -135,5 +190,22 @@ example : faixaOrdenada 50000 10000 = false := by decide
 example : faixasCompativeis 10000 50000 30000 80000 = true := by decide
 example : faixasCompativeis 10000 50000 50000 80000 = true := by decide
 example : faixasCompativeis 10000 50000 60000 80000 = false := by decide
+example : ehAnoEleitoralMunicipal 2000 = true := by decide
+example : ehAnoEleitoralMunicipal 2020 = true := by decide
+example : ehAnoEleitoralMunicipal 2021 = false := by decide
+example : ehAnoEleitoralMunicipal 1996 = false := by decide
+example : fimMandatoMunicipal 2020 = 20201231 := by decide
+example : fimMandatoMunicipal 2021 = 20241231 := by decide
+example : fimMandatoMunicipal 2024 = 20241231 := by decide
+example : dentroUltimos180DiasMandato 20200704 = false := by decide
+example : dentroUltimos180DiasMandato 20200705 = true := by decide
+example : dentroUltimos180DiasMandato 20201008 = true := by decide
+example : dentroUltimos180DiasMandato 20201231 = true := by decide
+example : dentroUltimos180DiasMandato 20120627 = false := by decide
+example : violaLrfArt21 { dataSancao := 20201008, dataEficacia := 20210101, valorAnteriorCentavos := 2600000, valorNovoCentavos := 2653560 } = true := by decide
+example : violaLrfArt21 { dataSancao := 20201008, dataEficacia := 20210101, valorAnteriorCentavos := 2600000, valorNovoCentavos := 2600000 } = false := by decide
+example : violaLrfArt21 { dataSancao := 20000926, dataEficacia := 20010101, valorAnteriorCentavos := 955000, valorNovoCentavos := 900000 } = false := by decide
+example : violaLrfArt21 { dataSancao := 20240603, dataEficacia := 20250101, valorAnteriorCentavos := 2653560, valorNovoCentavos := 3211500 } = true := by decide
+example : violaLrfArt21 { dataSancao := 20160603, dataEficacia := 20170101, valorAnteriorCentavos := 1477740, valorNovoCentavos := 2600000 } = false := by decide
 
 end BrLaw.Regras
