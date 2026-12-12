@@ -521,6 +521,7 @@ class TestSiteAiDraftingScores(unittest.TestCase):
                         "status": "ok",
                         "norma_source_id": 1003,
                         "section_kind": "full_text",
+                        "truncated": True,
                         "source_pdf_url": "https://sapl.example.org/justif/1003.pdf",
                         "scores": {
                             "ai_drafted": 0.35,
@@ -561,8 +562,10 @@ class TestSiteAiDraftingScores(unittest.TestCase):
             self.assertEqual(laws[1001]["ai"]["t"], 22)
             self.assertEqual(laws[1001]["ai"]["o"], 5)
             self.assertEqual(laws[1001]["ai"]["u"], "https://sapl.example.org/justif/1001.pdf")
+            self.assertNotIn("tr", laws[1001]["ai"])
             self.assertEqual(laws[1002]["ai"]["s"], 58)
             self.assertEqual(laws[1003]["ai"]["s"], 35)
+            self.assertEqual(laws[1003]["ai"]["tr"], 1)
             self.assertNotIn("ai", laws[1004])
 
     def test_generate_site_ai_drafting_handles_overflow_integers(self) -> None:
@@ -741,7 +744,8 @@ vm.runInContext("catState.laws = __lawsData.slice(); renderCatalog();", context)
 const tbodyHtml = getEl("law-tbody").innerHTML;
 assert.match(tbodyHtml, /data-ai-band="alto"[^>]*title="[^"]*Triagem heurística da justificativa no SAPL[^"]*"[^>]*>Alto \\(76%\\)</);
 assert.match(tbodyHtml, /data-ai-band="moderado"[^>]*title="[^"]*Triagem heurística da mensagem no SAPL[^"]*"[^>]*>Moderado \\(58%\\)</);
-assert.match(tbodyHtml, /data-ai-band="baixo"[^>]*title="[^"]*Triagem heurística do texto completo da matéria \\(justificativa não isolada\\) no SAPL[^"]*"[^>]*>Baixo \\(35%\\)</);
+assert.match(tbodyHtml, /data-ai-band="baixo"[^>]*title="[^"]*Triagem heurística de trecho truncado do texto da matéria \\(justificativa não isolada\\) no SAPL[^"]*"[^>]*>Baixo \\(35%\\)</);
+assert.doesNotMatch(tbodyHtml, /texto completo/);
 assert.match(tbodyHtml, /class="ai-unscored"[^>]*>—</);
 
 // Sort descending: 76 -> 58 -> 35 -> unscored (1004)
@@ -779,7 +783,7 @@ assert.match(aiEl.innerHTML, /https:\\/\\/sapl\\.example\\.org\\/justif\\/1001\\
 assert.match(aiEl.innerHTML, /Abrir PDF da matéria no SAPL/);
 assert.doesNotMatch(aiEl.innerHTML, /[↗→]/);
 
-// Modal for full_text fallback identifies full document and labels link as SAPL PDF
+// Modal for truncated full_text fallback identifies truncated excerpt and never claims full text
 vm.runInContext(`
   const fullTextLaw = __lawsData.find((l) => l.id === 1003);
   renderModalQuality(fullTextLaw);
@@ -787,10 +791,20 @@ vm.runInContext(`
 `, context);
 assert.equal(aiEl.hidden, false);
 assert.equal(aiEl.className, "modal-ai");
-assert.match(aiEl.innerHTML, /Triagem heurística do texto completo da matéria \\(justificativa não isolada\\) no SAPL via TypeSafe jev-1\\.14\\.0/);
+assert.match(aiEl.innerHTML, /Triagem heurística de trecho truncado do texto da matéria \\(justificativa não isolada\\) no SAPL via TypeSafe jev-1\\.14\\.0/);
 assert.doesNotMatch(aiEl.innerHTML, /Triagem heurística da justificativa/);
+assert.doesNotMatch(aiEl.innerHTML, /texto completo/);
 assert.match(aiEl.innerHTML, /https:\\/\\/sapl\\.example\\.org\\/justif\\/1003\\.pdf/);
 assert.match(aiEl.innerHTML, /Abrir PDF da matéria no SAPL/);
+
+// Modal for non-truncated full_text fallback uses neutral extracted-text phrasing
+vm.runInContext(`
+  const baseLaw = __lawsData.find((l) => l.id === 1003);
+  const fullTextNotTruncated = Object.assign({{}}, baseLaw, {{ ai: Object.assign({{}}, baseLaw.ai, {{ tr: 0 }}) }});
+  renderModalAi(fullTextNotTruncated);
+`, context);
+assert.match(aiEl.innerHTML, /Triagem heurística do texto extraído da matéria \\(justificativa não isolada\\) no SAPL via TypeSafe jev-1\\.14\\.0/);
+assert.doesNotMatch(aiEl.innerHTML, /texto completo/);
 
 // Modal for unscored law hides #modal-ai
 vm.runInContext(`

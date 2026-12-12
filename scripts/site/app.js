@@ -189,12 +189,25 @@ function aiBand(law) {
   return "baixo";
 }
 function aiSectionLabel(law) {
-  const k =
-    law && law.ai && typeof law.ai.k === "string" ? law.ai.k.trim() : "";
-  if (k === "justificativa") return "da justificativa";
-  if (k === "exposicao_de_motivos") return "da exposição de motivos";
-  if (k === "mensagem") return "da mensagem";
-  return "do texto completo da matéria (justificativa não isolada)";
+  const ai = law && law.ai && typeof law.ai === "object" ? law.ai : null;
+  const k = ai && typeof ai.k === "string" ? ai.k.trim() : "";
+  const truncated = Boolean(ai && ai.tr);
+  if (k === "justificativa") {
+    return truncated
+      ? "de trecho truncado da justificativa"
+      : "da justificativa";
+  }
+  if (k === "exposicao_de_motivos") {
+    return truncated
+      ? "de trecho truncado da exposição de motivos"
+      : "da exposição de motivos";
+  }
+  if (k === "mensagem") {
+    return truncated ? "de trecho truncado da mensagem" : "da mensagem";
+  }
+  return truncated
+    ? "de trecho truncado do texto da matéria (justificativa não isolada)"
+    : "do texto extraído da matéria (justificativa não isolada)";
 }
 function aiBadgeHtml(law) {
   const score = aiScoreValue(law);

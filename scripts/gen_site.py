@@ -590,6 +590,8 @@ def _load_ai_drafting(resultados_dir: Path) -> tuple[dict[int, dict], dict | Non
         section_kind = str(item.get("section_kind") or "").strip()
         if section_kind:
             compact["k"] = section_kind
+        if item.get("truncated") is True:
+            compact["tr"] = 1
 
         by_sid[sid] = compact
 
