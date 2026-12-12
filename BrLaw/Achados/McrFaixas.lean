@@ -1,4 +1,4 @@
-import BrLaw.Regras
+import BrLaw.Regras.Valores
 
 /-!
 # BrLaw.Achados.McrFaixas

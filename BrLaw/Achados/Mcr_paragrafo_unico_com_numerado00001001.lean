@@ -1,0 +1,56 @@
+import BrLaw.Evidencia.Base
+import BrLaw.Evidencia.Estrutura
+
+/-!
+# BrLaw.Achados.Mcr
+
+Arquivo gerado automaticamente por `scripts/gen_lean.py`.
+Cada achado gera uma proposição para checagem pelo kernel (`decide +kernel`),
+distinguindo decodificação verificada no kernel (testemunhas em `BrLaw.Evidencia`) de
+regras sobre dados extraídos sem prova da extração (`RegraSobreDadosExtraidos`).
+-/
+namespace BrLaw.Achados.Mcr
+
+-- LO 5372/2022 | verificada_no_kernel | Art. 14 declara Parágrafo único e parágrafo numerado (LC 95/1998, art. 10, II)
+private def par_conf_502fa39b48f78f3d_c0 : String := "Art. 14. Na identificação do valor venal dos imóveis (VVI) de chácaras, lotes\nrurais e glebas localizadas dentro do perímetro urbano, zona urbanizável, que possuam\n"
+private def par_conf_502fa39b48f78f3d_c1 : String := "até 10.000 m2 e que tenham edificações ou benfeitorias, o calculo será realizado com a\nseguinte tormula:\nVVI = VVT + VB + VE\n\nMUNICÍPIO DE MARECHAL CÂNDIDO RONDON\nESTADO DO PARANA\n"
+private def par_conf_502fa39b48f78f3d_c2 : String := "VALOR VENAL DO IMÓVEL (VVI)\nVALOR DO TERRENO (VVT)\nVALOR DAS BENFEITORIAS (VB)\nVALOR DA EDIFICAÇÃO (VE)\n§1° A identificação do valor da edificação (VE) de chácaras, lotes rurais e\n"
+private def par_conf_502fa39b48f78f3d_c3 : String := "glebas localizadas dentro do perímetro urbano, zona urbanizável e que possuam até\n10.000 m2, se dará com os mesmos critérios descritos nos artigos anteriores.\n"
+private def par_conf_502fa39b48f78f3d_c4 : String := "§2° A identificação do valor das benfeitorias (VB) de chácaras, lotes rurais e\nglebas localizadas dentro do perímetro urbano, zona urbanizável e que possuam até\n"
+private def par_conf_502fa39b48f78f3d_c5 : String := "10.000 m2, será realizada a partir da seguinte fórmula:\nVB = CB x (IRFb x ATB)\nVALOR DAS BENFEITORIAS (VB)\nCARACTERISTICAS DAS BENFEITORIAS (CB)\n"
+private def par_conf_502fa39b48f78f3d_c6 : String := "ÍNDICE DA REGIÃO FISCAL das benfeitorias (IRFb)\nÁREA TOTAL DAS BENFEITORIAS (ATB)\n§3° A característica das benfeitorias (CB) levará em consideração os\nseguintes elementos:\n"
+private def par_conf_502fa39b48f78f3d_c7 : String := "CB = CBp x CBq× CBe x CBIx CBa\n1 - PISCINA ou CHAFARIZ (CBp);\nExistente - 1,2;\nb)  Inexistente - 1,0.\nII - QUADRA OU CAMPO DE FUTEBOL (CBQ):\na)  Existente - 1,2;\nInexistente - 1,0.\n"
+private def par_conf_502fa39b48f78f3d_c8 : String := "III - ESTÁBULO (CBe).\na)  Existente - 1,3;\nb)  Inexistente - 1,0.\nIV - LAGO CONTEMPLATIVO (CBq);\naj  Existente - 1,2;\nb)  Inexistente - 1,0.\nV - HELIPORTO E PISTA DE AVIAO HOMOLOGADOS (CBa).\n"
+private def par_conf_502fa39b48f78f3d_c9 : String := "a)  Existente - 1,3;\nInexistente - 1,0.\nParágrafo único. A regulação das características das benfeitorias (CB) será\npromovida por meio de Decreto\nSEÇÃO III\n"
+private def par_conf_502fa39b48f78f3d_c10 : String := "Chácaras, lotes rurais e glebas localizadas dentro do perimetro urbano,\nzona urbanizável e que possuam ACIMA de 10.000 m2"
+def par_conf_502fa39b48f78f3d_evidencia : BrLaw.Evidencia.FonteTrecho := { papel := "recorte_estrutural", tipoFonte := .textoExtraido, urn := "urn:lex:br;parana;marechal.candido.rondon:municipal:lei:2022-09-28;5372", sourceId := 10737, snapshot := "txt/10737.txt", sha256 := "0bd17278e5ebe36991bf5b42ef25c2db1e23e0426cfb93c1e1857c33425cb893", trechoExato := "", inicio := 6992, fim := 8802, linhaInicio := 170, linhaFim := 215, ponteiroJson := "", trechoPartes := [par_conf_502fa39b48f78f3d_c0, par_conf_502fa39b48f78f3d_c1, par_conf_502fa39b48f78f3d_c2, par_conf_502fa39b48f78f3d_c3, par_conf_502fa39b48f78f3d_c4, par_conf_502fa39b48f78f3d_c5, par_conf_502fa39b48f78f3d_c6, par_conf_502fa39b48f78f3d_c7, par_conf_502fa39b48f78f3d_c8, par_conf_502fa39b48f78f3d_c9, par_conf_502fa39b48f78f3d_c10] }
+private def par_conf_502fa39b48f78f3d_s0 : BrLaw.Evidencia.CursorScan := { curFragsRev := [], charCount := 164, lineCount := 2, prevRefArt := false, prevRefSub := false }
+private theorem par_conf_502fa39b48f78f3d_p0 : BrLaw.Evidencia.escanearParte BrLaw.Evidencia.cursorScanInicial par_conf_502fa39b48f78f3d_c0 = some (par_conf_502fa39b48f78f3d_s0, [(.cabecalho .artigo 1400 false, false), (.texto, false)]) := by decide +kernel
+private def par_conf_502fa39b48f78f3d_s1 : BrLaw.Evidencia.CursorScan := { curFragsRev := [], charCount := 344, lineCount := 8, prevRefArt := false, prevRefSub := false }
+private theorem par_conf_502fa39b48f78f3d_p1 : BrLaw.Evidencia.escanearParte par_conf_502fa39b48f78f3d_s0 par_conf_502fa39b48f78f3d_c1 = some (par_conf_502fa39b48f78f3d_s1, [(.texto, false), (.texto, false), (.texto, false), (.texto, false), (.texto, false), (.texto, false)]) := by decide +kernel
+private def par_conf_502fa39b48f78f3d_s2 : BrLaw.Evidencia.CursorScan := { curFragsRev := [], charCount := 524, lineCount := 13, prevRefArt := true, prevRefSub := false }
+private theorem par_conf_502fa39b48f78f3d_p2 : BrLaw.Evidencia.escanearParte par_conf_502fa39b48f78f3d_s1 par_conf_502fa39b48f78f3d_c2 = some (par_conf_502fa39b48f78f3d_s2, [(.texto, false), (.texto, false), (.texto, false), (.texto, false), (.cabecalho .paragrafo 100 false, false)]) := by decide +kernel
+private def par_conf_502fa39b48f78f3d_s3 : BrLaw.Evidencia.CursorScan := { curFragsRev := [], charCount := 683, lineCount := 15, prevRefArt := false, prevRefSub := false }
+private theorem par_conf_502fa39b48f78f3d_p3 : BrLaw.Evidencia.escanearParte par_conf_502fa39b48f78f3d_s2 par_conf_502fa39b48f78f3d_c3 = some (par_conf_502fa39b48f78f3d_s3, [(.texto, false), (.texto, false)]) := by decide +kernel
+private def par_conf_502fa39b48f78f3d_s4 : BrLaw.Evidencia.CursorScan := { curFragsRev := [], charCount := 844, lineCount := 17, prevRefArt := false, prevRefSub := false }
+private theorem par_conf_502fa39b48f78f3d_p4 : BrLaw.Evidencia.escanearParte par_conf_502fa39b48f78f3d_s3 par_conf_502fa39b48f78f3d_c4 = some (par_conf_502fa39b48f78f3d_s4, [(.cabecalho .paragrafo 200 false, false), (.texto, false)]) := by decide +kernel
+private def par_conf_502fa39b48f78f3d_s5 : BrLaw.Evidencia.CursorScan := { curFragsRev := [], charCount := 989, lineCount := 21, prevRefArt := false, prevRefSub := false }
+private theorem par_conf_502fa39b48f78f3d_p5 : BrLaw.Evidencia.escanearParte par_conf_502fa39b48f78f3d_s4 par_conf_502fa39b48f78f3d_c5 = some (par_conf_502fa39b48f78f3d_s5, [(.texto, false), (.texto, false), (.texto, false), (.texto, false)]) := by decide +kernel
+private def par_conf_502fa39b48f78f3d_s6 : BrLaw.Evidencia.CursorScan := { curFragsRev := [], charCount := 1161, lineCount := 25, prevRefArt := false, prevRefSub := false }
+private theorem par_conf_502fa39b48f78f3d_p6 : BrLaw.Evidencia.escanearParte par_conf_502fa39b48f78f3d_s5 par_conf_502fa39b48f78f3d_c6 = some (par_conf_502fa39b48f78f3d_s6, [(.texto, false), (.texto, false), (.cabecalho .paragrafo 300 false, false), (.texto, false)]) := by decide +kernel
+private def par_conf_502fa39b48f78f3d_s7 : BrLaw.Evidencia.CursorScan := { curFragsRev := [], charCount := 1342, lineCount := 32, prevRefArt := false, prevRefSub := false }
+private theorem par_conf_502fa39b48f78f3d_p7 : BrLaw.Evidencia.escanearParte par_conf_502fa39b48f78f3d_s6 par_conf_502fa39b48f78f3d_c7 = some (par_conf_502fa39b48f78f3d_s7, [(.texto, false), (.texto, false), (.texto, false), (.cabecalho .alinea 200 false, false), (.cabecalho .inciso 200 false, false), (.cabecalho .alinea 100 false, false), (.texto, false)]) := by decide +kernel
+private def par_conf_502fa39b48f78f3d_s8 : BrLaw.Evidencia.CursorScan := { curFragsRev := [], charCount := 1533, lineCount := 39, prevRefArt := false, prevRefSub := false }
+private theorem par_conf_502fa39b48f78f3d_p8 : BrLaw.Evidencia.escanearParte par_conf_502fa39b48f78f3d_s7 par_conf_502fa39b48f78f3d_c8 = some (par_conf_502fa39b48f78f3d_s8, [(.cabecalho .inciso 300 false, false), (.cabecalho .alinea 100 false, false), (.cabecalho .alinea 200 false, false), (.cabecalho .inciso 400 false, false), (.texto, false), (.cabecalho .alinea 200 false, false), (.cabecalho .inciso 500 false, false)]) := by decide +kernel
+private def par_conf_502fa39b48f78f3d_s9 : BrLaw.Evidencia.CursorScan := { curFragsRev := [], charCount := 1689, lineCount := 44, prevRefArt := false, prevRefSub := false }
+private theorem par_conf_502fa39b48f78f3d_p9 : BrLaw.Evidencia.escanearParte par_conf_502fa39b48f78f3d_s8 par_conf_502fa39b48f78f3d_c9 = some (par_conf_502fa39b48f78f3d_s9, [(.cabecalho .alinea 100 false, false), (.texto, false), (.cabecalho .paragrafo 1 false, false), (.texto, false), (.texto, false)]) := by decide +kernel
+private def par_conf_502fa39b48f78f3d_s10 : BrLaw.Evidencia.CursorScan := { curFragsRev := [[Char.ofNat 50, Char.ofNat 109, Char.ofNat 32, Char.ofNat 48, Char.ofNat 48, Char.ofNat 48, Char.ofNat 46, Char.ofNat 48, Char.ofNat 49, Char.ofNat 32, Char.ofNat 101, Char.ofNat 100, Char.ofNat 32, Char.ofNat 65, Char.ofNat 77, Char.ofNat 73, Char.ofNat 67, Char.ofNat 65, Char.ofNat 32, Char.ofNat 109, Char.ofNat 97, Char.ofNat 117, Char.ofNat 115, Char.ofNat 115, Char.ofNat 111, Char.ofNat 112, Char.ofNat 32, Char.ofNat 101, Char.ofNat 117, Char.ofNat 113, Char.ofNat 32, Char.ofNat 101, Char.ofNat 32, Char.ofNat 108, Char.ofNat 101, Char.ofNat 118, Char.ofNat 225, Char.ofNat 122, Char.ofNat 105, Char.ofNat 110, Char.ofNat 97, Char.ofNat 98, Char.ofNat 114, Char.ofNat 117, Char.ofNat 32, Char.ofNat 97, Char.ofNat 110, Char.ofNat 111, Char.ofNat 122]], charCount := 1810, lineCount := 45, prevRefArt := true, prevRefSub := false }
+private theorem par_conf_502fa39b48f78f3d_p10 : BrLaw.Evidencia.escanearParte par_conf_502fa39b48f78f3d_s9 par_conf_502fa39b48f78f3d_c10 = some (par_conf_502fa39b48f78f3d_s10, [(.texto, false)]) := by decide +kernel
+private theorem par_conf_502fa39b48f78f3d_fim : BrLaw.Evidencia.finalizarScan par_conf_502fa39b48f78f3d_s10 = some (.texto, false) := by decide +kernel
+theorem par_conf_502fa39b48f78f3d : BrLaw.Evidencia.CoexistenciaParagrafoUnicoConfere par_conf_502fa39b48f78f3d_evidencia [1, 100, 200, 300] := by
+  have hScan := (BrLaw.Evidencia.escanearPartes_cons_nonempty par_conf_502fa39b48f78f3d_p0 (by decide) (BrLaw.Evidencia.escanearPartes_cons_nonempty par_conf_502fa39b48f78f3d_p1 (by decide) (BrLaw.Evidencia.escanearPartes_cons_nonempty par_conf_502fa39b48f78f3d_p2 (by decide) (BrLaw.Evidencia.escanearPartes_cons_nonempty par_conf_502fa39b48f78f3d_p3 (by decide) (BrLaw.Evidencia.escanearPartes_cons_nonempty par_conf_502fa39b48f78f3d_p4 (by decide) (BrLaw.Evidencia.escanearPartes_cons_nonempty par_conf_502fa39b48f78f3d_p5 (by decide) (BrLaw.Evidencia.escanearPartes_cons_nonempty par_conf_502fa39b48f78f3d_p6 (by decide) (BrLaw.Evidencia.escanearPartes_cons_nonempty par_conf_502fa39b48f78f3d_p7 (by decide) (BrLaw.Evidencia.escanearPartes_cons_nonempty par_conf_502fa39b48f78f3d_p8 (by decide) (BrLaw.Evidencia.escanearPartes_cons_nonempty par_conf_502fa39b48f78f3d_p9 (by decide) (BrLaw.Evidencia.escanearPartes_cons_nonempty par_conf_502fa39b48f78f3d_p10 (by decide) (BrLaw.Evidencia.escanearPartes_nil_nonempty par_conf_502fa39b48f78f3d_s10))))))))))))
+  exact BrLaw.Evidencia.coexistenciaParagrafoUnicoConfere_of_partes
+    (BrLaw.Evidencia.FonteTrecho.partesTexto_of_nonempty rfl rfl hScan.2)
+    hScan.1 par_conf_502fa39b48f78f3d_fim (by decide +kernel)
+
+end BrLaw.Achados.Mcr

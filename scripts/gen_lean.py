@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+from collections.abc import Iterator
 from pathlib import Path
 
 from scripts.analyze import (
@@ -52,34 +54,40 @@ _SALTO_CATEGORY_TIPO: dict[str, str] = {
     "salto_numeracao_alinea": "alinea",
 }
 
-VERIFIED_CATEGORIES = frozenset(
-    {
-        "data_impossivel",
-        "formatacao_artigo_lc95",
-        "clausula_revogacao_generica",
-        "vinculacao_salario_minimo",
-        "anexo_normativo_ausente",
-        "delegacao_decreto_reserva_legal",
-        "comando_alterador_divergente",
-        "publicacao_anterior_sancao",
-        "vigencia_anterior_sancao",
-        "prazo_vencido_na_publicacao",
-        "numeral_extenso_divergente",
-        "credito_adicional_soma_incorreta",
-        "multa_faixa_invertida",
-        "palavra_repetida",
-        "paragrafo_unico_com_numerado",
-        "paragrafo_unico_numerado",
-        "remissao_norma_revogada",
-        "remissao_futura",
-        "revogacao_duplicada",
-        "remissao_artigo_revogado",
-        "remissao_dispositivo_duplicado",
-        "quorum_insuficiente",
-        *_DUP_CATEGORY_TIPO.keys(),
-        *_SALTO_CATEGORY_TIPO.keys(),
-    }
-)
+_EVIDENCE_FAMILY = {
+    "data_impossivel": "Valores",
+    "formatacao_artigo_lc95": "Tecnica",
+    "clausula_revogacao_generica": "Tecnica",
+    "vinculacao_salario_minimo": "Salario",
+    "anexo_normativo_ausente": "Anexos",
+    "delegacao_decreto_reserva_legal": "Delegacao",
+    "comando_alterador_divergente": "Estrutura",
+    "publicacao_anterior_sancao": "Valores",
+    "vigencia_anterior_sancao": "Valores",
+    "prazo_vencido_na_publicacao": "Valores",
+    "numeral_extenso_divergente": "Valores",
+    "credito_adicional_soma_incorreta": "Valores",
+    "multa_faixa_invertida": "Valores",
+    "palavra_repetida": "Valores",
+    "paragrafo_unico_com_numerado": "Estrutura",
+    "paragrafo_unico_numerado": "Estrutura",
+    "remissao_norma_revogada": "Remissoes",
+    "remissao_futura": "Remissoes",
+    "revogacao_duplicada": "Remissoes",
+    "remissao_artigo_revogado": "Remissoes",
+    "remissao_dispositivo_duplicado": "Remissoes",
+    **dict.fromkeys(_DUP_CATEGORY_TIPO, "Estrutura"),
+    **dict.fromkeys(_SALTO_CATEGORY_TIPO, "Estrutura"),
+}
+VERIFIED_CATEGORIES = frozenset(_EVIDENCE_FAMILY) | {"quorum_insuficiente"}
+
+_RULE_ONLY_FAMILY = {
+    "credito_adicional_sem_fonte_ou_ilimitado": "Valores",
+    "multa_faixas_incompativeis": "Valores",
+    "colisao_normativa_simultanea": "Remissoes",
+    "hierarquia_normativa": "Remissoes",
+    "remissao_artigo_inexistente": "Remissoes",
+}
 
 _VALID_UNIDADES_NUMERAL = frozenset({"centavos", "centesimos_percentuais"})
 
@@ -164,7 +172,7 @@ def _tipo_fonte_lean(tipo_fonte: str) -> str:
 
 
 _MAX_LEAN_STR_CHUNK_BYTES = 192
-_CHUNKABLE_EVIDENCE_ROLES = frozenset({"recorte_estrutural", "bloco_credito"})
+_CHUNKABLE_EVIDENCE_ROLES = frozenset({"recorte_estrutural", "bloco_credito", "fecho_norma"})
 
 
 def _chunk_lean_text(text: str, max_bytes: int = _MAX_LEAN_STR_CHUNK_BYTES) -> list[str]:
@@ -1066,18 +1074,18 @@ def _validate_item_evidence(item: dict) -> tuple[str, list[dict]]:
     return extracao, evidencias
 
 
-def _render_module(
-    mod: str,
-    items: list[dict],
-    seen_theorems: set[str] | None = None,
-) -> tuple[str, int]:
+def _render_module(mod: str, items: list[dict]) -> tuple[str, int]:
+    imports = {"BrLaw.Evidencia.Base"}
+    for item in items:
+        cat = item["categoria"]
+        if cat == "quorum_insuficiente":
+            imports.add("BrLaw.Quorum")
+        elif cat in _EVIDENCE_FAMILY:
+            imports.add(f"BrLaw.Evidencia.{_EVIDENCE_FAMILY[cat]}")
+        elif cat in _RULE_ONLY_FAMILY:
+            imports.add(f"BrLaw.Regras.{_RULE_ONLY_FAMILY[cat]}")
     lines = [
-        "import BrLaw.Model",
-        "import BrLaw.Texto",
-        "import BrLaw.Historico",
-        "import BrLaw.Regras",
-        "import BrLaw.Evidencia",
-        "import BrLaw.Quorum",
+        *(f"import {dep}" for dep in sorted(imports)),
         "",
         "/-!",
         f"# BrLaw.Achados.{mod}",
@@ -1091,7 +1099,7 @@ def _render_module(
         "",
     ]
 
-    seen = seen_theorems if seen_theorems is not None else set()
+    seen: set[str] = set()
     count = 0
     for item in items:
         cat = item["categoria"]
@@ -1101,9 +1109,7 @@ def _render_module(
         seen.add(thm)
         payload = item["payload"]
         extracao, evidencias = _validate_item_evidence(item)
-        comment = " ".join(
-            f"{item['id']} | {item['norma_origem']} | {extracao} | {item['detalhe']}".split()
-        )
+        comment = " ".join(f"{item['norma_origem']} | {extracao} | {item['detalhe']}".split())
         lines.append(f"-- {comment}")
 
         if extracao == "verificada_no_kernel":
@@ -1672,7 +1678,7 @@ def _render_fine_witnesses(mod: str, fine_audit: dict) -> tuple[str, int]:
         return "", 0
 
     lines = [
-        "import BrLaw.Regras",
+        "import BrLaw.Regras.Valores",
         "",
         "/-!",
         f"# BrLaw.Achados.{mod}",
@@ -1711,34 +1717,79 @@ def _render_fine_witnesses(mod: str, fine_audit: dict) -> tuple[str, int]:
     return "\n".join(lines), count
 
 
+def _fits_shard(items: list[dict], shard_size: int) -> bool:
+    if len(items) > shard_size:
+        return False
+    # Long excerpts can exhaust Lean's per-process memory limit even with few findings.
+    scan_chars = sum(
+        len(ev.get("trecho_exato") or "")
+        for item in items
+        if item.get("extracao") == "verificada_no_kernel"
+        for ev in item.get("evidencias") or []
+        if ev.get("tipo_fonte") == "texto_extraido"
+    )
+    return scan_chars <= 4_000 or len(items) == 1
+
+
+def _proof_shards(
+    module_name: str, items: list[dict], shard_size: int
+) -> Iterator[tuple[str, list[dict]]]:
+    if shard_size < 1:
+        raise ValueError("shard_size must be positive")
+    if _fits_shard(items, shard_size):
+        yield module_name, sorted(items, key=lambda item: item.get("teorema") or "")
+        return
+
+    # Only an overflowing bucket splits; names in other buckets stay put.
+    def split(name: str, bucket: list[dict], depth: int) -> Iterator[tuple[str, list[dict]]]:
+        if _fits_shard(bucket, shard_size):
+            yield name, bucket
+            return
+        if depth == 256:
+            raise ValueError(f"Cannot split duplicate theorem hashes in {name}")
+        halves: tuple[list[dict], list[dict]] = ([], [])
+        for item in bucket:
+            halves[(hashes[item["teorema"]] >> depth) & 1].append(item)
+        for bit, half in enumerate(halves):
+            if half:
+                yield from split(f"{name}{bit}", half, depth + 1)
+
+    groups: dict[str, list[dict]] = {}
+    hashes: dict[str, int] = {}
+    for item in items:
+        thm = item.get("teorema")
+        if not thm or thm in hashes:
+            raise ValueError(f"Teorema duplicado ou vazio: {thm!r} (achado {item.get('id', '?')})")
+        hashes[thm] = int.from_bytes(hashlib.sha256(thm.encode()).digest(), "big")
+        groups.setdefault(item["categoria"], []).append(item)
+    for cat, group in sorted(groups.items()):
+        group.sort(key=lambda item: item["teorema"])
+        yield from split(f"{module_name}_{cat}", group, 0)
+
+
+def _write_if_changed(path: Path, content: str) -> None:
+    data = content.encode("utf-8")
+    if not path.exists() or path.read_bytes() != data:
+        path.write_bytes(data)
+
+
 def generate_lean(
     achados_path: Path,
     repo_root: Path,
     module_name: str = "Mcr",
     shard_size: int = 80,
 ) -> int:
-    """Generate BrLaw/Achados/<module_name>[NNN].lean and update BrLaw/Achados.lean."""
+    """Generate proof shards under a common namespace and update their root imports."""
     achados = json.loads(achados_path.read_text(encoding="utf-8"))
 
     # Render and validate all modules in memory before mutating any generated files.
     rendered_modules: list[tuple[str, str]] = []
-    seen_theorems: set[str] = set()
     total = 0
 
-    if len(achados) <= shard_size:
-        content, n = _render_module(module_name, achados, seen_theorems=seen_theorems)
-        rendered_modules.append((module_name, content))
+    for shard_mod, items in _proof_shards(module_name, achados, shard_size):
+        content, n = _render_module(module_name, items)
+        rendered_modules.append((shard_mod, content))
         total += n
-    else:
-        for idx in range(0, len(achados), shard_size):
-            shard_mod = f"{module_name}{(idx // shard_size) + 1:03d}"
-            content, n = _render_module(
-                shard_mod,
-                achados[idx : idx + shard_size],
-                seen_theorems=seen_theorems,
-            )
-            rendered_modules.append((shard_mod, content))
-            total += n
 
     if total != len(achados):
         raise ValueError(f"Contagem de teoremas gerados ({total}) difere dos achados ({len(achados)})")
@@ -1768,11 +1819,13 @@ def generate_lean(
     out_dir = repo_root / "BrLaw" / "Achados"
     out_dir.mkdir(parents=True, exist_ok=True)
     for old in out_dir.glob(f"{module_name}*.lean"):
-        old.unlink()
+        suffix = old.stem.removeprefix(module_name)
+        if old.stem not in modules and (suffix in ("", "Faixas") or suffix.isdigit() or suffix.startswith("_")):
+            old.unlink()
 
     for mod, content in rendered_modules:
-        (out_dir / f"{mod}.lean").write_text(content, encoding="utf-8")
+        _write_if_changed(out_dir / f"{mod}.lean", content)
 
     root_file = repo_root / "BrLaw" / "Achados.lean"
-    root_file.write_text(root_content, encoding="utf-8")
+    _write_if_changed(root_file, root_content)
     return total
