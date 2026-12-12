@@ -62,7 +62,7 @@ function readSiteAssets() {
 const SITE_ASSETS = readSiteAssets();
 
 const { resumo, rows, categories } = DATA;
-const PAGE_SIZE = 10;
+const PAGE_SIZE = 25;
 function paginateList(list, pageState, pagerIds) {
   const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
   const page = Math.min(Math.max(1, Number(pageState.page) || 1), totalPages);

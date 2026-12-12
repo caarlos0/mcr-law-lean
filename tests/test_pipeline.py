@@ -6248,7 +6248,7 @@ function runApp(opts = {{}}) {{
   assert.equal(targets[0].textContent, "120");
   assert.equal(targets[3].textContent, "105");
 }}
-// 3. Achados dropdown filters, pagination (10/page), chips, clear-all, deep links, and search isolation
+// 3. Achados dropdown filters, pagination (25/page), chips, clear-all, deep links, and search isolation
 {{
   const app = runApp({{ hash: "#achados" }});
   const catSel = app.getEl("audit-cat");
@@ -6265,20 +6265,20 @@ function runApp(opts = {{}}) {{
   assert.match(tipoSel.innerHTML, /LO/);
   assert.match(anoSel.innerHTML, /2020/);
 
-  // Initial page 1 (105 rows -> 11 pages at 10/page)
-  assert.equal(app.evalExpr("PAGE_SIZE"), 10);
+  // Initial page 1 (105 rows -> 5 pages at 25/page)
+  assert.equal(app.evalExpr("PAGE_SIZE"), 25);
   assert.equal(app.evalExpr("state.page"), 1);
-  assert.deepEqual(renderedFindingIds(), allAuditIds.slice(0, 10));
-  assert.equal(app.getEl("page-info").textContent, "Página 1 / 11");
+  assert.deepEqual(renderedFindingIds(), allAuditIds.slice(0, 25));
+  assert.equal(app.getEl("page-info").textContent, "Página 1 / 5");
   assert.equal(app.getEl("prev-btn").disabled, true);
   assert.equal(app.getEl("next-btn").disabled, false);
   assert.equal(app.sandbox.location.hash, "#achados");
 
-  // Advance to page 2 (105 rows -> 11 pages at 10/page) without changing hash
+  // Advance to page 2 (105 rows -> 5 pages at 25/page) without changing hash
   app.getEl("next-btn").dispatchEvent("click");
   assert.equal(app.evalExpr("state.page"), 2);
-  assert.deepEqual(renderedFindingIds(), allAuditIds.slice(10, 20));
-  assert.equal(app.getEl("page-info").textContent, "Página 2 / 11");
+  assert.deepEqual(renderedFindingIds(), allAuditIds.slice(25, 50));
+  assert.equal(app.getEl("page-info").textContent, "Página 2 / 5");
   assert.equal(app.getEl("prev-btn").disabled, false);
   assert.equal(app.getEl("next-btn").disabled, false);
   assert.equal(app.sandbox.location.hash, "#achados");
@@ -6286,29 +6286,29 @@ function runApp(opts = {{}}) {{
   // Previous button returns to page 1 without changing hash
   app.getEl("prev-btn").dispatchEvent("click");
   assert.equal(app.evalExpr("state.page"), 1);
-  assert.deepEqual(renderedFindingIds(), allAuditIds.slice(0, 10));
-  assert.equal(app.getEl("page-info").textContent, "Página 1 / 11");
+  assert.deepEqual(renderedFindingIds(), allAuditIds.slice(0, 25));
+  assert.equal(app.getEl("page-info").textContent, "Página 1 / 5");
   assert.equal(app.getEl("prev-btn").disabled, true);
   assert.equal(app.getEl("next-btn").disabled, false);
   assert.equal(app.sandbox.location.hash, "#achados");
 
-  // Advance to last partial page (page 11 -> 5 rows)
-  for (let p = 1; p < 11; p++) app.getEl("next-btn").dispatchEvent("click");
-  assert.equal(app.evalExpr("state.page"), 11);
+  // Advance to last partial page (page 5 -> 5 rows)
+  for (let p = 1; p < 5; p++) app.getEl("next-btn").dispatchEvent("click");
+  assert.equal(app.evalExpr("state.page"), 5);
   assert.deepEqual(renderedFindingIds(), allAuditIds.slice(100, 105));
-  assert.equal(app.getEl("page-info").textContent, "Página 11 / 11");
+  assert.equal(app.getEl("page-info").textContent, "Página 5 / 5");
   assert.equal(app.getEl("prev-btn").disabled, false);
   assert.equal(app.getEl("next-btn").disabled, true);
   assert.equal(app.sandbox.location.hash, "#achados");
 
-  // From page 2, applying a filter with >10 remaining matches (53 LO rows -> 6 pages) resets page to 1
+  // From page 2, applying a filter with >25 remaining matches (53 LO rows -> 3 pages) resets page to 1
   app.evalExpr("state.page = 2; renderTable();");
   assert.equal(app.evalExpr("state.page"), 2);
   tipoSel.value = "LO";
   tipoSel.dispatchEvent("change", {{ target: tipoSel }});
   assert.equal(app.evalExpr("state.page"), 1);
-  assert.deepEqual(renderedFindingIds(), Array.from(app.evalExpr("filteredRows().slice(0, 10).map(r => r.id)")));
-  assert.equal(app.getEl("page-info").textContent, "Página 1 / 6");
+  assert.deepEqual(renderedFindingIds(), Array.from(app.evalExpr("filteredRows().slice(0, 25).map(r => r.id)")));
+  assert.equal(app.getEl("page-info").textContent, "Página 1 / 3");
   assert.equal(app.getEl("prev-btn").disabled, true);
   assert.equal(app.getEl("next-btn").disabled, false);
 
@@ -6476,23 +6476,23 @@ function runApp(opts = {{}}) {{
   assert.equal(app.getEl("cat-law-meta").textContent, "1 / 2 leis");
 }}
 
-// 5. Catálogo pagination (10/page): full, partial, empty, disabled states, unchanged hash, and filter reset with >10 matches
+// 5. Catálogo pagination (25/page): full, partial, empty, disabled states, unchanged hash, and filter reset with >25 matches
 {{
-  const laws25 = Array.from({{ length: 25 }}, (_, idx) => ({{
+  const laws55 = Array.from({{ length: 55 }}, (_, idx) => ({{
     id: idx + 1,
-    t: idx < 15 ? "LO" : "LC",
+    t: idx < 35 ? "LO" : "LC",
     n: String(100 + idx),
-    y: idx < 15 ? 2020 : 2021,
-    d: `${{idx < 15 ? 2020 : 2021}}-01-${{String((idx % 28) + 1).padStart(2, "0")}}`,
+    y: idx < 35 ? 2020 : 2021,
+    d: `${{idx < 35 ? 2020 : 2021}}-01-${{String((idx % 28) + 1).padStart(2, "0")}}`,
     e: `Ementa lei ${{idx + 1}}`,
-    c: idx < 15 ? "tributos" : "obras",
+    c: idx < 35 ? "tributos" : "obras",
     r: false,
     f: 0,
     x: 1,
     u: `https://example.org/${{idx + 1}}`,
   }}));
   const fetchMock = async url => {{
-    if (url === fakeAssets.laws) return {{ ok: true, json: async () => laws25 }};
+    if (url === fakeAssets.laws) return {{ ok: true, json: async () => laws55 }};
     throw new Error(`unexpected fetch: ${{url}}`);
   }};
   const app = runApp({{ hash: "#catalogo", fetch: fetchMock }});
@@ -6503,49 +6503,50 @@ function runApp(opts = {{}}) {{
       app.getEl("law-tbody").innerHTML.matchAll(/<tr class="law-row" data-open-id="(\\d+)">/g),
       m => Number(m[1])
     );
+  const rangeIds = (start, end) => Array.from({{ length: end - start + 1 }}, (_, i) => start + i);
   assert.equal(app.evalExpr("catState.pageSize"), undefined);
 
-  // Page 1 of 3 (10 rows: IDs 1..10)
+  // Page 1 of 3 (25 rows: IDs 1..25)
   assert.equal(app.evalExpr("catState.page"), 1);
-  assert.deepEqual(renderedLawIds(), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.deepEqual(renderedLawIds(), rangeIds(1, 25));
   assert.equal(app.getEl("law-page-info").textContent, "Página 1 / 3");
   assert.equal(app.getEl("law-prev-btn").disabled, true);
   assert.equal(app.getEl("law-next-btn").disabled, false);
   assert.equal(app.sandbox.location.hash, "#catalogo");
 
-  // Page 2 of 3 (10 rows: IDs 11..20), hash unchanged
+  // Page 2 of 3 (25 rows: IDs 26..50), hash unchanged
   app.getEl("law-next-btn").dispatchEvent("click");
   assert.equal(app.evalExpr("catState.page"), 2);
-  assert.deepEqual(renderedLawIds(), [11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+  assert.deepEqual(renderedLawIds(), rangeIds(26, 50));
   assert.equal(app.getEl("law-page-info").textContent, "Página 2 / 3");
   assert.equal(app.getEl("law-prev-btn").disabled, false);
   assert.equal(app.getEl("law-next-btn").disabled, false);
   assert.equal(app.sandbox.location.hash, "#catalogo");
 
-  // Page 3 of 3 (last partial page -> 5 rows: IDs 21..25), hash unchanged
+  // Page 3 of 3 (last partial page -> 5 rows: IDs 51..55), hash unchanged
   app.getEl("law-next-btn").dispatchEvent("click");
   assert.equal(app.evalExpr("catState.page"), 3);
-  assert.deepEqual(renderedLawIds(), [21, 22, 23, 24, 25]);
+  assert.deepEqual(renderedLawIds(), rangeIds(51, 55));
   assert.equal(app.getEl("law-page-info").textContent, "Página 3 / 3");
   assert.equal(app.getEl("law-prev-btn").disabled, false);
   assert.equal(app.getEl("law-next-btn").disabled, true);
   assert.equal(app.sandbox.location.hash, "#catalogo");
 
-  // Previous button returns to page 2 (IDs 11..20) without changing hash
+  // Previous button returns to page 2 (IDs 26..50) without changing hash
   app.getEl("law-prev-btn").dispatchEvent("click");
   assert.equal(app.evalExpr("catState.page"), 2);
-  assert.deepEqual(renderedLawIds(), [11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+  assert.deepEqual(renderedLawIds(), rangeIds(26, 50));
   assert.equal(app.getEl("law-page-info").textContent, "Página 2 / 3");
   assert.equal(app.getEl("law-prev-btn").disabled, false);
   assert.equal(app.getEl("law-next-btn").disabled, false);
   assert.equal(app.sandbox.location.hash, "#catalogo");
 
-  // Filter from page 2 with >10 remaining matches (15 LO laws -> 2 pages) resets to page 1
+  // Filter from page 2 with >25 remaining matches (35 LO laws -> 2 pages) resets to page 1
   const lawTipo = app.getEl("law-tipo");
   lawTipo.value = "LO";
   lawTipo.dispatchEvent("change", {{ target: lawTipo }});
   assert.equal(app.evalExpr("catState.page"), 1);
-  assert.deepEqual(renderedLawIds(), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.deepEqual(renderedLawIds(), rangeIds(1, 25));
   assert.equal(app.getEl("law-page-info").textContent, "Página 1 / 2");
   assert.equal(app.getEl("law-prev-btn").disabled, true);
   assert.equal(app.getEl("law-next-btn").disabled, false);
@@ -6654,7 +6655,7 @@ const scriptSrc = {json.dumps(site["app_js"])};
 const assetUrls = {json.dumps(site["asset_urls"])};
 const assetUrlsRaw = {json.dumps(site["asset_urls_raw"])};
 
-// 12 rows (>10) with generator-like order where highest achados (id 12) and newest date (id 11) sit on page 2.
+// 12 rows covering all comparator tie-breakers (multi-page >25 behavior is tested in block 1b).
 const fixtureLaws = [
   {{ id: 20, t: "LO",  n: "10",  y: 2021, d: "2021-06-15", e: "LO 10/2021",   c: "tributos", r: false, f: 3, x: 1, u: "https://ex/20" }},
   {{ id: 10, t: "LO",  n: "10",  y: 2021, d: "2021-06-15", e: "LO 10/2021 b", c: "tributos", r: false, f: 3, x: 1, u: "https://ex/10" }},
@@ -6837,9 +6838,7 @@ function runApp(opts = {{}}) {{
   assert.equal(app.getEl("cat-th-data").getAttribute("aria-sort"), "none");
   assert.equal(app.getEl("cat-th-achados").getAttribute("aria-sort"), "none");
 
-  // Move to page 2 before clicking Achados header -> must sort globally, reset to page 1, no re-fetch, no view-enter replay
-  app.getEl("law-next-btn").dispatchEvent("click");
-  assert.equal(app.evalExpr("catState.page"), 2);
+  // Clicking Achados header sorts globally, no re-fetch, no view-enter replay
   app.getEl("cat-sort-achados").dispatchEvent("click");
   assert.equal(app.sandbox.location.hash, "#catalogo?sort=achados&dir=desc");
   app.fireHashChange();
@@ -6852,19 +6851,6 @@ function runApp(opts = {{}}) {{
   assert.equal(app.getEl("cat-th-norma").getAttribute("aria-sort"), "none");
   // Achados desc: 9(12), 5(18), 4(4), 3(10,20), 2(11,30), 1(5,25), 0(8,15,22)
   assert.deepEqual(app.allSortedIds(), [12, 18, 4, 10, 20, 11, 30, 5, 25, 8, 15, 22]);
-
-  // Re-clicking active Catálogo tab on page 2 preserves hash, sort controls, page, and rows
-  app.getEl("law-next-btn").dispatchEvent("click");
-  assert.equal(app.evalExpr("catState.page"), 2);
-  assert.deepEqual(app.renderedIds(), [15, 22]);
-  app.getEl("tab-catalog").dispatchEvent("click");
-  assert.equal(app.sandbox.location.hash, "#catalogo?sort=achados&dir=desc");
-  assert.equal(app.evalExpr("catState.page"), 2);
-  assert.equal(app.getEl("law-sort").value, "achados:desc");
-  assert.equal(app.getEl("cat-th-achados").getAttribute("aria-sort"), "descending");
-  assert.deepEqual(app.renderedIds(), [15, 22]);
-  assert.equal(app.getViewEnterCount(), 1);
-  app.getEl("law-prev-btn").dispatchEvent("click");
 
   // Clicking active Achados header toggles to ascending (ties STILL id ascending!)
   app.getEl("cat-sort-achados").dispatchEvent("click");
@@ -6927,6 +6913,61 @@ function runApp(opts = {{}}) {{
 
   // Underlying catState.laws array was never mutated
   assert.deepEqual(app.evalExpr("catState.laws.map(l => l.id)"), originalOrder);
+}}
+
+// 1b. Multi-page (>25 rows): sorting from page 2 resets to page 1 globally, and re-clicking active Catálogo tab preserves page 2
+{{
+  const fillerLaws = Array.from({{ length: 15 }}, (_, i) => ({{
+    id: 100 + i,
+    t: "LO",
+    n: String(200 + i),
+    y: 2018,
+    d: "2018-01-01",
+    e: `Filler ${{i}}`,
+    c: "obras",
+    r: false,
+    f: 0,
+    x: 1,
+    u: `https://ex/${{100 + i}}`,
+  }}));
+  // 27 rows: highest achados (id 12, f=9) and newest date (id 11) sit on page 2
+  const laws27 = [...fillerLaws, ...fixtureLaws];
+  let lawsFetchCount = 0;
+  const app = runApp({{
+    hash: "#catalogo",
+    fetch: async url => {{
+      if (url === assetUrls.laws) {{
+        lawsFetchCount++;
+        return {{ ok: true, json: async () => structuredClone(laws27) }};
+      }}
+      throw new Error(`unexpected fetch: ${{url}}`);
+    }},
+  }});
+  await new Promise(r => setImmediate(r));
+
+  app.getEl("law-next-btn").dispatchEvent("click");
+  assert.equal(app.evalExpr("catState.page"), 2);
+  assert.deepEqual(app.renderedIds(), [11, 12]);
+  app.getEl("cat-sort-achados").dispatchEvent("click");
+  assert.equal(app.sandbox.location.hash, "#catalogo?sort=achados&dir=desc");
+  app.fireHashChange();
+  assert.equal(app.evalExpr("catState.page"), 1);
+  assert.equal(app.renderedIds()[0], 12);
+  assert.equal(lawsFetchCount, 1);
+  assert.equal(app.getViewEnterCount(), 1);
+
+  // Re-clicking active Catálogo tab on page 2 preserves hash, sort controls, page, and rows
+  app.getEl("law-next-btn").dispatchEvent("click");
+  assert.equal(app.evalExpr("catState.page"), 2);
+  const page2Ids = app.renderedIds();
+  assert.equal(page2Ids.length, 2);
+  app.getEl("tab-catalog").dispatchEvent("click");
+  assert.equal(app.sandbox.location.hash, "#catalogo?sort=achados&dir=desc");
+  assert.equal(app.evalExpr("catState.page"), 2);
+  assert.equal(app.getEl("law-sort").value, "achados:desc");
+  assert.equal(app.getEl("cat-th-achados").getAttribute("aria-sort"), "descending");
+  assert.deepEqual(app.renderedIds(), page2Ids);
+  assert.equal(app.getViewEnterCount(), 1);
 }}
 
 // 2. Pre-fetch hash sync, Back/Forward, bad key/dir handling, and unrelated param preservation
@@ -15060,7 +15101,7 @@ assert.ok(appSrcMatch);
 const dataJs = fs.readFileSync(path.join(baseDir, dataSrcMatch[1].split("?")[0]), "utf8");
 const appJs = fs.readFileSync(path.join(baseDir, appSrcMatch[1].split("?")[0]), "utf8");
 
-function makeDom(initialHash = "#achados") {{
+function makeDom(initialHash = "#achados", extraRows = 0) {{
   const elements = new Map();
   const winListeners = new Map();
   let historyStack = [initialHash];
@@ -15231,6 +15272,12 @@ function makeDom(initialHash = "#achados") {{
   sandbox.globalThis = sandbox;
   const ctx = vm.createContext(sandbox);
   vm.runInContext(dataJs, ctx);
+  if (extraRows > 0) {{
+    vm.runInContext(
+      `for (let i = 0; i < ${{extraRows}}; i++) globalThis.MCR_SITE_DATA.rows.push({{ ...globalThis.MCR_SITE_DATA.rows[0], id: "MCR-EXTRA-" + i }});`,
+      ctx
+    );
+  }}
   vm.runInContext(appJs, ctx);
 
   function renderedKeys() {{
@@ -15244,13 +15291,8 @@ function makeDom(initialHash = "#achados") {{
   }}
 
   function collectAllPages() {{
-    const page1 = renderedKeys();
-    assert.equal(getEl("page-info").textContent, "Página 1 / 2");
-    getEl("next-btn").dispatch("click");
-    const page2 = renderedKeys();
-    assert.equal(getEl("page-info").textContent, "Página 2 / 2");
-    getEl("prev-btn").dispatch("click");
-    return [...page1, ...page2];
+    assert.equal(getEl("page-info").textContent, "Página 1 / 1");
+    return renderedKeys();
   }}
 
   return {{ ctx, getEl, locationObj, historyObj, renderedKeys, collectAllPages }};
@@ -15283,17 +15325,25 @@ assert.deepEqual(app.collectAllPages(), [
   "MCR-1", "MCR-10", "MCR-11",
 ]);
 
-// 3. Severity asc (low -> med -> high) — also switch from page 2 to verify page resets to 1.
-app.getEl("next-btn").dispatch("click");
-assert.equal(app.getEl("page-info").textContent, "Página 2 / 2");
+// 3. Severity asc (low -> med -> high).
 selectSort("sev:asc");
 assert.equal(app.locationObj.hash, "#achados?sort=sev&dir=asc");
-assert.equal(app.getEl("page-info").textContent, "Página 1 / 2");
+assert.equal(app.getEl("page-info").textContent, "Página 1 / 1");
 assert.deepEqual(app.collectAllPages(), [
   "MCR-1", "MCR-10", "MCR-11",
   "MCR-7", "MCR-8", "MCR-12",
   "MCR-2", "MCR-3", "MCR-4", "MCR-5", "MCR-DUP:1", "MCR-DUP:2",
 ]);
+
+// 3b. Multi-page (>25 rows): switching sort from page 2 resets page to 1.
+const pagedApp = makeDom("#achados?sort=sev&dir=desc", 15);
+pagedApp.getEl("next-btn").dispatch("click");
+assert.equal(pagedApp.getEl("page-info").textContent, "Página 2 / 2");
+const pagedSel = pagedApp.getEl("audit-sort");
+pagedSel.value = "sev:asc";
+pagedSel.dispatch("change");
+assert.equal(pagedApp.locationObj.hash, "#achados?sort=sev&dir=asc");
+assert.equal(pagedApp.getEl("page-info").textContent, "Página 1 / 2");
 
 // 4. Norma de origem asc (tipo, numeric number 2 < 10, year; missing/unparseable last; natural ID + input order ties).
 selectSort("norma:asc");
@@ -15441,7 +15491,7 @@ for (const [raw, canonical, expectedVal] of [
 }}
 
 // 12. Overlay links carry sort/dir + filters; closing modal or Back preserves sort/dir and page; stale trecho preserves sort/dir.
-const ov = makeDom("#achados?sort=ano&dir=asc");
+const ov = makeDom("#achados?sort=ano&dir=asc", 15);
 assert.equal(ov.getEl("audit-sort").value, "ano:asc");
 const tbodyHtml = ov.getEl("tbody").innerHTML;
 assert.match(tbodyHtml, /href="#achados\?sort=ano&amp;dir=asc&amp;norma=901&amp;achado=MCR-10"/);
@@ -15459,11 +15509,14 @@ assert.equal(ov.locationObj.hash, "#achados?sort=ano&dir=asc");
 assert.equal(ov.getEl("page-info").textContent, "Página 2 / 2");
 
 // Following the modal "Ver achados" CTA from Achados retains active sort/dir and filtered order.
-const modalCtaHref = ov.getEl("modal-achados").href;
-ov.locationObj.hash = modalCtaHref;
-assert.equal(ov.locationObj.hash, "#achados?lei=901&sort=ano&dir=asc");
-assert.equal(ov.getEl("audit-sort").value, "ano:asc");
-assert.deepEqual(ov.renderedKeys(), ["MCR-2", "MCR-10"]);
+const ovSingle = makeDom("#achados?sort=ano&dir=asc");
+ovSingle.locationObj.hash = "#achados?sort=ano&dir=asc&norma=901&achado=MCR-10";
+await new Promise(resolve => setTimeout(resolve, 0));
+const modalCtaHref = ovSingle.getEl("modal-achados").href;
+ovSingle.locationObj.hash = modalCtaHref;
+assert.equal(ovSingle.locationObj.hash, "#achados?lei=901&sort=ano&dir=asc");
+assert.equal(ovSingle.getEl("audit-sort").value, "ano:asc");
+assert.deepEqual(ovSingle.renderedKeys(), ["MCR-2", "MCR-10"]);
 
 // Opening the same law modal from Catálogo keeps its "Ver achados" CTA at default sort (no sort/dir).
 await vm.runInContext("openLawModal(901, {{ fromCatalog: true }})", ov.ctx);
