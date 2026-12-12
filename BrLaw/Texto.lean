@@ -484,6 +484,164 @@ def decodificarPrazoExtenso (s : String) : Option Nat :=
       | none => none
   | some [] => none
 
+/-! ### Cláusula de vigência com data fixa e data de assinatura interna -/
+
+private def ehPontuacaoBorda (c : Char) : Bool :=
+  c == '.' || c == ',' || c == ';' || c == ':' || c == '(' || c == ')'
+
+private def removerPontuacaoBorda (s : String) : String :=
+  let cs := (stringToChars s).dropWhile ehPontuacaoBorda
+  String.ofList (cs.reverse.dropWhile ehPontuacaoBorda).reverse
+
+private def ehAdjetivoEfeito (w : String) : Bool :=
+  w == "financeiro" || w == "financeiros" ||
+  w == "juridico" || w == "juridicos" ||
+  w == "legal" || w == "legais" ||
+  w == "fiscal" || w == "fiscais" ||
+  w == "funcional" || w == "funcionais" ||
+  w == "orcamentario" || w == "orcamentarios" ||
+  w == "pecuniario" || w == "pecuniarios" ||
+  w == "tributario" || w == "tributarios"
+
+private def iniciaMarcadorEfeitoData : List (Option String) → Bool
+  | some "a" :: some "contar" :: some "de" :: _ => true
+  | some "a" :: some "partir" :: some "de" :: _ => true
+  | some "no" :: some "dia" :: _ => true
+  | some "desde" :: _ => true
+  | some "em" :: _ => true
+  | _ => false
+
+private def temExpressaoRetroatividade : List (Option String) → Bool
+  | [] => false
+  | some w :: rest =>
+    if w.startsWith "retroag" || w.startsWith "retroativ" then true
+    else if w == "efeito" || w == "efeitos" then
+      let aposAdj :=
+        match rest with
+        | some adj :: tail => if ehAdjetivoEfeito adj then tail else rest
+        | _ => rest
+      if iniciaMarcadorEfeitoData aposAdj then true
+      else temExpressaoRetroatividade rest
+    else temExpressaoRetroatividade rest
+  | none :: rest => temExpressaoRetroatividade rest
+
+private def consumirSujeitoVigencia : List String → Option (List String)
+  | t1 :: t2 :: rest =>
+    match normalizarPalavraPt (removerPontuacaoBorda t1), normalizarPalavraPt (removerPontuacaoBorda t2) with
+    | some "esta", some "lei" | some "esta", some "lel" =>
+      match rest with
+      | t3 :: tail =>
+        match normalizarPalavraPt (removerPontuacaoBorda t3) with
+        | some "complementar" | some "municipal" | some "organica" => some tail
+        | _ => some rest
+      | [] => some []
+    | some "a", some "presente" =>
+      match rest with
+      | t3 :: tail =>
+        match normalizarPalavraPt (removerPontuacaoBorda t3) with
+        | some "lei" | some "lel" =>
+          match tail with
+          | t4 :: tail2 =>
+            match normalizarPalavraPt (removerPontuacaoBorda t4) with
+            | some "complementar" | some "municipal" | some "organica" => some tail2
+            | _ => some tail
+          | [] => some []
+        | _ => none
+      | [] => none
+    | _, _ => none
+  | _ => none
+
+private def consumirDataExtensoPrefixo (toks : List String) : Option (Nat × List String) :=
+  match toks with
+  | d :: de1 :: m :: de2 :: a :: rest =>
+    match decodificarDataExtenso (String.intercalate " " [d, de1, m, de2, removerPontuacaoBorda a]) with
+    | some (dia, mes, ano) =>
+      match dataParaInt dia mes ano with
+      | some dt => some (dt, rest)
+      | none => none
+    | none =>
+      match rest with
+      | a2 :: rest2 =>
+        match decodificarDataExtenso (String.intercalate " " [d, de1, m, de2, a, removerPontuacaoBorda a2]) with
+        | some (dia, mes, ano) =>
+          match dataParaInt dia mes ano with
+          | some dt => some (dt, rest2)
+          | none => none
+        | none => none
+      | [] => none
+  | _ => none
+
+/-- Decodifica uma cláusula de vigência com data fixa (`Esta Lei entra(rá) em vigor em|a partir de|no dia <data>`),
+    retornando `(dataVigencia, declaraRetroatividade)`. -/
+def decodificarClausulaVigenciaFixa (s : String) : Option (Nat × Bool) :=
+  let rawToks := dividirTokensEspaco s
+  match consumirSujeitoVigencia rawToks with
+  | none => none
+  | some (v1 :: v2 :: v3 :: aposVigor) =>
+    let okVerbo :=
+      match normalizarPalavraPt v1, normalizarPalavraPt v2, normalizarPalavraPt v3 with
+      | some "entra", some "em", some "vigor" => true
+      | some "entrara", some "em", some "vigor" => true
+      | _, _, _ => false
+    if !okVerbo then none
+    else
+      let aposPrep : Option (List String) :=
+        match aposVigor with
+        | p1 :: r1 =>
+          if normalizarPalavraPt p1 == some "em" then some r1
+          else
+            match r1 with
+            | p2 :: r2 =>
+              if normalizarPalavraPt p1 == some "no" && normalizarPalavraPt p2 == some "dia" then
+                some r2
+              else
+                match r2 with
+                | p3 :: r3 =>
+                  if normalizarPalavraPt p1 == some "a" &&
+                     normalizarPalavraPt p2 == some "partir" &&
+                     normalizarPalavraPt p3 == some "de" then
+                    some r3
+                  else none
+                | [] => none
+            | [] => none
+        | [] => none
+      match aposPrep with
+      | none => none
+      | some dataMaisResto =>
+        match consumirDataExtensoPrefixo dataMaisResto with
+        | none => none
+        | some (dataVigencia, _) =>
+          let normToks := rawToks.map (fun t => normalizarPalavraPt (removerPontuacaoBorda t))
+          some (dataVigencia, temExpressaoRetroatividade normToks)
+  | _ => none
+
+private def ehAncoraAssinatura (tok : String) : Bool :=
+  match normalizarPalavraPt (removerPontuacaoBorda tok) with
+  | some "gabinete" | some "paco" | some "sala" | some "prefeitura" | some "camara" | some "em" => true
+  | _ => false
+
+/-- Decodifica a data de assinatura interna no fecho da norma (`Gabinete do ... [em] <data por extenso>[.]`). -/
+def decodificarDataAssinaturaTexto (s : String) : Option Nat :=
+  let rawToks := dividirTokensEspaco s
+  match rawToks with
+  | [] => none
+  | first :: _ =>
+    if !ehAncoraAssinatura first then none
+    else
+      let n := rawToks.length
+      if n < 5 then none
+      else
+        let ultimos5 := rawToks.drop (n - 5)
+        match consumirDataExtensoPrefixo ultimos5 with
+        | some (dt, []) => some dt
+        | _ =>
+          if n < 6 then none
+          else
+            let ultimos6 := rawToks.drop (n - 6)
+            match consumirDataExtensoPrefixo ultimos6 with
+            | some (dt, []) => some dt
+            | _ => none
+
 /-! ### Numerais por extenso (cardinais, moedas e percentuais) -/
 
 private def tokenizarPalavrasPt (s : String) : Option (List String) :=
