@@ -11,6 +11,7 @@ from scripts.analyze import (
     decode_catalog_date_field_strict,
     decode_citation_strict,
     decode_deadline_strict,
+    decode_delegation_clause_strict,
     decode_lc95_article_heading_strict,
     decode_repeal_clause_strict,
     decode_repeated_word_pair_strict,
@@ -46,6 +47,7 @@ VERIFIED_CATEGORIES = frozenset(
         "data_impossivel",
         "formatacao_artigo_lc95",
         "clausula_revogacao_generica",
+        "delegacao_decreto_reserva_legal",
         "publicacao_anterior_sancao",
         "prazo_vencido_na_publicacao",
         "numeral_extenso_divergente",
@@ -656,6 +658,26 @@ def _validate_item_evidence(item: dict) -> tuple[str, list[dict]]:
             raise ValueError(
                 f"Verified claim {item_id} sanction date {d_norma} precedes LC 107/2001 cutoff 20010427"
             )
+    elif cat == "delegacao_decreto_reserva_legal":
+        if len(evidencias) != 1:
+            raise ValueError(f"Verified claim {item_id} expected 1 evidence, got {len(evidencias)}")
+        ev_clausula = _find_unique_ev(evidencias, "clausula_delegacao_decreto", item_id)
+        _check_ev_kind(ev_clausula, "texto_extraido", "", item_id)
+        clausula_quote = str(ev_clausula["trecho_exato"])
+        decoded = decode_delegation_clause_strict(clausula_quote)
+        expected = (
+            payload.get("materia"),
+            payload.get("instrumento"),
+            payload.get("possui_limite_inflacao_ou_faixa_legal"),
+        )
+        if decoded is None or decoded != expected:
+            raise ValueError(
+                f"Verified claim {item_id} delegation clause {decoded!r} does not match payload {expected!r}"
+            )
+        if decoded[1] != "decreto" or decoded[2] is not False:
+            raise ValueError(
+                f"Verified claim {item_id} delegation clause {decoded!r} does not violate reserva legal"
+            )
     elif cat == "prazo_vencido_na_publicacao":
         if len(evidencias) != 2:
             raise ValueError(f"Verified claim {item_id} expected 2 evidences, got {len(evidencias)}")
@@ -990,6 +1012,19 @@ def _render_module(
                     f"theorem {thm} : BrLaw.Evidencia.ClausulaRevogacaoGenericaConfere "
                     f"{thm}_clausula {thm}_data {int(payload['data_norma'])} := by decide +kernel"
                 )
+            elif cat == "delegacao_decreto_reserva_legal":
+                ev_clausula = _find_unique_ev(evidencias, "clausula_delegacao_decreto", item["id"])
+                mat = payload["materia"]
+                inst = payload["instrumento"]
+                lim = "true" if payload["possui_limite_inflacao_ou_faixa_legal"] else "false"
+                lines.append(
+                    f"def {thm}_clausula : BrLaw.Evidencia.FonteTrecho := {_fonte_trecho_lit(ev_clausula)}"
+                )
+                lines.append(
+                    f"theorem {thm} : BrLaw.Evidencia.DelegacaoDecretoReservaLegalConfere "
+                    f"{thm}_clausula {{ materia := .{mat}, instrumento := .{inst}, "
+                    f"possuiLimiteInflacaoOuFaixaLegal := {lim} }} := by decide +kernel"
+                )
             elif cat == "palavra_repetida":
                 ev_lit = _fonte_trecho_lit(evidencias[0])
                 p1 = _escape_lean_str(str(payload["palavras"][0]))
@@ -1168,6 +1203,14 @@ def _render_module(
                 )
             elif cat == "clausula_revogacao_generica":
                 rule_prop = f"BrLaw.Regras.clausulaRevogacaoGenericaProibida {payload['data_norma']} = true"
+            elif cat == "delegacao_decreto_reserva_legal":
+                mat = payload["materia"]
+                inst = payload["instrumento"]
+                lim = "true" if payload["possui_limite_inflacao_ou_faixa_legal"] else "false"
+                rule_prop = (
+                    f"BrLaw.Regras.violaReservaLegal {{ materia := .{mat}, instrumento := .{inst}, "
+                    f"possuiLimiteInflacaoOuFaixaLegal := {lim} }}"
+                )
             elif cat == "formatacao_artigo_lc95":
                 pref = "true" if payload["usa_prefixo_art"] else "false"
                 ordi = "true" if payload["usa_ordinal"] else "false"

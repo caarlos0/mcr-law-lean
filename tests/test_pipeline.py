@@ -30,6 +30,7 @@ from scripts.analyze import (
     analyze_corpus,
     canonical_catalog_record,
     catalog_record_evidence,
+    decode_delegation_clause_strict,
     decode_repeated_word_pair_strict,
     is_generic_repeal_clause_strict,
     resolve_catalog_evidence,
@@ -7360,6 +7361,7 @@ EXPECTED_CATEGORIES = {
     "revogacao_duplicada",
     "publicacao_anterior_sancao",
     "clausula_revogacao_generica",
+    "delegacao_decreto_reserva_legal",
     "hierarquia_normativa",
     "quorum_insuficiente",
     "paragrafo_unico_com_numerado",
@@ -8290,6 +8292,41 @@ def _build_negative_control_cases() -> list[dict]:
             "expect": {
                 "norma_origem": "LC 952/2024",
                 "payload_subset": {"regra": "maioriaAbsoluta", "membros": 13, "sim": 6, "nao": 5, "abstencoes": 1},
+            },
+        },
+        {
+            "name": "delegacao_decreto_reserva_legal",
+            "categoria": "delegacao_decreto_reserva_legal",
+            "lean_token": "DelegacaoDecretoReservaLegalConfere",
+            "bad": [
+                (
+                    _make_meta(953, "LO", "953", "2023-10-05", data_publicacao="2023-10-10"),
+                    "Art. 1º Disposição válida.\n"
+                    "Art. 2º A fixação do valor da multa será definida pelo Poder Executivo através de Decreto.\n",
+                )
+            ],
+            "clean": [
+                [
+                    (
+                        _make_meta(953, "LO", "953", "2023-10-05", data_publicacao="2023-10-10"),
+                        "Art. 1º A infração sujeita o infrator à multa de 10 a 100 UFM.\n"
+                        "Art. 2º O Poder Executivo regulamentará esta Lei por Decreto no prazo de 90 dias.\n",
+                    )
+                ],
+                [
+                    (
+                        _make_meta(954, "LO", "954", "2023-10-05", data_publicacao="2023-10-10"),
+                        "Art. 1º A atualização monetária da Tabela de Valores por m² do IPTU será feita por Decreto, limitada à variação do INPC.\n",
+                    )
+                ],
+            ],
+            "expect": {
+                "norma_origem": "LO 953/2023",
+                "payload": {
+                    "materia": "fixacaoMultaSemFaixa",
+                    "instrumento": "decreto",
+                    "possui_limite_inflacao_ou_faixa_legal": False,
+                },
             },
         },
     ]
@@ -15900,6 +15937,183 @@ class TestCrossRefAndQuorumKernelWitnesses(unittest.TestCase):
                         mut_res.returncode,
                         0,
                         f"Tampered ClausulaRevogacaoGenericaConfere ({mut_name}) unexpectedly compiled",
+                    )
+
+    def test_delegacao_decreto_reserva_legal_verified_extraction_and_guardrails(self) -> None:
+        positive_cases = [
+            (
+                "Art. 3º A fixação do valor e do procedimento para fiscalização e aplicação da multa serão definidos pelo Poder Executivo Municipal através de Decreto.",
+                ("fixacaoMultaSemFaixa", "decreto", False),
+            ),
+            (
+                "Art. 29 - As multas terão seus valores fixados através de decreto regulamentar, conforme a gravidade da infração.",
+                ("fixacaoMultaSemFaixa", "decreto", False),
+            ),
+            (
+                "§ 4° O Poder Executivo fica autorizado a estabelecer, por Decreto, redução sobre o ISSQN Fixo limitada a 20% (vinte por cento) do tributo.",
+                ("reducaoTributaria", "decreto", False),
+            ),
+            (
+                "Art. 20 A atualização do Anexo 11 e Anexo 111 - Tabela de Valores por m2 se fará através de Decreto do Executivo Municipal.",
+                ("atualizacaoTabelaIptuSemIndice", "decreto", False),
+            ),
+        ]
+        for clause, expected in positive_cases:
+            with self.subTest(positive_clause=clause):
+                self.assertEqual(decode_delegation_clause_strict(clause), expected)
+
+        guarded_cases = [
+            (
+                "Art. 2º A atualização monetária da Tabela de Valores por m² do IPTU será feita por Decreto, limitada ao INPC.",
+                ("atualizacaoTabelaIptuSemIndice", "decreto", True),
+            ),
+            (
+                "Art. 2º A atualização da Tabela de Valores do IPTU por Decreto observará o IPCA.",
+                ("atualizacaoTabelaIptuSemIndice", "decreto", True),
+            ),
+            (
+                "Art. 2º A atualização da Tabela de Valores do IPTU por Decreto observará o IGP-M.",
+                ("atualizacaoTabelaIptuSemIndice", "decreto", True),
+            ),
+            (
+                "Art. 5º O valor da multa será fixado por Decreto, observados o mínimo de 10 UFM e o máximo de 100 UFM.",
+                ("fixacaoMultaSemFaixa", "decreto", True),
+            ),
+            (
+                "Art. 5º O valor da multa será fixado por Decreto de 100 a 500 reais.",
+                ("fixacaoMultaSemFaixa", "decreto", True),
+            ),
+        ]
+        for clause, expected in guarded_cases:
+            with self.subTest(guarded_clause=clause):
+                self.assertEqual(decode_delegation_clause_strict(clause), expected)
+
+        non_matches = [
+            "",
+            " Art. 3º O valor da multa será fixado por Decreto.",
+            "Art. 4º Fica o Poder Executivo autorizado a regulamentar esta Lei por Decreto no prazo de 90 dias.",
+            "Art. 3º Fica o Executivo autorizado a promover, por Decreto, a redução de dotações orçamentárias.",
+            "I - 50% de desconto sobre a Taxa de Licença para microempresas definidas pelo Decreto nº 613.",
+            "Art. 26. O Executivo editará Decreto atualizando o descritivo do anexo da Planta Genérica de Valores.",
+        ]
+        for clause in non_matches:
+            with self.subTest(non_match=clause):
+                self.assertIsNone(decode_delegation_clause_strict(clause))
+
+        # End-to-end fixture across all 3 domains
+        entries = [
+            (
+                _make_meta(9301, "LO", "9301", "2023-10-05", data_publicacao="2023-10-10"),
+                "Art. 1º Obrigação.\nArt. 2º A fixação do valor da multa será definida por Decreto.\n",
+            ),
+            (
+                _make_meta(9302, "LC", "9302", "2019-12-18", data_publicacao="2019-12-20"),
+                "Art. 1º O Executivo fica autorizado a estabelecer, por Decreto, redução sobre o ISSQN Fixo até 20%.\n",
+            ),
+            (
+                _make_meta(9303, "LO", "9303", "2020-04-23", data_publicacao="2020-04-24"),
+                "Art. 1º Inclui imóveis na Planta Genérica de Valores.\n"
+                "Art. 2º A atualização da Tabela de Valores por m² se fará através de Decreto do Executivo.\n",
+            ),
+            # Guardrail: fine law that already fixes a legal range in another article
+            (
+                _make_meta(9304, "LO", "9304", "2023-11-01", data_publicacao="2023-11-02"),
+                "Art. 1º A infração sujeita o infrator à multa de 10 a 100 UFM.\n"
+                "Art. 2º O valor da multa será definido em Decreto conforme a gravidade.\n",
+            ),
+            # Guardrail: IPTU update tied to official INPC index
+            (
+                _make_meta(9305, "LO", "9305", "2023-11-01", data_publicacao="2023-11-02"),
+                "Art. 1º A atualização monetária da Tabela de Valores por m² se fará por Decreto, limitada ao INPC.\n",
+            ),
+        ]
+        achados, _ = _run_fixture(entries)
+        delegs = [a for a in achados if a.categoria == "delegacao_decreto_reserva_legal"]
+        self.assertEqual(len(delegs), 3, f"Expected 3 delegation findings, got {delegs}")
+        self.assertEqual(
+            {a.payload["materia"] for a in delegs},
+            {"fixacaoMultaSemFaixa", "reducaoTributaria", "atualizacaoTabelaIptuSemIndice"},
+        )
+        for finding in delegs:
+            self.assertEqual(finding.extracao, "verificada_no_kernel")
+            content, count = _render_module("DelegVerified", [asdict(finding)])
+            self.assertEqual(count, 1)
+            self.assertIn("BrLaw.Evidencia.DelegacaoDecretoReservaLegalConfere", content)
+            self.assertNotIn("BrLaw.Evidencia.RegraSobreDadosExtraidos", content)
+
+        # Validation rejects forged quote (with INPC limit) and mismatched materia
+        base_dict = asdict(delegs[0])
+        forged_limit = json.loads(json.dumps(base_dict))
+        forged_limit["evidencias"][0]["trecho_exato"] = (
+            "Art. 2º O valor da multa será fixado por Decreto, respeitando o mínimo de 10 UFM."
+        )
+        forged_limit["evidencias"][0]["fim"] = (
+            forged_limit["evidencias"][0]["inicio"] + len(forged_limit["evidencias"][0]["trecho_exato"])
+        )
+        with self.assertRaises(ValueError):
+            _render_module("DelegBadLimit", [forged_limit])
+
+        forged_materia = json.loads(json.dumps(base_dict))
+        forged_materia["payload"]["materia"] = "reducaoTributaria"
+        with self.assertRaises(ValueError):
+            _render_module("DelegBadMateria", [forged_materia])
+
+    def test_delegacao_decreto_reserva_legal_tampering_under_lean(self) -> None:
+        lake = _require_lean_fixture_lake(self, "verify Lean kernel proofs and tampering for delegacao_decreto_reserva_legal")
+        repo_root = Path(__file__).resolve().parent.parent
+        meta = _make_meta(9310, "LO", "9310", "2023-10-05", data_publicacao="2023-10-10")
+        text = (
+            "Art. 1º Obrigação.\n"
+            "Art. 2º A fixação do valor da multa será definida pelo Poder Executivo através de Decreto.\n"
+        )
+        achados, _ = _run_fixture([(meta, text)])
+        deleg = next(a for a in achados if a.categoria == "delegacao_decreto_reserva_legal")
+        deleg.id = "DD-00001"
+        deleg.teorema = "dd_00001"
+        dd_content, _ = _render_module("DelegCheck", [asdict(deleg)])
+        with tempfile.TemporaryDirectory() as tmp:
+            dd_good = Path(tmp) / "deleg_good.lean"
+            dd_good.write_text(dd_content, encoding="utf-8")
+            dd_ok = subprocess.run([lake, "env", "lean", str(dd_good)], cwd=repo_root, capture_output=True, text=True)
+            self.assertEqual(dd_ok.returncode, 0, dd_ok.stdout + "\n" + dd_ok.stderr)
+
+            for mut_name, repls in (
+                (
+                    "procedural_regulation",
+                    [(
+                        "Art. 2º A fixação do valor da multa será definida pelo Poder Executivo através de Decreto.",
+                        "Art. 2º O Poder Executivo regulamentará esta Lei por Decreto no prazo de 90 dias.",
+                    )],
+                ),
+                (
+                    "with_legal_range",
+                    [(
+                        "Art. 2º A fixação do valor da multa será definida pelo Poder Executivo através de Decreto.",
+                        "Art. 2º A fixação do valor da multa será definida por Decreto entre o mínimo de 10 e máximo de 100 UFM.",
+                    )],
+                ),
+                (
+                    "wrong_materia",
+                    [("materia := .fixacaoMultaSemFaixa", "materia := .reducaoTributaria")],
+                ),
+                (
+                    "limite_true",
+                    [("possuiLimiteInflacaoOuFaixaLegal := false", "possuiLimiteInflacaoOuFaixaLegal := true")],
+                ),
+            ):
+                with self.subTest(delegation_mutation=mut_name):
+                    mut_code = dd_content
+                    for old_tok, new_tok in repls:
+                        updated = mut_code.replace(old_tok, new_tok, 1)
+                        self.assertNotEqual(updated, mut_code, f"Token {old_tok!r} not found")
+                        mut_code = updated
+                    mut_file = Path(tmp) / f"deleg_{mut_name}.lean"
+                    mut_file.write_text(mut_code, encoding="utf-8")
+                    mut_res = subprocess.run([lake, "env", "lean", str(mut_file)], cwd=repo_root, capture_output=True, text=True)
+                    self.assertNotEqual(
+                        mut_res.returncode,
+                        0,
+                        f"Tampered DelegacaoDecretoReservaLegalConfere ({mut_name}) unexpectedly compiled",
                     )
 
 

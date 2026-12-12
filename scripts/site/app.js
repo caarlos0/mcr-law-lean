@@ -1613,6 +1613,7 @@ const CAT_DONUT_COLOR_BY_ID = {
   multa_faixas_incompativeis: "var(--cat-25)",
   prazo_vencido_na_publicacao: "var(--cat-26)",
   palavra_repetida: "var(--cat-27)",
+  delegacao_decreto_reserva_legal: "var(--cat-28)",
 };
 
 function categoryColor(cat) {

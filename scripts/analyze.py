@@ -22,7 +22,12 @@ from scripts.desig import (
     encode_paragrafo,
 )
 from scripts.legislaturas import compute_legislature_aggregates
-from scripts.parse_norma import ParsedArtigo, ParsedNorma, TextSpan
+from scripts.parse_norma import (
+    ParsedArtigo,
+    ParsedNorma,
+    TextSpan,
+    decode_delegation_clause_strict,
+)
 from scripts.quorum import (
     RULE_LABELS,
     QuorumConfig,
@@ -1797,6 +1802,22 @@ def _decoded_key_matches_meta(decoded: dict, meta: NormaMeta) -> bool:
     return True
 
 
+_DELEG_DETALHE = {
+    "fixacaoMultaSemFaixa": (
+        "Delega a Decreto a fixação do valor de multa sem faixa legal (piso/teto) na norma "
+        "(CF/88 art. 5º, II; CTN art. 97, V)"
+    ),
+    "reducaoTributaria": (
+        "Autoriza o Executivo a conceder ou estabelecer redução tributária por Decreto "
+        "(CF/88 art. 150, I e § 6º; CTN art. 97, VI)"
+    ),
+    "atualizacaoTabelaIptuSemIndice": (
+        "Delega a Decreto a atualização da Tabela de Valores do IPTU sem vínculo a índice "
+        "oficial de correção monetária (CTN art. 97, II; Súmula 160/STJ)"
+    ),
+}
+
+
 def analyze_corpus(
     catalog: list[NormaMeta],
     parsed_by_urn: dict[str, ParsedNorma],
@@ -2060,6 +2081,40 @@ def analyze_corpus(
                     payload={"data_norma": data_sancao_int},
                     evidencias=evidencias,
                     extracao="verificada_no_kernel" if rev_gen_verified else "nao_verificada",
+                )
+            )
+
+        # 1d2. Delegation to Decreto in matters under strict legal reserve (CF/88 art. 5 II, art. 150 I & § 6, CTN art. 97, Súmula 160/STJ)
+        for deleg in parsed.delegacoes_decreto:
+            aid, thm = next_id("deleg_dec")
+            evidencias = [
+                text_span_evidence(meta, parsed, deleg.span, "clausula_delegacao_decreto"),
+            ]
+            decoded_deleg = decode_delegation_clause_strict(evidencias[0].trecho_exato)
+            deleg_verified = decoded_deleg == (deleg.materia, "decreto", False)
+            achados.append(
+                Achado(
+                    id=aid,
+                    categoria="delegacao_decreto_reserva_legal",
+                    grau="certo",
+                    urn_origem=meta.urn,
+                    norma_origem=label_origem,
+                    url_origem=meta.url_norma,
+                    urn_alvo=meta.urn,
+                    norma_alvo=label_origem,
+                    url_alvo=meta.url_norma,
+                    artigo=deleg.artigo,
+                    paragrafo=deleg.paragrafo,
+                    detalhe=_DELEG_DETALHE[deleg.materia],
+                    trecho=deleg.snippet,
+                    teorema=thm,
+                    payload={
+                        "materia": deleg.materia,
+                        "instrumento": "decreto",
+                        "possui_limite_inflacao_ou_faixa_legal": False,
+                    },
+                    evidencias=evidencias,
+                    extracao="verificada_no_kernel" if deleg_verified else "nao_verificada",
                 )
             )
 

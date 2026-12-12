@@ -86,6 +86,38 @@ def faixaOrdenada (minVal maxVal : Nat) : Bool :=
 def faixasCompativeis (lo1 hi1 lo2 hi2 : Nat) : Bool :=
   faixaOrdenada lo1 hi1 && faixaOrdenada lo2 hi2 && max lo1 lo2 ≤ min hi1 hi2
 
+/-- Espécie normativa empregada para veicular a norma delegada. -/
+inductive EspecieNormativa where
+  | decreto
+  | leiOrdinaria
+  | leiComplementar
+  | leiOrganica
+deriving Repr, DecidableEq
+
+/-- Matérias submetidas à reserva legal estrita (CF/88 art. 5º, II; art. 150, I e § 6º;
+    CTN art. 97, II, V e VI; Súmula 160/STJ). -/
+inductive MateriaReservaLegal where
+  | fixacaoMultaSemFaixa
+  | reducaoTributaria
+  | atualizacaoTabelaIptuSemIndice
+deriving Repr, DecidableEq
+
+/-- Cláusula legal de delegação normativa avaliada sob a reserva legal estrita. -/
+structure ClausulaDelegacao where
+  materia : MateriaReservaLegal
+  instrumento : EspecieNormativa
+  possuiLimiteInflacaoOuFaixaLegal : Bool
+deriving Repr, DecidableEq
+
+/-- Viola a reserva legal estrita a delegação de matéria reservada a Decreto sem faixa legal
+    (piso/teto) ou teto vinculado a índice oficial de correção monetária. -/
+def violaReservaLegal (c : ClausulaDelegacao) : Prop :=
+  c.instrumento = .decreto ∧ c.possuiLimiteInflacaoOuFaixaLegal = false
+
+instance (c : ClausulaDelegacao) : Decidable (violaReservaLegal c) := by
+  unfold violaReservaLegal
+  infer_instance
+
 example : podeAlterar .leiOrdinaria .leiComplementar = false := by decide
 example : podeAlterar .leiComplementar .leiOrdinaria = true := by decide
 example : conflitoParagrafoUnico [1, 100, 200] = true := by decide
@@ -112,5 +144,10 @@ example : faixaOrdenada 50000 10000 = false := by decide
 example : faixasCompativeis 10000 50000 30000 80000 = true := by decide
 example : faixasCompativeis 10000 50000 50000 80000 = true := by decide
 example : faixasCompativeis 10000 50000 60000 80000 = false := by decide
+example : violaReservaLegal { materia := .fixacaoMultaSemFaixa, instrumento := .decreto, possuiLimiteInflacaoOuFaixaLegal := false } := by decide
+example : violaReservaLegal { materia := .reducaoTributaria, instrumento := .decreto, possuiLimiteInflacaoOuFaixaLegal := false } := by decide
+example : violaReservaLegal { materia := .atualizacaoTabelaIptuSemIndice, instrumento := .decreto, possuiLimiteInflacaoOuFaixaLegal := false } := by decide
+example : ¬ violaReservaLegal { materia := .atualizacaoTabelaIptuSemIndice, instrumento := .decreto, possuiLimiteInflacaoOuFaixaLegal := true } := by decide
+example : ¬ violaReservaLegal { materia := .fixacaoMultaSemFaixa, instrumento := .leiOrdinaria, possuiLimiteInflacaoOuFaixaLegal := false } := by decide
 
 end BrLaw.Regras
