@@ -176,6 +176,26 @@ def _load_generated_site(out_html: Path) -> dict:
     }
 
 
+def _normalize_html_ws(fragment: str) -> str:
+    return re.sub(r"\s+(/?>)", r"\1", re.sub(r"\s+", " ", fragment)).strip()
+
+
+def _extract_css_block(css: str, header_pattern: str) -> str | None:
+    m = re.search(rf"{header_pattern}\s*\{{", css)
+    if not m:
+        return None
+    depth = 1
+    pos = m.end()
+    n = len(css)
+    while pos < n and depth > 0:
+        if css[pos] == "{":
+            depth += 1
+        elif css[pos] == "}":
+            depth -= 1
+        pos += 1
+    return css[m.end() : pos - 1] if depth == 0 else None
+
+
 class TestUrnAndDesig(unittest.TestCase):
     def test_urn_municipal_estadual_federal(self) -> None:
         self.assertEqual(
@@ -3165,7 +3185,7 @@ III - terceiro.
                 re.S,
             )
             self.assertIsNotNone(intro_match)
-            intro_html = intro_match.group(1)
+            intro_html = _normalize_html_ws(intro_match.group(1))
             intro_text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", intro_html)).strip()
             self.assertEqual(
                 intro_text,
@@ -3189,25 +3209,27 @@ III - terceiro.
             )
             self.assertIsNotNone(lean_match)
             lean_text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", lean_match.group(1))).strip()
+            home_html_norm = _normalize_html_ws(home_html)
+            audit_html_norm = _normalize_html_ws(audit_html)
             self.assertIn("teoremas matemáticos", lean_text)
-            self.assertIn("O que é um achado?", home_html)
-            self.assertIn("não decide se uma lei é válida ou inválida", home_html)
-            self.assertIn("não substitui decisão judicial", home_html)
-            self.assertNotIn("Uma mesma norma pode ter múltiplos achados.", home_html)
+            self.assertIn("O que é um achado?", home_html_norm)
+            self.assertIn("não decide se uma lei é válida ou inválida", home_html_norm)
+            self.assertIn("não substitui decisão judicial", home_html_norm)
+            self.assertNotIn("Uma mesma norma pode ter múltiplos achados.", home_html_norm)
             self.assertNotIn(
                 "Por padrão, a regra se aplica a valores extraídos pelo parser Python",
-                audit_html,
+                audit_html_norm,
             )
-            self.assertIn("Uma mesma norma pode ter múltiplos achados.", audit_html)
+            self.assertIn("Uma mesma norma pode ter múltiplos achados.", audit_html_norm)
             self.assertNotIn("Por padrão, o Lean prova", findings_html)
             self.assertIn(
                 'Por padrão, a regra se aplica a valores extraídos pelo parser Python; a verificação no kernel do Lean confirma a proposição codificada, mas não garante a fidelidade do <abbr title="Portable Document Format">PDF</abbr>, <abbr title="Reconhecimento Óptico de Caracteres">OCR</abbr> ou dos metadados do <abbr title="Sistema de Apoio ao Processo Legislativo">SAPL</abbr>. Clique em qualquer achado para ver detalhes, trechos e hash da fonte.',
-                findings_html,
+                _normalize_html_ws(findings_html),
             )
             self.assertIn('<option value="ELO">Emenda à Lei Orgânica (ELO)</option>', html)
             self.assertIn('ELO: "Emenda à Lei Orgânica"', site["app_js"])
-            self.assertIn('class="btn-primary" id="home-cta-findings" href="#achados"', home_html)
-            self.assertIn('class="btn-secondary" id="home-cta-catalog" href="#catalogo"', home_html)
+            self.assertIn('class="btn-primary" id="home-cta-findings" href="#achados"', home_html_norm)
+            self.assertIn('class="btn-secondary" id="home-cta-catalog" href="#catalogo"', home_html_norm)
             self.assertNotIn("BrLaw", home_html)
 
             # Framed legislature ranking panel sits after #home-stats and before explanatory sections
@@ -3223,39 +3245,40 @@ III - terceiro.
             self.assertEqual(home_html.count('id="home-pipeline"'), 1)
 
             pipeline_match = re.search(
-                r'<section class="home-pipeline" id="home-pipeline"[^>]*>(.*?)</section>',
+                r'<section\s+class="home-pipeline"\s+id="home-pipeline"[^>]*>(.*?)</section>',
                 home_html,
                 re.S,
             )
             self.assertIsNotNone(pipeline_match)
             pipeline_html = pipeline_match.group(1)
-            self.assertIn("Como o pipeline funciona", pipeline_html)
+            pipeline_html_norm = _normalize_html_ws(pipeline_html)
+            self.assertIn("Como o pipeline funciona", pipeline_html_norm)
             self.assertIn(
                 "O caminho tracejado leva os metadados do SAPL direto às regras, sem passar pelo PDF. Nas execuções verificadas, o kernel do Lean 4 (<code>decide +kernel</code>) checa proposições em todas as categorias: decodifica o trecho citado quando aplicável e checa a regra sobre valores extraídos pelo analisador nos demais casos.",
-                pipeline_html,
+                pipeline_html_norm,
             )
-            self.assertNotIn("sem lean", pipeline_html.lower())
-            self.assertNotIn("Prova da proposição", pipeline_html)
-            self.assertNotIn("Modo opcional: execução sem o kernel do Lean", pipeline_html)
-            self.assertNotIn("Estamos trabalhando para provar todos os achados no Lean", pipeline_html)
-            self.assertNotIn("Em andamento: provar todos os achados no Lean", pipeline_html)
-            self.assertNotIn("Sem verificação no Lean", pipeline_html)
-            self.assertNotIn("26 categorias", pipeline_html)
-            self.assertIn("O Lean verifica a proposição codificada.", pipeline_html)
-            self.assertIn("LO 2157/1989", pipeline_html)
-            self.assertIn("linha 145 do texto extraído", pipeline_html)
-            self.assertIn("31 de novembro de 1989", pipeline_html)
+            self.assertNotIn("sem lean", pipeline_html_norm.lower())
+            self.assertNotIn("Prova da proposição", pipeline_html_norm)
+            self.assertNotIn("Modo opcional: execução sem o kernel do Lean", pipeline_html_norm)
+            self.assertNotIn("Estamos trabalhando para provar todos os achados no Lean", pipeline_html_norm)
+            self.assertNotIn("Em andamento: provar todos os achados no Lean", pipeline_html_norm)
+            self.assertNotIn("Sem verificação no Lean", pipeline_html_norm)
+            self.assertNotIn("26 categorias", pipeline_html_norm)
+            self.assertIn("O Lean verifica a proposição codificada.", pipeline_html_norm)
+            self.assertIn("LO 2157/1989", pipeline_html_norm)
+            self.assertIn("linha 145 do texto extraído", pipeline_html_norm)
+            self.assertIn("31 de novembro de 1989", pipeline_html_norm)
             self.assertIn(
                 "Proposição: decodificação da data citada e checagem da regra de calendário; novembro não tem dia 31.",
-                pipeline_html,
+                pipeline_html_norm,
             )
-            self.assertIn(
-                '<a href="https://sapl.marechalcandidorondon.pr.leg.br/norma/12952" target="_blank" rel="noopener noreferrer">Consultar norma no SAPL</a>',
-                pipeline_html,
+            self.assertRegex(
+                pipeline_html_norm,
+                r'<a href="https://sapl\.marechalcandidorondon\.pr\.leg\.br/norma/12952" target="_blank" rel="noopener noreferrer">\s*Consultar norma no SAPL\s*</a>',
             )
-            self.assertIn(
-                '<a id="home-pipeline-audit-link" href="#achados">Ver achados na auditoria</a>',
-                pipeline_html,
+            self.assertRegex(
+                pipeline_html_norm,
+                r'<a id="home-pipeline-audit-link" href="#achados">\s*Ver achados na auditoria\s*</a>',
             )
             self.assertNotIn("kernel_verified", pipeline_html)
             self.assertNotIn("verificada pelo Lean", pipeline_html)
@@ -3283,13 +3306,19 @@ III - terceiro.
                 self.assertTrue(seen_ids.isdisjoint(local_ids))
                 seen_ids.update(local_ids)
             self.assertEqual(seen_layouts, ["desktop", "mobile"])
-            self.assertIn('<h2 class="panel-title" id="home-legislature-title">Achados por legislatura</h2>', home_html)
+            self.assertRegex(
+                home_html_norm,
+                r'<h2 class="panel-title" id="home-legislature-title">\s*Achados por legislatura\s*</h2>',
+            )
             self.assertIn('id="home-legislature-chart"', home_html)
             self.assertNotIn('id="home-legislature-metric-total"', home_html)
             self.assertNotIn('id="home-legislature-metric-rate"', home_html)
             self.assertNotIn("Ordenar ranking por", home_html)
             self.assertNotIn("Achados por 100 normas", home_html)
-            self.assertIn('id="home-legislature-audit-link" href="#auditoria">Ver detalhes na auditoria</a>', home_html)
+            self.assertRegex(
+                home_html_norm,
+                r'id="home-legislature-audit-link" href="#auditoria">\s*Ver detalhes na auditoria\s*</a>',
+            )
             self.assertNotIn("↗", home_html)
             self.assertNotIn("→", home_html)
 
@@ -3302,13 +3331,13 @@ III - terceiro.
             for main_html in mains:
                 self.assertNotIn('id="glossary"', main_html)
                 self.assertNotIn('id="glossary-count"', main_html)
-            self.assertIn('<abbr title="Lei Complementar">LC</abbr> 95/1998', home_html)
-            self.assertIn("LC 107/2001", home_html)
-            self.assertIn("<cite>Lei Complementar nº 95/1998</cite>", home_html)
-            self.assertIn("<cite>Lei Complementar nº 107/2001</cite>", home_html)
-            self.assertIn('<abbr title="Uniform Resource Name">URN</abbr>', home_html)
-            self.assertIn("LexML URN", home_html)
-            self.assertIn("decide +kernel", home_html)
+            self.assertIn('<abbr title="Lei Complementar">LC</abbr> 95/1998', home_html_norm)
+            self.assertIn("LC 107/2001", home_html_norm)
+            self.assertIn("<cite>Lei Complementar nº 95/1998</cite>", home_html_norm)
+            self.assertIn("<cite>Lei Complementar nº 107/2001</cite>", home_html_norm)
+            self.assertIn('<abbr title="Uniform Resource Name">URN</abbr>', home_html_norm)
+            self.assertIn("LexML URN", home_html_norm)
+            self.assertIn("decide +kernel", home_html_norm)
             self.assertNotIn("<footer", audit_html)
             self.assertNotIn("<footer", findings_html)
 
@@ -3316,23 +3345,25 @@ III - terceiro.
             details_matches = re.findall(r"<details\b([^>]*)>(.*?)</details>", foot_html, re.S)
             self.assertEqual(len(details_matches), 1)
             details_attrs, details_body = details_matches[0]
+            details_body_norm = _normalize_html_ws(details_body)
+            foot_html_norm = _normalize_html_ws(foot_html)
             self.assertNotRegex(details_attrs, r"\bopen\b")
-            self.assertIn("<summary", details_body)
-            self.assertIn("O que significa cada categoria", details_body)
-            self.assertIn('id="glossary"', details_body)
-            self.assertIn('id="glossary-count"', details_body)
+            self.assertIn("<summary", details_body_norm)
+            self.assertIn("O que significa cada categoria", details_body_norm)
+            self.assertIn('id="glossary"', details_body_norm)
+            self.assertIn('id="glossary-count"', details_body_norm)
             self.assertIn(
                 '<span id="glossary-count"></span><cite><abbr title="Lei Complementar">LC</abbr> 95/1998</cite> · <cite>LC 107/2001</cite>',
-                details_body,
+                details_body_norm,
             )
             self.assertIn(
                 '<abbr title="Sistema de Apoio ao Processo Legislativo">SAPL</abbr> da Câmara Municipal',
-                foot_html,
+                foot_html_norm,
             )
-            self.assertIn("GitHub", foot_html)
-            self.assertNotIn("Padrão:", foot_html)
-            self.assertNotIn("Prova:", foot_html)
-            self.assertNotIn("decide +kernel", foot_html)
+            self.assertIn("GitHub", foot_html_norm)
+            self.assertNotIn("Padrão:", foot_html_norm)
+            self.assertNotIn("Prova:", foot_html_norm)
+            self.assertNotIn("decide +kernel", foot_html_norm)
 
             # Routing and search/shortcut guards
             self.assertIn("parseHashRoute", site["app_js"])
@@ -4588,10 +4619,10 @@ for (const badHash of [
             self.assertIsNotNone(stats_css)
             self.assertIn("align-items: stretch;", stats_css.group(1))
 
-            media_960 = re.search(r"@media\s*\(max-width:\s*960px\)\s*\{(.*?)\n    \}", styles_css, re.S)
+            media_960 = _extract_css_block(styles_css, r"@media\s*\(max-width:\s*960px\)")
             self.assertIsNotNone(media_960)
             self.assertRegex(
-                media_960.group(1),
+                media_960,
                 r"\.charts-grid[^{]*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\);",
             )
 
@@ -5090,9 +5121,8 @@ const plain = v => JSON.parse(JSON.stringify(v));
             self.assertNotIn('id="nav-cats"', html)
             self.assertNotIn('id="nav-tipos"', html)
 
-            mobile_nav_match = re.search(r"@media\s*\(max-width:\s*640px\)\s*\{(.*?)\n    \}", css, re.S)
-            self.assertIsNotNone(mobile_nav_match)
-            mobile_nav_css = mobile_nav_match.group(1)
+            mobile_nav_css = _extract_css_block(css, r"@media\s*\(max-width:\s*640px\)")
+            self.assertIsNotNone(mobile_nav_css)
             self.assertRegex(mobile_nav_css, r"\.nav-pill\s*\{[^}]*border-radius:\s*var\(--radius-panel\);")
             self.assertRegex(mobile_nav_css, r"\.nav-pill\s*\{[^}]*padding:\s*5px;")
             self.assertRegex(mobile_nav_css, r"\.nav-links\s*\{[^}]*flex-wrap:\s*wrap;")
@@ -5182,8 +5212,9 @@ const plain = v => JSON.parse(JSON.stringify(v));
             self.assertNotIn('id="stats"', html)
 
             # Framed Home legislature panel, story panel, and method cards; closed-by-default 1-column glossary in footer
-            self.assertIn('<section class="home-legislature" id="home-legislature-panel"', html)
-            self.assertIn('<section class="home-explanations" id="home-explanations"', html)
+            html_norm = _normalize_html_ws(html)
+            self.assertIn('<section class="home-legislature" id="home-legislature-panel"', html_norm)
+            self.assertIn('<section class="home-explanations" id="home-explanations"', html_norm)
             self.assertNotIn('<section class="home-grid">', html)
             self.assertIn('<details class="glossary-disclosure">', html)
             self.assertNotIn('id="home-glossary-disclosure"', html)
@@ -5647,9 +5678,9 @@ const plain = v => JSON.parse(JSON.stringify(v));
 
             no_cat_html = docs_dir / "no-cat.html"
             generate_site(res_dir, no_cat_html, data_dir=root / "missing-data")
-            self.assertIn(
-                '<a id="home-pipeline-audit-link" href="#achados?categoria=data_impossivel&amp;tipo=LO&amp;ano=1989">Ver achados na auditoria</a>',
-                no_cat_html.read_text(encoding="utf-8"),
+            self.assertRegex(
+                _normalize_html_ws(no_cat_html.read_text(encoding="utf-8")),
+                r'<a id="home-pipeline-audit-link" href="#achados\?categoria=data_impossivel&amp;tipo=LO&amp;ano=1989">\s*Ver achados na auditoria\s*</a>',
             )
 
             out_html = docs_dir / "index.html"
@@ -5658,8 +5689,8 @@ const plain = v => JSON.parse(JSON.stringify(v));
             html = site["html"]
 
             link_match = re.search(
-                r'<a id="home-pipeline-audit-link" href="([^"]+)">Ver achados na auditoria</a>',
-                html,
+                r'<a id="home-pipeline-audit-link" href="([^"]+)">\s*Ver achados na auditoria\s*</a>',
+                _normalize_html_ws(html),
             )
             self.assertIsNotNone(link_match)
             scoped_href = link_match.group(1)
@@ -6488,9 +6519,10 @@ function runApp(opts = {{}}) {{
                 "norma:desc",
             ):
                 self.assertIn(f'<option value="{opt_val}">', html)
+            html_norm = _normalize_html_ws(html)
             for key, label in (("norma", "Norma"), ("data", "Data"), ("achados", "Achados")):
                 self.assertRegex(
-                    html,
+                    html_norm,
                     rf'<th scope="col"[^>]*id="cat-th-{key}" aria-sort="none">\s*'
                     rf'<button class="sort-btn" id="cat-sort-{key}" type="button" data-sort-key="{key}">\s*'
                     rf'<span>{label}</span>\s*'
@@ -6954,17 +6986,17 @@ function runApp(opts = {{}}) {{
             site = _load_generated_site(out_html)
             html = site["html"]
 
-            self.assertIn(".table-scroll { overflow-x: auto; }", site["styles_css"])
+            self.assertRegex(site["styles_css"], r"\.table-scroll\s*\{\s*overflow-x:\s*auto;\s*\}")
             self.assertIn("min-width: 760px;", site["styles_css"])
             self.assertIn("table-layout: fixed;", site["styles_css"])
 
             colgroup_match = re.search(
                 r'<div class="table-scroll" id="catalog-results"[^>]*>\s*<table>\s*<colgroup>(.*?)</colgroup>',
-                html,
+                _normalize_html_ws(html),
                 re.S,
             )
             self.assertIsNotNone(colgroup_match)
-            cols = re.findall(r"<col(?:\s+style=\"width:(\d+)px\")?\s*/>", colgroup_match.group(1))
+            cols = re.findall(r"<col(?:\s+style=\"width:\s*(\d+)px\")?\s*/>", colgroup_match.group(1))
             self.assertEqual(len(cols), 6)
             norma_w, data_w, ementa_w, situacao_w, qualidade_w, achados_w = cols
             self.assertEqual(ementa_w, "")
@@ -7034,45 +7066,46 @@ function runApp(opts = {{}}) {{
             html = site["html"]
 
             # Exact anchor labels without ↗ and consistent rel="noopener noreferrer"
+            html_norm = _normalize_html_ws(html)
             self.assertIn(
                 '<a href="https://sapl.marechalcandidorondon.pr.leg.br/" target="_blank" rel="noopener noreferrer">'
                 '<abbr title="Sistema de Apoio ao Processo Legislativo">SAPL</abbr></a>',
-                html,
+                html_norm,
             )
             self.assertIn(
                 '<a href="https://lean-lang.org/" target="_blank" rel="noopener noreferrer"><i>Lean 4</i></a>',
-                html,
+                html_norm,
             )
             self.assertRegex(
-                html,
-                r'<a href="[^"]+" target="_blank" rel="noopener noreferrer">Ver provas em Lean 4\.36</a>',
+                html_norm,
+                r'<a href="[^"]+" target="_blank" rel="noopener noreferrer">\s*Ver provas em Lean 4\.36\s*</a>',
             )
             foot_match = re.search(r'<footer class="site-foot">(.*?)</footer>', html, re.S)
             self.assertIsNotNone(foot_match)
-            foot_html = foot_match.group(1)
+            foot_html = _normalize_html_ws(foot_match.group(1))
             self.assertRegex(
                 foot_html,
-                r'<a href="https://sapl\.marechalcandidorondon\.pr\.leg\.br/" target="_blank" rel="noopener noreferrer">'
-                r'<abbr title="Sistema de Apoio ao Processo Legislativo">SAPL</abbr> da Câmara Municipal</a>',
+                r'<a href="https://sapl\.marechalcandidorondon\.pr\.leg\.br/" target="_blank" rel="noopener noreferrer">\s*'
+                r'<abbr title="Sistema de Apoio ao Processo Legislativo">SAPL</abbr> da Câmara Municipal\s*</a>',
             )
             self.assertRegex(
                 foot_html,
-                r'<a href="[^"]+" target="_blank" rel="noopener noreferrer">GitHub</a>',
+                r'<a href="[^"]+" target="_blank" rel="noopener noreferrer">\s*GitHub\s*</a>',
             )
             self.assertIn(
                 '<span>Por <a href="https://caarlos0.dev" target="_blank" rel="noopener noreferrer">Carlos Becker</a></span>',
                 foot_html,
             )
-            self.assertIn(
-                '<a class="badge-btn" id="modal-sapl" href="#" target="_blank" rel="noopener noreferrer" '
-                'aria-label="Abrir norma no SAPL (Sistema de Apoio ao Processo Legislativo)" '
-                'title="Sistema de Apoio ao Processo Legislativo">SAPL</a>',
-                html,
+            self.assertRegex(
+                html_norm,
+                r'<a class="badge-btn" id="modal-sapl" href="#" target="_blank" rel="noopener noreferrer" '
+                r'aria-label="Abrir norma no SAPL \(Sistema de Apoio ao Processo Legislativo\)" '
+                r'title="Sistema de Apoio ao Processo Legislativo">\s*SAPL\s*</a>',
             )
-            self.assertIn(
-                '<a class="badge-btn" id="modal-pdf" href="#" target="_blank" rel="noopener noreferrer" '
-                'aria-label="Abrir documento oficial em PDF" title="Documento oficial em PDF">PDF</a>',
-                html,
+            self.assertRegex(
+                html_norm,
+                r'<a class="badge-btn" id="modal-pdf" href="#" target="_blank" rel="noopener noreferrer" '
+                r'aria-label="Abrir documento oficial em PDF" title="Documento oficial em PDF">\s*PDF\s*</a>',
             )
             self.assertNotIn('rel="noopener"', html)
             self.assertNotIn("↗", html)
@@ -7317,7 +7350,7 @@ assert.equal(getEl("modal-title").textContent, titleFromAnchor);
             html = out.read_text(encoding="utf-8")
             home_start = html.index('id="view-home"')
             home_end = html.index('id="view-audit"')
-            home_html = html[home_start:home_end]
+            home_html = _normalize_html_ws(html[home_start:home_end])
             self.assertIn("decide +kernel", home_html)
             self.assertIn("Quando disponíveis no artefato", home_html)
             self.assertNotIn("com trecho e hash da fonte.", home_html)
@@ -10623,9 +10656,10 @@ class TestLegislatureRankings(unittest.TestCase):
             self.assertEqual((by_num[13]["achados"], by_num[13]["normas_catalogo"], by_num[13]["achados_por_100_normas"]), (1, 2, 50.0))
 
             # Audit panel placement: after .charts-grid inside #view-audit; 4-tab nav
-            charts_idx = html.index('<section class="charts-grid">')
-            leg_idx = html.index('<section class="panel" id="legislature-panel"')
-            findings_idx = html.index('<section class="panel" id="audit-findings-panel">')
+            html_norm = _normalize_html_ws(html)
+            charts_idx = html_norm.index('<section class="charts-grid">')
+            leg_idx = html_norm.index('<section class="panel" id="legislature-panel"')
+            findings_idx = html_norm.index('<section class="panel" id="audit-findings-panel">')
             self.assertLess(charts_idx, leg_idx)
             self.assertLess(leg_idx, findings_idx)
             self.assertEqual(len(re.findall(r'class="nav-link(?:\s|")', html)), 4)
@@ -10648,7 +10682,7 @@ class TestLegislatureRankings(unittest.TestCase):
             # Copy, a11y, mobile CSS, flat hairline style (no box-shadow), no arrow glyphs in links
             self.assertIn(
                 "Achados da auditoria agrupados pela data da norma. Os números não indicam autoria nem responsabilidade. Uma mesma norma pode ter múltiplos achados. “Com texto extraído” mostra quantas normas do catálogo têm texto que o sistema conseguiu extrair para a auditoria. Normas sem PDF disponível ou com PDF ilegível ficam fora dessa contagem.",
-                html,
+                html_norm,
             )
             self.assertNotIn("Achados / 100 normas", html)
             self.assertNotIn("Texto útil", html)
@@ -10669,7 +10703,10 @@ class TestLegislatureRankings(unittest.TestCase):
             self.assertIn('target="_blank" rel="noopener noreferrer">Prefeitura (galeria de prefeitos)</a>', site["app_js"])
             self.assertNotIn("SAPL (legislaturas oficiais) ↗", site["app_js"])
             self.assertNotIn("Prefeitura (galeria de prefeitos) ↗", site["app_js"])
-            self.assertIn('id="home-legislature-audit-link" href="#auditoria">Ver detalhes na auditoria</a>', html)
+            self.assertRegex(
+                html_norm,
+                r'id="home-legislature-audit-link" href="#auditoria">\s*Ver detalhes na auditoria\s*</a>',
+            )
 
             # Legacy resumo.json without achados_por_legislatura and WITHOUT catalog stays hidden
             legacy_out = root / "resultados_legacy"
@@ -12456,8 +12493,8 @@ class TestSiteSocialMetaTags(unittest.TestCase):
         expected_light_bg, expected_dark_bg = _extract_theme_bg_colors(
             SITE_STYLES_PATH.read_text(encoding="utf-8")
         )
-        self.assertEqual(expected_light_bg, "#FCF9F3")
-        self.assertEqual(expected_dark_bg, "#10100F")
+        self.assertEqual(expected_light_bg.lower(), "#fcf9f3")
+        self.assertEqual(expected_dark_bg.lower(), "#10100f")
         theme_colors = by_name.get("theme-color", [])
         self.assertEqual(len(theme_colors), 2)
         theme_by_media = {m.get("media"): m.get("content") for m in theme_colors}
